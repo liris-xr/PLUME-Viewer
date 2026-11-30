@@ -160,13 +160,12 @@ namespace PLUME.Viewer.Player.Module.Unity
                 return GetSourceSystem(source, update.Source.AssetBundlePath);
             }
 
-            if (update.SourceComponent == null)
+            if (update.SourceSceneSystem == null)
                 return null;
 
-            // Exported with the bundle: a prefab per scene, holding a copy per system named by the system's GUID, both
-            // in the GUID registries' format.
-            var sceneGuid = RecordGuid.Parse(update.SourceComponent.GameObject.Scene.Guid).ToString("N");
-            var componentGuid = RecordGuid.Parse(update.SourceComponent.Guid).ToString("N");
+            // Exported with the bundle: a prefab per scene, holding a copy per system named by the system's GUID.
+            var sceneGuid = update.SourceSceneSystem.SceneGuid;
+            var componentGuid = update.SourceSceneSystem.ComponentGuid;
             var settingsPath = $"Custom:UnityEngine.GameObject, UnityEngine.CoreModule:{SceneSettingsFolder}/" +
                                $"{sceneGuid}.prefab:{sceneGuid}";
             var settings = ctx.GetOrDefaultAssetByIdentifier<GameObject>(new AssetIdentifier
