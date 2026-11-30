@@ -12,15 +12,11 @@ namespace PLUME.Viewer.Player.Module.Unity
                 case VolumeCreate volumeCreate:
                     ctx.GetOrCreateComponentByIdentifier<Volume>(volumeCreate.Component);
                     break;
-                case VolumeUpdateEnabled volumeUpdateEnabled:
-                {
-                    var volume = ctx.GetOrCreateComponentByIdentifier<Volume>(volumeUpdateEnabled.Component);
-                    volume.enabled = volumeUpdateEnabled.Enabled;
-                    break;
-                }
                 case VolumeUpdate volumeUpdate:
                 {
                     var volume = ctx.GetOrCreateComponentByIdentifier<Volume>(volumeUpdate.Component);
+                    if (volumeUpdate.HasEnabled)
+                        volume.enabled = volumeUpdate.Enabled;
                     if (volumeUpdate.HasIsGlobal)
                         volume.isGlobal = volumeUpdate.IsGlobal;
                     if (volumeUpdate.HasBlendDistance)
