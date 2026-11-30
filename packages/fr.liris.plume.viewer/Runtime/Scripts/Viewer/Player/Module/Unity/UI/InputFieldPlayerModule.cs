@@ -94,9 +94,8 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
 
             caret.text = text;
 
-            // Drawn as a child of the field's own caret object, which Unity places just before the text (so that the
-            // selection is drawn under it) and sizes like the text. Until the field creates it (when first focused),
-            // drawn as a child of the text.
+            // Under the field's own caret object, placed before the text so that the selection is drawn under it, or under
+            // the text until the field creates it.
             var host = FindUnityCaret(text) ?? text.rectTransform;
 
             if (caret.transform.parent != host)

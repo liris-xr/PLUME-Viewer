@@ -219,13 +219,9 @@ namespace PLUME.Viewer.Player
         }
 
         /// <summary>
-        /// The recorder writes a frame's scene loads and unloads after the samples creating the loaded scene's
-        /// objects. Duplicated scene assets share their scene GUID, so played in that order the incoming scene's
-        /// objects would be created in the outgoing replay scene and destroyed with it: scene samples go first.
-        /// Creates go next: a component's samples come from several modules (e.g. a raw image's GraphicUpdate and
-        /// RawImageCreate) in no set order, and only the create sample knows the component's concrete type.
-        /// Destroys go last: an object created and destroyed in the same frame also has update samples, written after
-        /// its destroy, which would recreate it.
+        /// Scene samples first: the recorder writes them after the samples creating the loaded scene's objects.
+        /// Creates next: only they know a component's concrete type, which other modules' updates may need.
+        /// Destroys last: updates written after a destroy in the same frame would recreate the object.
         /// </summary>
         private static int GetPlayPass(RawSample sample)
         {
@@ -829,7 +825,7 @@ namespace PLUME.Viewer.Player
         // A component of the GameObject not yet bound to a recorded component.
         private T FindUnidentifiedComponent<T>(GameObject go) where T : Component
         {
-            using var _ = UnityEngine.Pool.ListPool<T>.Get(out var components);
+            using var _ = ListPool<T>.Get(out var components);
             go.GetComponents(components);
 
             foreach (var component in components)
