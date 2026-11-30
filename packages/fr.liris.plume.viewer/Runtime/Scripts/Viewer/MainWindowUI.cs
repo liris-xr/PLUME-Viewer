@@ -239,7 +239,8 @@ namespace PLUME.Viewer
                 var channelCount = int.Parse(xmlInfo.Element("channel_count")!.Value);
                 var nominalSamplingRate = float.Parse(xmlInfo.Element("nominal_srate")!.Value);
 
-                if (channelFormat == "string")
+                // A stream opened again (e.g. the recorder reconnected to it) keeps its tracks.
+                if (channelFormat == "string" || tracks.ContainsKey(streamOpen.StreamId))
                     continue;
 
                 Random.InitState(streamName.GetHashCode());
@@ -287,72 +288,12 @@ namespace PLUME.Viewer
 
                     foreach (var unpackedSample in streamSamplesGroup)
                     {
-                        var sample = unpackedSample.Payload;
+                        if (!TryGetChannelValue(unpackedSample.Payload, channelIdx, out var val))
+                            continue;
 
-                        switch (sample.ValuesCase)
-                        {
-                            case StreamSample.ValuesOneofCase.FloatValues:
-                            {
-                                var val = sample.FloatValues.Value[channelIdx];
-                                
-                                if(float.IsNaN(val))
-                                    continue;
-                                
-                                min = Math.Min(min, val);
-                                max = Math.Max(max, val);
-                                points.Add(new Vector2(unpackedSample.Timestamp, val));
-                                break;
-                            }
-                            case StreamSample.ValuesOneofCase.DoubleValues:
-                            {
-                                var val = (float) sample.DoubleValues.Value[channelIdx];
-                                
-                                if(float.IsNaN(val))
-                                    continue;
-                                
-                                min = Math.Min(min, val);
-                                max = Math.Max(max, val);
-                                points.Add(new Vector2(unpackedSample.Timestamp, val));
-                                break;
-                            }
-                            case StreamSample.ValuesOneofCase.Int8Values:
-                            {
-                                var val = sample.Int8Values.Value[channelIdx];
-                                min = Math.Min(min, val);
-                                max = Math.Max(max, val);
-                                points.Add(new Vector2(unpackedSample.Timestamp, val));
-                                break;
-                            }
-                            case StreamSample.ValuesOneofCase.Int16Values:
-                            {
-                                var val = sample.Int16Values.Value[channelIdx];
-                                min = Math.Min(min, val);
-                                max = Math.Max(max, val);
-                                points.Add(new Vector2(unpackedSample.Timestamp, val));
-                                break;
-                            }
-                            case StreamSample.ValuesOneofCase.Int32Values:
-                            {
-                                var val = sample.Int32Values.Value[channelIdx];
-                                min = Math.Min(min, val);
-                                max = Math.Max(max, val);
-                                points.Add(new Vector2(unpackedSample.Timestamp, val));
-                                break;
-                            }
-                            case StreamSample.ValuesOneofCase.Int64Values:
-                            {
-                                var val = sample.Int64Values.Value[channelIdx];
-                                min = Math.Min(min, val);
-                                max = Math.Max(max, val);
-                                points.Add(new Vector2(unpackedSample.Timestamp, val));
-                                break;
-                            }
-                            case StreamSample.ValuesOneofCase.None:
-                            case StreamSample.ValuesOneofCase.StringValues:
-                                break;
-                            default:
-                                throw new ArgumentOutOfRangeException();
-                        }
+                        min = Math.Min(min, val);
+                        max = Math.Max(max, val);
+                        points.Add(new Vector2(unpackedSample.Timestamp, val));
                     }
 
                     physioTracks[channelIdx].SetPoints(points);
@@ -360,6 +301,29 @@ namespace PLUME.Viewer
                     physioTracks[channelIdx].SetMaxValue(max);
                 }
             }
+        }
+
+        // False for a channel the sample lacks, a NaN or a non-numeric sample.
+        private static bool TryGetChannelValue(StreamSample sample, int channel, out float value)
+        {
+            value = sample.ValuesCase switch
+            {
+                StreamSample.ValuesOneofCase.FloatValues when channel < sample.FloatValues.Value.Count =>
+                    sample.FloatValues.Value[channel],
+                StreamSample.ValuesOneofCase.DoubleValues when channel < sample.DoubleValues.Value.Count =>
+                    (float)sample.DoubleValues.Value[channel],
+                StreamSample.ValuesOneofCase.Int8Values when channel < sample.Int8Values.Value.Count =>
+                    sample.Int8Values.Value[channel],
+                StreamSample.ValuesOneofCase.Int16Values when channel < sample.Int16Values.Value.Count =>
+                    sample.Int16Values.Value[channel],
+                StreamSample.ValuesOneofCase.Int32Values when channel < sample.Int32Values.Value.Count =>
+                    sample.Int32Values.Value[channel],
+                StreamSample.ValuesOneofCase.Int64Values when channel < sample.Int64Values.Value.Count =>
+                    sample.Int64Values.Value[channel],
+                _ => float.NaN
+            };
+
+            return !float.IsNaN(value);
         }
 
         public void RefreshTimelineScale()

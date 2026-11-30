@@ -19,7 +19,7 @@ namespace PLUME.Viewer.Player
         private static readonly List<PlayerContext> Contexts = new();
 
         // (Module, sample type) pairs whose failure was logged: a failure repeats for every sample of that type.
-        private static readonly HashSet<(Type, Type)> ReportedPlaybackFailures = new();
+        private readonly HashSet<(Type, Type)> _reportedPlaybackFailures = new();
 
         private readonly Guid _contextGuid = Guid.NewGuid();
 
@@ -88,7 +88,7 @@ namespace PLUME.Viewer.Player
             }
 
             Contexts.Clear();
-            SceneManager.SetActiveScene(SceneManager.GetSceneAt(0));
+            ActivateViewerScene();
         }
 
         public static void Destroy(PlayerContext ctx)
@@ -105,7 +105,14 @@ namespace PLUME.Viewer.Player
             ctx.UnloadScenes();
             Contexts.Remove(ctx);
 
-            SceneManager.SetActiveScene(SceneManager.GetSceneAt(0));
+            ActivateViewerScene();
+        }
+
+        private static void ActivateViewerScene()
+        {
+            var scene = SceneManager.GetSceneAt(0);
+            if (scene.IsValid() && scene.isLoaded)
+                SceneManager.SetActiveScene(scene);
         }
 
         // Unloading completes over the next frames, while the replay goes on (e.g. rebuilt in new scenes after a jump
@@ -198,6 +205,7 @@ namespace PLUME.Viewer.Player
             ReleaseCachedRootGameObjects();
             _idMap.Clear();
             _invertIdMap.Clear();
+            _reportedPlaybackFailures.Clear();
         }
 
         public void PlayFrames(PlayerModule[] playerModules, IEnumerable<FrameSample> frames)
@@ -243,7 +251,7 @@ namespace PLUME.Viewer.Player
                 }
                 catch (Exception e)
                 {
-                    if (ReportedPlaybackFailures.Add((playerModule.GetType(), typeof(FrameSample))))
+                    if (_reportedPlaybackFailures.Add((playerModule.GetType(), typeof(FrameSample))))
                         Debug.LogWarning($"{playerModule.GetType().Name} failed to finish a frame: {e}");
                 }
             }
@@ -287,7 +295,7 @@ namespace PLUME.Viewer.Player
                 }
                 catch (Exception e)
                 {
-                    if (ReportedPlaybackFailures.Add((playerModule.GetType(), sample.Payload.GetType())))
+                    if (_reportedPlaybackFailures.Add((playerModule.GetType(), sample.Payload.GetType())))
                         Debug.LogWarning($"{playerModule.GetType().Name} failed to replay a " +
                                          $"{sample.Payload.Descriptor.Name} sample, which is skipped: {e}");
                 }
@@ -431,7 +439,8 @@ namespace PLUME.Viewer.Player
         /// </summary>
         public Scene GetRecordedActiveScene()
         {
-            if (_scenesByRuntimeId.TryGetValue(_recordedActiveSceneRuntimeId, out var scene) && scene.IsValid())
+            if (_scenesByRuntimeId.TryGetValue(_recordedActiveSceneRuntimeId, out var scene) && scene.IsValid() &&
+                scene.isLoaded)
                 return scene;
 
             return default;

@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Concurrent;
 using Google.Protobuf;
 using Google.Protobuf.Reflection;
 using Google.Protobuf.WellKnownTypes;
@@ -19,15 +20,19 @@ namespace PLUME
 
     public static class RawSampleUtils
     {
+        // Unpacked by the loading thread.
+        private static readonly ConcurrentDictionary<string, bool> ReportedUnknownTypes = new();
+
         public static RawSample UnpackAsRawSample(ulong? timestamp, Any payload, TypeRegistry sampleTypeRegistry)
         {
             var unpackedPayload = payload.Unpack(sampleTypeRegistry);
 
             if (unpackedPayload == null)
             {
-                Debug.LogWarning($"Sample of type '{payload.TypeUrl}' at timestamp " +
-                                 $"{(timestamp.HasValue ? timestamp.Value.ToString() : "none")} is ignored: the type " +
-                                 "is not in the sample type registry, so this recorded change will not be replayed.");
+                if (ReportedUnknownTypes.TryAdd(payload.TypeUrl, true))
+                    Debug.LogWarning($"Samples of type '{payload.TypeUrl}' are ignored, the first one at timestamp " +
+                                     $"{(timestamp.HasValue ? timestamp.Value.ToString() : "none")}: the type is " +
+                                     "not in the sample type registry, so these recorded changes are not replayed.");
                 return null;
             }
 
