@@ -36,6 +36,30 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
                         ctx.TryAddAssetIdentifierCorrespondence(imageUpdate.Sprite, img.sprite);
                     }
 
+                    if (imageUpdate.HasPreserveAspect)
+                        img.preserveAspect = imageUpdate.PreserveAspect;
+
+                    if (imageUpdate.HasFillCenter)
+                        img.fillCenter = imageUpdate.FillCenter;
+
+                    if (imageUpdate.HasFillMethod)
+                        img.fillMethod = (Image.FillMethod)imageUpdate.FillMethod;
+
+                    if (imageUpdate.HasFillAmount)
+                        img.fillAmount = imageUpdate.FillAmount;
+
+                    if (imageUpdate.HasFillClockwise)
+                        img.fillClockwise = imageUpdate.FillClockwise;
+
+                    if (imageUpdate.HasFillOrigin)
+                        img.fillOrigin = imageUpdate.FillOrigin;
+
+                    if (imageUpdate.HasUseSpriteMesh)
+                        img.useSpriteMesh = imageUpdate.UseSpriteMesh;
+
+                    if (imageUpdate.HasPixelsPerUnitMultiplier)
+                        img.pixelsPerUnitMultiplier = imageUpdate.PixelsPerUnitMultiplier;
+
                     break;
                 }
             }

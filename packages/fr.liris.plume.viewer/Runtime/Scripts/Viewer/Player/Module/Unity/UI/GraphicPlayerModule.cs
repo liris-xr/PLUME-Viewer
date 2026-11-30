@@ -13,7 +13,15 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
             {
                 case GraphicUpdate graphicUpdate:
                 {
+                    // Created by its concrete type's module: a graphic type without one (e.g. TMP_SelectionCaret) is
+                    // not replayed.
                     var graphic = ctx.GetOrCreateComponentByIdentifier<Graphic>(graphicUpdate.Component);
+
+                    if (graphic == null)
+                        break;
+
+                    if (graphicUpdate.HasEnabled)
+                        graphic.enabled = graphicUpdate.Enabled;
 
                     if (graphicUpdate.Color != null)
                     {
