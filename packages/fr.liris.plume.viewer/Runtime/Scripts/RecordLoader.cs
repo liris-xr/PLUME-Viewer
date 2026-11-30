@@ -69,15 +69,16 @@ namespace PLUME
                         ulong? timestamp = packedSample.HasTimestamp ? packedSample.Timestamp : null;
                         var payload = packedSample.Payload;
 
+                        // Written again at the start of every keyframe segment.
                         if (payload.Is(RecordMetadata.Descriptor))
                         {
-                            record.metadata = payload.Unpack<RecordMetadata>();
+                            record.metadata ??= payload.Unpack<RecordMetadata>();
                             continue;
                         }
 
                         if (payload.Is(GraphicsSettings.Descriptor))
                         {
-                            record.graphicsSettings = payload.Unpack<GraphicsSettings>();
+                            record.graphicsSettings ??= payload.Unpack<GraphicsSettings>();
                             continue;
                         }
 
