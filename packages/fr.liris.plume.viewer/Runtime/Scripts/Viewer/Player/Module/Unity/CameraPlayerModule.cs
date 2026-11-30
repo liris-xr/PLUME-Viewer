@@ -1,4 +1,5 @@
-﻿using PLUME.Sample;
+﻿using System.Collections.Generic;
+using PLUME.Sample;
 using PLUME.Sample.Unity;
 using UnityEngine;
 
@@ -6,6 +7,21 @@ namespace PLUME.Viewer.Player.Module.Unity
 {
     public class CameraPlayerModule : PlayerModule
     {
+        // Size of each camera's output in the recorded application. Not applied to the replayed cameras, which render
+        // for the viewer: the preview reproduces it (see MainCamera).
+        private static readonly Dictionary<Camera, Vector2Int> RecordedPixelSizes = new();
+
+        public static bool TryGetRecordedPixelSize(Camera camera, out Vector2Int size)
+        {
+            return RecordedPixelSizes.TryGetValue(camera, out size);
+        }
+
+        // The replayed cameras are destroyed with their scenes.
+        public override void Reset()
+        {
+            RecordedPixelSizes.Clear();
+        }
+
         public override void PlaySample(PlayerContext ctx, RawSample rawSample)
         {
             switch (rawSample.Payload)
@@ -18,6 +34,16 @@ namespace PLUME.Viewer.Player.Module.Unity
                     break;
                 case CameraUpdate cameraUpdate:
                     var cam = ctx.GetOrCreateComponentByIdentifier<Camera>(cameraUpdate.Component);
+
+                    if (cam == null)
+                        break;
+
+                    if (cameraUpdate.PixelRect != null)
+                    {
+                        var pixelRect = cameraUpdate.PixelRect.ToEngineType();
+                        RecordedPixelSizes[cam] = new Vector2Int(Mathf.RoundToInt(pixelRect.width),
+                            Mathf.RoundToInt(pixelRect.height));
+                    }
 
                     if (cameraUpdate.HasNearClipPlane)
                         cam.nearClipPlane = cameraUpdate.NearClipPlane;

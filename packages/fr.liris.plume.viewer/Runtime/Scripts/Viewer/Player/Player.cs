@@ -93,7 +93,7 @@ namespace PLUME.Viewer.Player
             // 24-bit depth buffer is required so the preview cameras have a depth attachment to
             // test/write against; without it opaque geometry draws in submission order (internal
             // meshes bleed through surfaces), which is most visible when replaying HDRP records.
-            PreviewRenderTexture = RenderTexture.GetTemporary(1920, 1080, 24);
+            PreviewRenderTexture = new RenderTexture(1920, 1080, 24);
             freeCamera.PreviewRenderTexture = PreviewRenderTexture;
             topViewCamera.PreviewRenderTexture = PreviewRenderTexture;
             mainCamera.PreviewRenderTexture = PreviewRenderTexture;
@@ -342,6 +342,25 @@ namespace PLUME.Viewer.Player
             camera.SetEnabled(true);
         }
 
+        /// <summary>
+        /// Resizes the preview, keeping the texture that the preview cameras and the main window use.
+        /// </summary>
+        public void SetPreviewSize(int width, int height)
+        {
+            if (PreviewRenderTexture.width == width && PreviewRenderTexture.height == height)
+                return;
+
+            PreviewRenderTexture.Release();
+            PreviewRenderTexture.width = width;
+            PreviewRenderTexture.height = height;
+            PreviewRenderTexture.Create();
+
+            // A camera computes its aspect when its target is assigned, not when the target is resized.
+            freeCamera.GetCamera().ResetAspect();
+            topViewCamera.GetCamera().ResetAspect();
+            mainCamera.GetCamera().ResetAspect();
+        }
+
         public PreviewCamera GetCurrentPreviewCamera()
         {
             return _currentCamera;
@@ -367,7 +386,10 @@ namespace PLUME.Viewer.Player
 
             // Unassigned when this instance lost the singleton race and aborted its Awake.
             if (PreviewRenderTexture != null)
+            {
                 PreviewRenderTexture.Release();
+                Destroy(PreviewRenderTexture);
+            }
 
             _recordLoader?.Dispose();
 

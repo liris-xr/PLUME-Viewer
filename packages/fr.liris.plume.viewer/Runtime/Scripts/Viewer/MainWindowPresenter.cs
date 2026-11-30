@@ -20,6 +20,17 @@ namespace PLUME.Viewer
         private bool _loading = true;
         private bool _showedLoadingError;
 
+        // Preview aspect ratios offered after the recorded one, as width:height.
+        private static readonly Vector2Int[] AspectPresets =
+        {
+            new(16, 9), new(16, 10), new(4, 3), new(21, 9), new(1, 1), new(9, 16)
+        };
+
+        // Height of the preview texture for landscape aspect ratios, width for portrait ones.
+        private const int PreviewResolution = 1080;
+
+        private Vector2Int _previewAspect;
+
         private void Awake()
         {
             _mainWindowUI = GetComponent<MainWindowUI>();
@@ -103,6 +114,61 @@ namespace PLUME.Viewer
 
             RefreshResetViewButton();
             _mainWindowUI.ResetViewButton.clicked += OnClickResetView;
+
+            var aspectChoices = new System.Collections.Generic.List<string> { GetRecordedAspectLabel() };
+            foreach (var preset in AspectPresets)
+                aspectChoices.Add($"{preset.x}:{preset.y}");
+            _mainWindowUI.AspectDropdown.choices = aspectChoices;
+            _mainWindowUI.AspectDropdown.index = 0;
+        }
+
+        private void Update()
+        {
+            if (_mainWindowUI.AspectDropdown == null)
+                return;
+
+            // The recorded size is known once the main camera is replayed, and changes with the recorded window.
+            var choices = _mainWindowUI.AspectDropdown.choices;
+            var recordedLabel = GetRecordedAspectLabel();
+
+            if (choices.Count > 0 && choices[0] != recordedLabel)
+            {
+                var index = _mainWindowUI.AspectDropdown.index;
+                choices[0] = recordedLabel;
+                _mainWindowUI.AspectDropdown.choices = choices;
+                if (index == 0)
+                    _mainWindowUI.AspectDropdown.SetValueWithoutNotify(recordedLabel);
+            }
+
+            var selected = _mainWindowUI.AspectDropdown.index;
+            var aspect = selected > 0 && selected <= AspectPresets.Length
+                ? AspectPresets[selected - 1]
+                : GetRecordedAspect();
+
+            if (aspect == _previewAspect)
+                return;
+
+            _previewAspect = aspect;
+            _mainWindowUI.PreviewRenderAspectRatio.SetAspectRatio(aspect.x, aspect.y);
+
+            var ratio = aspect.x / (float)aspect.y;
+            if (ratio >= 1)
+                player.SetPreviewSize(Mathf.RoundToInt(PreviewResolution * ratio), PreviewResolution);
+            else
+                player.SetPreviewSize(PreviewResolution, Mathf.RoundToInt(PreviewResolution / ratio));
+        }
+
+        // The recorded main camera's size, or 16:9 for records without one.
+        private Vector2Int GetRecordedAspect()
+        {
+            return player.GetMainCamera().TryGetRecordedPixelSize(out var size) ? size : AspectPresets[0];
+        }
+
+        private string GetRecordedAspectLabel()
+        {
+            return player.GetMainCamera().TryGetRecordedPixelSize(out var size)
+                ? $"Recorded ({size.x}×{size.y})"
+                : "Recorded (unknown)";
         }
 
         private void OnClickResetView()
