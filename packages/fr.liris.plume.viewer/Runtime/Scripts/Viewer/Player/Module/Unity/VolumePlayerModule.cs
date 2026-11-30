@@ -21,12 +21,17 @@ namespace PLUME.Viewer.Player.Module.Unity
                 case VolumeUpdate volumeUpdate:
                 {
                     var volume = ctx.GetOrCreateComponentByIdentifier<Volume>(volumeUpdate.Component);
-                    volume.isGlobal = volumeUpdate.IsGlobal;
-                    volume.blendDistance = volumeUpdate.BlendDistance;
-                    volume.weight = volumeUpdate.Weight;
-                    volume.priority = volumeUpdate.Priority;
-                    volume.sharedProfile =
-                        ctx.GetOrDefaultAssetByIdentifier<VolumeProfile>(volumeUpdate.SharedProfile);
+                    if (volumeUpdate.HasIsGlobal)
+                        volume.isGlobal = volumeUpdate.IsGlobal;
+                    if (volumeUpdate.HasBlendDistance)
+                        volume.blendDistance = volumeUpdate.BlendDistance;
+                    if (volumeUpdate.HasWeight)
+                        volume.weight = volumeUpdate.Weight;
+                    if (volumeUpdate.HasPriority)
+                        volume.priority = volumeUpdate.Priority;
+                    if (volumeUpdate.SharedProfile != null)
+                        volume.sharedProfile =
+                            ctx.GetOrDefaultAssetByIdentifier<VolumeProfile>(volumeUpdate.SharedProfile);
                     break;
                 }
             }

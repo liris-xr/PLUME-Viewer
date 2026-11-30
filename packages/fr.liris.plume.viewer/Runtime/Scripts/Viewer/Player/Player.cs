@@ -426,7 +426,7 @@ namespace PLUME.Viewer.Player
             return true;
         }
 
-        public async UniTask StopPlaying()
+        public void StopPlaying()
         {
             _isPlaying = false;
             _currentTimeNanoseconds = 0;
