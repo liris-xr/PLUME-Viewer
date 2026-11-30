@@ -60,6 +60,17 @@ namespace PLUME.Viewer.Player.Module.Unity
                 {
                     r.realtimeLightmapScaleOffset = rendererUpdate.RealtimeLightmapScaleOffset.ToEngineType();
                 }
+
+                if (rendererUpdate.HasLightProbeUsage)
+                    r.lightProbeUsage = rendererUpdate.LightProbeUsage.ToEngineType();
+                if (rendererUpdate.HasReflectionProbeUsage)
+                    r.reflectionProbeUsage = rendererUpdate.ReflectionProbeUsage.ToEngineType();
+                if (rendererUpdate.ProbeAnchor != null)
+                    r.probeAnchor = ctx.GetOrCreateTransformByIdentifier(rendererUpdate.ProbeAnchor);
+                if (rendererUpdate.HasSortingLayerId)
+                    r.sortingLayerID = rendererUpdate.SortingLayerId;
+                if (rendererUpdate.HasSortingOrder)
+                    r.sortingOrder = rendererUpdate.SortingOrder;
             }
         }
     }

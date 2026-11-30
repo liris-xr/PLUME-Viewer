@@ -31,6 +31,13 @@ namespace PLUME.Viewer.Player.Module.Unity
                     LightmapSettings.lightmapsMode = lightmapsUpdate.LightmapsMode.ToEngineType();
                     LightmapSettings.lightmaps = lightmaps;
 
+                    if (lightmapsUpdate.LightProbes != null)
+                    {
+                        LightmapSettings.lightProbes =
+                            ctx.GetOrDefaultAssetByIdentifier<LightProbes>(lightmapsUpdate.LightProbes);
+                        LightProbes.Tetrahedralize();
+                    }
+
                     break;
                 }
             }
