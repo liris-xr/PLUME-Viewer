@@ -60,6 +60,9 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
         private PlayerContext _generationContext;
 
+        // Its own: the modules keep state that the main replay must not share.
+        private PlayerModule[] _playerModules;
+
         private Camera _projectionCamera;
         public Transform projectionCameraTransform;
 
@@ -142,6 +145,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 projectionKernel = projectionShader.FindKernel("project_std_normal_distribution");
 
                 _generationContext = PlayerContext.CreatePlayerContext(assets);
+                _playerModules ??= player.CreatePlayerModules();
             }
             catch (Exception e)
             {
@@ -176,7 +180,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 if (parameters.StartTime > 0)
                 {
                     var skippedFrames = record.Frames.GetInTimeRange(0, parameters.StartTime - 1u);
-                    _generationContext.PlayFrames(player.PlayerModules, skippedFrames);
+                    _generationContext.PlayFrames(_playerModules, skippedFrames);
                 }
             }
             catch (Exception e)
@@ -240,7 +244,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
                 try
                 {
-                    _generationContext.PlayFrame(player.PlayerModules, frame);
+                    _generationContext.PlayFrame(_playerModules, frame);
 
                     var replayCameraId = _generationContext.GetReplayInstanceId(parameters.XrCameraIdentifier);
                     var replayProjectionReceiversIds = new List<int>();
@@ -293,25 +297,10 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
                                 if (projectionReceiversGameObjects.Length > 0)
                                 {
-                                    Vector3? eyeGazePosition;
-                                    Quaternion? eyeGazeRotation;
-
-                                    var eyeGazePositionIdx =
-                                        eyeGazePositionSamples.FirstIndexBeforeTimestamp(frame.Timestamp);
-                                    var eyeGazeRotationIdx =
-                                        eyeGazeRotationSamples.FirstIndexBeforeTimestamp(frame.Timestamp);
-
-                                    if (eyeGazePositionIdx >= 0)
-                                        eyeGazePosition = eyeGazePositionSamples[eyeGazePositionIdx].Payload.Vector3
-                                            .ToEngineType();
-                                    else
-                                        eyeGazePosition = null;
-
-                                    if (eyeGazeRotationIdx >= 0)
-                                        eyeGazeRotation = eyeGazeRotationSamples[eyeGazeRotationIdx].Payload.Quaternion
-                                            .ToEngineType();
-                                    else
-                                        eyeGazeRotation = null;
+                                    var eyeGazePosition = EyeGazeSamples.At(eyeGazePositionSamples, frame.Timestamp)
+                                        ?.Vector3.ToEngineType();
+                                    var eyeGazeRotation = EyeGazeSamples.At(eyeGazeRotationSamples, frame.Timestamp)
+                                        ?.Quaternion.ToEngineType();
 
                                     ProjectCurrentEyeGaze(_generationContext, xrCamera,
                                         parameters.CoordinateSystem,
@@ -340,7 +329,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
             GenerationProgress = 1;
 
-            PlayerContext.Destroy(_generationContext);
+            PlayerContext.Destroy(_generationContext, _playerModules);
             _generationContext = null;
 
             DisposeBakedMeshes();
@@ -400,7 +389,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         {
             if (_generationContext != null)
             {
-                PlayerContext.Destroy(_generationContext);
+                PlayerContext.Destroy(_generationContext, _playerModules);
                 _generationContext = null;
             }
 

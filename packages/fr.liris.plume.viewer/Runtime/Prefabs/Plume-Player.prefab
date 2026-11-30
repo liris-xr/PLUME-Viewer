@@ -1534,6 +1534,7 @@ MonoBehaviour:
   freeCamera: {fileID: 5243149662805609015}
   topViewCamera: {fileID: 5720294478372019317}
   mainCamera: {fileID: 4958596500381266705}
+  playerModulesRoot: {fileID: 1373663677679617644}
 --- !u!114 &27516560266712775
 MonoBehaviour:
   m_ObjectHideFlags: 0

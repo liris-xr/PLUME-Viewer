@@ -43,6 +43,9 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
         private PlayerContext _generationContext;
 
+        // Its own: the modules keep state that the main replay must not share.
+        private PlayerModule[] _playerModules;
+
         private Camera _projectionCamera;
         public Transform projectionCameraTransform;
 
@@ -114,6 +117,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
                 projectionKernel = projectionShader.FindKernel("project_eye_gaze_to_vertices");
                 _generationContext = PlayerContext.CreatePlayerContext(assets);
+                _playerModules ??= player.CreatePlayerModules();
             }
             catch (Exception e)
             {
@@ -144,7 +148,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             if (parameters.StartTime > 0)
             {
                 var skippedFrames = record.Frames.GetInTimeRange(0, parameters.StartTime - 1u);
-                _generationContext.PlayFrames(player.PlayerModules, skippedFrames);
+                _generationContext.PlayFrames(_playerModules, skippedFrames);
             }
 
             var stopwatch = Stopwatch.StartNew();
@@ -192,7 +196,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                     yield return null;
                 }
 
-                _generationContext.PlayFrame(player.PlayerModules, frame);
+                _generationContext.PlayFrame(_playerModules, frame);
 
                 var replayCameraId = _generationContext.GetReplayInstanceId(parameters.XrCameraIdentifier);
                 var replayReceiverIds = new List<int>();
@@ -247,15 +251,9 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 if (receiverGameObjects.Length == 0)
                     continue;
 
-                var posIdx = eyeGazePositionSamples.FirstIndexBeforeTimestamp(frame.Timestamp);
-                var rotIdx = eyeGazeRotationSamples.FirstIndexBeforeTimestamp(frame.Timestamp);
-
-                Vector3? gazePosition = posIdx >= 0
-                    ? eyeGazePositionSamples[posIdx].Payload.Vector3.ToEngineType()
-                    : (Vector3?)null;
-                Quaternion? gazeRotation = rotIdx >= 0
-                    ? eyeGazeRotationSamples[rotIdx].Payload.Quaternion.ToEngineType()
-                    : (Quaternion?)null;
+                var gazePosition = EyeGazeSamples.At(eyeGazePositionSamples, frame.Timestamp)?.Vector3.ToEngineType();
+                var gazeRotation = EyeGazeSamples.At(eyeGazeRotationSamples, frame.Timestamp)?.Quaternion
+                    .ToEngineType();
 
                 ProjectGazeFrame(
                     _generationContext, xrCamera,
@@ -268,7 +266,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
             GenerationProgress = 1;
 
-            PlayerContext.Destroy(_generationContext);
+            PlayerContext.Destroy(_generationContext, _playerModules);
             _generationContext = null;
             DisposeBakedMeshes();
             PlayerContext.Activate(player.GetMainPlayerContext());
@@ -517,7 +515,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         {
             if (_generationContext != null)
             {
-                PlayerContext.Destroy(_generationContext);
+                PlayerContext.Destroy(_generationContext, _playerModules);
                 _generationContext = null;
             }
 
