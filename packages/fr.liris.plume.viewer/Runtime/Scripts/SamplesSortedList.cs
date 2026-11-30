@@ -64,28 +64,18 @@ namespace PLUME
 
         public int FirstIndexAfterTimestamp(ulong time)
         {
-            if (_samples.Count == 0)
-                return -1;
-
             var idx = _samples.FirstIndexAfterTimestamp(time);
-            if (idx < start)
-                return 0;
-            if (idx >= start + count)
+            if (idx < 0 || idx >= start + count)
                 return -1;
-            return idx - start;
+            return Math.Max(idx, start) - start;
         }
 
         public int FirstIndexBeforeTimestamp(ulong time)
         {
-            if (_samples.Count == 0)
-                return -1;
-
             var idx = _samples.FirstIndexBeforeTimestamp(time);
-            if (idx <= start)
+            if (idx < start)
                 return -1;
-            if (idx >= start + count)
-                return count - 1;
-            return idx - start;
+            return Math.Min(idx, start + count - 1) - start;
         }
 
         public IReadOnlySamplesSortedList<T> Where(Predicate<T> predicate)
@@ -104,7 +94,10 @@ namespace PLUME
 
         public IReadOnlySamplesSortedList<T> GetInTimeRange(ulong startTime, ulong endTime)
         {
-            return _samples.GetInTimeRange(startTime, endTime);
+            var range = _samples.GetInTimeRange(startTime, endTime);
+            var rangeStart = Math.Max(range.start, start);
+            var rangeEnd = Math.Min(range.start + range.count, start + count);
+            return new SamplesSortedListSlice<T>(_samples, rangeStart, Math.Max(rangeEnd - rangeStart, 0));
         }
 
         public T this[int index] => _samples[start + index];
@@ -285,7 +278,12 @@ namespace PLUME
             return idx;
         }
 
-        public IReadOnlySamplesSortedList<T> GetInTimeRange(ulong startTime, ulong endTime)
+        IReadOnlySamplesSortedList<T> IReadOnlySamplesSortedList<T>.GetInTimeRange(ulong startTime, ulong endTime)
+        {
+            return GetInTimeRange(startTime, endTime);
+        }
+
+        public SamplesSortedListSlice<T> GetInTimeRange(ulong startTime, ulong endTime)
         {
             var startIdx = FirstIndexAfterTimestamp(startTime);
 
