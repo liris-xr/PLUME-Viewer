@@ -31,13 +31,18 @@ namespace PLUME.Viewer.Player.Module.Unity
                 // Before the render pipeline, which changing the level also changes. A level the viewer lacks is
                 // skipped.
                 if (qualitySettingsUpdate.HasLevel && qualitySettingsUpdate.Level >= 0 &&
-                    qualitySettingsUpdate.Level < QualitySettings.names.Length)
+                    qualitySettingsUpdate.Level < QualitySettings.names.Length &&
+                    qualitySettingsUpdate.Level != QualitySettings.GetQualityLevel())
                     QualitySettings.SetQualityLevel(qualitySettingsUpdate.Level, true);
 
+                // Recorded again at every keyframe: only a change is applied.
                 if (qualitySettingsUpdate.RenderPipelineAsset != null)
-                    QualitySettings.renderPipeline =
-                        ctx.GetOrDefaultAssetByIdentifier<RenderPipelineAsset>(
-                            qualitySettingsUpdate.RenderPipelineAsset);
+                {
+                    var renderPipeline =
+                        ctx.GetOrDefaultAssetByIdentifier<RenderPipelineAsset>(qualitySettingsUpdate.RenderPipelineAsset);
+                    if (QualitySettings.renderPipeline != renderPipeline)
+                        QualitySettings.renderPipeline = renderPipeline;
+                }
             }
         }
 
