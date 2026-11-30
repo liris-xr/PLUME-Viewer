@@ -418,6 +418,7 @@ namespace PLUME.Viewer.Player
             }
 
             _recordLoader?.Dispose();
+            _bundleLoader?.Dispose();
 
             if (_renderPipelineSwitched)
                 GraphicsSettings.defaultRenderPipeline = _viewerRenderPipeline;

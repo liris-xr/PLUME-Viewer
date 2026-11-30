@@ -37,6 +37,10 @@ namespace PLUME
         private readonly AssetBundle _assetBundle;
         private readonly DiffusionProfileHashManifest _diffusionProfileHashManifest;
 
+        // Loading an asset searches the bundle every time, and a record references the same assets in many samples.
+        // Unresolved assets are cached too.
+        private readonly System.Collections.Generic.Dictionary<(string, Type), Object> _assetsByPath = new();
+
         public RecordAssetBundle(AssetBundle assetBundle,
             DiffusionProfileHashManifest diffusionProfileHashManifest = null)
         {
@@ -121,6 +125,17 @@ namespace PLUME
             if (string.IsNullOrEmpty(identifier.AssetBundlePath))
                 return null;
 
+            if (!_assetsByPath.TryGetValue((identifier.AssetBundlePath, typeof(T)), out var asset))
+            {
+                asset = LoadAsset<T>(identifier);
+                _assetsByPath[(identifier.AssetBundlePath, typeof(T))] = asset;
+            }
+
+            return asset as T;
+        }
+
+        private Object LoadAsset<T>(AssetIdentifier identifier) where T : Object
+        {
             var splitAssetIdentifier = identifier.AssetBundlePath.Split(":", 4);
 
             if (splitAssetIdentifier.Length < 4)
@@ -136,16 +151,14 @@ namespace PLUME
             var assetPath = splitAssetIdentifier[2];
             var assetName = splitAssetIdentifier[3];
 
-            var assetType = Type.GetType(assetTypeName) ?? typeof(Object);
+            var assetType = Type.GetType(assetTypeName) ?? typeof(T);
 
-            var asset = assetSource switch
+            return assetSource switch
             {
                 "Custom" => LoadCustomAsset(assetType, assetPath, assetName),
                 "Builtin" => LoadBuiltinAsset(assetType, assetPath, assetName),
                 _ => null
-            } as T;
-
-            return asset;
+            };
         }
 
         private Object LoadCustomAsset(Type assetType, string assetPath, string assetName)
