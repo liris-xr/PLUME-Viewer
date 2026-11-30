@@ -73,9 +73,7 @@ namespace PLUME.Viewer.Player
                 context._componentByInstanceId.Clear();
                 context._unresolvableComponentInstanceIds.Clear();
                 context.ReleaseCachedRootGameObjects();
-
-                foreach (var scene in context._scenesByGuid.Values)
-                    SceneManager.UnloadSceneAsync(scene);
+                context.UnloadScenes();
             }
 
             Contexts.Clear();
@@ -93,11 +91,26 @@ namespace PLUME.Viewer.Player
             ctx._componentByInstanceId.Clear();
             ctx._unresolvableComponentInstanceIds.Clear();
             ctx.ReleaseCachedRootGameObjects();
-            foreach (var scene in ctx._scenesByGuid.Values)
-                SceneManager.UnloadSceneAsync(scene);
+            ctx.UnloadScenes();
             Contexts.Remove(ctx);
 
             SceneManager.SetActiveScene(SceneManager.GetSceneAt(0));
+        }
+
+        // Unloading completes over the next frames, while the replay goes on (e.g. rebuilt in new scenes after a jump
+        // back in time): the objects are deactivated now so that they are never rendered, or found, meanwhile.
+        private void UnloadScenes()
+        {
+            foreach (var scene in _scenesByGuid.Values)
+            {
+                if (!scene.isLoaded)
+                    continue;
+
+                foreach (var root in scene.GetRootGameObjects())
+                    root.SetActive(false);
+
+                SceneManager.UnloadSceneAsync(scene);
+            }
         }
 
         public static void Activate(PlayerContext playerContext)
@@ -158,10 +171,7 @@ namespace PLUME.Viewer.Player
 
         public void Reset()
         {
-            foreach (var scene in _scenesByGuid.Values)
-            {
-                SceneManager.UnloadSceneAsync(scene);
-            }
+            UnloadScenes();
 
             _scenesByGuid.Clear();
             _recordedActiveSceneGuid = Guid.Empty;
@@ -198,7 +208,7 @@ namespace PLUME.Viewer.Player
                 Activate(this);
             }
 
-            for (var pass = 0; pass < 3; pass++)
+            for (var pass = 0; pass < 4; pass++)
             {
                 foreach (var sample in frame.Data)
                 {
@@ -212,6 +222,8 @@ namespace PLUME.Viewer.Player
         /// The recorder writes a frame's scene loads and unloads after the samples creating the loaded scene's
         /// objects. Duplicated scene assets share their scene GUID, so played in that order the incoming scene's
         /// objects would be created in the outgoing replay scene and destroyed with it: scene samples go first.
+        /// Creates go next: a component's samples come from several modules (e.g. a raw image's GraphicUpdate and
+        /// RawImageCreate) in no set order, and only the create sample knows the component's concrete type.
         /// Destroys go last: an object created and destroyed in the same frame also has update samples, written after
         /// its destroy, which would recreate it.
         /// </summary>
@@ -220,8 +232,11 @@ namespace PLUME.Viewer.Player
             if (sample.Payload is LoadScene or UnloadScene)
                 return 0;
 
-            // Every destroy sample is named "<Type>Destroy" (the descriptor caches the name).
-            return sample.Payload.Descriptor.Name.EndsWith("Destroy", StringComparison.Ordinal) ? 2 : 1;
+            // Every lifecycle sample is named "<Type>Create" or "<Type>Destroy" (the descriptor caches the name).
+            var name = sample.Payload.Descriptor.Name;
+            if (name.EndsWith("Create", StringComparison.Ordinal))
+                return 1;
+            return name.EndsWith("Destroy", StringComparison.Ordinal) ? 3 : 2;
         }
 
         public void PlaySamples(PlayerModule[] playerModules, IEnumerable<RawSample> samples)
@@ -258,9 +273,8 @@ namespace PLUME.Viewer.Player
             }
         }
 
-        public void SetGameObjectTag(GameObjectIdentifier id, string tag)
+        public void SetGameObjectTag(GameObject go, string tag)
         {
-            var go = GetOrCreateGameObjectByIdentifier(id);
             _gameObjectsTagByInstanceId[go.GetInstanceID()] = tag;
         }
 
@@ -274,14 +288,15 @@ namespace PLUME.Viewer.Player
         {
             var t = GetOrCreateTransformByIdentifier(transformIdentifier);
             var parent = GetOrCreateTransformByIdentifier(parentTransformIdentifier);
-            t.SetParent(parent);
+            // The recorded local values are replayed as they are: keeping the world position would change them, and for
+            // a RectTransform its size too.
+            t.SetParent(parent, false);
             updatedHierarchy?.Invoke(new HierarchyUpdateGameObjectParentEvent(transformIdentifier.GameObject,
                 parentTransformIdentifier.GameObject, t.GetSiblingIndex()));
         }
 
-        public void SetName(GameObjectIdentifier id, string name)
+        public void SetName(GameObjectIdentifier id, GameObject go, string name)
         {
-            var go = GetOrCreateGameObjectByIdentifier(id);
             go.name = name;
             updatedHierarchy?.Invoke(new HierarchyUpdateGameObjectNameEvent(id, name));
         }
@@ -294,9 +309,8 @@ namespace PLUME.Viewer.Player
                 new HierarchyUpdateGameObjectSiblingIndexEvent(transformIdentifier.GameObject, siblingIndex));
         }
 
-        public void SetActive(GameObjectIdentifier id, bool active)
+        public void SetActive(GameObjectIdentifier id, GameObject go, bool active)
         {
-            var go = GetOrCreateGameObjectByIdentifier(id);
             go.SetActive(active);
             updatedHierarchy?.Invoke(new HierarchyUpdateGameObjectEnabledEvent(id, active));
         }
@@ -362,7 +376,7 @@ namespace PLUME.Viewer.Player
 
         public Scene GetOrCreateSceneByIdentifier(SceneIdentifier sceneId)
         {
-            var sceneGuid = Guid.Parse(sceneId.Guid);
+            var sceneGuid = RecordGuid.Parse(sceneId.Guid);
 
             if (sceneGuid == Guid.Empty)
                 return default;
@@ -415,7 +429,7 @@ namespace PLUME.Viewer.Player
 
         public void DestroyScene(SceneIdentifier sceneId)
         {
-            var sceneGuid = Guid.Parse(sceneId.Guid);
+            var sceneGuid = RecordGuid.Parse(sceneId.Guid);
 
             if (sceneGuid == Guid.Empty)
                 return;
@@ -479,8 +493,8 @@ namespace PLUME.Viewer.Player
 
         public GameObject GetOrCreateGameObjectByIdentifier(GameObjectIdentifier id)
         {
-            var gameObjectGuid = Guid.Parse(id.Guid);
-            var transformGuid = Guid.Parse(id.TransformGuid);
+            var gameObjectGuid = RecordGuid.Parse(id.Guid);
+            var transformGuid = RecordGuid.Parse(id.TransformGuid);
 
             if (transformGuid == Guid.Empty)
                 return null;
@@ -532,8 +546,8 @@ namespace PLUME.Viewer.Player
 
         public Transform GetOrCreateTransformByIdentifier(ComponentIdentifier id)
         {
-            var transformGuid = Guid.Parse(id.Guid);
-            var gameObjectGuid = Guid.Parse(id.GameObject.Guid);
+            var transformGuid = RecordGuid.Parse(id.Guid);
+            var gameObjectGuid = RecordGuid.Parse(id.GameObject.Guid);
 
             if (transformGuid == Guid.Empty)
                 return null;
@@ -585,8 +599,8 @@ namespace PLUME.Viewer.Player
 
         public RectTransform GetOrCreateRectTransformByIdentifier(ComponentIdentifier id)
         {
-            var transformGuid = Guid.Parse(id.Guid);
-            var gameObjectGuid = Guid.Parse(id.GameObject.Guid);
+            var transformGuid = RecordGuid.Parse(id.Guid);
+            var gameObjectGuid = RecordGuid.Parse(id.GameObject.Guid);
 
             if (transformGuid == Guid.Empty)
                 return null;
@@ -633,6 +647,9 @@ namespace PLUME.Viewer.Player
                 }
             }
 
+            var scene = GetOrCreateSceneByIdentifier(id.GameObject.Scene);
+            SceneManager.SetActiveScene(scene);
+
             var newGameObject = new GameObject();
             var newTransform = newGameObject.AddComponent<RectTransform>();
             _gameObjectsByInstanceId[newGameObject.GetInstanceID()] = newGameObject;
@@ -650,7 +667,7 @@ namespace PLUME.Viewer.Player
 
         public T GetOrCreateComponentByIdentifier<T>(ComponentIdentifier id) where T : Component
         {
-            var componentGuid = Guid.Parse(id.Guid);
+            var componentGuid = RecordGuid.Parse(id.Guid);
 
             if (componentGuid == Guid.Empty)
                 return null;
@@ -681,15 +698,18 @@ namespace PLUME.Viewer.Player
                 return knownComponent as T;
             }
 
+            // Abstract types (e.g. Graphic) cannot be added: the component is created by its concrete type's module.
+            if (typeof(T).IsAbstract)
+                return null;
+
             var go = GetOrCreateGameObjectByIdentifier(id.GameObject);
 
-            var component = go.AddComponent<T>();
+            // A component already added along with another one (e.g. the CanvasRenderer a Graphic requires) is the
+            // recorded one: adding it again would fail, or duplicate it.
+            var component = FindUnidentifiedComponent<T>(go);
 
-            // Component is null when DisallowedMultipleComponent is enabled on the type T
             if (component == null)
-            {
-                component = go.GetComponent<T>();
-            }
+                component = go.AddComponent<T>();
 
             if (component == null)
                 return null;
@@ -716,8 +736,8 @@ namespace PLUME.Viewer.Player
         
         public bool TryDestroyGameObjectByIdentifier(GameObjectIdentifier id)
         {
-            var gameObjectGuid = Guid.Parse(id.Guid);
-            var transformGuid = Guid.Parse(id.TransformGuid);
+            var gameObjectGuid = RecordGuid.Parse(id.Guid);
+            var transformGuid = RecordGuid.Parse(id.TransformGuid);
 
             var goReplayInstanceId = GetReplayInstanceId(gameObjectGuid);
             var transformReplayInstanceId = GetReplayInstanceId(transformGuid);
@@ -751,7 +771,7 @@ namespace PLUME.Viewer.Player
 
         public bool TryDestroyComponentByIdentifier(ComponentIdentifier identifier)
         {
-            var guid = Guid.Parse(identifier.Guid);
+            var guid = RecordGuid.Parse(identifier.Guid);
             var componentReplayInstanceId = GetReplayInstanceId(guid);
 
             if (componentReplayInstanceId.HasValue)
@@ -806,6 +826,21 @@ namespace PLUME.Viewer.Player
             return result;
         }
 
+        // A component of the GameObject not yet bound to a recorded component.
+        private T FindUnidentifiedComponent<T>(GameObject go) where T : Component
+        {
+            using var _ = UnityEngine.Pool.ListPool<T>.Get(out var components);
+            go.GetComponents(components);
+
+            foreach (var component in components)
+            {
+                if (!_invertIdMap.ContainsKey(component.GetInstanceID()))
+                    return component;
+            }
+
+            return null;
+        }
+
         public bool TryAddIdentifierCorrespondence(Guid recordIdentifier, int replayInstanceId)
         {
             if (recordIdentifier == Guid.Empty)
@@ -820,7 +855,7 @@ namespace PLUME.Viewer.Player
             if (recordIdentifier == null || replayAsset == null)
                 return false;
 
-            var guid = Guid.Parse(recordIdentifier.Guid);
+            var guid = RecordGuid.Parse(recordIdentifier.Guid);
 
             return _idMap.TryAdd(guid, replayAsset.GetInstanceID()) &&
                    _invertIdMap.TryAdd(replayAsset.GetInstanceID(), guid);

@@ -39,6 +39,13 @@ namespace PLUME.UI.Element
         public int AspectRatioWidth { get; set; }
         public int AspectRatioHeight { get; set; }
 
+        public void SetAspectRatio(int width, int height)
+        {
+            AspectRatioWidth = width;
+            AspectRatioHeight = height;
+            UpdateElements();
+        }
+
         public AspectRatioContainerElement()
         {
             RegisterCallback<GeometryChangedEvent>(OnGeometryChangedEvent);

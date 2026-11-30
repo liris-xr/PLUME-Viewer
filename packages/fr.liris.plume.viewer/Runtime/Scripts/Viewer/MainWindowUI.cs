@@ -41,6 +41,7 @@ namespace PLUME.Viewer
         public Button IncreaseSpeedButton { get; private set; }
         public TextField SpeedTextField { get; private set; }
         public EnumField CameraEnumField { get; private set; }
+        public DropdownField AspectDropdown { get; private set; }
 
         public ToggleButton ToggleMaximizePreviewButton { get; private set; }
         public VisualElement Preview { get; private set; }
@@ -81,6 +82,7 @@ namespace PLUME.Viewer
             IncreaseSpeedButton = MediaController.Q<Button>("increase-speed-btn");
             SpeedTextField = MediaController.Q<TextField>("speed-textfield");
             CameraEnumField = MediaController.Q<EnumField>("camera-selection");
+            AspectDropdown = MediaController.Q<DropdownField>("aspect-selection");
 
             ToggleMaximizePreviewButton = MediaController.Q<ToggleButton>("toggle-maximize-preview-btn");
             Preview = ViewerPanel.Q("preview");

@@ -35,7 +35,21 @@ namespace PLUME.Viewer.Player.Module.Unity
 
                     if (transformUpdate.LocalPosition != null)
                     {
-                        t.localPosition = transformUpdate.LocalPosition.ToEngineType();
+                        var localPosition = transformUpdate.LocalPosition.ToEngineType();
+
+                        // In a layout, the RectTransform module's anchored position places the element: the local
+                        // position depends on the parent's size, which differs when the canvas is replayed at another
+                        // size (e.g. in the preview). Only its depth is taken from here.
+                        if (t is UnityEngine.RectTransform rectTransform && t.parent is UnityEngine.RectTransform)
+                        {
+                            var anchoredPosition = rectTransform.anchoredPosition3D;
+                            anchoredPosition.z = localPosition.z;
+                            rectTransform.anchoredPosition3D = anchoredPosition;
+                        }
+                        else
+                        {
+                            t.localPosition = localPosition;
+                        }
                     }
 
                     if (transformUpdate.LocalRotation != null)

@@ -22,6 +22,18 @@ namespace PLUME.Viewer
             _camera = GetComponent<Camera>();
         }
 
+        /// <summary>
+        /// The size the followed main camera rendered at in the recorded application (e.g. its window size), unknown
+        /// for records without it.
+        /// </summary>
+        public bool TryGetRecordedPixelSize(out Vector2Int size)
+        {
+            size = default;
+            return _followedMainCamera != null &&
+                   Player.Module.Unity.CameraPlayerModule.TryGetRecordedPixelSize(_followedMainCamera, out size) &&
+                   size.x > 0 && size.y > 0;
+        }
+
         public override Camera GetCamera()
         {
             if (_camera == null)
@@ -50,6 +62,8 @@ namespace PLUME.Viewer
                     _camera.targetDisplay = prevTargetDisplay;
                     _camera.clearFlags = prevClearFlags;
                     _camera.backgroundColor = prevBackgroundColor;
+                    // The preview's aspect, not one copied from the recorded camera.
+                    _camera.ResetAspect();
                 }
 
                 _followedMainCamera = mainCamera;
