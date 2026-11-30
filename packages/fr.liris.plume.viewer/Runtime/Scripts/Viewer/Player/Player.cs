@@ -41,7 +41,14 @@ namespace PLUME.Viewer.Player
 
         private PlayerContext _mainPlayerContext;
         private bool _isPlaying;
+
+        // Everything up to this time is played, unless nothing is played yet: the next playback window then starts
+        // at this time inclusive instead of exclusive, so that the samples at time 0 are played once.
         private ulong _currentTimeNanoseconds;
+        private bool _nothingPlayed = true;
+
+        // Requests in the same frame (e.g. dragging the timeline) are coalesced: only the latest one is applied.
+        private ulong? _pendingSeekTime;
 
         // Global volume that registers the record's bundled diffusion profiles with HDRP at runtime.
         private Volume _diffusionProfileVolume;
@@ -89,6 +96,7 @@ namespace PLUME.Viewer.Player
             Instance = this;
             transform.parent = null;
             DontDestroyOnLoad(gameObject);
+            AudioListener.pause = true;
 
             // 24-bit depth buffer is required so the preview cameras have a depth attachment to
             // test/write against; without it opaque geometry draws in submission order (internal
@@ -366,11 +374,29 @@ namespace PLUME.Viewer.Player
             return _currentCamera;
         }
 
+        private void Update()
+        {
+            ApplyPendingSeek();
+        }
+
         private void FixedUpdate()
         {
+            ApplyPendingSeek();
+
             if (_isPlaying)
             {
-                PlayForward((ulong)(Time.fixedDeltaTime * _playSpeed * 1_000_000_000));
+                if (_currentTimeNanoseconds >= Record.Duration && !_nothingPlayed)
+                {
+                    if (loop)
+                        JumpToTime(0);
+                    else
+                        PausePlaying();
+                }
+                else
+                {
+                    var duration = (ulong)(Time.fixedDeltaTime * _playSpeed * 1_000_000_000);
+                    PlayUntil(Math.Min(_currentTimeNanoseconds + duration, Record.Duration));
+                }
             }
 
             if (GetModuleGenerating() != null && _isPlaying)
@@ -411,8 +437,7 @@ namespace PLUME.Viewer.Player
             if (_isPlaying) return false;
 
             _isPlaying = true;
-
-            foreach (var playerModule in PlayerModules) playerModule.Reset();
+            AudioListener.pause = false;
 
             return true;
         }
@@ -422,63 +447,64 @@ namespace PLUME.Viewer.Player
             if (!_isPlaying) return false;
 
             _isPlaying = false;
+            AudioListener.pause = true;
 
             return true;
         }
 
         public void StopPlaying()
         {
-            _isPlaying = false;
-            _currentTimeNanoseconds = 0;
-
-            foreach (var playerModule in PlayerModules) playerModule.Reset();
-            _mainPlayerContext.Reset();
+            PausePlaying();
+            _pendingSeekTime = null;
+            ResetReplay(0);
         }
 
+        /// <summary>Moves the replay to <paramref name="time"/> before the next frame is played.</summary>
         public void JumpToTime(ulong time)
         {
-            if (time == _currentTimeNanoseconds)
-            {
-                return;
-            }
-
-            if (time > _currentTimeNanoseconds)
-            {
-                PlayForward(time - _currentTimeNanoseconds);
-            }
-            else
-            {
-                foreach (var playerModule in PlayerModules) playerModule.Reset();
-                _mainPlayerContext.Reset();
-
-                _currentTimeNanoseconds = 0;
-                PlayForward(time);
-            }
+            _pendingSeekTime = time;
         }
 
-        private void PlayForward(ulong durationNanoseconds)
+        private void ApplyPendingSeek()
         {
-            var endTime = _currentTimeNanoseconds + durationNanoseconds;
+            // Kept until the record and its bundle are loaded.
+            if (_pendingSeekTime is not { } time || _mainPlayerContext == null || Record == null)
+                return;
 
-            var frames = Record.Frames.GetInTimeRange(_currentTimeNanoseconds, endTime);
-            var otherSamples = Record.OtherSamples.GetInTimeRange(_currentTimeNanoseconds, endTime);
+            _pendingSeekTime = null;
 
-            _mainPlayerContext.PlaySamples(PlayerModules, otherSamples);
-            _mainPlayerContext.PlayFrames(PlayerModules, frames);
-
-            _currentTimeNanoseconds = Math.Clamp(endTime, 0, Record.Duration + 1);
-
-            if (endTime > Record.Duration)
+            if (time < _currentTimeNanoseconds)
             {
-                if (loop)
-                {
-                    JumpToTime(0);
-                }
-                else
-                {
-                    _isPlaying = false;
-                }
+                // Replayed from the last keyframe at or before the time, which creates every object again.
+                var keyframeIdx = Record.Keyframes.FirstIndexBeforeTimestamp(time == ulong.MaxValue ? time : time + 1);
+                ResetReplay(keyframeIdx < 0 ? 0 : Record.Keyframes[keyframeIdx].Timestamp);
             }
+
+            PlayUntil(time);
+        }
+
+        private void ResetReplay(ulong time)
+        {
+            foreach (var playerModule in PlayerModules) playerModule.Reset();
+            _mainPlayerContext.Reset();
+
+            _currentTimeNanoseconds = time;
+            _nothingPlayed = true;
+        }
+
+        private void PlayUntil(ulong endTime)
+        {
+            if (endTime < _currentTimeNanoseconds || endTime == _currentTimeNanoseconds && !_nothingPlayed)
+                return;
+
+            var startTime = _nothingPlayed ? _currentTimeNanoseconds : _currentTimeNanoseconds + 1;
+            var frames = Record.Frames.GetInTimeRange(startTime, endTime);
+            var otherSamples = Record.OtherSamples.GetInTimeRange(startTime, endTime);
+
+            _mainPlayerContext.Play(PlayerModules, frames, otherSamples);
+
+            _currentTimeNanoseconds = endTime;
+            _nothingPlayed = false;
         }
 
         public float GetRecordLoadingProgress()
@@ -513,9 +539,10 @@ namespace PLUME.Viewer.Player
             return _isPlaying;
         }
 
+        /// <summary>The replayed time, or the time the replay is about to jump to.</summary>
         public ulong GetCurrentPlayTimeInNanoseconds()
         {
-            return _currentTimeNanoseconds;
+            return _pendingSeekTime ?? _currentTimeNanoseconds;
         }
 
         public PlayerContext GetMainPlayerContext()

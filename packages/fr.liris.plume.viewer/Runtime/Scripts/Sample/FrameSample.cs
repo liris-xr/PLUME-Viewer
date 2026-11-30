@@ -10,11 +10,15 @@ namespace PLUME.Sample
         public readonly int FrameNumber;
         public readonly List<RawSample> Data;
 
-        public FrameSample(ulong timestamp, int frameNumber, List<RawSample> data)
+        /// <summary>Whether the frame creates every live object with its full state, so replays can start from it.</summary>
+        public readonly bool IsKeyframe;
+
+        public FrameSample(ulong timestamp, int frameNumber, List<RawSample> data, bool isKeyframe = false)
         {
             Timestamp = timestamp;
             FrameNumber = frameNumber;
             Data = data;
+            IsKeyframe = isKeyframe;
         }
     }
 }

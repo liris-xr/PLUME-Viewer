@@ -141,7 +141,8 @@ namespace PLUME
             var unpackedFrameData = frame.Payload.Data.Select(frameData =>
                     RawSampleUtils.UnpackAsRawSample(frame.Timestamp, frameData, _sampleTypeRegistry))
                 .Where(sample => sample != null).ToList();
-            return new FrameSample(frame.Timestamp, frame.Payload.FrameNumber, unpackedFrameData);
+            return new FrameSample(frame.Timestamp, frame.Payload.FrameNumber, unpackedFrameData,
+                frame.Payload.Keyframe);
         }
 
         private static bool IsLZ4Compressed(Stream fileStream)

@@ -17,6 +17,7 @@ namespace PLUME
         public ulong Duration { get; private set; }
 
         public readonly IReadOnlySamplesSortedList<FrameSample> Frames;
+        public readonly IReadOnlySamplesSortedList<FrameSample> Keyframes;
         public readonly IReadOnlySamplesSortedList<RawSample<Marker>> Markers;
         public readonly IReadOnlySamplesSortedList<RawSample<InputAction>> InputActions;
         public readonly IReadOnlySamplesSortedList<RawSample<StreamSample>> LslStreamSamples;
@@ -25,6 +26,7 @@ namespace PLUME
         public readonly IReadOnlySamplesSortedList<RawSample> OtherSamples;
 
         private readonly SamplesSortedList<FrameSample> _frames;
+        private readonly SamplesSortedList<FrameSample> _keyframes;
         private readonly SamplesSortedList<RawSample<Marker>> _markers;
         private readonly SamplesSortedList<RawSample<InputAction>> _inputActions;
 
@@ -41,6 +43,7 @@ namespace PLUME
             this.graphicsSettings = graphicsSettings;
 
             _frames = new SamplesSortedList<FrameSample>();
+            _keyframes = new SamplesSortedList<FrameSample>();
             _markers = new SamplesSortedList<RawSample<Marker>>();
             _inputActions = new SamplesSortedList<RawSample<InputAction>>();
             _lslStreamSamples = new SamplesSortedList<RawSample<StreamSample>>();
@@ -49,6 +52,7 @@ namespace PLUME
             _otherSamples = new SamplesSortedList<RawSample>();
 
             Frames = _frames.AsReadOnly();
+            Keyframes = _keyframes.AsReadOnly();
             Markers = _markers.AsReadOnly();
             InputActions = _inputActions.AsReadOnly();
             LslStreamSamples = _lslStreamSamples.AsReadOnly();
@@ -60,6 +64,8 @@ namespace PLUME
         internal void AddFrame(FrameSample frame)
         {
             _frames.Add(frame);
+            if (frame.IsKeyframe)
+                _keyframes.Add(frame);
             Duration = Math.Max(Duration, frame.Timestamp);
         }
 
