@@ -112,8 +112,7 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
                     if (canvasUpdate.HasNormalizedSortingGridSize)
                         c.normalizedSortingGridSize = canvasUpdate.NormalizedSortingGridSize;
 
-                    // Applied in LateUpdate, once the frame's hierarchy is replayed: a canvas created before being parented
-                    // is a root canvas until then, and would be resized as one.
+                    // Applied in LateUpdate: a canvas created before being parented is a root canvas until then.
                     _recordedCanvases[c] = recorded;
                     break;
                 }
@@ -126,11 +125,12 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
             _recordedLayers.Clear();
         }
 
-        // The preview camera copies the recorded main camera (near plane, culling mask) whenever the main camera
-        // changes, and canvases change root when reparented: followed every frame rather than tracked.
+        // Followed every frame: the preview camera copies the recorded main camera when it changes, and canvases change
+        // root when reparented.
         private void LateUpdate()
         {
-            var preview = GetPreviewCamera();
+            var player = Player.Instance;
+            var preview = player == null ? null : player.GetMainCamera().GetCamera();
             if (preview == null)
                 return;
 
@@ -155,16 +155,16 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
                 if (canvas.isRootCanvas)
                     Apply(canvas, recorded, preview);
 
-                // Ignored by Unity while the canvas is a root one: applied once it is nested (e.g. a dropdown's list,
-                // created then parented, drawn over the rest of the UI).
+                // Ignored by Unity on a root canvas: applied once it is nested (e.g. a dropdown's list).
                 if (canvas.overrideSorting != recorded.OverrideSorting)
                     canvas.overrideSorting = recorded.OverrideSorting;
 
                 if (canvas.sortingOrder != recorded.SortingOrder)
                     canvas.sortingOrder = recorded.SortingOrder;
 
-                if (GetRootRenderMode(canvas, recorded) != RenderMode.WorldSpace)
-                    FollowPreviewCamera(canvas, recorded, preview);
+                var rootRenderMode = GetRootRenderMode(canvas, recorded);
+                if (rootRenderMode != RenderMode.WorldSpace)
+                    FollowPreviewCamera(canvas, rootRenderMode, recorded, preview);
             }
 
             foreach (var canvas in _destroyedCanvases)
@@ -174,11 +174,8 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
             }
         }
 
-        /// <summary>
-        /// The highest user layer that no recorded object is ever on: the overlay canvases moved to it are then the
-        /// only objects drawn after post-processing. -1 when the record uses them all, in which case the overlay
-        /// canvases are drawn with the scene (and its post-processing).
-        /// </summary>
+        // The highest user layer no recorded object is ever on, so that only overlay canvases are drawn after
+        // post-processing. -1 when the record uses them all.
         private int GetUnusedLayer()
         {
             var record = Player.Instance == null ? null : Player.Instance.Record;
@@ -220,12 +217,6 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
                 : recorded.RenderMode;
         }
 
-        private static Camera GetPreviewCamera()
-        {
-            var player = Player.Instance;
-            return player == null ? null : player.GetMainCamera().GetCamera();
-        }
-
         // Written only on change: setting a canvas's render mode or camera rebuilds it.
         private static void Apply(Canvas canvas, RecordedCanvas recorded, Camera preview)
         {
@@ -240,7 +231,8 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
                 canvas.worldCamera = worldCamera;
         }
 
-        private void FollowPreviewCamera(Canvas canvas, RecordedCanvas recorded, Camera preview)
+        private void FollowPreviewCamera(Canvas canvas, RenderMode rootRenderMode, RecordedCanvas recorded,
+            Camera preview)
         {
             if (canvas.isRootCanvas)
             {
@@ -251,9 +243,8 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
                 if (canvas.planeDistance != planeDistance)
                     canvas.planeDistance = planeDistance;
 
-                // A CanvasScaler scaling with the screen size reads the window's size (Canvas.renderingDisplaySize),
-                // not the preview's. Set after its Update, which only writes the scale factor again when its own value
-                // changes.
+                // A CanvasScaler scales with the window, not the preview. Set after its Update, which only rewrites
+                // the scale factor when its own value changes.
                 if (canvas.TryGetComponent<CanvasScaler>(out var scaler) && scaler.isActiveAndEnabled &&
                     scaler.uiScaleMode == CanvasScaler.ScaleMode.ScaleWithScreenSize)
                 {
@@ -265,10 +256,8 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
 
             var go = canvas.gameObject;
 
-            // Overlay canvases are drawn after post-processing, as on the recorded screen, when the pipeline can: on
-            // their own layer, out of the preview camera's own passes.
-            if (_afterPostProcessLayer >= 0 &&
-                GetRootRenderMode(canvas, recorded) == RenderMode.ScreenSpaceOverlay)
+            // Overlay canvases are drawn after post-processing, as on the recorded screen, when the pipeline can.
+            if (_afterPostProcessLayer >= 0 && rootRenderMode == RenderMode.ScreenSpaceOverlay)
             {
                 if (go.layer != _afterPostProcessLayer)
                 {
@@ -288,10 +277,7 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
             preview.cullingMask |= 1 << go.layer;
         }
 
-        /// <summary>
-        /// The scale factor a CanvasScaler in the <see cref="CanvasScaler.ScaleMode.ScaleWithScreenSize"/> mode gives
-        /// for a screen of the given size (same computation as CanvasScaler.HandleScaleWithScreenSize).
-        /// </summary>
+        // Same computation as CanvasScaler.HandleScaleWithScreenSize, for a screen of the given size.
         private static float GetScaleFactor(CanvasScaler scaler, Vector2 screenSize)
         {
             var reference = scaler.referenceResolution;
