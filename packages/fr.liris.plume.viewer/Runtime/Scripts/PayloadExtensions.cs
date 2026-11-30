@@ -429,6 +429,48 @@ namespace PLUME
             };
         }
 
+        public static UnityEngine.LODFadeMode ToEngineType(this Sample.Unity.LODFadeMode fadeMode)
+        {
+            return fadeMode switch
+            {
+                Sample.Unity.LODFadeMode.None => UnityEngine.LODFadeMode.None,
+                Sample.Unity.LODFadeMode.CrossFade => UnityEngine.LODFadeMode.CrossFade,
+                Sample.Unity.LODFadeMode.SpeedTree => UnityEngine.LODFadeMode.SpeedTree,
+                _ => UnspecifiedEnumValue<UnityEngine.LODFadeMode>(fadeMode)
+            };
+        }
+
+        public static UnityEngine.SpriteDrawMode ToEngineType(this Sample.Unity.SpriteDrawMode drawMode)
+        {
+            return drawMode switch
+            {
+                Sample.Unity.SpriteDrawMode.Simple => UnityEngine.SpriteDrawMode.Simple,
+                Sample.Unity.SpriteDrawMode.Sliced => UnityEngine.SpriteDrawMode.Sliced,
+                Sample.Unity.SpriteDrawMode.Tiled => UnityEngine.SpriteDrawMode.Tiled,
+                _ => UnspecifiedEnumValue<UnityEngine.SpriteDrawMode>(drawMode)
+            };
+        }
+
+        public static UnityEngine.SpriteTileMode ToEngineType(this Sample.Unity.SpriteTileMode tileMode)
+        {
+            return tileMode switch
+            {
+                Sample.Unity.SpriteTileMode.Continuous => UnityEngine.SpriteTileMode.Continuous,
+                Sample.Unity.SpriteTileMode.Adaptive => UnityEngine.SpriteTileMode.Adaptive,
+                _ => UnspecifiedEnumValue<UnityEngine.SpriteTileMode>(tileMode)
+            };
+        }
+
+        public static UnityEngine.SpriteSortPoint ToEngineType(this Sample.Unity.SpriteSortPoint sortPoint)
+        {
+            return sortPoint switch
+            {
+                Sample.Unity.SpriteSortPoint.Center => UnityEngine.SpriteSortPoint.Center,
+                Sample.Unity.SpriteSortPoint.Pivot => UnityEngine.SpriteSortPoint.Pivot,
+                _ => UnspecifiedEnumValue<UnityEngine.SpriteSortPoint>(sortPoint)
+            };
+        }
+
         public static UnityEngine.Rendering.LightProbeUsage ToEngineType(
             this Sample.Unity.LightProbeUsage lightProbeUsage)
         {
