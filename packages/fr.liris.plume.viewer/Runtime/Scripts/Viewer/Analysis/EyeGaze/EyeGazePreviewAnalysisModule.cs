@@ -131,17 +131,17 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             }
 
             var currentTime = player.GetCurrentPlayTimeInNanoseconds();
-            var posIdx = _positionSamples.FirstIndexBeforeTimestamp(currentTime);
-            var rotIdx = _rotationSamples.FirstIndexBeforeTimestamp(currentTime);
+            var positionSample = EyeGazeSamples.At(_positionSamples, currentTime);
+            var rotationSample = EyeGazeSamples.At(_rotationSamples, currentTime);
 
-            if (posIdx < 0 || rotIdx < 0)
+            if (positionSample == null || rotationSample == null)
             {
                 coneGo.SetActive(false);
                 return;
             }
 
-            var gazePosition = _positionSamples[posIdx].Payload.Vector3.ToEngineType();
-            var gazeRotation = _rotationSamples[rotIdx].Payload.Quaternion.ToEngineType();
+            var gazePosition = positionSample.Vector3.ToEngineType();
+            var gazeRotation = rotationSample.Quaternion.ToEngineType();
 
             coneGo.SetActive(true);
             ApplyGazePose(xrCamera, gazePosition, gazeRotation);
