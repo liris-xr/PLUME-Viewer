@@ -24,6 +24,11 @@ namespace PLUME
     public class DiffusionProfileHashEntry
     {
         public string name;
+
+        // Bundle path, missing from the manifests of older records.
+        public string path;
+
+        // 0 when unknown.
         public uint hash;
     }
 
@@ -53,7 +58,14 @@ namespace PLUME
             if (_assetBundle == null)
                 return Array.Empty<DiffusionProfileSettings>();
 
-            var profiles = _assetBundle.LoadAllAssets<DiffusionProfileSettings>();
+            // Loading every asset of a type deserializes every scripted asset of the bundle, logging a warning for
+            // each one whose script the viewer lacks (e.g. timelines): the profiles are loaded by path when known.
+            var entries = _diffusionProfileHashManifest?.entries;
+            var profiles = entries != null && entries.TrueForAll(entry => !string.IsNullOrEmpty(entry.path))
+                ? entries.Select(entry => _assetBundle.LoadAsset<DiffusionProfileSettings>(entry.path))
+                    .Where(profile => profile != null).ToArray()
+                : _assetBundle.LoadAllAssets<DiffusionProfileSettings>();
+
             RestoreDiffusionProfileHashes(profiles);
             return profiles;
         }
@@ -76,6 +88,10 @@ namespace PLUME
                                      "subsurface materials using it will not match it.");
                     continue;
                 }
+
+                // Unknown when the bundle was built, as the recorder then warned.
+                if (entry.hash == 0)
+                    continue;
 
                 var diffusionProfile = profileField?.GetValue(settings);
                 var hashField = diffusionProfile?.GetType().GetField("hash",

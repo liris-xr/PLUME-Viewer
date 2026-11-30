@@ -71,7 +71,8 @@ namespace PLUME.Viewer.Player
                         $"was built with a different Unity version than this viewer ({Application.unityVersion}).");
                 }
 
-                await assetBundle.LoadAllAssetsAsync();
+                // Assets are loaded when the record uses them: the bundle also holds assets that the viewer cannot
+                // load, whose scripts it lacks (e.g. timelines).
                 _loadingStatus = LoadingStatus.Done;
             }
 
