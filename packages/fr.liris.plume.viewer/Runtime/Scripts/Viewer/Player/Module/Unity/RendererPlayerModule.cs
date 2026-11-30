@@ -11,14 +11,12 @@ namespace PLUME.Viewer.Player.Module.Unity
         {
             if (rawSample.Payload is RendererUpdate rendererUpdate)
             {
+                // Null for the renderers of types that are not replayed (e.g. tilemaps).
                 var r = ctx.GetOrCreateComponentByIdentifier<Renderer>(rendererUpdate.Component);
 
                 if (r == null)
-                {
-                    Debug.LogWarning($"Renderer with id {rendererUpdate.Component} not found");
                     return;
-                }
-                
+
                 if (rendererUpdate.HasEnabled)
                 {
                     r.enabled = rendererUpdate.Enabled;
@@ -71,6 +69,12 @@ namespace PLUME.Viewer.Player.Module.Unity
                     r.sortingLayerID = rendererUpdate.SortingLayerId;
                 if (rendererUpdate.HasSortingOrder)
                     r.sortingOrder = rendererUpdate.SortingOrder;
+                if (rendererUpdate.HasShadowCastingMode)
+                    r.shadowCastingMode = rendererUpdate.ShadowCastingMode.ToEngineType();
+                if (rendererUpdate.HasReceiveShadows)
+                    r.receiveShadows = rendererUpdate.ReceiveShadows;
+                if (rendererUpdate.HasRenderingLayerMask)
+                    r.renderingLayerMask = rendererUpdate.RenderingLayerMask;
             }
         }
     }

@@ -741,17 +741,14 @@ namespace PLUME.Viewer.Player
                 return knownComponent as T;
             }
 
-            // Abstract types (e.g. Graphic) cannot be added: the component is created by its concrete type's module.
-            if (typeof(T).IsAbstract)
-                return null;
-
             var go = GetOrCreateGameObjectByIdentifier(id.GameObject);
 
-            // A component already added along with another one (e.g. the CanvasRenderer a Graphic requires) is the
-            // recorded one: adding it again would fail, or duplicate it.
+            // A component already added along with another one (e.g. the CanvasRenderer a Graphic requires, or the
+            // renderer of a visual effect) is the recorded one: adding it again would fail, or duplicate it. A component
+            // of an abstract type (e.g. Renderer) cannot be added, only adopted.
             var component = FindUnidentifiedComponent<T>(go);
 
-            if (component == null)
+            if (component == null && !typeof(T).IsAbstract)
                 component = go.AddComponent<T>();
 
             if (component == null)
