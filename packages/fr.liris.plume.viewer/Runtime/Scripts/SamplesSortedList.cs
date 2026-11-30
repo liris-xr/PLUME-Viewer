@@ -181,34 +181,11 @@ namespace PLUME
             if (item == null)
                 return;
 
-            if (_samples.Count == 0)
-            {
+            // Timeless samples are at time 0. Samples of equal timestamps keep their order of arrival.
+            if (_samples.Count == 0 || item.Timestamp >= _samples[^1].Timestamp)
                 _samples.Add(item);
-                return;
-            }
-
-            if (!item.HasTimestamp)
-            {
-                _samples.Add(item);
-                return;
-            }
-
-            if (item.Timestamp >= _samples[^1].Timestamp)
-            {
-                _samples.Add(item);
-                return;
-            }
-
-            // Find where to insert the item
-            var idx = FirstIndexAfterTimestamp(item.Timestamp);
-            if (idx < 0)
-            {
-                _samples.Add(item);
-            }
             else
-            {
-                _samples.Insert(idx, item);
-            }
+                _samples.Insert(FirstIndexAfterTimestamp(item.Timestamp + 1), item);
         }
 
         public void Clear()
