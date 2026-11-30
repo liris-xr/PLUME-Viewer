@@ -44,11 +44,11 @@ namespace PLUME.Viewer.Player
         // Instance ids that FindObjectFromInstanceID could not resolve, so the reflective call is attempted only once.
         private readonly HashSet<int> _unresolvableComponentInstanceIds = new();
 
-        private readonly Dictionary<Guid, Scene> _scenesByGuid = new();
+        private readonly Dictionary<int, Scene> _scenesByRuntimeId = new();
 
         // GUID of the scene that was active in the recorded application (ChangeActiveScene samples). Unity's own
         // active scene is not meaningful here: the player switches it to create objects in their scene.
-        private Guid _recordedActiveSceneGuid;
+        private int _recordedActiveSceneRuntimeId;
         private readonly Dictionary<Scene, List<GameObject>> _cachedSceneRootObjectsActive = new();
 
         // Assets created by the player for the record's runtime assets (e.g. material instances), not in the bundle.
@@ -112,7 +112,7 @@ namespace PLUME.Viewer.Player
         // back in time): the objects are deactivated now so that they are never rendered, or found, meanwhile.
         private void UnloadScenes()
         {
-            foreach (var scene in _scenesByGuid.Values)
+            foreach (var scene in _scenesByRuntimeId.Values)
             {
                 if (!scene.isLoaded)
                     continue;
@@ -184,8 +184,8 @@ namespace PLUME.Viewer.Player
         {
             UnloadScenes();
 
-            _scenesByGuid.Clear();
-            _recordedActiveSceneGuid = Guid.Empty;
+            _scenesByRuntimeId.Clear();
+            _recordedActiveSceneRuntimeId = 0;
 
             updatedHierarchy?.Invoke(new HierarchyForceRebuild());
 
@@ -347,7 +347,7 @@ namespace PLUME.Viewer.Player
 
         private void RestoreRootGameObjectsActive()
         {
-            foreach (var scene in _scenesByGuid.Values)
+            foreach (var scene in _scenesByRuntimeId.Values)
             {
                 var cachedRootObjectsActive = _cachedSceneRootObjectsActive.GetValueOrDefault(scene);
 
@@ -362,7 +362,7 @@ namespace PLUME.Viewer.Player
                 }
             }
 
-            // Not released in the loop above: a scene dropped from _scenesByGuid must still give its list back.
+            // Not released in the loop above: a scene dropped from _scenesByRuntimeId must still give its list back.
             ReleaseCachedRootGameObjects();
         }
 
@@ -381,7 +381,7 @@ namespace PLUME.Viewer.Player
         {
             ReleaseCachedRootGameObjects();
 
-            foreach (var scene in _scenesByGuid.Values)
+            foreach (var scene in _scenesByRuntimeId.Values)
             {
                 var rootGameObjects = scene.GetRootGameObjects();
                 _cachedSceneRootObjectsActive[scene] = ListPool<GameObject>.Get();
@@ -406,28 +406,24 @@ namespace PLUME.Viewer.Player
 
         public Scene GetOrCreateSceneByIdentifier(SceneIdentifier sceneId)
         {
-            var sceneGuid = RecordGuid.Parse(sceneId.Guid);
-
-            if (sceneGuid == Guid.Empty)
+            if (sceneId.RuntimeId == 0)
                 return default;
-            
-            if (_scenesByGuid.TryGetValue(sceneGuid, out var scene))
-            {
+
+            if (_scenesByRuntimeId.TryGetValue(sceneId.RuntimeId, out var scene))
                 return scene;
-            }
-            
+
             try
             {
                 // Ensure the scene name is unique to prevent error when unloading and loading the same scene (e.g. when going backward)
                 var sceneName = sceneId.Name + "-" + Guid.NewGuid();
                 scene = SceneManager.CreateScene(sceneName);
-                _scenesByGuid[sceneGuid] = scene;
+                _scenesByRuntimeId[sceneId.RuntimeId] = scene;
                 return scene;
             }
             catch (Exception ex)
             {
                 // Returning default leaves the caller creating GameObjects in whatever scene is active, so say so.
-                Debug.LogError($"Failed to create the replay scene '{sceneId.Name}' ({sceneGuid}). Objects recorded in " +
+                Debug.LogError($"Failed to create the replay scene '{sceneId.Name}' ({sceneId.Guid}). Objects recorded in " +
                                $"it will be created in the active scene instead.\n{ex}");
                 return default;
             }
@@ -435,7 +431,7 @@ namespace PLUME.Viewer.Player
         
         public void SetRecordedActiveScene(SceneIdentifier sceneId)
         {
-            _recordedActiveSceneGuid = Guid.TryParse(sceneId.Guid, out var sceneGuid) ? sceneGuid : Guid.Empty;
+            _recordedActiveSceneRuntimeId = sceneId.RuntimeId;
         }
 
         /// <summary>
@@ -444,8 +440,7 @@ namespace PLUME.Viewer.Player
         /// </summary>
         public Scene GetRecordedActiveScene()
         {
-            if (_recordedActiveSceneGuid != Guid.Empty &&
-                _scenesByGuid.TryGetValue(_recordedActiveSceneGuid, out var scene) && scene.IsValid())
+            if (_scenesByRuntimeId.TryGetValue(_recordedActiveSceneRuntimeId, out var scene) && scene.IsValid())
                 return scene;
 
             return default;
@@ -454,20 +449,13 @@ namespace PLUME.Viewer.Player
         /// <summary>Whether <paramref name="scene"/> is one of the replay scenes of this context.</summary>
         public bool ContainsScene(Scene scene)
         {
-            return scene.IsValid() && _scenesByGuid.ContainsValue(scene);
+            return scene.IsValid() && _scenesByRuntimeId.ContainsValue(scene);
         }
 
         public void DestroyScene(SceneIdentifier sceneId)
         {
-            var sceneGuid = RecordGuid.Parse(sceneId.Guid);
-
-            if (sceneGuid == Guid.Empty)
+            if (!_scenesByRuntimeId.Remove(sceneId.RuntimeId, out var scene))
                 return;
-
-            if (!_scenesByGuid.TryGetValue(sceneGuid, out var scene))
-                return;
-
-            _scenesByGuid.Remove(sceneGuid);
 
             // UnloadSceneAsync destroys the scene's objects only frames later. Until then they would keep answering
             // lookups of their record identifiers, which duplicated scene assets reuse in the scene loaded next, so
@@ -561,9 +549,8 @@ namespace PLUME.Viewer.Player
                 }
             }
             
-            var scene = GetOrCreateSceneByIdentifier(id.Scene);
-            SceneManager.SetActiveScene(scene);
-            
+            ActivateRecordedActiveScene();
+
             var newGameObject = new GameObject();
             var newTransform = newGameObject.transform;
             _gameObjectsByInstanceId[newGameObject.GetInstanceID()] = newGameObject;
@@ -614,9 +601,8 @@ namespace PLUME.Viewer.Player
                 }
             }
 
-            var scene = GetOrCreateSceneByIdentifier(id.GameObject.Scene);
-            SceneManager.SetActiveScene(scene);
-            
+            ActivateRecordedActiveScene();
+
             var newGameObject = new GameObject();
             var newTransform = newGameObject.transform;
             _gameObjectsByInstanceId[newGameObject.GetInstanceID()] = newGameObject;
@@ -677,8 +663,7 @@ namespace PLUME.Viewer.Player
                 }
             }
 
-            var scene = GetOrCreateSceneByIdentifier(id.GameObject.Scene);
-            SceneManager.SetActiveScene(scene);
+            ActivateRecordedActiveScene();
 
             var newGameObject = new GameObject();
             var newTransform = newGameObject.AddComponent<RectTransform>();
@@ -763,15 +748,18 @@ namespace PLUME.Viewer.Player
         {
             var go = GetOrCreateGameObjectByIdentifier(id);
             var targetScene = GetOrCreateSceneByIdentifier(scene);
-            
-            // Sanity check to prevent error
-            if (go.transform.parent != null)
-            {
-                Debug.LogWarning($"Cannot move non-root GameObject {go.name} to scene {scene.Name}");
-                return;
-            }
-            
-            SceneManager.MoveGameObjectToScene(go, targetScene);
+
+            // The scene of every object is recorded: a child's follows its root's.
+            if (go.transform.parent == null && targetScene.IsValid() && go.scene != targetScene)
+                SceneManager.MoveGameObjectToScene(go, targetScene);
+        }
+
+        // New objects are created in the active scene: the recorded one when known, until their update gives theirs.
+        private void ActivateRecordedActiveScene()
+        {
+            var scene = GetRecordedActiveScene();
+            if (scene.IsValid())
+                SceneManager.SetActiveScene(scene);
         }
         
         public bool TryDestroyGameObjectByIdentifier(GameObjectIdentifier id)
