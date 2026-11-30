@@ -56,7 +56,11 @@ namespace PLUME.Viewer.Player.Module.Unity
                     if (update.HasAllowOffScreen)
                         flare.allowOffScreen = update.AllowOffScreen;
                     if (update.HasVolumetricCloudOcclusion)
+#if UNITY_6000_0_OR_NEWER
+                        flare.environmentOcclusion = update.VolumetricCloudOcclusion;
+#else
                         flare.volumetricCloudOcclusion = update.VolumetricCloudOcclusion;
+#endif
                     break;
                 }
             }
