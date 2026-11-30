@@ -44,8 +44,7 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
             raycastTarget = false;
         }
 
-        // The text's layout changes without notice (edits, layout, font loading): redrawn while there is something to
-        // draw.
+        // The text's layout changes without notice (edits, layout, font loading).
         private void LateUpdate()
         {
             if (isFocused)
@@ -158,9 +157,8 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
                 if (!IsCaretShown())
                     return;
 
-                var index = start;
-                var line = lines[GetLegacyLine(generator, index)];
-                AddQuad(vh, characters[index].cursorPos.x * unitsPerPixel, (line.topY - line.height) * unitsPerPixel,
+                var line = lines[GetLegacyLine(generator, start)];
+                AddQuad(vh, characters[start].cursorPos.x * unitsPerPixel, (line.topY - line.height) * unitsPerPixel,
                     caretWidth, line.height * unitsPerPixel, caretColor);
                 return;
             }
@@ -198,13 +196,8 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
             return elapsed % period < period / 2;
         }
 
-        /// <summary>
-        /// Start in the field's text of the part a legacy field displays. A multi-line field displays all of it. A
-        /// single-line one displays the part that fits, from a start that Unity only moves to keep the caret in view:
-        /// the displayed text is looked for in the field's text, where it starts closest to the previous start, in
-        /// reach of the caret. A masked text (e.g. a password) is not found: the previous start is moved just enough to
-        /// keep the caret in view.
-        /// </summary>
+        // Start in the field's text of the part a single-line legacy field displays, which Unity only moves to keep the
+        // caret in view. A masked text (e.g. a password) is not found in the field's text: the caret is kept in view.
         private int GetLegacyDrawStart(string displayed)
         {
             if (string.IsNullOrEmpty(fieldText) || displayed.Length >= fieldText.Length)
