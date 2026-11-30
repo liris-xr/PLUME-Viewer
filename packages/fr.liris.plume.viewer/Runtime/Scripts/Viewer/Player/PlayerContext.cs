@@ -683,6 +683,11 @@ namespace PLUME.Viewer.Player
             return _recordAssetBundle.GetOrDefaultAssetByIdentifier<T>(id);
         }
 
+        public bool HasRuntimeAsset(AssetIdentifier id)
+        {
+            return _runtimeAssets.ContainsKey(RecordGuid.Parse(id.Guid));
+        }
+
         public void AddRuntimeAsset(AssetIdentifier id, Object asset)
         {
             _runtimeAssets[RecordGuid.Parse(id.Guid)] = asset;
@@ -694,6 +699,11 @@ namespace PLUME.Viewer.Player
         }
 
         public T GetOrCreateComponentByIdentifier<T>(ComponentIdentifier id) where T : Component
+        {
+            return GetOrCreateComponentByIdentifier(id, typeof(T)) as T;
+        }
+
+        public Component GetOrCreateComponentByIdentifier(ComponentIdentifier id, Type type)
         {
             var componentGuid = RecordGuid.Parse(id.Guid);
 
@@ -723,7 +733,7 @@ namespace PLUME.Viewer.Player
                         _componentByInstanceId[replayComponentInstanceId.Value] = knownComponent;
                 }
 
-                return knownComponent as T;
+                return type.IsInstanceOfType(knownComponent) ? knownComponent : null;
             }
 
             var go = GetOrCreateGameObjectByIdentifier(id.GameObject);
@@ -731,10 +741,10 @@ namespace PLUME.Viewer.Player
             // A component already added along with another one (e.g. the CanvasRenderer a Graphic requires, or the
             // renderer of a visual effect) is the recorded one: adding it again would fail, or duplicate it. A component
             // of an abstract type (e.g. Renderer) cannot be added, only adopted.
-            var component = FindUnidentifiedComponent<T>(go);
+            var component = FindUnidentifiedComponent(go, type);
 
-            if (component == null && !typeof(T).IsAbstract)
-                component = go.AddComponent<T>();
+            if (component == null && !type.IsAbstract)
+                component = go.AddComponent(type);
 
             if (component == null)
                 return null;
@@ -855,10 +865,10 @@ namespace PLUME.Viewer.Player
         }
 
         // A component of the GameObject not yet bound to a recorded component.
-        private T FindUnidentifiedComponent<T>(GameObject go) where T : Component
+        private Component FindUnidentifiedComponent(GameObject go, Type type)
         {
-            using var _ = ListPool<T>.Get(out var components);
-            go.GetComponents(components);
+            using var _ = ListPool<Component>.Get(out var components);
+            go.GetComponents(type, components);
 
             foreach (var component in components)
             {

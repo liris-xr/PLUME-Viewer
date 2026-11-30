@@ -19,6 +19,9 @@ namespace PLUME.Viewer.Player.Module.Unity
             public bool Playing;
             public bool Paused;
             public bool Started;
+
+            // The settings source last copied, copied again only when it changes: copying stops the system.
+            public ParticleSystem Source;
         }
 
         private readonly Dictionary<ParticleSystem, Simulation> _simulations = new();
@@ -32,7 +35,7 @@ namespace PLUME.Viewer.Player.Module.Unity
                 case ParticleSystemCreate particleSystemCreate:
                 {
                     var system = ctx.GetOrCreateComponentByIdentifier<ParticleSystem>(particleSystemCreate.Component);
-                    if (system == null)
+                    if (system == null || _simulations.ContainsKey(system))
                         break;
 
                     Freeze(system);
@@ -51,10 +54,16 @@ namespace PLUME.Viewer.Player.Module.Unity
                         break;
 
                     var source = FindSource(ctx, update);
-                    if (source != null)
+                    _simulations.TryGetValue(system, out var simulation);
+                    if (source != null && source != simulation?.Source)
                     {
                         ParticleSystemSettings.Copy(source, system);
                         Freeze(system);
+                        if (simulation != null)
+                        {
+                            simulation.Source = source;
+                            simulation.Started = false;
+                        }
                     }
 
                     if (update.SubEmitters != null)

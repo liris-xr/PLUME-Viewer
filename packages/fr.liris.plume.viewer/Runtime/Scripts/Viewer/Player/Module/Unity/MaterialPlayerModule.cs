@@ -24,6 +24,9 @@ namespace PLUME.Viewer.Player.Module.Unity
             {
                 case MaterialCreate materialCreate:
                 {
+                    if (ctx.HasRuntimeAsset(materialCreate.Material))
+                        break;
+
                     var material = CreateMaterial(ctx, materialCreate);
                     if (material == null)
                         break;
