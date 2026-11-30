@@ -51,6 +51,14 @@ namespace PLUME.Viewer.Player
         private Guid _recordedActiveSceneGuid;
         private readonly Dictionary<Scene, List<GameObject>> _cachedSceneRootObjectsActive = new();
 
+        /// <summary>
+        /// Time steps of the recorded application frames played by the current frame, for simulations to step exactly
+        /// like the recorded application (empty for records without them).
+        /// </summary>
+        public IReadOnlyList<float> FrameDeltaTimes { get; private set; } = Array.Empty<float>();
+
+        public IReadOnlyList<float> FrameUnscaledDeltaTimes { get; private set; } = Array.Empty<float>();
+
         private PlayerContext(RecordAssetBundle recordAssetBundle)
         {
             _recordAssetBundle = recordAssetBundle;
@@ -208,12 +216,34 @@ namespace PLUME.Viewer.Player
                 Activate(this);
             }
 
+            FrameDeltaTimes = Array.Empty<float>();
+            FrameUnscaledDeltaTimes = Array.Empty<float>();
+
             for (var pass = 0; pass < 4; pass++)
             {
                 foreach (var sample in frame.Data)
                 {
+                    if (pass == 0 && sample.Payload is TimeUpdate timeUpdate)
+                    {
+                        FrameDeltaTimes = timeUpdate.DeltaTimes;
+                        FrameUnscaledDeltaTimes = timeUpdate.UnscaledDeltaTimes;
+                    }
+
                     if (GetPlayPass(sample) == pass)
                         PlaySample(playerModules, sample);
+                }
+            }
+
+            foreach (var playerModule in playerModules)
+            {
+                try
+                {
+                    playerModule.OnFramePlayed(this);
+                }
+                catch (Exception e)
+                {
+                    if (ReportedPlaybackFailures.Add((playerModule.GetType(), typeof(FrameSample))))
+                        Debug.LogWarning($"{playerModule.GetType().Name} failed to finish a frame: {e}");
                 }
             }
         }
