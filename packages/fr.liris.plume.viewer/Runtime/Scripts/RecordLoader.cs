@@ -51,31 +51,36 @@ namespace PLUME
             Status = LoadingStatus.Loading;
             Progress = 0;
 
-            var packedMetadata = PackedSample.Parser.ParseDelimitedFrom(_stream);
-            var metadata = packedMetadata.Payload.Unpack<RecordMetadata>();
-            
-            if(metadata == null)
-                throw new Exception("Failed to load metadata from record file");
-
-            var packedGraphicsSettings = PackedSample.Parser.ParseDelimitedFrom(_stream);
-            var graphicsSettings = packedGraphicsSettings.Payload.Unpack<GraphicsSettings>();
-            
-            if(graphicsSettings == null)
-                throw new Exception("Failed to load graphics settings from record file");
-            
-            var record = new Record(metadata, graphicsSettings);
+            var record = new Record();
 
             var loadingThread = new Thread(() =>
             {
                 Profiler.BeginThreadProfiling("PLUME", "RecordLoader.LoadAsync");
 
-                while (_baseStream.Position < _baseStream.Length)
+                // Until the end of the decoded data, which the decoder may have read entirely from the file already.
+                while (true)
                 {
                     try
                     {
-                        var packedSample = PackedSample.Parser.ParseDelimitedFrom(_stream);
+                        var packedSample = ReadPackedSample(_stream);
+                        if (packedSample == null)
+                            break;
+
                         ulong? timestamp = packedSample.HasTimestamp ? packedSample.Timestamp : null;
                         var payload = packedSample.Payload;
+
+                        if (payload.Is(RecordMetadata.Descriptor))
+                        {
+                            record.metadata = payload.Unpack<RecordMetadata>();
+                            continue;
+                        }
+
+                        if (payload.Is(GraphicsSettings.Descriptor))
+                        {
+                            record.graphicsSettings = payload.Unpack<GraphicsSettings>();
+                            continue;
+                        }
+
                         var unpackedSample = RawSampleUtils.UnpackAsRawSample(timestamp, payload, _sampleTypeRegistry);
 
                         switch (unpackedSample)
@@ -109,8 +114,11 @@ namespace PLUME
 
                         Progress = _baseStream.Position / (float)_baseStream.Length;
                     }
-                    catch (InvalidProtocolBufferException)
+                    catch (Exception e) when (e is IOException or InvalidDataException or InvalidProtocolBufferException)
                     {
+                        // E.g. the recorder stopped without closing the file: what was written before is replayed.
+                        Debug.LogWarning($"The record is truncated at {_baseStream.Position} of {_baseStream.Length} " +
+                                         $"bytes: the samples after it are not loaded.\n{e.GetType().Name}: {e.Message}");
                         break;
                     }
                 }
@@ -132,7 +140,51 @@ namespace PLUME
             _stream.Close();
             _stream = null;
 
+            if (record.metadata == null || record.graphicsSettings == null)
+                throw new InvalidDataException("The record has no metadata or no graphics settings.");
+
             return record;
+        }
+
+        /// <summary>
+        /// Reads a length-delimited sample, or returns null at the end of the stream. A sample cut off by the end of the
+        /// stream raises an <see cref="EndOfStreamException"/>.
+        /// </summary>
+        private static PackedSample ReadPackedSample(Stream stream)
+        {
+            var firstByte = stream.ReadByte();
+            if (firstByte < 0)
+                return null;
+
+            // Varint length, 7 bits per byte, least significant group first.
+            var length = 0;
+            var shift = 0;
+            for (var b = firstByte; ; b = stream.ReadByte(), shift += 7)
+            {
+                if (b < 0)
+                    throw new EndOfStreamException("The length of a sample is cut off.");
+                if (shift > 28)
+                    throw new InvalidDataException("The length of a sample is invalid.");
+
+                length |= (b & 0x7F) << shift;
+                if ((b & 0x80) == 0)
+                    break;
+            }
+
+            if (length < 0)
+                throw new InvalidDataException("The length of a sample is invalid.");
+
+            var buffer = new byte[length];
+            var read = 0;
+            while (read < length)
+            {
+                var n = stream.Read(buffer, read, length - read);
+                if (n == 0)
+                    throw new EndOfStreamException($"A sample is cut off after {read} of its {length} bytes.");
+                read += n;
+            }
+
+            return PackedSample.Parser.ParseFrom(buffer);
         }
 
         private FrameSample UnpackFrame(ISample<Frame> frame)
