@@ -115,7 +115,7 @@ namespace PLUME.Viewer
             RefreshResetViewButton();
             _mainWindowUI.ResetViewButton.clicked += OnClickResetView;
 
-            var aspectChoices = new System.Collections.Generic.List<string> { GetRecordedAspectLabel() };
+            var aspectChoices = new System.Collections.Generic.List<string> { "Recorded (unknown)" };
             foreach (var preset in AspectPresets)
                 aspectChoices.Add($"{preset.x}:{preset.y}");
             _mainWindowUI.AspectDropdown.choices = aspectChoices;
@@ -128,8 +128,11 @@ namespace PLUME.Viewer
                 return;
 
             // The recorded size is known once the main camera is replayed, and changes with the recorded window.
+            var hasRecordedSize = player.GetMainCamera().TryGetRecordedPixelSize(out var recordedSize);
+            var recordedLabel = hasRecordedSize
+                ? $"Recorded ({recordedSize.x}×{recordedSize.y})"
+                : "Recorded (unknown)";
             var choices = _mainWindowUI.AspectDropdown.choices;
-            var recordedLabel = GetRecordedAspectLabel();
 
             if (choices.Count > 0 && choices[0] != recordedLabel)
             {
@@ -143,7 +146,7 @@ namespace PLUME.Viewer
             var selected = _mainWindowUI.AspectDropdown.index;
             var aspect = selected > 0 && selected <= AspectPresets.Length
                 ? AspectPresets[selected - 1]
-                : GetRecordedAspect();
+                : hasRecordedSize ? recordedSize : AspectPresets[0];
 
             if (aspect == _previewAspect)
                 return;
@@ -156,19 +159,6 @@ namespace PLUME.Viewer
                 player.SetPreviewSize(Mathf.RoundToInt(PreviewResolution * ratio), PreviewResolution);
             else
                 player.SetPreviewSize(PreviewResolution, Mathf.RoundToInt(PreviewResolution / ratio));
-        }
-
-        // The recorded main camera's size, or 16:9 for records without one.
-        private Vector2Int GetRecordedAspect()
-        {
-            return player.GetMainCamera().TryGetRecordedPixelSize(out var size) ? size : AspectPresets[0];
-        }
-
-        private string GetRecordedAspectLabel()
-        {
-            return player.GetMainCamera().TryGetRecordedPixelSize(out var size)
-                ? $"Recorded ({size.x}×{size.y})"
-                : "Recorded (unknown)";
         }
 
         private void OnClickResetView()
