@@ -25,10 +25,10 @@
             <ui:VisualElement name="hspacer" class="horizontal-spacer"
                               style="max-width: 5px; flex-grow: 0; min-width: 2px;"/>
             <ui:EnumField label="Camera:" type="PLUME.Viewer.PreviewCameraType, PLUME.Viewer"
-                          name="camera-selection" style="width: 150px;"/>
+                          name="camera-selection"/>
             <ui:VisualElement name="hspacer" class="horizontal-spacer"
                               style="max-width: 5px; flex-grow: 0; min-width: 2px;"/>
-            <ui:DropdownField label="Aspect:" name="aspect-selection" style="width: 190px;"
+            <ui:DropdownField label="Aspect:" name="aspect-selection"
                               tooltip="Aspect ratio of the preview: the recorded application's screen, or a preset."/>
             <ui:VisualElement name="hspacer" class="horizontal-spacer"
                               style="max-width: 5px; flex-grow: 0; min-width: 2px;"/>
