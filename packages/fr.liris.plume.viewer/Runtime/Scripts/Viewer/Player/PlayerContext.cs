@@ -51,6 +51,9 @@ namespace PLUME.Viewer.Player
         private Guid _recordedActiveSceneGuid;
         private readonly Dictionary<Scene, List<GameObject>> _cachedSceneRootObjectsActive = new();
 
+        // Assets created by the player for the record's runtime assets (e.g. material instances), not in the bundle.
+        private readonly Dictionary<Guid, Object> _runtimeAssets = new();
+
         /// <summary>
         /// Time steps of the recorded application frames played by the current frame, for simulations to step exactly
         /// like the recorded application (empty for records without them).
@@ -190,6 +193,7 @@ namespace PLUME.Viewer.Player
             _gameObjectsTagByInstanceId.Clear();
             _transformsByInstanceId.Clear();
             _componentByInstanceId.Clear();
+            _runtimeAssets.Clear();
             _unresolvableComponentInstanceIds.Clear();
             ReleaseCachedRootGameObjects();
             _idMap.Clear();
@@ -688,7 +692,20 @@ namespace PLUME.Viewer.Player
 
         public T GetOrDefaultAssetByIdentifier<T>(AssetIdentifier id) where T : Object
         {
+            if (_runtimeAssets.TryGetValue(RecordGuid.Parse(id.Guid), out var runtimeAsset))
+                return runtimeAsset as T;
+
             return _recordAssetBundle.GetOrDefaultAssetByIdentifier<T>(id);
+        }
+
+        public void AddRuntimeAsset(AssetIdentifier id, Object asset)
+        {
+            _runtimeAssets[RecordGuid.Parse(id.Guid)] = asset;
+        }
+
+        public void RemoveRuntimeAsset(AssetIdentifier id)
+        {
+            _runtimeAssets.Remove(RecordGuid.Parse(id.Guid));
         }
 
         public T GetOrCreateComponentByIdentifier<T>(ComponentIdentifier id) where T : Component
