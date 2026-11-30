@@ -48,7 +48,7 @@ namespace PLUME.Viewer
             {
                 case HierarchyCreateGameObjectEvent createEvt:
                 {
-                    var gameObjectGuid = Guid.Parse(createEvt.gameObjectIdentifier.Guid);
+                    var gameObjectGuid = PLUME.Viewer.Player.RecordGuid.Parse(createEvt.gameObjectIdentifier.Guid);
 
                     if (!_currentItems.ContainsKey(gameObjectGuid) &&
                         !_createdOrUpdatedItems.ContainsKey(gameObjectGuid))
@@ -61,13 +61,13 @@ namespace PLUME.Viewer
                 }
                 case HierarchyDestroyGameObjectEvent destroyEvt:
                 {
-                    var gameObjectGuid = Guid.Parse(destroyEvt.gameObjectIdentifier.Guid);
+                    var gameObjectGuid = PLUME.Viewer.Player.RecordGuid.Parse(destroyEvt.gameObjectIdentifier.Guid);
                     _destroyedItems.Add(gameObjectGuid);
                     break;
                 }
                 case HierarchyUpdateGameObjectNameEvent nameUpdateEvt:
                 {
-                    var gameObjectGuid = Guid.Parse(nameUpdateEvt.gameObjectIdentifier.Guid);
+                    var gameObjectGuid = PLUME.Viewer.Player.RecordGuid.Parse(nameUpdateEvt.gameObjectIdentifier.Guid);
 
                     if (!_createdOrUpdatedItems.TryGetValue(gameObjectGuid, out var item))
                     {
@@ -83,7 +83,7 @@ namespace PLUME.Viewer
                 }
                 case HierarchyUpdateGameObjectSiblingIndexEvent siblingUpdateEvt:
                 {
-                    var gameObjectGuid = Guid.Parse(siblingUpdateEvt.gameObjectIdentifier.Guid);
+                    var gameObjectGuid = PLUME.Viewer.Player.RecordGuid.Parse(siblingUpdateEvt.gameObjectIdentifier.Guid);
 
                     if (!_createdOrUpdatedItems.TryGetValue(gameObjectGuid, out var item))
                     {
@@ -99,7 +99,7 @@ namespace PLUME.Viewer
                 }
                 case HierarchyUpdateGameObjectEnabledEvent enabledUpdateEvt:
                 {
-                    var gameObjectGuid = Guid.Parse(enabledUpdateEvt.gameObjectIdentifier.Guid);
+                    var gameObjectGuid = PLUME.Viewer.Player.RecordGuid.Parse(enabledUpdateEvt.gameObjectIdentifier.Guid);
 
                     if (!_createdOrUpdatedItems.TryGetValue(gameObjectGuid, out var item))
                     {
@@ -115,8 +115,8 @@ namespace PLUME.Viewer
                 }
                 case HierarchyUpdateGameObjectParentEvent updateParentEvt:
                 {
-                    var gameObjectGuid = Guid.Parse(updateParentEvt.gameObjectIdentifier.Guid);
-                    var parentGameObjectGuid = Guid.Parse(updateParentEvt.parentIdentifier.Guid);
+                    var gameObjectGuid = PLUME.Viewer.Player.RecordGuid.Parse(updateParentEvt.gameObjectIdentifier.Guid);
+                    var parentGameObjectGuid = PLUME.Viewer.Player.RecordGuid.Parse(updateParentEvt.parentIdentifier.Guid);
 
                     if (!_createdOrUpdatedItems.TryGetValue(gameObjectGuid, out var item))
                     {

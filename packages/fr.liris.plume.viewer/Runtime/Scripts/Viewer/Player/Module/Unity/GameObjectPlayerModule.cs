@@ -21,16 +21,20 @@ namespace PLUME.Viewer.Player.Module.Unity
                 }
                 case GameObjectUpdate gameObjectUpdate:
                 {
+                    // Resolved once for all the updated properties.
                     var go = ctx.GetOrCreateGameObjectByIdentifier(gameObjectUpdate.Id);
+
+                    if (go == null)
+                        break;
 
                     if (gameObjectUpdate.HasName)
                     {
-                        ctx.SetName(gameObjectUpdate.Id, gameObjectUpdate.Name);
+                        ctx.SetName(gameObjectUpdate.Id, go, gameObjectUpdate.Name);
                     }
 
                     if (gameObjectUpdate.HasActive)
                     {
-                        ctx.SetActive(gameObjectUpdate.Id, gameObjectUpdate.Active);
+                        ctx.SetActive(gameObjectUpdate.Id, go, gameObjectUpdate.Active);
                     }
 
                     if (gameObjectUpdate.HasLayer)
@@ -45,7 +49,7 @@ namespace PLUME.Viewer.Player.Module.Unity
                             go.tag = "MainCamera";
                         }
 
-                        ctx.SetGameObjectTag(gameObjectUpdate.Id, gameObjectUpdate.Tag);
+                        ctx.SetGameObjectTag(go, gameObjectUpdate.Tag);
                     }
 
                     if (gameObjectUpdate.Scene != null)

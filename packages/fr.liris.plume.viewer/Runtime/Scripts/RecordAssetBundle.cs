@@ -99,7 +99,7 @@ namespace PLUME
             if (identifier == null)
                 return null;
 
-            if (string.IsNullOrEmpty(identifier.Guid) || Guid.Parse(identifier.Guid) == Guid.Empty)
+            if (string.IsNullOrEmpty(identifier.Guid) || PLUME.Viewer.Player.RecordGuid.Parse(identifier.Guid) == Guid.Empty)
                 return null;
 
             if (string.IsNullOrEmpty(identifier.AssetBundlePath))
@@ -193,7 +193,7 @@ namespace PLUME
                     "InputFieldBackground" => builtinAssets.inputFieldBackground,
                     "Knob" => builtinAssets.knob,
                     "UISprite" => builtinAssets.uiSprite,
-                    "UIMask" => builtinAssets.uiSprite,
+                    "UIMask" => builtinAssets.uiMask,
                     _ => null
                 };
             }
