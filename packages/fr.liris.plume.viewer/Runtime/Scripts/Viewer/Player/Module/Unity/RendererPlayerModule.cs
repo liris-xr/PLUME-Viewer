@@ -9,7 +9,17 @@ namespace PLUME.Viewer.Player.Module.Unity
     {
         public override void PlaySample(PlayerContext ctx, RawSample rawSample)
         {
-            if (rawSample.Payload is RendererUpdate rendererUpdate)
+            if (rawSample.Payload is RendererCreate rendererCreate)
+            {
+                var type = RecordTypes.Find<Renderer>(rendererCreate.Type);
+                if (type != null)
+                    ctx.GetOrCreateComponentByIdentifier(rendererCreate.Component, type);
+            }
+            else if (rawSample.Payload is RendererDestroy rendererDestroy)
+            {
+                ctx.TryDestroyComponentByIdentifier(rendererDestroy.Component);
+            }
+            else if (rawSample.Payload is RendererUpdate rendererUpdate)
             {
                 // Null for the renderers of types that are not replayed (e.g. tilemaps).
                 var r = ctx.GetOrCreateComponentByIdentifier<Renderer>(rendererUpdate.Component);
