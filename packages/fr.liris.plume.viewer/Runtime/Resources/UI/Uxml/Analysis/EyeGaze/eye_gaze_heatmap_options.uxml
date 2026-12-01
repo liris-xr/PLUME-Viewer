@@ -10,7 +10,7 @@
         <ui:TextField picking-mode="Ignore" label="Gaze rotation binding:" text="&lt;EyeGaze&gt;/pose/rotation"
                       is-delayed="true" name="gaze-rotation-binding" style="color: rgb(255, 255, 255);"/>
         <ui:Toggle label="Include children:" name="include-receivers-children" value="true"/>
-        <ui:EnumField label="Coordinate system:"
+        <PLUME.UI.Element.FittedEnumField label="Coordinate system:"
                       type="PLUME.Viewer.Analysis.EyeGaze.EyeGazeCoordinateSystem, PLUME.Viewer"
                       name="coordinate-system"/>
         <ui:FloatField label="Foveal angle (deg):" value="2.5" name="foveal-angle"/>

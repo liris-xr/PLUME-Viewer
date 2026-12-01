@@ -24,11 +24,11 @@
             </ui:VisualElement>
             <ui:VisualElement name="hspacer" class="horizontal-spacer"
                               style="max-width: 5px; flex-grow: 0; min-width: 2px;"/>
-            <ui:EnumField label="Camera:" type="PLUME.Viewer.PreviewCameraType, PLUME.Viewer"
+            <PLUME.UI.Element.FittedEnumField label="Camera:" type="PLUME.Viewer.PreviewCameraType, PLUME.Viewer"
                           name="camera-selection"/>
             <ui:VisualElement name="hspacer" class="horizontal-spacer"
                               style="max-width: 5px; flex-grow: 0; min-width: 2px;"/>
-            <ui:DropdownField label="Aspect:" name="aspect-selection"
+            <PLUME.UI.Element.FittedDropdownField label="Aspect:" name="aspect-selection"
                               tooltip="Aspect ratio of the preview: the recorded application's screen, or a preset."/>
             <ui:VisualElement name="hspacer" class="horizontal-spacer"
                               style="max-width: 5px; flex-grow: 0; min-width: 2px;"/>

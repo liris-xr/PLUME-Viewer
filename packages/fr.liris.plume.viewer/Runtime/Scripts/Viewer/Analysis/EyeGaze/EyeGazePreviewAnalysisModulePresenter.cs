@@ -1,4 +1,3 @@
-using PLUME.UI.Element;
 using UnityEngine;
 
 namespace PLUME.Viewer.Analysis.EyeGaze
@@ -23,7 +22,6 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             ui.GazePositionBindingTextField.value = defaultGazePositionBindingPath;
             ui.GazeRotationBindingTextField.value = defaultGazeRotationBindingPath;
             ui.CoordinateSystemEnumField.value = defaultCoordinateSystem;
-            ui.CoordinateSystemEnumField.FitInputToChoices();
             ui.FovealAngleField.value = defaultFovealAngleDeg;
             ui.NearOffsetField.value = defaultNearOffset;
             ui.ConeLengthField.value = defaultConeLength;

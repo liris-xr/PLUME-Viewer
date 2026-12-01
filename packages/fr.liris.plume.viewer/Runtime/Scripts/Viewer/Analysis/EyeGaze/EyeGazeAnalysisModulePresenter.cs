@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Linq;
-using PLUME.UI.Element;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -33,7 +32,6 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             ui.GazePositionBindingTextField.value = defaultGazePositionBindingPath;
             ui.GazeRotationBindingTextField.value = defaultGazeRotationBindingPath;
             ui.EyeGazeCoordinateSystemEnumField.value = defaultCoordinateSystem;
-            ui.EyeGazeCoordinateSystemEnumField.FitInputToChoices();
             ui.FovealAngleField.value = defaultFovealVisionOpticalAxisAngle;
             ui.NSigmasField.value = defaultNSigmas;
             ui.SamplesPerSquareMeterField.value = defaultSamplesPerSquareMeter;
