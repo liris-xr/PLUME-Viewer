@@ -52,6 +52,9 @@ namespace PLUME.Viewer.Player
 
         private readonly Dictionary<int, Scene> _scenesByRuntimeId = new();
 
+        // Identifiers the replay scenes were recorded with: their Unity names are made unique.
+        private readonly Dictionary<Scene, SceneIdentifier> _sceneIdentifiers = new();
+
         // GUID of the scene that was active in the recorded application (ChangeActiveScene samples). Unity's own
         // active scene is not meaningful here: the player switches it to create objects in their scene.
         private int _recordedActiveSceneRuntimeId;
@@ -222,6 +225,7 @@ namespace PLUME.Viewer.Player
             }
 
             _scenesByRuntimeId.Clear();
+            _sceneIdentifiers.Clear();
             _recordedActiveSceneRuntimeId = 0;
 
             updatedHierarchy?.Invoke(new HierarchyForceRebuild());
@@ -461,6 +465,8 @@ namespace PLUME.Viewer.Player
                 var sceneName = sceneId.Name + "-" + Guid.NewGuid();
                 scene = SceneManager.CreateScene(sceneName);
                 _scenesByRuntimeId[sceneId.RuntimeId] = scene;
+                _sceneIdentifiers[scene] = sceneId;
+                updatedHierarchy?.Invoke(new HierarchyForceRebuild());
                 return scene;
             }
             catch (Exception ex)
@@ -490,16 +496,43 @@ namespace PLUME.Viewer.Player
             return default;
         }
 
+        /// <summary>
+        /// The replay scenes of this context with the identifiers they were recorded with, in load order.
+        /// </summary>
+        public IEnumerable<(Scene Scene, SceneIdentifier Identifier)> GetScenes()
+        {
+            for (var i = 0; i < SceneManager.sceneCount; i++)
+            {
+                var scene = SceneManager.GetSceneAt(i);
+
+                if (_sceneIdentifiers.TryGetValue(scene, out var identifier))
+                    yield return (scene, identifier);
+            }
+        }
+
+        /// <summary>
+        /// The root objects of the record that are in none of its replay scenes, their recorded scene being unknown.
+        /// </summary>
+        public List<GameObject> GetRootGameObjectsOutsideScenes()
+        {
+            var roots = _gameObjectsByInstanceId.Values
+                .Where(go => go != null && go.transform.parent == null && !ContainsScene(go.scene)).ToList();
+            roots.Sort((a, b) => a.transform.GetSiblingIndex().CompareTo(b.transform.GetSiblingIndex()));
+            return roots;
+        }
+
         /// <summary>Whether <paramref name="scene"/> is one of the replay scenes of this context.</summary>
         public bool ContainsScene(Scene scene)
         {
-            return scene.IsValid() && _scenesByRuntimeId.ContainsValue(scene);
+            return scene.IsValid() && _sceneIdentifiers.ContainsKey(scene);
         }
 
         public void DestroyScene(SceneIdentifier sceneId)
         {
             if (!_scenesByRuntimeId.Remove(sceneId.RuntimeId, out var scene))
                 return;
+
+            _sceneIdentifiers.Remove(scene);
 
             // UnloadSceneAsync destroys the scene's objects only frames later. Until then they would keep answering
             // lookups of their record identifiers, which duplicated scene assets reuse in the scene loaded next, so
@@ -805,7 +838,10 @@ namespace PLUME.Viewer.Player
 
             // The scene of every object is recorded: a child's follows its root's.
             if (go.transform.parent == null && targetScene.IsValid() && go.scene != targetScene)
+            {
                 SceneManager.MoveGameObjectToScene(go, targetScene);
+                updatedHierarchy?.Invoke(new HierarchyForceRebuild());
+            }
         }
 
         // New objects are created in the active scene: the recorded one when known, until their update gives theirs.

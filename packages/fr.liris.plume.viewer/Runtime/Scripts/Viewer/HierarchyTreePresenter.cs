@@ -1,27 +1,37 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Linq;
+using PLUME.Viewer.Player;
 using UnityEngine;
 using UnityEngine.Profiling;
 using UnityEngine.UIElements;
 
 namespace PLUME.Viewer
 {
+    /// <summary>
+    /// Shows the replayed objects under the scenes they were recorded in, as the record ordered them. The tree is
+    /// rebuilt from the replay itself, at most once per refresh interval and only when its structure changed: the
+    /// replay already applies the recorded scenes, parents and sibling indices.
+    /// </summary>
     public class HierarchyTreePresenter : MonoBehaviour
     {
         public Player.Player player;
-        public double refreshInterval = 60; // in frames
+        public float refreshIntervalSeconds = 0.25f;
+
+        private const string UnknownSceneName = "(Unknown scene)";
 
         private HierarchyTreeUI _hierarchyTreeUI;
         private TreeView _hierarchyTree;
 
-        private readonly Dictionary<Guid, HierarchyTreeItemData> _currentItems = new();
+        private bool _structureChanged;
+        private bool _rowsChanged;
+        private float _lastRefreshTime;
 
-        // New or updated items that need to be processed
-        private readonly Dictionary<Guid, HierarchyTreeItemData> _createdOrUpdatedItems = new();
-        private readonly HashSet<Guid> _destroyedItems = new();
+        // Kept here rather than by the tree, which forgets the items missing from a rebuild, e.g. every item while
+        // the replay is reset by a jump back in time.
+        private readonly HashSet<int> _expandedIds = new();
 
-        private double _lastFrameUpdate;
+        // Scenes already shown, expanded the first time only so that collapsing one sticks.
+        private readonly HashSet<int> _shownSceneIds = new();
 
         private void Awake()
         {
@@ -42,276 +52,109 @@ namespace PLUME.Viewer
             player.mainContextUpdatedHierarchy -= OnHierarchyUpdateEvent;
         }
 
-        public void OnHierarchyUpdateEvent(IHierarchyUpdateEvent evt)
+        private void OnHierarchyUpdateEvent(IHierarchyUpdateEvent evt)
         {
-            switch (evt)
-            {
-                case HierarchyCreateGameObjectEvent createEvt:
-                {
-                    var gameObjectGuid = PLUME.Viewer.Player.RecordGuid.Parse(createEvt.gameObjectIdentifier.Guid);
-
-                    if (!_currentItems.ContainsKey(gameObjectGuid) &&
-                        !_createdOrUpdatedItems.ContainsKey(gameObjectGuid))
-                    {
-                        var item = new HierarchyTreeItemData(gameObjectGuid);
-                        _createdOrUpdatedItems[gameObjectGuid] = item;
-                    }
-
-                    break;
-                }
-                case HierarchyDestroyGameObjectEvent destroyEvt:
-                {
-                    var gameObjectGuid = PLUME.Viewer.Player.RecordGuid.Parse(destroyEvt.gameObjectIdentifier.Guid);
-                    _destroyedItems.Add(gameObjectGuid);
-                    break;
-                }
-                case HierarchyUpdateGameObjectNameEvent nameUpdateEvt:
-                {
-                    var gameObjectGuid = PLUME.Viewer.Player.RecordGuid.Parse(nameUpdateEvt.gameObjectIdentifier.Guid);
-
-                    if (!_createdOrUpdatedItems.TryGetValue(gameObjectGuid, out var item))
-                    {
-                        if (!_currentItems.TryGetValue(gameObjectGuid, out item))
-                        {
-                            item = new HierarchyTreeItemData(gameObjectGuid);
-                        }
-                    }
-
-                    item.Name = nameUpdateEvt.name;
-                    _createdOrUpdatedItems[gameObjectGuid] = item;
-                    break;
-                }
-                case HierarchyUpdateGameObjectSiblingIndexEvent siblingUpdateEvt:
-                {
-                    var gameObjectGuid = PLUME.Viewer.Player.RecordGuid.Parse(siblingUpdateEvt.gameObjectIdentifier.Guid);
-
-                    if (!_createdOrUpdatedItems.TryGetValue(gameObjectGuid, out var item))
-                    {
-                        if (!_currentItems.TryGetValue(gameObjectGuid, out item))
-                        {
-                            item = new HierarchyTreeItemData(gameObjectGuid);
-                        }
-                    }
-
-                    item.SiblingIndex = siblingUpdateEvt.siblingIndex;
-                    _createdOrUpdatedItems[gameObjectGuid] = item;
-                    break;
-                }
-                case HierarchyUpdateGameObjectEnabledEvent enabledUpdateEvt:
-                {
-                    var gameObjectGuid = PLUME.Viewer.Player.RecordGuid.Parse(enabledUpdateEvt.gameObjectIdentifier.Guid);
-
-                    if (!_createdOrUpdatedItems.TryGetValue(gameObjectGuid, out var item))
-                    {
-                        if (!_currentItems.TryGetValue(gameObjectGuid, out item))
-                        {
-                            item = new HierarchyTreeItemData(gameObjectGuid);
-                        }
-                    }
-
-                    item.Enabled = enabledUpdateEvt.enabled;
-                    _createdOrUpdatedItems[gameObjectGuid] = item;
-                    break;
-                }
-                case HierarchyUpdateGameObjectParentEvent updateParentEvt:
-                {
-                    var gameObjectGuid = PLUME.Viewer.Player.RecordGuid.Parse(updateParentEvt.gameObjectIdentifier.Guid);
-                    var parentGameObjectGuid = PLUME.Viewer.Player.RecordGuid.Parse(updateParentEvt.parentIdentifier.Guid);
-
-                    if (!_createdOrUpdatedItems.TryGetValue(gameObjectGuid, out var item))
-                    {
-                        if (!_currentItems.TryGetValue(gameObjectGuid, out item))
-                        {
-                            item = new HierarchyTreeItemData(gameObjectGuid);
-                        }
-                    }
-
-                    if (parentGameObjectGuid != Guid.Empty)
-                    {
-                        if (!_createdOrUpdatedItems.TryGetValue(parentGameObjectGuid, out var parentItem))
-                        {
-                            if (!_currentItems.TryGetValue(parentGameObjectGuid, out parentItem))
-                            {
-                                parentItem = new HierarchyTreeItemData(parentGameObjectGuid);
-                                _createdOrUpdatedItems[parentGameObjectGuid] = parentItem;
-                            }
-                        }
-                    }
-
-                    item.ParentGameObjectGuid = parentGameObjectGuid;
-                    item.SiblingIndex = updateParentEvt.siblingIdx;
-                    _createdOrUpdatedItems[gameObjectGuid] = item;
-                    break;
-                }
-
-                case HierarchyForceRebuild:
-                {
-                    _destroyedItems.Clear();
-                    _createdOrUpdatedItems.Clear();
-
-                    ClearHierarchyTree();
-
-                    var playerCtx = player.GetMainPlayerContext();
-                    var gameObjects = playerCtx.GetAllGameObjects();
-
-                    foreach (var go in gameObjects)
-                    {
-                        var guid = playerCtx.GetRecordIdentifier(go.GetInstanceID());
-                        var parentGuid = Guid.Empty;
-
-                        if (go.transform.parent != null)
-                        {
-                            parentGuid = playerCtx.GetRecordIdentifier(go.transform.parent.gameObject.GetInstanceID());
-                        }
-
-                        var item = new HierarchyTreeItemData(guid)
-                        {
-                            ParentGameObjectGuid = parentGuid,
-                            SiblingIndex = go.transform.GetSiblingIndex(),
-                            Enabled = go.activeSelf,
-                            Name = go.name
-                        };
-                        _createdOrUpdatedItems[guid] = item;
-                    }
-
-                    break;
-                }
-            }
+            if (evt is HierarchyUpdateGameObjectNameEvent or HierarchyUpdateGameObjectEnabledEvent)
+                _rowsChanged = true;
+            else
+                _structureChanged = true;
         }
 
         private void Update()
         {
-            var elapsedTime = Time.frameCount - _lastFrameUpdate;
-
-            if (elapsedTime < refreshInterval)
+            if (!_structureChanged && !_rowsChanged ||
+                Time.unscaledTime - _lastRefreshTime < refreshIntervalSeconds)
                 return;
 
-            _lastFrameUpdate = Time.frameCount;
-            UpdateHierarchyTree();
-        }
+            var ctx = player.GetMainPlayerContext();
 
-        private void ClearHierarchyTree()
-        {
-            _hierarchyTree.Clear();
-#pragma warning disable CS0618 // RebuildTree kept for Unity 2022 compat; no documented 1:1 replacement
-            _hierarchyTree.viewController.RebuildTree();
-#pragma warning restore CS0618
-        }
-
-        private void UpdateHierarchyTree()
-        {
-            if (_createdOrUpdatedItems.Count == 0)
+            if (ctx == null)
                 return;
+
+            _lastRefreshTime = Time.unscaledTime;
+
+            if (_structureChanged)
+                Rebuild(ctx);
+            else
+                _hierarchyTree.RefreshItems();
+
+            _structureChanged = false;
+            _rowsChanged = false;
+        }
+
+        private void Rebuild(PlayerContext ctx)
+        {
+            Profiler.BeginSample("HierarchyTreePresenter.Rebuild");
 
             var controller = _hierarchyTree.viewController;
-            var rebuildTree = false;
 
-            Profiler.BeginSample("UpdateHierarchyTree");
-
-            var justCreated = new HashSet<Guid>();
-
-            // 1. Create new items if needed
-            foreach (var (guid, updatedItem) in _createdOrUpdatedItems)
+            foreach (var id in controller.GetAllItemIds())
             {
-                // Skip items that already exist in the tree.
-                if (_currentItems.ContainsKey(guid)) continue;
-
-                try
-                {
-                    // Item doesn't exist in the tree, create it.
-                    _hierarchyTree.AddItem(
-                        new TreeViewItemData<HierarchyTreeItemData>(updatedItem.GetId(), updatedItem),
-                        rebuildTree: false);
-                    _currentItems.Add(updatedItem.GameObjectGuid, updatedItem);
-                    justCreated.Add(updatedItem.GameObjectGuid);
-                    rebuildTree = true;
-                }
-                catch (Exception e)
-                {
-                    Debug.LogWarning(
-                        $"Couldn't add item '{updatedItem.Name}' to tree view. (guid={updatedItem.GameObjectGuid}, id={updatedItem.GetId()}) {e.GetType().Name}: {e.Message}");
-                }
-            }
-
-            // 2. Update existing items with the new data
-            foreach (var (guid, updatedItem) in _createdOrUpdatedItems)
-            {
-                if (!_currentItems.TryGetValue(guid, out var item))
-                {
-                    Debug.LogWarning(
-                        $"Couldn't update item '{updatedItem.Name}' in tree view, item not found. (guid={updatedItem.GameObjectGuid}, id={updatedItem.GetId()})");
-                    continue;
-                }
-
-                var attributesChanged = item.Name != updatedItem.Name ||
-                                        item.Enabled != updatedItem.Enabled || justCreated.Contains(guid);
-
-                if (attributesChanged)
-                {
-                    item.Name = updatedItem.Name;
-                    item.Enabled = updatedItem.Enabled;
-                    _hierarchyTreeUI.TryUpdateItemVisualElement(updatedItem);
-                }
-
-                var hierarchyChanged = item.ParentGameObjectGuid != updatedItem.ParentGameObjectGuid ||
-                                       item.SiblingIndex != updatedItem.SiblingIndex || justCreated.Contains(guid);
-
-                if (!hierarchyChanged) continue;
-
-                try
-                {
-                    controller.Move(updatedItem.GetId(), updatedItem.GetParentId(), updatedItem.SiblingIndex,
-                        rebuildTree: false);
-                    rebuildTree = true;
-                }
-                catch (Exception e)
-                {
-                    Debug.LogWarning(
-                        $"Couldn't move item '{updatedItem.Name}' in tree view. (guid={updatedItem.GameObjectGuid}, id={updatedItem.GetId()}, parentGuid={updatedItem.ParentGameObjectGuid}, parentId={updatedItem.GetParentId()}, siblingIndex={updatedItem.SiblingIndex}) {e.GetType().Name}: {e.Message}");
-                }
-
-                _currentItems[guid] = updatedItem;
-            }
-
-            // 3. Remove destroyed items
-            foreach (var guid in _destroyedItems)
-            {
-                if (!_currentItems.TryGetValue(guid, out var item)) continue;
-
-                if (controller.TryRemoveItem(item.GetId(), rebuildTree: false))
-                {
-                    _currentItems.Remove(guid);
-
-                    try
-                    {
-                        _hierarchyTree.RemoveFromSelectionById(item.GetId());
-                    }
-                    catch (Exception e)
-                    {
-                        Debug.LogWarning(
-                            $"Failed to remove item '{item.Name}' from selection. (guid={item.GameObjectGuid}, id={item.GetId()}) {e.GetType().Name}: {e.Message}");
-                    }
-
-                    rebuildTree = true;
-                }
+                if (_hierarchyTree.IsExpanded(id))
+                    _expandedIds.Add(id);
                 else
-                {
-                    Debug.LogWarning(
-                        $"Failed to remove item '{item.Name}' from tree view. (guid={item.GameObjectGuid}, id={item.GetId()})");
-                }
+                    _expandedIds.Remove(id);
             }
 
-            if (rebuildTree)
+            var sceneItems = new List<TreeViewItemData<HierarchyTreeItemData>>();
+
+            foreach (var (scene, sceneId) in ctx.GetScenes())
             {
-#pragma warning disable CS0618 // RebuildTree kept for Unity 2022 compat; no documented 1:1 replacement
-                controller.RebuildTree();
-#pragma warning restore CS0618
-                _hierarchyTree.RefreshItems();
+                var roots = scene.isLoaded ? scene.GetRootGameObjects() : Array.Empty<GameObject>();
+                sceneItems.Add(new TreeViewItemData<HierarchyTreeItemData>(("scene", sceneId.Guid).GetHashCode(),
+                    HierarchyTreeItemData.ForScene(sceneId.Name), BuildItems(ctx, roots)));
             }
 
-            _destroyedItems.Clear();
-            _createdOrUpdatedItems.Clear();
+            var rootsOutsideScenes = ctx.GetRootGameObjectsOutsideScenes();
+
+            if (rootsOutsideScenes.Count > 0)
+            {
+                sceneItems.Add(new TreeViewItemData<HierarchyTreeItemData>(UnknownSceneName.GetHashCode(),
+                    HierarchyTreeItemData.ForScene(UnknownSceneName), BuildItems(ctx, rootsOutsideScenes)));
+            }
+
+            _hierarchyTree.SetRootItems(sceneItems);
+
+            foreach (var sceneItem in sceneItems)
+            {
+                // An item without children cannot be expanded: a scene is created before its objects.
+                if (sceneItem.hasChildren && _shownSceneIds.Add(sceneItem.id))
+                    _expandedIds.Add(sceneItem.id);
+            }
+
+            foreach (var id in controller.GetAllItemIds())
+            {
+                if (_expandedIds.Contains(id) && !_hierarchyTree.IsExpanded(id))
+                    controller.ExpandItem(id, false, false);
+            }
+
+            _hierarchyTree.RefreshItems();
+
             Profiler.EndSample();
+        }
+
+        private static List<TreeViewItemData<HierarchyTreeItemData>> BuildItems(PlayerContext ctx,
+            IEnumerable<GameObject> gameObjects)
+        {
+            var items = new List<TreeViewItemData<HierarchyTreeItemData>>();
+
+            foreach (var go in gameObjects)
+            {
+                var guid = ctx.GetRecordIdentifier(go.GetInstanceID());
+
+                // Objects the viewer created itself (e.g. helpers of the player modules) are not recorded ones.
+                if (guid != Guid.Empty)
+                    items.Add(new TreeViewItemData<HierarchyTreeItemData>(guid.GetHashCode(),
+                        HierarchyTreeItemData.ForGameObject(guid, go), BuildItems(ctx, GetChildren(go.transform))));
+            }
+
+            return items;
+        }
+
+        private static IEnumerable<GameObject> GetChildren(Transform t)
+        {
+            for (var i = 0; i < t.childCount; i++)
+                yield return t.GetChild(i).gameObject;
         }
     }
 }

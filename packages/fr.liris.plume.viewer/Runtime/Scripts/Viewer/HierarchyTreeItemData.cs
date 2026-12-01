@@ -1,34 +1,35 @@
 using System;
+using UnityEngine;
 
 namespace PLUME.Viewer
 {
-    internal struct HierarchyTreeItemData
+    /// <summary>
+    /// A row of the hierarchy: a recorded scene, or a replayed GameObject whose name and state are read when the row
+    /// is shown, so that renaming or (de)activating it only needs the visible rows to be refreshed.
+    /// </summary>
+    internal readonly struct HierarchyTreeItemData
     {
         public readonly Guid GameObjectGuid;
-        public Guid ParentGameObjectGuid;
-        public int SiblingIndex;
-        public string Name;
-        public bool Enabled;
+        public readonly GameObject GameObject;
+        public readonly string SceneName;
 
-        public HierarchyTreeItemData(Guid gameObjectGuid)
+        public bool IsScene => SceneName != null;
+
+        private HierarchyTreeItemData(Guid gameObjectGuid, GameObject gameObject, string sceneName)
         {
             GameObjectGuid = gameObjectGuid;
-            ParentGameObjectGuid = Guid.Empty;
-            SiblingIndex = 0;
-            Name = "New Game Object";
-            Enabled = true;
+            GameObject = gameObject;
+            SceneName = sceneName;
         }
 
-        public int GetId()
+        public static HierarchyTreeItemData ForScene(string sceneName)
         {
-            return GameObjectGuid.GetHashCode();
+            return new HierarchyTreeItemData(Guid.Empty, null, sceneName);
         }
 
-        public int GetParentId()
+        public static HierarchyTreeItemData ForGameObject(Guid gameObjectGuid, GameObject gameObject)
         {
-            if (ParentGameObjectGuid == Guid.Empty)
-                return -1;
-            return ParentGameObjectGuid.GetHashCode();
+            return new HierarchyTreeItemData(gameObjectGuid, gameObject, null);
         }
     }
 }
