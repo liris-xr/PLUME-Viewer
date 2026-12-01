@@ -214,6 +214,13 @@ namespace PLUME.Viewer.Player
         {
             UnloadScenes();
 
+            // Objects whose recorded scene is unknown stay where they were created, outside the unloaded scenes.
+            foreach (var go in _gameObjectsByInstanceId.Values)
+            {
+                if (go != null && go.transform.parent == null && !ContainsScene(go.scene))
+                    Object.DestroyImmediate(go);
+            }
+
             _scenesByRuntimeId.Clear();
             _recordedActiveSceneRuntimeId = 0;
 
