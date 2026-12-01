@@ -10,8 +10,8 @@ namespace PLUME
 {
     public class Record
     {
-        public readonly RecordMetadata metadata;
-        public readonly GraphicsSettings graphicsSettings;
+        public RecordMetadata metadata { get; internal set; }
+        public GraphicsSettings graphicsSettings { get; internal set; }
 
         /// Duration in nanoseconds
         public ulong Duration { get; private set; }
@@ -37,11 +37,8 @@ namespace PLUME
 
         private readonly SamplesSortedList<RawSample> _otherSamples;
 
-        internal Record(RecordMetadata metadata, GraphicsSettings graphicsSettings)
+        internal Record()
         {
-            this.metadata = metadata;
-            this.graphicsSettings = graphicsSettings;
-
             _frames = new SamplesSortedList<FrameSample>();
             _keyframes = new SamplesSortedList<FrameSample>();
             _markers = new SamplesSortedList<RawSample<Marker>>();
