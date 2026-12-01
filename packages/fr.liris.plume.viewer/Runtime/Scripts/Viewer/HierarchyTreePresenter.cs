@@ -142,7 +142,7 @@ namespace PLUME.Viewer
                     HierarchyTreeItemData.ForScene(UnknownSceneName), BuildItems(ctx, rootsOutsideScenes)));
             }
 
-            _hierarchyTree.SetRootItems(sceneItems);
+            _hierarchyTreeUI.SetItems(sceneItems);
 
             foreach (var sceneItem in sceneItems)
             {
@@ -156,10 +156,6 @@ namespace PLUME.Viewer
                 if (_expandedIds.Contains(id) && !_hierarchyTree.IsExpanded(id))
                     controller.ExpandItem(id, false, false);
             }
-
-            // The selection outlives the replayed objects, recreated by a jump back in time.
-            if (ViewerSelection.GameObject != Guid.Empty)
-                _hierarchyTree.SetSelectionByIdWithoutNotify(new[] { ViewerSelection.GameObject.GetHashCode() });
 
             _hierarchyTree.RefreshItems();
 
@@ -185,11 +181,7 @@ namespace PLUME.Viewer
             foreach (var root in roots)
                 CollectMatches(ctx, catalog, root.transform, matches);
 
-            _hierarchyTree.SetRootItems(matches);
-
-            if (ViewerSelection.GameObject != Guid.Empty)
-                _hierarchyTree.SetSelectionByIdWithoutNotify(new[] { ViewerSelection.GameObject.GetHashCode() });
-
+            _hierarchyTreeUI.SetItems(matches);
             _hierarchyTree.RefreshItems();
         }
 

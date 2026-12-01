@@ -20,6 +20,8 @@ namespace PLUME.Viewer
         private static readonly StyleColor ActiveColor = new(Color.white);
         private static readonly StyleColor InactiveColor = new(Color.gray);
 
+        private bool _settingItems;
+
         private void Awake()
         {
             var root = document.rootVisualElement;
@@ -31,11 +33,30 @@ namespace PLUME.Viewer
             HierarchyTree.bindItem = BindItem;
             HierarchyTree.SetRootItems(new List<TreeViewItemData<HierarchyTreeItemData>>());
             HierarchyTree.RegisterCallback<KeyDownEvent>(OnKeyDownEvent);
-            HierarchyTree.selectionChanged += _ => ViewerSelection.Select(HierarchyTree
-                .GetSelectedItems<HierarchyTreeItemData>().Select(item => item.data)
-                .FirstOrDefault(data => !data.IsScene).GameObjectGuid);
+            HierarchyTree.selectionChanged += _ =>
+            {
+                if (!_settingItems)
+                    ViewerSelection.Select(HierarchyTree.GetSelectedItems<HierarchyTreeItemData>()
+                        .Select(item => item.data).FirstOrDefault(data => !data.IsScene).GameObjectGuid);
+            };
             ViewerSelection.changed += Reveal;
             HierarchyTree.ClearSelection();
+        }
+
+        /// <summary>
+        /// Shows <paramref name="items"/>, keeping the selection: it outlives the replayed objects, which a jump back
+        /// in time replays again.
+        /// </summary>
+        internal void SetItems(IList<TreeViewItemData<HierarchyTreeItemData>> items)
+        {
+            // Setting the items clears the tree's selection, which is not the user's choice.
+            _settingItems = true;
+            HierarchyTree.SetRootItems(items);
+
+            if (ViewerSelection.GameObject != Guid.Empty)
+                HierarchyTree.SetSelectionByIdWithoutNotify(new[] { ViewerSelection.GameObject.GetHashCode() });
+
+            _settingItems = false;
         }
 
         private VisualElement MakeItem()
