@@ -117,7 +117,6 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
                     _recordedCanvases[c] = recorded;
                     break;
                 }
-                // The size of a screen space root canvas, in canvas units, is the recorded screen's.
                 case RectTransformUpdate { SizeDelta: not null } rectTransformUpdate:
                 {
                     var t = ctx.GetOrCreateComponentByIdentifier<RectTransform>(rectTransformUpdate.Component);
@@ -126,7 +125,7 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
                         break;
 
                     _recordedCanvases.TryGetValue(c, out var recorded);
-                    recorded.Size = rectTransformUpdate.SizeDelta.ToEngineType();
+                    recorded.Height = rectTransformUpdate.SizeDelta.Y;
                     _recordedCanvases[c] = recorded;
                     break;
                 }
@@ -260,9 +259,9 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
                 // As tall in canvas units as on the recorded screen, so that its layout is the recorded one, whatever
                 // the canvas scaler's mode. Set after the scaler's Update, which only rewrites the scale factor when
                 // its own value changes.
-                if (recorded.Size.y > 0)
+                if (recorded.Height > 0)
                 {
-                    var scaleFactor = preview.pixelHeight / recorded.Size.y;
+                    var scaleFactor = preview.pixelHeight / recorded.Height;
                     if (canvas.scaleFactor != scaleFactor)
                         canvas.scaleFactor = scaleFactor;
                 }
@@ -299,8 +298,8 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
             public bool OverrideSorting;
             public int SortingOrder;
 
-            // Of the root canvas, in canvas units: the recorded screen size divided by the scale factor.
-            public Vector2 Size;
+            // Of the root canvas, in canvas units: the recorded screen height divided by the scale factor.
+            public float Height;
         }
     }
 }

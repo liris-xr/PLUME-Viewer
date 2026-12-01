@@ -42,7 +42,7 @@ namespace PLUME
             _baseStream = File.Open(recordPath, FileMode.Open, FileAccess.Read, FileShare.Read);
 
             _compressed = IsLZ4Compressed(_baseStream);
-            _stream = _compressed ? LZ4Stream.Decode(_baseStream, null, true) : _baseStream;
+            _stream = _compressed ? LZ4Stream.Decode(_baseStream, leaveOpen: true) : _baseStream;
         }
 
         public async UniTask<Record> LoadAsync()
@@ -70,7 +70,7 @@ namespace PLUME
                                 break;
 
                             _stream.Dispose();
-                            _stream = LZ4Stream.Decode(_baseStream, null, true);
+                            _stream = LZ4Stream.Decode(_baseStream, leaveOpen: true);
                             continue;
                         }
 

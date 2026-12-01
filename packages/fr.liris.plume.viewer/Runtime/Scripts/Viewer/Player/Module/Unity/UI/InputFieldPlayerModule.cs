@@ -96,9 +96,9 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
             return caret;
         }
 
-        // Under the field's own caret object, placed before the text so that the selection is drawn under it, or under
-        // the text until the field creates it. Found once the frame is played, when the siblings are in their recorded
-        // order.
+        // Parents each caret under its field's caret object, before the text so that the selection is drawn under it,
+        // or under the text until the field creates it. Done once the frame is played, when the siblings are in their
+        // recorded order.
         public override void OnFramePlayed(PlayerContext ctx)
         {
             foreach (var caret in _carets.Values)
