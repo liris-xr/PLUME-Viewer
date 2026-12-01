@@ -6,15 +6,15 @@ namespace PLUME.Viewer.Pickers
 {
     /// <summary>
     /// Highlights an object and its children in the preview, drawn over the render and kept up to date while the
-    /// replay or the camera moves: <see cref="Hover"/> fills the object under the pointer, <see cref="Selection"/>
-    /// outlines the selected one.
+    /// replay or the camera moves: <see cref="Hover"/> outlines and fills the object under the pointer,
+    /// <see cref="Selection"/> only outlines the selected one.
     /// </summary>
     public sealed class PreviewHighlight
     {
         // The accent of the viewer's UI, e.g. of the selected tab.
         private static readonly Color Color = new(58 / 255f, 121 / 255f, 187 / 255f);
 
-        public static readonly PreviewHighlight Hover = new(outlineWidth: 0, fillAlpha: 0.45f);
+        public static readonly PreviewHighlight Hover = new(outlineWidth: 2.5f, fillAlpha: 0.35f);
         public static readonly PreviewHighlight Selection = new(outlineWidth: 2.5f, fillAlpha: 0);
 
         private const long UpdateIntervalMs = 33;
