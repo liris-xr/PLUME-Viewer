@@ -11,6 +11,7 @@ namespace PLUME.Viewer.Player.Module.Unity
         private RenderPipelineAsset _viewerRenderPipeline;
         private int _viewerQualityLevel;
         private bool _renderPipelineReplaced;
+        private bool _missingRenderPipelineReported;
 
         public override void PlaySample(PlayerContext ctx, RawSample rawSample)
         {
@@ -35,13 +36,26 @@ namespace PLUME.Viewer.Player.Module.Unity
                     qualitySettingsUpdate.Level != QualitySettings.GetQualityLevel())
                     QualitySettings.SetQualityLevel(qualitySettingsUpdate.Level, true);
 
-                // Recorded again at every keyframe: only a change is applied.
-                if (qualitySettingsUpdate.RenderPipelineAsset != null)
+                // The level's render pipeline, or else the default one, renders the record. Recorded again at every
+                // keyframe: only a change is applied.
+                var renderPipelineId = qualitySettingsUpdate.RenderPipelineAsset ??
+                                       Player.Instance.Record.graphicsSettings.DefaultRenderPipelineAsset;
+                if (string.IsNullOrEmpty(renderPipelineId?.AssetBundlePath))
+                    return;
+
+                var renderPipeline = ctx.GetOrDefaultAssetByIdentifier<RenderPipelineAsset>(renderPipelineId);
+                if (renderPipeline != null)
                 {
-                    var renderPipeline =
-                        ctx.GetOrDefaultAssetByIdentifier<RenderPipelineAsset>(qualitySettingsUpdate.RenderPipelineAsset);
-                    if (QualitySettings.renderPipeline != renderPipeline)
+                    if (qualitySettingsUpdate.RenderPipelineAsset != null &&
+                        QualitySettings.renderPipeline != renderPipeline)
                         QualitySettings.renderPipeline = renderPipeline;
+                }
+                else if (!_missingRenderPipelineReported)
+                {
+                    _missingRenderPipelineReported = true;
+                    Debug.LogWarning("The record's render pipeline asset is not in its bundle " +
+                                     $"({renderPipelineId.AssetBundlePath}): replaying with the viewer's render " +
+                                     "pipeline.");
                 }
             }
         }

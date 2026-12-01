@@ -130,11 +130,6 @@ namespace PLUME.Viewer.Player
                     _renderPipelineSwitched = true;
                     GraphicsSettings.defaultRenderPipeline = null;
                 }
-                else if (RecordAssetBundle.GetOrDefaultAssetByIdentifier<RenderPipelineAsset>(
-                             renderPipelineAssetIdentifier) == null)
-                    Debug.LogWarning("The record's render pipeline asset is not in its bundle " +
-                                     $"({renderPipelineAssetIdentifier.AssetBundlePath}): replaying with the " +
-                                     "viewer's render pipeline.");
 
                 RegisterRecordDiffusionProfiles();
             };
