@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using PLUME.UI.Element;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -23,15 +22,34 @@ namespace PLUME.Viewer.Pickers
     }
 
     /// <summary>
-    /// Modal window listing the objects of the record, those of the current frame or all of them, filtered by
-    /// a search on their name, path or GUID, by scene and by component. Only the visible rows are bound, so that it
-    /// stays responsive with large scenes.
+    /// Modal window listing the objects of the record, those of the current frame or all of them, in columns that are
+    /// sorted by clicking their header and filtered with the funnel of their header. Only the visible rows are bound,
+    /// so that it stays responsive with large scenes.
     /// </summary>
     public sealed class ObjectPickerWindow : VisualElement
     {
+        /// <summary>A column of the list, filtered on its values and sorted on its key.</summary>
+        private sealed class ObjectColumn
+        {
+            public string Title;
+            public float Width;
+            public Func<RecordObjectInfo, string> Text;
+
+            /// <summary>Values filtered on, or null for a column without filter.</summary>
+            public Func<RecordObjectInfo, IEnumerable<string>> Values;
+
+            /// <summary>Whether its distinct values are offered to choose from, rather than only searched.</summary>
+            public bool OfferValues;
+
+            public Func<RecordObjectInfo, IComparable> SortKey;
+            public Func<RecordObjectInfo, string> Icon;
+
+            public readonly ColumnFilter Filter = new();
+            public Label TitleLabel;
+            public Button FilterButton;
+        }
+
         private const string StyleSheetPath = "UI/Styles/object_picker";
-        private const string AllScenes = "All scenes";
-        private const string AnyComponent = "Any component";
 
         private readonly RecordObjectCatalog _catalog;
         private readonly Func<Guid, string> _currentName;
@@ -41,12 +59,11 @@ namespace PLUME.Viewer.Pickers
         // Kept apart from the list's, which only knows the objects shown by the current filters.
         private readonly HashSet<Guid> _selection;
         private readonly List<RecordObjectInfo> _shown = new();
+        private readonly ObjectColumn[] _columns;
 
-        private readonly SearchFieldElement _search;
         private readonly Button _presentScopeButton;
         private readonly Button _recordScopeButton;
-        private readonly DropdownField _scene;
-        private readonly DropdownField _component;
+        private readonly Button _clearFiltersButton;
         private readonly MultiColumnListView _list;
         private readonly Label _status;
         private readonly Button _confirm;
@@ -63,7 +80,7 @@ namespace PLUME.Viewer.Pickers
         {
             var window = new ObjectPickerWindow(catalog, currentName, currentTime, request);
             root.Add(window);
-            window._search.Focus();
+            window._list.Focus();
         }
 
         private ObjectPickerWindow(RecordObjectCatalog catalog, Func<Guid, string> currentName,
@@ -74,6 +91,41 @@ namespace PLUME.Viewer.Pickers
             _currentTime = currentTime;
             _request = request;
             _selection = new HashSet<Guid>(request.Selection);
+
+            _columns = new[]
+            {
+                new ObjectColumn
+                {
+                    Title = "Name", Width = 190, Text = DisplayedName, Icon = MainIcon,
+                    Values = info => info.Names.Append(_currentName(info.Guid) ?? info.Name),
+                    SortKey = DisplayedName
+                },
+                new ObjectColumn
+                {
+                    Title = "Parent", Width = 200, Text = ObjectPickerField.ParentPath,
+                    Values = info => new[] { ObjectPickerField.ParentPath(info) },
+                    SortKey = info => info.Path
+                },
+                new ObjectColumn
+                {
+                    Title = "Scene", Width = 100, Text = info => info.SceneName ?? "",
+                    Values = info => new[] { info.SceneName ?? "" }, OfferValues = true,
+                    SortKey = info => info.SceneName ?? ""
+                },
+                new ObjectColumn
+                {
+                    Title = "Components", Width = 170,
+                    Text = info => string.Join(", ", info.Components.Select(c => c.Type)),
+                    Values = info => info.Components.Select(c => c.Type), OfferValues = true,
+                    SortKey = info => string.Join(", ", info.Components.Select(c => c.Type))
+                },
+                new ObjectColumn
+                {
+                    Title = "Exists", Width = 120,
+                    Text = info => $"{FormatTime(info.FirstSeenTime)} – {FormatTime(info.LastSeenTime)}",
+                    SortKey = info => info.FirstSeenTime
+                }
+            };
 
             styleSheets.Add(Resources.Load<StyleSheet>(StyleSheetPath));
             AddToClassList("object-picker");
@@ -93,20 +145,13 @@ namespace PLUME.Viewer.Pickers
 
             var hint = new Label(
                 (request.Multiple ? "Ctrl/Shift+click to select several. " : "Double-click to select. ") +
-                                 (request.Constraint != null
-                                     ? $"Only objects {request.Constraint.Description} are listed."
-                                     : ""));
+                "Click a column header to sort, its funnel to filter. " +
+                (request.Constraint != null ? $"Only objects {request.Constraint.Description} are listed." : ""));
             hint.AddToClassList("object-picker__hint");
             dialog.Add(hint);
 
-            _search = new SearchFieldElement
-                { Placeholder = "Search by name, path or ID · t:Camera · tag:Player" };
-            _search.AddToClassList("object-picker__search");
-            _search.RegisterValueChangedCallback(_ => Refilter());
-            dialog.Add(_search);
-
-            var filters = new VisualElement();
-            filters.AddToClassList("object-picker__filters");
+            var toolbar = new VisualElement();
+            toolbar.AddToClassList("object-picker__filters");
             var scope = new VisualElement();
             scope.AddToClassList("object-picker__scope");
             _presentScopeButton = new Button(() => SetPresentOnly(true))
@@ -115,14 +160,11 @@ namespace PLUME.Viewer.Pickers
                 { text = "Whole record", tooltip = "Objects existing at any time, e.g. appearing later" };
             scope.Add(_presentScopeButton);
             scope.Add(_recordScopeButton);
-            _scene = new DropdownField(new List<string> { AllScenes }, 0);
-            _scene.RegisterValueChangedCallback(_ => Refilter());
-            _component = new DropdownField(new List<string> { AnyComponent }, 0);
-            _component.RegisterValueChangedCallback(_ => Refilter());
-            filters.Add(scope);
-            filters.Add(_scene);
-            filters.Add(_component);
-            dialog.Add(filters);
+            toolbar.Add(scope);
+            _clearFiltersButton = new Button(ClearFilters) { text = "Clear filters" };
+            _clearFiltersButton.AddToClassList("object-picker__clear-filters");
+            toolbar.Add(_clearFiltersButton);
+            dialog.Add(toolbar);
 
             _list = new MultiColumnListView
             {
@@ -131,11 +173,14 @@ namespace PLUME.Viewer.Pickers
                 selectionType = request.Multiple ? SelectionType.Multiple : SelectionType.Single,
                 showAlternatingRowBackgrounds = AlternatingRowBackground.ContentOnly
             };
-            _list.columns.Add(MakeColumn("Name", 200, DisplayedName, "object-picker__cell--name", MainIcon));
-            _list.columns.Add(MakeColumn("Parent", 260, ObjectPickerField.ParentPath));
-            _list.columns.Add(MakeColumn("Scene", 110, info => info.SceneName ?? ""));
-            _list.columns.Add(MakeColumn("Exists", 130,
-                info => $"{FormatTime(info.FirstSeenTime)} – {FormatTime(info.LastSeenTime)}"));
+#pragma warning disable CS0618 // sortingEnabled kept for Unity 2022 compatibility (sortingMode is 2023.2+)
+            _list.sortingEnabled = true;
+#pragma warning restore CS0618
+
+            foreach (var column in _columns)
+                _list.columns.Add(MakeColumn(column));
+
+            _list.columnSortingChanged += Refilter;
             _list.selectionChanged += _ => OnListSelectionChanged();
             _list.itemsChosen += _ => Confirm();
             _list.AddToClassList("object-picker__list");
@@ -169,65 +214,85 @@ namespace PLUME.Viewer.Pickers
 
             SetPresentOnly(true);
 
-            if (catalog.IsBuilt)
-                OnCatalogBuilt();
-            else
-                catalog.Built += OnCatalogBuilt;
+            if (!catalog.IsBuilt)
+                catalog.Built += Refilter;
 
             schedule.Execute(RefilterIfTimeChanged).Every(500);
         }
 
-        /// <param name="icon">Resource path of the icon of a row's object, or null for a column without.</param>
-        private Column MakeColumn(string title, float width, Func<RecordObjectInfo, string> text,
-            string cellClass = null, Func<RecordObjectInfo, string> icon = null)
+        private Column MakeColumn(ObjectColumn column)
         {
             return new Column
             {
-                name = title.ToLowerInvariant(),
-                title = title,
-                width = width,
+                name = column.Title,
+                title = column.Title,
+                width = column.Width,
                 stretchable = true,
+                sortable = column.SortKey != null,
+                makeHeader = () => MakeHeader(column),
                 makeCell = () =>
                 {
                     var cell = new Label();
                     cell.AddToClassList("object-picker__cell");
-
-                    if (cellClass != null)
-                        cell.AddToClassList(cellClass);
-
-                    cell.EnableInClassList("object-picker__cell--icon", icon != null);
+                    cell.EnableInClassList("object-picker__cell--name", column == _columns[0]);
+                    cell.EnableInClassList("object-picker__cell--icon", column.Icon != null);
                     return cell;
                 },
                 bindCell = (cell, index) =>
                 {
                     var info = _shown[index];
                     var label = (Label)cell;
-                    label.text = text(info);
+                    label.text = column.Text(info);
 
-                    if (icon != null)
-                        label.style.backgroundImage = Icons.Load(icon(info));
+                    if (column.Icon != null)
+                        label.style.backgroundImage = Icons.Load(column.Icon(info));
 
                     // Shown in the whole record scope only: dimmed while not existing at the current time.
                     label.EnableInClassList("object-picker__cell--absent", !_presentOnly && !IsPresent(info));
                     label.tooltip = $"{info.Path}\nNames: {string.Join(", ", info.Names)}\nID: {info.Guid:N}" +
                                     "\nComponents: " + (info.Components.Count == 0
-                        ? "none"
-                        : string.Join(", ", info.Components.Select(c => c.Type)));
+                                        ? "none"
+                                        : string.Join(", ", info.Components.Select(c => c.Type)));
                 }
             };
         }
 
-        // What the object is for, like the icon of the Unity hierarchy: its first component, Transform excepted.
-        private static string MainIcon(RecordObjectInfo info)
+        // Title, then the funnel opening the column's filter. The header itself sorts when clicked.
+        private VisualElement MakeHeader(ObjectColumn column)
         {
-            return info.Components.Count > 0 ? Icons.ForComponent(info.Components[0].Type) : Icons.GameObject;
+            var header = new VisualElement();
+            header.AddToClassList("object-picker__column-header");
+            column.TitleLabel = new Label(column.Title) { name = "title" };
+            header.Add(column.TitleLabel);
+
+            if (column.Values == null)
+                return header;
+
+            column.FilterButton = new Button { tooltip = $"Filter by {column.Title.ToLowerInvariant()}" };
+            column.FilterButton.AddToClassList("object-picker__funnel");
+            column.FilterButton.clicked += () => OpenFilter(column);
+            // Not a click on the header, which would sort.
+            column.FilterButton.RegisterCallback<PointerDownEvent>(evt => evt.StopPropagation());
+            column.FilterButton.RegisterCallback<ClickEvent>(evt => evt.StopPropagation());
+            header.Add(column.FilterButton);
+            return header;
         }
 
-        private void OnCatalogBuilt()
+        private void OpenFilter(ObjectColumn column)
         {
-            _catalog.Built -= OnCatalogBuilt;
-            _scene.choices = new List<string> { AllScenes }.Concat(_catalog.SceneNames).ToList();
-            _component.choices = new List<string> { AnyComponent }.Concat(_catalog.ComponentTypes).ToList();
+            var choices = column.OfferValues && _catalog.IsBuilt
+                ? _catalog.Objects.Where(info => _request.Constraint == null || _request.Constraint.Accepts(info))
+                    .SelectMany(column.Values).Distinct().OrderBy(value => value).ToList()
+                : null;
+            var anchor = column.FilterButton.parent.parent.worldBound;
+            ColumnFilterPopup.Show(this, anchor, column.Title.ToLowerInvariant(), column.Filter, choices, Refilter);
+        }
+
+        private void ClearFilters()
+        {
+            foreach (var column in _columns)
+                column.Filter.Clear();
+
             Refilter();
         }
 
@@ -246,10 +311,17 @@ namespace PLUME.Viewer.Pickers
             return info.Names.Count > 1 ? string.Join(" → ", info.Names) : info.Name;
         }
 
+        // What the object is for, like the icon of the Unity hierarchy: its first component, Transform excepted.
+        private static string MainIcon(RecordObjectInfo info)
+        {
+            return info.Components.Count > 0 ? Icons.ForComponent(info.Components[0].Type) : Icons.GameObject;
+        }
+
         private void SetPresentOnly(bool presentOnly)
         {
             _presentOnly = presentOnly;
-            _list.columns[0].title = presentOnly ? "Name" : "Name(s)";
+            if (_columns[0].TitleLabel != null)
+                _columns[0].TitleLabel.text = presentOnly ? "Name" : "Name(s)";
             _presentScopeButton.EnableInClassList("object-picker__scope-button--selected", presentOnly);
             _recordScopeButton.EnableInClassList("object-picker__scope-button--selected", !presentOnly);
             Refilter();
@@ -269,25 +341,46 @@ namespace PLUME.Viewer.Pickers
 
             if (_catalog.IsBuilt)
             {
-                var query = ObjectQuery.Parse(_search.value);
-                var scene = _scene.index > 0 ? _scene.value : null;
-                var component = _component.index > 0 ? _component.value : null;
-
-                foreach (var info in _catalog.Objects)
-                {
-                    if ((_request.Constraint == null || _request.Constraint.Accepts(info)) &&
-                        (scene == null || info.SceneName == scene) &&
-                        (component == null || info.HasComponent(component)) &&
-                        (!_presentOnly || IsPresent(info)) &&
-                        query.Matches(info, _presentOnly ? _currentName(info.Guid) : null))
-                        _shown.Add(info);
-                }
+                _shown.AddRange(_catalog.Objects.Where(info =>
+                    (_request.Constraint == null || _request.Constraint.Accepts(info)) &&
+                    (!_presentOnly || IsPresent(info)) &&
+                    _columns.All(column => !column.Filter.IsActive || column.Filter.Accepts(column.Values(info)))));
+                Sort();
             }
+
+            foreach (var column in _columns)
+                column.FilterButton?.EnableInClassList("object-picker__funnel--active", column.Filter.IsActive);
+
+            _clearFiltersButton.style.display =
+                _columns.Any(column => column.Filter.IsActive) ? DisplayStyle.Flex : DisplayStyle.None;
 
             _list.RefreshItems();
             _list.SetSelectionWithoutNotify(Enumerable.Range(0, _shown.Count)
                 .Where(index => _selection.Contains(_shown[index].Guid)));
             RefreshStatus();
+        }
+
+        // By the sorted columns, in the order they were chosen; by path otherwise, as the catalog lists them.
+        private void Sort()
+        {
+            IOrderedEnumerable<RecordObjectInfo> sorted = null;
+
+            foreach (var description in _list.sortedColumns)
+            {
+                var key = _columns.First(column => column.Title == description.columnName).SortKey;
+                var descending = description.direction == SortDirection.Descending;
+
+                sorted = sorted == null
+                    ? descending ? _shown.OrderByDescending(key) : _shown.OrderBy(key)
+                    : descending ? sorted.ThenByDescending(key) : sorted.ThenBy(key);
+            }
+
+            if (sorted == null)
+                return;
+
+            var ordered = sorted.ToList();
+            _shown.Clear();
+            _shown.AddRange(ordered);
         }
 
         private void OnListSelectionChanged()
@@ -344,7 +437,7 @@ namespace PLUME.Viewer.Pickers
 
         private void Close()
         {
-            _catalog.Built -= OnCatalogBuilt;
+            _catalog.Built -= Refilter;
             RemoveFromHierarchy();
         }
 

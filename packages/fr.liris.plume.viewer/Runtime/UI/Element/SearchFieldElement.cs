@@ -47,8 +47,13 @@ namespace PLUME.UI.Element
             _placeholder.style.unityFontStyleAndWeight = FontStyle.Italic;
             _placeholder.style.color = new Color(0.47f, 0.47f, 0.47f);
             Add(_placeholder);
-            this.RegisterValueChangedCallback(evt =>
-                _placeholder.style.display = string.IsNullOrEmpty(evt.newValue) ? DisplayStyle.Flex : DisplayStyle.None);
+        }
+
+        // Also reached by value changes, which notify afterwards.
+        public override void SetValueWithoutNotify(string newValue)
+        {
+            base.SetValueWithoutNotify(newValue);
+            _placeholder.style.display = string.IsNullOrEmpty(newValue) ? DisplayStyle.Flex : DisplayStyle.None;
         }
     }
 }

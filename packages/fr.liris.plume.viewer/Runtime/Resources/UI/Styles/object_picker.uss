@@ -209,7 +209,6 @@
 
 .object-picker__header,
 .object-picker__hint,
-.object-picker__search,
 .object-picker__filters,
 .object-picker__footer {
     flex-shrink: 0;
@@ -249,27 +248,16 @@
     padding: 0;
 }
 
-.object-picker__search {
-    margin: 0 0 6px 0;
-    min-height: 24px;
-}
 
-.object-picker__search > .unity-base-field__input {
-    padding-left: 6px;
-}
 
 
 .object-picker__filters {
     flex-direction: row;
     align-items: center;
+    justify-content: space-between;
     margin-bottom: 6px;
 }
 
-.object-picker__filters > DropdownField {
-    flex-grow: 1;
-    flex-basis: 0;
-    margin: 0 0 0 6px;
-}
 
 .object-picker__scope {
     flex-direction: row;
@@ -291,6 +279,92 @@
 .object-picker__scope > Button.object-picker__scope-button--selected {
     background-color: rgb(44, 93, 135);
     color: rgb(255, 255, 255);
+}
+
+.object-picker__clear-filters {
+    margin: 0;
+    padding: 2px 8px;
+}
+
+.object-picker__column-header {
+    flex-direction: row;
+    align-items: center;
+    flex-grow: 1;
+    min-width: 0;
+}
+
+.object-picker__column-header > #title {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+    padding: 0 0 0 6px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    -unity-font-style: bold;
+}
+
+.object-picker__funnel {
+    width: 18px;
+    height: 18px;
+    margin: 0 2px;
+    padding: 0;
+    flex-shrink: 0;
+    border-width: 0;
+    border-radius: 3px;
+    background-color: rgba(0, 0, 0, 0);
+    background-image: resource("UI/Images/Dark/funnel");
+    background-size: 12px 12px;
+    -unity-background-image-tint-color: rgb(120, 120, 120);
+}
+
+.object-picker__funnel:hover {
+    background-color: rgba(255, 255, 255, 0.1);
+    -unity-background-image-tint-color: rgb(220, 220, 220);
+}
+
+.object-picker__funnel--active,
+.object-picker__funnel--active:hover {
+    -unity-background-image-tint-color: rgb(90, 170, 255);
+}
+
+.object-picker__filter-popup {
+    position: absolute;
+    width: 240px;
+    max-height: 300px;
+    padding: 6px;
+    border-width: 1px;
+    border-radius: 4px;
+    border-color: rgb(20, 20, 20);
+    background-color: rgb(56, 56, 56);
+}
+
+.object-picker__filter-popup-header {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 4px;
+}
+
+.object-picker__filter-popup-header > Label {
+    -unity-font-style: bold;
+    padding: 0;
+}
+
+.object-picker__filter-popup-header > Button {
+    margin: 0;
+    padding: 1px 6px;
+}
+
+.object-picker__filter-popup-choices {
+    margin-top: 4px;
+    height: 200px;
+    border-width: 1px;
+    border-color: rgb(30, 30, 30);
+    background-color: rgb(40, 40, 40);
+}
+
+.object-picker__filter-popup-choices Toggle {
+    margin: 0 4px;
 }
 
 .object-picker__list {

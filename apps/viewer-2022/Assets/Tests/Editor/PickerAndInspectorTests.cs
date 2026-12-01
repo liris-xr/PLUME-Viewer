@@ -47,6 +47,26 @@ namespace PLUME.Tests
         }
 
         [Test]
+        public void ColumnFilterKeepsRowsContainingTheTextAndHavingAChosenValue()
+        {
+            var filter = new ColumnFilter();
+            Assert.IsFalse(filter.IsActive);
+            Assert.IsTrue(filter.Accepts(new[] { "Camera" }));
+
+            filter.Text = "cam";
+            Assert.IsTrue(filter.Accepts(new[] { "Transform", "Camera" }));
+            Assert.IsFalse(filter.Accepts(new[] { "Light" }));
+
+            filter.Text = "";
+            filter.Chosen.Add("Light");
+            Assert.IsTrue(filter.Accepts(new[] { "Light", "LensFlare" }));
+            Assert.IsFalse(filter.Accepts(new[] { "Lights" }));
+
+            filter.Clear();
+            Assert.IsFalse(filter.IsActive);
+        }
+
+        [Test]
         public void ComponentIconsFollowTheComponentKind()
         {
             Assert.AreEqual(Icons.ForComponent("MeshRenderer"), Icons.ForComponent("LineRenderer"));
