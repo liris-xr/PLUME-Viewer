@@ -1,6 +1,5 @@
 using System;
 using System.Linq;
-using PLUME.UI.Element;
 using UnityEngine;
 
 namespace PLUME.Viewer.Analysis.Interaction
@@ -22,7 +21,6 @@ namespace PLUME.Viewer.Analysis.Interaction
             ui.InteractorsIdsTextField.value = defaultInteractorsIds;
             ui.InteractablesIdsTextField.value = defaultInteractablesIds;
             ui.InteractionTypeEnumField.value = defaultInteractionType;
-            ui.InteractionTypeEnumField.FitInputToChoices();
 
             ui.clickedDeleteResult += OnClickDeleteResult;
             ui.toggledResultVisibility += OnToggleResultVisibility;

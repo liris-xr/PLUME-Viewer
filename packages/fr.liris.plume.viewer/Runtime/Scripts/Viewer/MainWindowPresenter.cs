@@ -1,5 +1,4 @@
 ﻿using System;
-using PLUME.UI.Element;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -111,7 +110,6 @@ namespace PLUME.Viewer
             _mainWindowUI.ToggleMaximizePreviewButton.toggled += OnClickToggleMaximizePreview;
 
             _mainWindowUI.CameraEnumField.SetValueWithoutNotify(player.GetCurrentPreviewCamera().GetCameraType());
-            _mainWindowUI.CameraEnumField.FitInputToChoices();
             _mainWindowUI.CameraEnumField.RegisterValueChangedCallback(OnCameraSelectionChanged);
 
             RefreshResetViewButton();
@@ -122,7 +120,6 @@ namespace PLUME.Viewer
                 aspectChoices.Add($"{preset.x}:{preset.y}");
             _mainWindowUI.AspectDropdown.choices = aspectChoices;
             _mainWindowUI.AspectDropdown.index = 0;
-            _mainWindowUI.AspectDropdown.FitInputToChoices(aspectChoices);
         }
 
         private void Update()
@@ -144,7 +141,6 @@ namespace PLUME.Viewer
                 _mainWindowUI.AspectDropdown.choices = choices;
                 if (index == 0)
                     _mainWindowUI.AspectDropdown.SetValueWithoutNotify(recordedLabel);
-                _mainWindowUI.AspectDropdown.FitInputToChoices(choices);
             }
 
             var selected = _mainWindowUI.AspectDropdown.index;
