@@ -26,7 +26,8 @@ namespace PLUME.Viewer.Player.Module.XRITK
                 case XRBaseInteractableUpdate xrBaseInteractableUpdate:
                 {
                     var interactable = ctx.GetOrCreateComponentByIdentifier<XRBaseInteractable>(xrBaseInteractableUpdate.Component);
-                    interactable.enabled = xrBaseInteractableUpdate.Enabled;
+                    if (xrBaseInteractableUpdate.HasEnabled)
+                        interactable.enabled = xrBaseInteractableUpdate.Enabled;
                     break;
                 }
             }
