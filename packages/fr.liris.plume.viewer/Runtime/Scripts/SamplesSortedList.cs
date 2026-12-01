@@ -5,7 +5,7 @@ using System.Linq;
 
 namespace PLUME
 {
-    public interface IReadOnlySamplesSortedList<T> : IReadOnlyCollection<T> where T : ISample
+    public interface IReadOnlySamplesSortedList<T> : IReadOnlyList<T> where T : ISample
     {
         public int IndexOf(T item);
 
@@ -16,8 +16,6 @@ namespace PLUME
         public IReadOnlySamplesSortedList<T> GetInTimeRange(ulong startTime, ulong endTime);
 
         public IReadOnlySamplesSortedList<T> Where(Predicate<T> predicate);
-
-        public T this[int index] { get; }
     }
 
     public class SamplesSortedListSlice<T> : IReadOnlySamplesSortedList<T> where T : ISample

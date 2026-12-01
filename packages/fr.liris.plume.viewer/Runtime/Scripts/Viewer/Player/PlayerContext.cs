@@ -223,19 +223,16 @@ namespace PLUME.Viewer.Player
             FrameDeltaTimes = Array.Empty<float>();
             FrameUnscaledDeltaTimes = Array.Empty<float>();
 
-            for (var pass = 0; pass < 4; pass++)
+            // In file order: the recorder writes the destroys, then the creates, the updates and the events.
+            foreach (var sample in frame.Data)
             {
-                foreach (var sample in frame.Data)
+                if (sample.Payload is TimeUpdate timeUpdate)
                 {
-                    if (pass == 0 && sample.Payload is TimeUpdate timeUpdate)
-                    {
-                        FrameDeltaTimes = timeUpdate.DeltaTimes;
-                        FrameUnscaledDeltaTimes = timeUpdate.UnscaledDeltaTimes;
-                    }
-
-                    if (GetPlayPass(sample) == pass)
-                        PlaySample(playerModules, sample);
+                    FrameDeltaTimes = timeUpdate.DeltaTimes;
+                    FrameUnscaledDeltaTimes = timeUpdate.UnscaledDeltaTimes;
                 }
+
+                PlaySample(playerModules, sample);
             }
 
             foreach (var playerModule in playerModules)
@@ -253,32 +250,26 @@ namespace PLUME.Viewer.Player
         }
 
         /// <summary>
-        /// Scene samples first: the recorder writes them after the samples creating the loaded scene's objects.
-        /// Creates next: only they know a component's concrete type, which other modules' updates may need.
-        /// Destroys last: updates written after a destroy in the same frame would recreate the object.
+        /// Plays frames and the samples recorded outside frames merged by timestamp, the latter first on a tie.
         /// </summary>
-        private static int GetPlayPass(RawSample sample)
-        {
-            if (sample.Payload is LoadScene or UnloadScene)
-                return 0;
-
-            // Every lifecycle sample is named "<Type>Create" or "<Type>Destroy" (the descriptor caches the name).
-            var name = sample.Payload.Descriptor.Name;
-            if (name.EndsWith("Create", StringComparison.Ordinal))
-                return 1;
-            return name.EndsWith("Destroy", StringComparison.Ordinal) ? 3 : 2;
-        }
-
-        public void PlaySamples(PlayerModule[] playerModules, IEnumerable<RawSample> samples)
+        public void Play(PlayerModule[] playerModules, IReadOnlyList<FrameSample> frames,
+            IReadOnlyList<RawSample> samples)
         {
             if (!IsActive())
             {
                 Activate(this);
             }
 
-            foreach (var sample in samples)
+            var frameIdx = 0;
+            var sampleIdx = 0;
+
+            while (frameIdx < frames.Count || sampleIdx < samples.Count)
             {
-                PlaySample(playerModules, sample);
+                if (sampleIdx < samples.Count &&
+                    (frameIdx == frames.Count || samples[sampleIdx].Timestamp <= frames[frameIdx].Timestamp))
+                    PlaySample(playerModules, samples[sampleIdx++]);
+                else
+                    PlayFrame(playerModules, frames[frameIdx++]);
             }
         }
 
