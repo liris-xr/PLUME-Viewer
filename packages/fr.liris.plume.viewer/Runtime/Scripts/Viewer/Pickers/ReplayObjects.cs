@@ -67,6 +67,10 @@ namespace PLUME.Viewer.Pickers
             var ctx = Player.GetMainPlayerContext();
             var catalog = Catalog;
 
+            // A level of detail stands for the object of its LOD group.
+            if (go != null && go.GetComponentInParent<LODGroup>() is { } lodGroup)
+                go = lodGroup.gameObject;
+
             for (var t = go != null ? go.transform : null; t != null; t = t.parent)
             {
                 if (catalog.TryGet(ctx.GetRecordIdentifier(t.gameObject.GetInstanceID()), out var info) &&

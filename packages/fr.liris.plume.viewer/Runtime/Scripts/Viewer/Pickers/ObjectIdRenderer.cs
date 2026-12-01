@@ -28,7 +28,7 @@ namespace PLUME.Viewer.Pickers
 
             foreach (var r in renderers)
             {
-                if (IsDrawn(r) && r.bounds.IntersectRay(ray))
+                if (IsDrawn(r, camera) && r.bounds.IntersectRay(ray))
                     candidates.Add(r);
             }
 
@@ -62,16 +62,18 @@ namespace PLUME.Viewer.Pickers
 
             foreach (var r in renderers)
             {
-                if (IsDrawn(r))
+                if (IsDrawn(r, camera))
                     drawn.Add(r);
             }
 
             Draw(target, camera, Matrix4x4.identity, drawn, _ => Vector4.one);
         }
 
-        private static bool IsDrawn(Renderer r)
+        // Only what the camera can render: an object it does not show must not be picked.
+        private static bool IsDrawn(Renderer r, Camera camera)
         {
-            return r != null && r.enabled && r.gameObject.activeInHierarchy;
+            return r != null && r.enabled && r.gameObject.activeInHierarchy &&
+                   (camera.cullingMask & (1 << r.gameObject.layer)) != 0;
         }
 
         private static void Draw(RenderTexture target, Camera camera, Matrix4x4 projectionOffset,
