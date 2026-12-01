@@ -8,6 +8,10 @@ namespace PLUME.UI.Element
 {
     public static class PopupFieldExtensions
     {
+        // Around a menu item's label: its padding and checkmark (.unity-base-dropdown__item in dark_theme.uss), and
+        // the menu's borders.
+        private const float MenuItemChrome = 18 + 18 + 4;
+
         /// <summary>
         /// Widens a popup field's input to its widest choice. Unity sizes the opened menu to the input, so a narrower
         /// input cuts the choices, and the selected one.
@@ -32,10 +36,21 @@ namespace PLUME.UI.Element
 
             var widest = choices.Max(choice => text.MeasureTextSize(choice, 0, VisualElement.MeasureMode.Undefined, 0,
                 VisualElement.MeasureMode.Undefined).x);
-            input.style.minWidth = Mathf.Ceil(widest + input.layout.width - text.layout.width);
+            var inputChrome = input.layout.width - text.layout.width;
+            input.style.minWidth = Mathf.Ceil(widest + Mathf.Max(inputChrome, MenuItemChrome));
         }
 
-        public static void FitInputToChoices(this EnumField field) =>
-            field.FitInputToChoices(Enum.GetNames(field.value.GetType()));
+        public static void FitInputToChoices(this EnumField field)
+        {
+            // The names as the field displays them, e.g. "Top View" for TopView.
+            var value = field.value;
+            var choices = Enum.GetValues(value.GetType()).Cast<Enum>().Select(choice =>
+            {
+                field.SetValueWithoutNotify(choice);
+                return field.text;
+            }).ToList();
+            field.SetValueWithoutNotify(value);
+            field.FitInputToChoices(choices);
+        }
     }
 }
