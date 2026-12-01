@@ -67,6 +67,24 @@ namespace PLUME.Tests
         }
 
         [Test]
+        public void TimeSpanFilterKeepsWhatExistsAtSomeTimeOfTheSpan()
+        {
+            var filter = new TimeSpanFilter { Start = 10, End = 20 };
+
+            Assert.IsTrue(filter.Accepts(0, 100));
+            Assert.IsTrue(filter.Accepts(15, 15));
+            Assert.IsTrue(filter.Accepts(20, 30));
+            Assert.IsFalse(filter.Accepts(0, 9));
+            Assert.IsFalse(filter.Accepts(21, 30));
+
+            filter.End = null;
+            Assert.IsTrue(filter.Accepts(50, 60));
+
+            filter.Clear();
+            Assert.IsFalse(filter.IsActive);
+        }
+
+        [Test]
         public void ComponentIconsFollowTheComponentKind()
         {
             Assert.AreEqual(Icons.ForComponent("MeshRenderer"), Icons.ForComponent("LineRenderer"));

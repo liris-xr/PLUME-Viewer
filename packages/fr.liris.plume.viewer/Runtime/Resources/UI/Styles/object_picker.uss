@@ -338,6 +338,15 @@
     background-color: rgb(56, 56, 56);
 }
 
+.object-picker__filter-popup--wide {
+    width: 340px;
+}
+
+.object-picker__filter-popup > #description {
+    color: rgb(170, 170, 170);
+    padding: 0 0 4px 0;
+}
+
 .object-picker__filter-popup-header {
     flex-direction: row;
     align-items: center;

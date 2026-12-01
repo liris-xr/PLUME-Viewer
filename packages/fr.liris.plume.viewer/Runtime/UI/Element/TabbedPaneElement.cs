@@ -65,7 +65,8 @@ namespace PLUME.UI.Element
         }
 
         /// <param name="labels">Label of the tab of each child, in order.</param>
-        /// <param name="icons">Resource path of the icon of each tab (e.g. "UI/Images/Dark/inspector"), or empty.</param>
+        /// <param name="icons">Resource path of the icon of each tab, e.g. "UI/Images/Dark/inspector", or empty.
+        /// </param>
         public void SetTabs(string[] labels, string[] icons)
         {
             _tabBar.Clear();

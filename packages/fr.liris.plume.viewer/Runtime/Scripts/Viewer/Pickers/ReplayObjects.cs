@@ -21,7 +21,8 @@ namespace PLUME.Viewer.Pickers
 
         public static RecordObjectCatalog Catalog => RecordObjectCatalog.For(Player.Record);
 
-        public static ulong CurrentTime => Player.GetCurrentPlayTimeInNanoseconds();
+        // Read by windows that may outlive the replay, e.g. when the viewer quits.
+        public static ulong CurrentTime => IsAvailable ? Player.GetCurrentPlayTimeInNanoseconds() : 0;
 
         /// <summary>The element showing the preview camera's render, or null.</summary>
         public static VisualElement FindPreview(VisualElement panelRoot)
@@ -34,11 +35,11 @@ namespace PLUME.Viewer.Pickers
         /// </summary>
         public static string CurrentName(Guid guid)
         {
-            var go = FindGameObject(guid);
+            var go = IsAvailable ? FindGameObject(guid) : null;
             return go != null ? go.name : null;
         }
 
-        /// <summary>The replayed GameObject of <paramref name="guid"/>, null when absent at the replayed time.</summary>
+        /// <summary>Replayed GameObject of <paramref name="guid"/>, null when absent at the replayed time.</summary>
         public static GameObject FindGameObject(Guid guid)
         {
             var ctx = Player.GetMainPlayerContext();

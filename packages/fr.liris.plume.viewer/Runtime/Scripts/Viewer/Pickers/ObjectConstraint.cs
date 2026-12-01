@@ -4,37 +4,40 @@ using System.Linq;
 namespace PLUME.Viewer.Pickers
 {
     /// <summary>
-    /// Restricts the objects a picker offers, with a description telling the user why others are not offered.
-    /// Constraints compose with <see cref="And"/>.
+    /// Restricts the GameObjects and components a picker offers. Constraints compose with <see cref="And"/>.
     /// </summary>
     public sealed class ObjectConstraint
     {
-        public string Description { get; }
+        private readonly Predicate<RecordEntity> _accepts;
 
-        private readonly Predicate<RecordObjectInfo> _accepts;
-
-        public ObjectConstraint(string description, Predicate<RecordObjectInfo> accepts)
+        public ObjectConstraint(Predicate<RecordEntity> accepts)
         {
-            Description = description;
             _accepts = accepts;
         }
 
-        public bool Accepts(RecordObjectInfo info)
+        public bool Accepts(RecordEntity entity)
         {
-            return _accepts(info);
+            return _accepts(entity);
+        }
+
+        public bool Accepts(RecordObjectInfo gameObject)
+        {
+            return _accepts(new RecordEntity(gameObject));
         }
 
         public ObjectConstraint And(ObjectConstraint other)
         {
-            return new ObjectConstraint($"{Description}, {other.Description}",
-                info => Accepts(info) && other.Accepts(info));
+            return new ObjectConstraint(entity => Accepts(entity) && other.Accepts(entity));
         }
 
-        /// <summary>Objects with at least one of the recorded component types, e.g. "XRBaseInteractor".</summary>
+        /// <summary>
+        /// Components of the recorded types (e.g. "XRBaseInteractor") and the GameObjects that have one.
+        /// </summary>
         public static ObjectConstraint WithAnyComponent(params string[] componentTypes)
         {
-            return new ObjectConstraint($"with a {string.Join(" or ", componentTypes)} component",
-                info => componentTypes.Any(info.HasComponent));
+            return new ObjectConstraint(entity => entity.Component != null
+                ? componentTypes.Contains(entity.Component.Type)
+                : componentTypes.Any(entity.GameObject.HasComponent));
         }
     }
 }

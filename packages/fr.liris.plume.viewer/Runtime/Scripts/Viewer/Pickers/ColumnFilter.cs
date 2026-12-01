@@ -21,8 +21,9 @@ namespace PLUME.Viewer.Pickers
         {
             var list = values as IReadOnlyCollection<string> ?? values.ToList();
 
-            return (Text.Length == 0 || list.Any(value => value.IndexOf(Text, StringComparison.OrdinalIgnoreCase) >= 0)) &&
-                   (Chosen.Count == 0 || list.Any(Chosen.Contains));
+            var containsText = Text.Length == 0 ||
+                               list.Any(value => value.IndexOf(Text, StringComparison.OrdinalIgnoreCase) >= 0);
+            return containsText && (Chosen.Count == 0 || list.Any(Chosen.Contains));
         }
 
         public void Clear()

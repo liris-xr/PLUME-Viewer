@@ -214,8 +214,7 @@ namespace PLUME.Viewer.Pickers
                     Title = Title,
                     Multiple = Multiple,
                     Constraint = Constraint,
-                    Selection = _references.Select(reference =>
-                        ResolveGameObject(catalog, reference)?.Guid ?? reference),
+                    Selection = _references,
                     Confirmed = picked => SetReferences(picked.Select(ToReference).Where(guid => guid.HasValue)
                         .Select(guid => guid.Value))
                 });
@@ -257,12 +256,22 @@ namespace PLUME.Viewer.Pickers
 
         private string Title => (label ?? "").TrimEnd(':', ' ');
 
-        private Guid? ToReference(RecordObjectInfo info)
+        private Guid? ToReference(RecordObjectInfo gameObject)
+        {
+            return ToReference(new RecordEntity(gameObject));
+        }
+
+        // What the field references, whatever was picked: the GameObject of a component, or the component of the
+        // required types of a GameObject.
+        private Guid? ToReference(RecordEntity entity)
         {
             if (Reference == ObjectReference.GameObject)
-                return info.Guid;
+                return entity.GameObject.Guid;
 
-            var component = info.Components.FirstOrDefault(c =>
+            if (entity.Component != null)
+                return entity.Guid;
+
+            var component = entity.GameObject.Components.FirstOrDefault(c =>
                 _requiredComponents.Length == 0 || _requiredComponents.Contains(c.Type));
             return component?.Guid;
         }

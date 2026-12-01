@@ -47,7 +47,9 @@ namespace PLUME.Viewer.Pickers
         /// <param name="currentName">Name at the replayed time, which may differ from the recorded ones.</param>
         public bool Matches(RecordObjectInfo info, string currentName = null)
         {
-            var searchText = currentName == null ? info.SearchKey : currentName.ToLowerInvariant() + "\n" + info.SearchKey;
+            var searchText = currentName == null
+                ? info.SearchKey
+                : currentName.ToLowerInvariant() + "\n" + info.SearchKey;
             return Matches(searchText, info.Components.Select(component => component.Type), info.Tag);
         }
 

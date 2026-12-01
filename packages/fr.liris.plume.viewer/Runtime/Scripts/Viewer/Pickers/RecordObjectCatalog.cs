@@ -21,6 +21,7 @@ namespace PLUME.Viewer.Pickers
 
         private readonly Dictionary<Guid, RecordObjectInfo> _objects = new();
         private readonly Dictionary<Guid, RecordComponentInfo> _components = new();
+        private Dictionary<Guid, RecordEntity> _entities = new();
         private Record _record;
 
         public bool IsBuilt { get; private set; }
@@ -30,6 +31,9 @@ namespace PLUME.Viewer.Pickers
 
         /// <summary>Objects ordered by path, so that children follow their parent.</summary>
         public IReadOnlyList<RecordObjectInfo> Objects { get; private set; } = Array.Empty<RecordObjectInfo>();
+
+        /// <summary>Every GameObject followed by its components, in the order of <see cref="Objects"/>.</summary>
+        public IReadOnlyList<RecordEntity> Entities { get; private set; } = Array.Empty<RecordEntity>();
 
         public IReadOnlyList<string> SceneNames { get; private set; } = Array.Empty<string>();
 
@@ -53,6 +57,12 @@ namespace PLUME.Viewer.Pickers
         public bool TryGet(Guid guid, out RecordObjectInfo info)
         {
             return _objects.TryGetValue(guid, out info);
+        }
+
+        /// <summary>The GameObject or component of <paramref name="guid"/>.</summary>
+        public bool TryGetEntity(Guid guid, out RecordEntity entity)
+        {
+            return _entities.TryGetValue(guid, out entity);
         }
 
         public bool TryGetComponent(Guid guid, out RecordComponentInfo component)
@@ -92,6 +102,9 @@ namespace PLUME.Viewer.Pickers
             }
 
             Objects = _objects.Values.OrderBy(info => info.Path, StringComparer.OrdinalIgnoreCase).ToArray();
+            Entities = Objects.SelectMany(info => info.Components.Select(component => new RecordEntity(component))
+                .Prepend(new RecordEntity(info))).ToArray();
+            _entities = Entities.ToDictionary(entity => entity.Guid);
             SceneNames = _objects.Values.Select(info => info.SceneName).Where(name => name != null).Distinct()
                 .OrderBy(name => name).ToArray();
             ComponentTypes = _components.Values.Select(component => component.Type).Distinct()

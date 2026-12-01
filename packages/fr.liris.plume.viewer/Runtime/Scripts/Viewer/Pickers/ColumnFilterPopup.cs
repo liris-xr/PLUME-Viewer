@@ -8,29 +8,144 @@ using UnityEngine.UIElements;
 namespace PLUME.Viewer.Pickers
 {
     /// <summary>
-    /// Popup editing a <see cref="ColumnFilter"/> under its column header: a text to search and, for columns of a few
-    /// distinct values (e.g. scenes, component types), the values to keep. Changes apply as they are made.
+    /// Popup editing the filter of a list column, opened under its header: a text to search with, for columns of a few
+    /// distinct values (e.g. scenes, component types), the values to keep; or a time span. Changes apply as they are
+    /// made; a click elsewhere closes it.
     /// </summary>
     public sealed class ColumnFilterPopup : VisualElement
     {
-        private readonly ColumnFilter _filter;
+        private readonly Action _clear;
         private readonly Action _changed;
-        private readonly IReadOnlyList<string> _choices;
-        private readonly List<string> _shownChoices = new();
-        private readonly ListView _choiceList;
 
-        /// <param name="host">Element the popup is shown over, closing it when clicked elsewhere.</param>
-        /// <param name="anchor">World bounds of the header the popup opens under.</param>
+        /// <param name="host">Element the popup is shown in, kept within it, and closing it when clicked elsewhere.
+        /// </param>
+        /// <param name="anchor">Header the popup opens under.</param>
         /// <param name="choices">Distinct values offered, or null to only search a text.</param>
-        public static void Show(VisualElement host, Rect anchor, string title, ColumnFilter filter,
+        public static void ShowText(VisualElement host, VisualElement anchor, string title, ColumnFilter filter,
             IReadOnlyList<string> choices, Action changed)
         {
-            var popup = new ColumnFilterPopup(title, filter, choices, changed);
-            var position = host.WorldToLocal(new Vector2(anchor.xMin, anchor.yMax));
-            popup.style.left = position.x;
-            popup.style.top = position.y;
+            var shownChoices = new List<string>();
+            ListView choiceList = null;
+            var search = new SearchFieldElement { Placeholder = "Contains…", value = filter.Text };
+
+            void RefreshChoices()
+            {
+                if (choiceList == null)
+                    return;
+
+                shownChoices.Clear();
+                shownChoices.AddRange(choices.Where(choice => filter.Chosen.Contains(choice) ||
+                    choice.IndexOf(filter.Text, StringComparison.OrdinalIgnoreCase) >= 0));
+                choiceList.RefreshItems();
+            }
+
+            var popup = new ColumnFilterPopup(title, changed, () =>
+            {
+                filter.Clear();
+                search.SetValueWithoutNotify("");
+                RefreshChoices();
+            });
+
+            search.RegisterValueChangedCallback(evt =>
+            {
+                filter.Text = evt.newValue;
+                RefreshChoices();
+                changed();
+            });
+            popup.Add(search);
+
+            if (choices != null)
+            {
+                choiceList = new ListView(shownChoices, 18, () =>
+                {
+                    var toggle = new Toggle();
+                    toggle.RegisterValueChangedCallback(evt =>
+                    {
+                        if (evt.newValue)
+                            filter.Chosen.Add((string)toggle.userData);
+                        else
+                            filter.Chosen.Remove((string)toggle.userData);
+
+                        changed();
+                    });
+                    return toggle;
+                }, (element, index) =>
+                {
+                    var toggle = (Toggle)element;
+                    toggle.userData = shownChoices[index];
+                    toggle.text = shownChoices[index].Length > 0 ? shownChoices[index] : "(none)";
+                    toggle.SetValueWithoutNotify(filter.Chosen.Contains(shownChoices[index]));
+                }) { selectionType = SelectionType.None };
+                choiceList.AddToClassList("object-picker__filter-popup-choices");
+                popup.Add(choiceList);
+                RefreshChoices();
+            }
+
+            Open(host, anchor, popup);
+            search.Focus();
+        }
+
+        /// <param name="duration">End of the record, the span being chosen within it.</param>
+        public static void ShowTimeSpan(VisualElement host, VisualElement anchor, string title, TimeSpanFilter filter,
+            ulong duration, Action changed)
+        {
+            var range = new TimeRangeElement { HighLimit = duration };
+            range.EndTime = filter.End ?? duration;
+            range.StartTime = filter.Start ?? 0;
+            // A bound at the limit of the record leaves the span open on that side.
+            range.rangeChanged += () =>
+            {
+                filter.Start = range.StartTime > 0 ? range.StartTime : null;
+                filter.End = range.EndTime < duration ? range.EndTime : null;
+                changed();
+            };
+
+            var popup = new ColumnFilterPopup(title, changed, () =>
+            {
+                filter.Clear();
+                range.Reset();
+            });
+            popup.AddToClassList("object-picker__filter-popup--wide");
+            popup.Add(new Label("Objects existing at some time between:") { name = "description" });
+            popup.Add(range);
+            Open(host, anchor, popup);
+        }
+
+        private ColumnFilterPopup(string title, Action changed, Action clear)
+        {
+            _changed = changed;
+            _clear = clear;
+            AddToClassList("object-picker__filter-popup");
+
+            var header = new VisualElement();
+            header.AddToClassList("object-picker__filter-popup-header");
+            header.Add(new Label($"Filter {title}"));
+            header.Add(new Button(Clear) { text = "Clear" });
+            Add(header);
+
+            RegisterCallback<KeyDownEvent>(evt =>
+            {
+                if (evt.keyCode is not (KeyCode.Escape or KeyCode.Return or KeyCode.KeypadEnter))
+                    return;
+
+                RemoveFromHierarchy();
+                evt.StopPropagation();
+            });
+        }
+
+        private static void Open(VisualElement host, VisualElement anchor, ColumnFilterPopup popup)
+        {
             host.Add(popup);
-            popup.Q<TextField>().Focus();
+
+            // Placed once laid out, the anchor's bounds and the popup's size being known only then. Kept inside the
+            // host, e.g. under the last column.
+            popup.RegisterCallback<GeometryChangedEvent>(_ =>
+            {
+                var bounds = anchor.worldBound;
+                var position = host.WorldToLocal(new Vector2(bounds.xMin, bounds.yMax));
+                popup.style.left = Mathf.Max(0, Mathf.Min(position.x, host.layout.width - popup.layout.width));
+                popup.style.top = position.y;
+            });
 
             // A click elsewhere closes it, once.
             EventCallback<PointerDownEvent> closeOnClickOutside = null;
@@ -45,86 +160,9 @@ namespace PLUME.Viewer.Pickers
             host.RegisterCallback(closeOnClickOutside, TrickleDown.TrickleDown);
         }
 
-        private ColumnFilterPopup(string title, ColumnFilter filter, IReadOnlyList<string> choices, Action changed)
-        {
-            _filter = filter;
-            _changed = changed;
-            _choices = choices;
-            AddToClassList("object-picker__filter-popup");
-
-            var header = new VisualElement();
-            header.AddToClassList("object-picker__filter-popup-header");
-            header.Add(new Label($"Filter {title}"));
-            header.Add(new Button(Clear) { text = "Clear" });
-            Add(header);
-
-            var search = new SearchFieldElement { Placeholder = "Contains…", value = filter.Text };
-            search.RegisterValueChangedCallback(evt =>
-            {
-                _filter.Text = evt.newValue;
-                RefreshChoices();
-                _changed();
-            });
-            search.RegisterCallback<KeyDownEvent>(evt =>
-            {
-                if (evt.keyCode is KeyCode.Escape or KeyCode.Return or KeyCode.KeypadEnter)
-                {
-                    RemoveFromHierarchy();
-                    evt.StopPropagation();
-                }
-            });
-            Add(search);
-
-            if (choices == null)
-                return;
-
-            _choiceList = new ListView(_shownChoices, 18, MakeChoice, BindChoice) { selectionType = SelectionType.None };
-            _choiceList.AddToClassList("object-picker__filter-popup-choices");
-            Add(_choiceList);
-            RefreshChoices();
-        }
-
-        private VisualElement MakeChoice()
-        {
-            var toggle = new Toggle();
-            toggle.RegisterValueChangedCallback(evt =>
-            {
-                var value = (string)toggle.userData;
-
-                if (evt.newValue)
-                    _filter.Chosen.Add(value);
-                else
-                    _filter.Chosen.Remove(value);
-
-                _changed();
-            });
-            return toggle;
-        }
-
-        private void BindChoice(VisualElement element, int index)
-        {
-            var toggle = (Toggle)element;
-            toggle.userData = _shownChoices[index];
-            toggle.text = _shownChoices[index].Length > 0 ? _shownChoices[index] : "(none)";
-            toggle.SetValueWithoutNotify(_filter.Chosen.Contains(_shownChoices[index]));
-        }
-
-        private void RefreshChoices()
-        {
-            if (_choiceList == null)
-                return;
-
-            _shownChoices.Clear();
-            _shownChoices.AddRange(_choices.Where(choice =>
-                choice.IndexOf(_filter.Text, StringComparison.OrdinalIgnoreCase) >= 0 || _filter.Chosen.Contains(choice)));
-            _choiceList.RefreshItems();
-        }
-
         private void Clear()
         {
-            _filter.Clear();
-            this.Q<TextField>().SetValueWithoutNotify("");
-            RefreshChoices();
+            _clear();
             _changed();
         }
     }
