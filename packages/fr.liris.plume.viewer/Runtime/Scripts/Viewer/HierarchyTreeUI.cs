@@ -14,6 +14,9 @@ namespace PLUME.Viewer
 
         public TreeView HierarchyTree { get; private set; }
 
+        /// <summary>Filters the hierarchy with the syntax of <see cref="Pickers.ObjectQuery"/>.</summary>
+        public TextField SearchField { get; private set; }
+
         private static readonly StyleColor ActiveColor = new(Color.white);
         private static readonly StyleColor InactiveColor = new(Color.gray);
 
@@ -21,6 +24,7 @@ namespace PLUME.Viewer
         {
             var root = document.rootVisualElement;
             HierarchyTree = root.Q("viewer").Q<TreeView>("hierarchy-tree");
+            SearchField = root.Q("viewer").Q<TextField>("hierarchy-search");
             HierarchyTree.styleSheets.Add(Resources.Load<StyleSheet>("UI/Styles/hierarchy"));
 
             HierarchyTree.makeItem = MakeItem;
@@ -56,6 +60,7 @@ namespace PLUME.Viewer
             if (item.IsScene)
             {
                 label.text = item.SceneName;
+                label.tooltip = "";
                 label.style.unityFontStyleAndWeight = FontStyle.Bold;
                 label.style.color = ActiveColor;
                 return;
@@ -64,8 +69,20 @@ namespace PLUME.Viewer
             // Null once destroyed, until the tree is rebuilt.
             var go = item.GameObject;
             label.text = go != null ? go.name : "";
+            // Tells apart objects of the same name, e.g. in search results.
+            label.tooltip = go != null ? GetPath(go.transform) : "";
             label.style.unityFontStyleAndWeight = FontStyle.Normal;
             label.style.color = go != null && go.activeInHierarchy ? ActiveColor : InactiveColor;
+        }
+
+        private static string GetPath(Transform t)
+        {
+            var path = t.name;
+
+            for (var parent = t.parent; parent != null; parent = parent.parent)
+                path = parent.name + "/" + path;
+
+            return path;
         }
 
         private void OnDestroy()

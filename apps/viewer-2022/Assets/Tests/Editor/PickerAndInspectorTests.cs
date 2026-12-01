@@ -32,6 +32,21 @@ namespace PLUME.Tests
         }
 
         [Test]
+        public void QueryMatchesWordsTypesAndTagsLikeTheUnityHierarchy()
+        {
+            var types = new[] { "Transform", "Light", "HDAdditionalLightData" };
+
+            Assert.IsTrue(ObjectQuery.Parse("").IsEmpty);
+            Assert.IsTrue(ObjectQuery.Parse("sun").Matches("directional light sun", types, "Untagged"));
+            Assert.IsFalse(ObjectQuery.Parse("moon").Matches("directional light sun", types, "Untagged"));
+            Assert.IsTrue(ObjectQuery.Parse("t:light").Matches("x", types, null));
+            Assert.IsTrue(ObjectQuery.Parse("t:Light sun").Matches("directional light sun", types, null));
+            Assert.IsFalse(ObjectQuery.Parse("t:Camera").Matches("x", types, null));
+            Assert.IsTrue(ObjectQuery.Parse("tag:player").Matches("x", types, "Player"));
+            Assert.IsFalse(ObjectQuery.Parse("tag:Player").Matches("x", types, "Untagged"));
+        }
+
+        [Test]
         public void ComponentIconsFollowTheComponentKind()
         {
             Assert.AreEqual(Icons.ForComponent("MeshRenderer"), Icons.ForComponent("LineRenderer"));

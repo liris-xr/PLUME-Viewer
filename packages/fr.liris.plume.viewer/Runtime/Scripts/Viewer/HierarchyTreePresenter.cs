@@ -1,5 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
+using PLUME.Viewer.Pickers;
 using PLUME.Viewer.Player;
 using UnityEngine;
 using UnityEngine.Profiling;
@@ -8,9 +10,10 @@ using UnityEngine.UIElements;
 namespace PLUME.Viewer
 {
     /// <summary>
-    /// Shows the replayed objects under the scenes they were recorded in, as the record ordered them. The tree is
-    /// rebuilt from the replay itself, at most once per refresh interval and only when its structure changed: the
-    /// replay already applies the recorded scenes, parents and sibling indices.
+    /// Shows the replayed objects under the scenes they were recorded in, as the record ordered them, or the objects
+    /// matching a search, like the Unity hierarchy. The tree is rebuilt from the replay itself, at most once per
+    /// refresh interval and only when its structure changed: the replay already applies the recorded scenes, parents
+    /// and sibling indices.
     /// </summary>
     public class HierarchyTreePresenter : MonoBehaviour
     {
@@ -25,6 +28,11 @@ namespace PLUME.Viewer
         private bool _structureChanged;
         private bool _rowsChanged;
         private float _lastRefreshTime;
+
+        private ObjectQuery _query = ObjectQuery.Empty;
+
+        // The tree shows the matches of a search, whose expansion says nothing of the hierarchy's.
+        private bool _showingMatches;
 
         // Kept here rather than by the tree, which forgets the items missing from a rebuild, e.g. every item while
         // the replay is reset by a jump back in time.
@@ -42,6 +50,13 @@ namespace PLUME.Viewer
         {
             _hierarchyTree = _hierarchyTreeUI.HierarchyTree;
             player.mainContextUpdatedHierarchy += OnHierarchyUpdateEvent;
+            _hierarchyTreeUI.SearchField.RegisterValueChangedCallback(evt =>
+            {
+                _query = ObjectQuery.Parse(evt.newValue);
+                _structureChanged = true;
+                // Applied now rather than at the next refresh, while typing.
+                _lastRefreshTime = float.MinValue;
+            });
         }
 
         private void OnDestroy()
@@ -54,7 +69,9 @@ namespace PLUME.Viewer
 
         private void OnHierarchyUpdateEvent(IHierarchyUpdateEvent evt)
         {
-            if (evt is HierarchyUpdateGameObjectNameEvent or HierarchyUpdateGameObjectEnabledEvent)
+            // A renamed object may start or stop matching the search.
+            if (evt is HierarchyUpdateGameObjectEnabledEvent ||
+                evt is HierarchyUpdateGameObjectNameEvent && _query.IsEmpty)
                 _rowsChanged = true;
             else
                 _structureChanged = true;
@@ -88,12 +105,24 @@ namespace PLUME.Viewer
 
             var controller = _hierarchyTree.viewController;
 
-            foreach (var id in controller.GetAllItemIds())
+            if (!_showingMatches)
             {
-                if (_hierarchyTree.IsExpanded(id))
-                    _expandedIds.Add(id);
-                else
-                    _expandedIds.Remove(id);
+                foreach (var id in controller.GetAllItemIds())
+                {
+                    if (_hierarchyTree.IsExpanded(id))
+                        _expandedIds.Add(id);
+                    else
+                        _expandedIds.Remove(id);
+                }
+            }
+
+            _showingMatches = !_query.IsEmpty;
+
+            if (_showingMatches)
+            {
+                ShowMatches(ctx);
+                Profiler.EndSample();
+                return;
             }
 
             var sceneItems = new List<TreeViewItemData<HierarchyTreeItemData>>();
@@ -135,6 +164,60 @@ namespace PLUME.Viewer
             _hierarchyTree.RefreshItems();
 
             Profiler.EndSample();
+        }
+
+        // Flat, in hierarchy order, like the search results of the Unity hierarchy.
+        private void ShowMatches(PlayerContext ctx)
+        {
+            var catalog = ReplayObjects.IsAvailable ? ReplayObjects.Catalog : null;
+
+            if (catalog is { IsBuilt: false })
+            {
+                // Searched again with the recorded types and tags once known.
+                catalog.Built -= OnCatalogBuilt;
+                catalog.Built += OnCatalogBuilt;
+            }
+
+            var matches = new List<TreeViewItemData<HierarchyTreeItemData>>();
+            var roots = ctx.GetScenes().Where(s => s.Scene.isLoaded).SelectMany(s => s.Scene.GetRootGameObjects())
+                .Concat(ctx.GetRootGameObjectsOutsideScenes());
+
+            foreach (var root in roots)
+                CollectMatches(ctx, catalog, root.transform, matches);
+
+            _hierarchyTree.SetRootItems(matches);
+
+            if (ViewerSelection.GameObject != Guid.Empty)
+                _hierarchyTree.SetSelectionByIdWithoutNotify(new[] { ViewerSelection.GameObject.GetHashCode() });
+
+            _hierarchyTree.RefreshItems();
+        }
+
+        private void CollectMatches(PlayerContext ctx, RecordObjectCatalog catalog, Transform t,
+            List<TreeViewItemData<HierarchyTreeItemData>> matches)
+        {
+            var go = t.gameObject;
+            var guid = ctx.GetRecordIdentifier(go.GetInstanceID());
+
+            if (guid == Guid.Empty)
+                return;
+
+            var matched = catalog != null && catalog.IsBuilt && catalog.TryGet(guid, out var info)
+                ? _query.Matches(info, go.name)
+                : _query.Matches(go.name.ToLowerInvariant(), Array.Empty<string>(), null);
+
+            if (matched)
+                matches.Add(new TreeViewItemData<HierarchyTreeItemData>(guid.GetHashCode(),
+                    HierarchyTreeItemData.ForGameObject(guid, go)));
+
+            for (var i = 0; i < t.childCount; i++)
+                CollectMatches(ctx, catalog, t.GetChild(i), matches);
+        }
+
+        private void OnCatalogBuilt()
+        {
+            ReplayObjects.Catalog.Built -= OnCatalogBuilt;
+            _structureChanged = true;
         }
 
         private static List<TreeViewItemData<HierarchyTreeItemData>> BuildItems(PlayerContext ctx,
