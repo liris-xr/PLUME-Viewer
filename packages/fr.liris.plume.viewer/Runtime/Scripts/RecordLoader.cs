@@ -24,6 +24,7 @@ namespace PLUME
 
         private Stream _baseStream;
         private Stream _stream;
+        private readonly bool _compressed;
 
         public float Progress { get; private set; }
 
@@ -40,10 +41,8 @@ namespace PLUME
 
             _baseStream = File.Open(recordPath, FileMode.Open, FileAccess.Read, FileShare.Read);
 
-            if (IsLZ4Compressed(_baseStream))
-                _stream = LZ4Stream.Decode(_baseStream);
-            else
-                _stream = _baseStream;
+            _compressed = IsLZ4Compressed(_baseStream);
+            _stream = _compressed ? LZ4Stream.Decode(_baseStream, null, true) : _baseStream;
         }
 
         public async UniTask<Record> LoadAsync()
@@ -57,14 +56,23 @@ namespace PLUME
             {
                 Profiler.BeginThreadProfiling("PLUME", "RecordLoader.LoadAsync");
 
-                // Until the end of the decoded data, which the decoder may have read entirely from the file already.
                 while (true)
                 {
                     try
                     {
                         var packedSample = ReadPackedSample(_stream);
+
+                        // A compressed record is a sequence of LZ4 frames, one per keyframe segment: a decoder ends
+                        // with its frame, the next frame is decoded by a new one.
                         if (packedSample == null)
-                            break;
+                        {
+                            if (!_compressed || _baseStream.Position >= _baseStream.Length)
+                                break;
+
+                            _stream.Dispose();
+                            _stream = LZ4Stream.Decode(_baseStream, null, true);
+                            continue;
+                        }
 
                         ulong? timestamp = packedSample.HasTimestamp ? packedSample.Timestamp : null;
                         var payload = packedSample.Payload;
@@ -140,6 +148,7 @@ namespace PLUME
 
             _stream.Close();
             _stream = null;
+            _baseStream.Close();
 
             if (record.metadata == null || record.graphicsSettings == null)
                 throw new InvalidDataException("The record has no metadata or no graphics settings.");
@@ -211,6 +220,7 @@ namespace PLUME
         public void Dispose()
         {
             _stream?.Dispose();
+            _baseStream.Dispose();
         }
 
         public enum LoadingStatus
