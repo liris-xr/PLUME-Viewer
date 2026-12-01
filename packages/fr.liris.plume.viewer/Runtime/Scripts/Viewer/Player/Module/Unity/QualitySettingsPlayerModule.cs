@@ -9,6 +9,7 @@ namespace PLUME.Viewer.Player.Module.Unity
     {
         // Restored on destroy: in the editor, a render pipeline switched in play mode stays switched afterwards.
         private RenderPipelineAsset _viewerRenderPipeline;
+        private int _viewerQualityLevel;
         private bool _renderPipelineReplaced;
 
         public override void PlaySample(PlayerContext ctx, RawSample rawSample)
@@ -23,18 +24,30 @@ namespace PLUME.Viewer.Player.Module.Unity
                 if (!_renderPipelineReplaced)
                 {
                     _viewerRenderPipeline = QualitySettings.renderPipeline;
+                    _viewerQualityLevel = QualitySettings.GetQualityLevel();
                     _renderPipelineReplaced = true;
                 }
 
-                QualitySettings.renderPipeline =
-                    ctx.GetOrDefaultAssetByIdentifier<RenderPipelineAsset>(qualitySettingsUpdate.RenderPipelineAsset);
+                // Before the render pipeline, which changing the level also changes. A level the viewer lacks is
+                // skipped.
+                if (qualitySettingsUpdate.HasLevel && qualitySettingsUpdate.Level >= 0 &&
+                    qualitySettingsUpdate.Level < QualitySettings.names.Length)
+                    QualitySettings.SetQualityLevel(qualitySettingsUpdate.Level, true);
+
+                if (qualitySettingsUpdate.RenderPipelineAsset != null)
+                    QualitySettings.renderPipeline =
+                        ctx.GetOrDefaultAssetByIdentifier<RenderPipelineAsset>(
+                            qualitySettingsUpdate.RenderPipelineAsset);
             }
         }
 
         private void OnDestroy()
         {
             if (_renderPipelineReplaced && !HeatmapPipelineSwitcher.IsActive)
+            {
+                QualitySettings.SetQualityLevel(_viewerQualityLevel, true);
                 QualitySettings.renderPipeline = _viewerRenderPipeline;
+            }
         }
     }
 }

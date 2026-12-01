@@ -23,7 +23,7 @@ namespace PLUME.Viewer.Player.Module.Unity
                 case VisualEffectCreate visualEffectCreate:
                 {
                     var effect = ctx.GetOrCreateComponentByIdentifier<VisualEffect>(visualEffectCreate.Component);
-                    if (effect == null)
+                    if (effect == null || _paused.ContainsKey(effect))
                         break;
 
                     // The recorded seeds are applied instead of new ones.
