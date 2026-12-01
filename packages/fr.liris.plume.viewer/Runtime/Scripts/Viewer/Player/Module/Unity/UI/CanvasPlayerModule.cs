@@ -3,7 +3,6 @@ using PLUME.Sample;
 using PLUME.Sample.Unity;
 using PLUME.Sample.Unity.UI;
 using UnityEngine;
-using CanvasScaler = UnityEngine.UI.CanvasScaler;
 #if HDRP_ENABLED
 using PLUME.Viewer.Player.Module.Unity.HDRP;
 #endif
@@ -13,7 +12,8 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
 {
     /// <summary>
     /// Replays canvases. Screen space canvases were drawn over the recorded application's screen: they are drawn by
-    /// the main preview camera instead, into the preview, rather than over the viewer's own interface.
+    /// the main preview camera instead, into the preview, rather than over the viewer's own interface, laid out as on
+    /// the recorded screen whatever the preview's size.
     /// </summary>
     public class CanvasPlayerModule : PlayerModule
     {
@@ -113,6 +113,19 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
                         c.normalizedSortingGridSize = canvasUpdate.NormalizedSortingGridSize;
 
                     // Applied in LateUpdate: a canvas created before being parented is a root canvas until then.
+                    _recordedCanvases[c] = recorded;
+                    break;
+                }
+                // The size of a screen space root canvas, in canvas units, is the recorded screen's.
+                case RectTransformUpdate { SizeDelta: not null } rectTransformUpdate:
+                {
+                    var t = ctx.GetOrCreateComponentByIdentifier<RectTransform>(rectTransformUpdate.Component);
+
+                    if (t == null || !t.TryGetComponent<Canvas>(out var c))
+                        break;
+
+                    _recordedCanvases.TryGetValue(c, out var recorded);
+                    recorded.Size = rectTransformUpdate.SizeDelta.ToEngineType();
                     _recordedCanvases[c] = recorded;
                     break;
                 }
@@ -243,12 +256,12 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
                 if (canvas.planeDistance != planeDistance)
                     canvas.planeDistance = planeDistance;
 
-                // A CanvasScaler scales with the window, not the preview. Set after its Update, which only rewrites
-                // the scale factor when its own value changes.
-                if (canvas.TryGetComponent<CanvasScaler>(out var scaler) && scaler.isActiveAndEnabled &&
-                    scaler.uiScaleMode == CanvasScaler.ScaleMode.ScaleWithScreenSize)
+                // As tall in canvas units as on the recorded screen, so that its layout is the recorded one, whatever
+                // the canvas scaler's mode. Set after the scaler's Update, which only rewrites the scale factor when
+                // its own value changes.
+                if (recorded.Size.y > 0)
                 {
-                    var scaleFactor = GetScaleFactor(scaler, new Vector2(preview.pixelWidth, preview.pixelHeight));
+                    var scaleFactor = preview.pixelHeight / recorded.Size.y;
                     if (canvas.scaleFactor != scaleFactor)
                         canvas.scaleFactor = scaleFactor;
                 }
@@ -277,25 +290,6 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
             preview.cullingMask |= 1 << go.layer;
         }
 
-        // Same computation as CanvasScaler.HandleScaleWithScreenSize, for a screen of the given size.
-        private static float GetScaleFactor(CanvasScaler scaler, Vector2 screenSize)
-        {
-            var reference = scaler.referenceResolution;
-
-            switch (scaler.screenMatchMode)
-            {
-                case CanvasScaler.ScreenMatchMode.Expand:
-                    return Mathf.Min(screenSize.x / reference.x, screenSize.y / reference.y);
-                case CanvasScaler.ScreenMatchMode.Shrink:
-                    return Mathf.Max(screenSize.x / reference.x, screenSize.y / reference.y);
-                default:
-                    // Averaged in log space so that doubling one dimension and halving the other cancel out.
-                    var logWidth = Mathf.Log(screenSize.x / reference.x, 2);
-                    var logHeight = Mathf.Log(screenSize.y / reference.y, 2);
-                    return Mathf.Pow(2, Mathf.Lerp(logWidth, logHeight, scaler.matchWidthOrHeight));
-            }
-        }
-
         private struct RecordedCanvas
         {
             public RenderMode RenderMode;
@@ -303,6 +297,9 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
             public float PlaneDistance;
             public bool OverrideSorting;
             public int SortingOrder;
+
+            // Of the root canvas, in canvas units: the recorded screen size divided by the scale factor.
+            public Vector2 Size;
         }
     }
 }
