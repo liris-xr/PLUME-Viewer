@@ -12,8 +12,9 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
 {
     /// <summary>
     /// Replays canvases. Screen space canvases were drawn over the recorded application's screen: they are drawn by
-    /// the main preview camera instead, into the preview, rather than over the viewer's own interface, laid out as on
-    /// the recorded screen whatever the preview's size.
+    /// the main preview camera instead, into the preview, rather than over the viewer's own interface, as tall as on
+    /// the recorded screen whatever the preview's size. With another aspect ratio than the recorded screen's, the
+    /// elements anchored to its sides follow the preview's width.
     /// </summary>
     public class CanvasPlayerModule : PlayerModule
     {
