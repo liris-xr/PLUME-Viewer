@@ -73,7 +73,7 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
             }
         }
 
-        // The text component is only sent when it changes; the caret's place is checked at every update.
+        // The text component is only sent when it changes.
         private InputFieldCaretGraphic GetOrCreateCaret(PlayerContext ctx, InputFieldUpdate update)
         {
             _carets.TryGetValue(update.Component.Guid, out var caret);
@@ -93,13 +93,24 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
             }
 
             caret.text = text;
+            return caret;
+        }
 
-            // Under the field's own caret object, placed before the text so that the selection is drawn under it, or under
-            // the text until the field creates it.
-            var host = FindUnityCaret(text) ?? text.rectTransform;
-
-            if (caret.transform.parent != host)
+        // Parents each caret under its field's caret object, before the text so that the selection is drawn under it,
+        // or under the text until the field creates it. Done once the frame is played, when the siblings are in their
+        // recorded order.
+        public override void OnFramePlayed(PlayerContext ctx)
+        {
+            foreach (var caret in _carets.Values)
             {
+                if (caret == null || caret.text == null)
+                    continue;
+
+                var host = FindUnityCaret(caret.text) ?? caret.text.rectTransform;
+
+                if (caret.transform.parent == host)
+                    continue;
+
                 var rectTransform = (RectTransform)caret.transform;
                 rectTransform.SetParent(host, false);
                 rectTransform.anchorMin = Vector2.zero;
@@ -108,8 +119,6 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
                 rectTransform.offsetMax = Vector2.zero;
                 rectTransform.pivot = host.pivot;
             }
-
-            return caret;
         }
 
         // The caret object of InputField and TMP_InputField: the text's closest previous sibling with a canvas renderer

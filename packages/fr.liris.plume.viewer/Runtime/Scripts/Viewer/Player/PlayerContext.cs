@@ -21,6 +21,9 @@ namespace PLUME.Viewer.Player
         // (Module, sample type) pairs whose failure was logged: a failure repeats for every sample of that type.
         private readonly HashSet<(Type, Type)> _reportedPlaybackFailures = new();
 
+        // Sibling indices of the frame being played, applied once it is.
+        private readonly List<(Transform Transform, int Index)> _pendingSiblingIndices = new();
+
         private readonly Guid _contextGuid = Guid.NewGuid();
 
         private readonly RecordAssetBundle _recordAssetBundle;
@@ -226,6 +229,7 @@ namespace PLUME.Viewer.Player
             _idMap.Clear();
             _invertIdMap.Clear();
             _reportedPlaybackFailures.Clear();
+            _pendingSiblingIndices.Clear();
         }
 
         public void PlayFrames(PlayerModule[] playerModules, IEnumerable<FrameSample> frames)
@@ -262,6 +266,19 @@ namespace PLUME.Viewer.Player
 
                 PlaySample(playerModules, sample);
             }
+
+            // Only moved transforms record their index, a position among the final siblings, some of which can be
+            // created or parented after it in the frame (e.g. every object of a keyframe). Once the frame is played,
+            // the moved ones go after their siblings, which keep their order, then to their index in increasing order.
+            _pendingSiblingIndices.RemoveAll(pending => pending.Transform == null);
+            foreach (var (t, _) in _pendingSiblingIndices)
+                t.SetAsLastSibling();
+
+            _pendingSiblingIndices.Sort((a, b) => a.Index.CompareTo(b.Index));
+            foreach (var (t, index) in _pendingSiblingIndices)
+                t.SetSiblingIndex(index);
+
+            _pendingSiblingIndices.Clear();
 
             foreach (var playerModule in playerModules)
             {
@@ -353,7 +370,7 @@ namespace PLUME.Viewer.Player
         public void SetSiblingIndex(ComponentIdentifier transformIdentifier, int siblingIndex)
         {
             var t = GetOrCreateTransformByIdentifier(transformIdentifier);
-            t.SetSiblingIndex(siblingIndex);
+            _pendingSiblingIndices.Add((t, siblingIndex));
             updatedHierarchy?.Invoke(
                 new HierarchyUpdateGameObjectSiblingIndexEvent(transformIdentifier.GameObject, siblingIndex));
         }
