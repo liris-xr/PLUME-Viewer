@@ -2,6 +2,7 @@
 using System.Globalization;
 using System.Linq;
 using PLUME.UI.Element;
+using PLUME.Viewer.Pickers;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -22,7 +23,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
         public VisualElement GeneratingPanel { get; private set; }
         public ProgressBar GenerationProgressBar { get; private set; }
         public Button CancelButton { get; private set; }
-        public TextField ObjectIdTextField { get; private set; }
+        public ObjectPickerField ObjectField { get; private set; }
         public TextField MarkersTextField { get; private set; }
         public Toggle TeleportationSegments { get; private set; }
         public TextField TeleportationToleranceTextField { get; private set; }
@@ -38,7 +39,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
             GeneratingPanel = Options.Q("generating");
             GenerationProgressBar = GeneratingPanel.Q<ProgressBar>("progress-bar");
             CancelButton = GeneratingPanel.Q<Button>("cancel-btn");
-            ObjectIdTextField = Options.Q<TextField>("object-id");
+            ObjectField = Options.Q<ObjectPickerField>("object-id");
             MarkersTextField = Options.Q<TextField>("markers");
             TeleportationSegments = Options.Q<Toggle>("teleportation-segments");
             TeleportationToleranceTextField = Options.Q<TextField>("teleportation-tolerance");

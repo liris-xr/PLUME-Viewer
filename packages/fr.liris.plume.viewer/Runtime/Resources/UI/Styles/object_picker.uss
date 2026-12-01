@@ -1,0 +1,354 @@
+/* Field */
+
+.object-picker-field {
+    margin: 1px 3px;
+}
+
+.object-picker-field__row {
+    flex-direction: row;
+    align-items: center;
+    min-height: 20px;
+}
+
+.object-picker-field__label {
+    padding: 2px 0;
+    margin: 0;
+}
+
+.object-picker-field__box {
+    flex-direction: row;
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+    height: 20px;
+    align-items: center;
+    border-width: 1px;
+    border-radius: 3px;
+    border-color: var(--unity-colors-input_field-border);
+    background-color: var(--unity-colors-input_field-background);
+}
+
+.object-picker-field__box:hover {
+    border-color: rgb(110, 110, 110);
+}
+
+.object-picker-field__empty {
+    flex-grow: 1;
+    -unity-font-style: italic;
+    color: rgb(125, 125, 125);
+    padding: 0 5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.object-picker-field__entry {
+    flex-direction: row;
+    flex-grow: 1;
+    align-items: center;
+    height: 100%;
+    min-width: 0;
+    padding-left: 5px;
+}
+
+.object-picker-field__entry-name {
+    padding: 0;
+    margin: 0;
+    flex-shrink: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: rgb(230, 230, 230);
+}
+
+.object-picker-field__entry-detail {
+    padding: 0;
+    margin: 0 0 0 6px;
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: rgb(125, 125, 125);
+    font-size: 11px;
+}
+
+/* Inline, the name takes all the room: the path is in the tooltip. */
+.object-picker-field__box .object-picker-field__entry-detail {
+    display: none;
+}
+
+.object-picker-field__box .object-picker-field__entry-name {
+    flex-grow: 1;
+}
+
+.object-picker-field__entry--missing > .object-picker-field__entry-name {
+    color: rgb(230, 120, 100);
+    -unity-font-style: italic;
+}
+
+.object-picker-field__remove {
+    margin: 0 1px;
+    padding: 0 5px;
+    border-width: 0;
+    border-radius: 2px;
+    background-color: rgba(0, 0, 0, 0);
+    color: rgb(140, 140, 140);
+}
+
+.object-picker-field__remove:hover {
+    background-color: rgba(255, 255, 255, 0.12);
+    color: rgb(255, 255, 255);
+}
+
+.object-picker-field__browse,
+.object-picker-field__pick {
+    width: 20px;
+    height: 20px;
+    margin: 0 0 0 2px;
+    padding: 0;
+    flex-shrink: 0;
+    border-width: 0;
+    border-radius: 3px;
+    background-color: rgba(0, 0, 0, 0);
+    -unity-background-scale-mode: scale-to-fit;
+    -unity-background-image-tint-color: rgb(190, 190, 190);
+}
+
+.object-picker-field__browse {
+    background-image: resource("UI/Images/Dark/d_pick");
+}
+
+.object-picker-field__pick {
+    background-image: resource("UI/Images/Dark/d_color_picker");
+}
+
+.object-picker-field__browse:hover,
+.object-picker-field__pick:hover {
+    -unity-background-image-tint-color: rgb(255, 255, 255);
+    background-color: rgba(255, 255, 255, 0.1);
+}
+
+/* Several references: a list like an array of the Unity inspector. */
+
+.object-picker-field--multiple .unity-list-view__footer {
+    flex-direction: row;
+    justify-content: flex-end;
+    align-items: center;
+}
+
+.object-picker-field--multiple .unity-list-view__footer > .object-picker-field__pick {
+    width: 18px;
+    height: 18px;
+    margin-right: 2px;
+}
+
+/* Copy reference buttons (inspector) */
+
+.copy-reference-button {
+    width: 18px;
+    height: 18px;
+    margin: 0 2px;
+    padding: 0;
+    border-width: 0;
+    background-color: rgba(0, 0, 0, 0);
+    background-image: resource("UI/Images/Dark/link");
+    -unity-background-scale-mode: scale-to-fit;
+    -unity-background-image-tint-color: rgb(170, 170, 170);
+    flex-shrink: 0;
+}
+
+.copy-reference-button:hover {
+    -unity-background-image-tint-color: rgb(255, 255, 255);
+    background-color: rgba(255, 255, 255, 0.1);
+}
+
+/* Window */
+
+.object-picker {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    align-items: center;
+    justify-content: center;
+    background-color: rgba(0, 0, 0, 0.55);
+}
+
+.object-picker__dialog {
+    width: 760px;
+    max-width: 90%;
+    height: 75%;
+    padding: 10px;
+    border-width: 1px;
+    border-radius: 6px;
+    border-color: rgb(25, 25, 25);
+    background-color: rgb(48, 48, 48);
+}
+
+.object-picker__header,
+.object-picker__hint,
+.object-picker__search,
+.object-picker__filters,
+.object-picker__footer {
+    flex-shrink: 0;
+}
+
+.object-picker__header {
+    flex-direction: row;
+    align-items: center;
+    margin-bottom: 2px;
+}
+
+.object-picker__header > #title {
+    flex-grow: 1;
+    font-size: 15px;
+    -unity-font-style: bold;
+    padding: 0;
+}
+
+.object-picker__close {
+    width: 22px;
+    height: 22px;
+    margin: 0;
+    border-width: 0;
+    border-radius: 3px;
+    background-color: rgba(0, 0, 0, 0);
+    color: rgb(170, 170, 170);
+}
+
+.object-picker__close:hover {
+    background-color: rgba(255, 255, 255, 0.1);
+    color: rgb(255, 255, 255);
+}
+
+.object-picker__hint {
+    color: rgb(150, 170, 190);
+    margin-bottom: 6px;
+    padding: 0;
+}
+
+.object-picker__search {
+    margin: 0 0 6px 0;
+    min-height: 24px;
+}
+
+.object-picker__search > .unity-base-field__input {
+    padding-left: 6px;
+}
+
+.object-picker__placeholder {
+    position: absolute;
+    left: 8px;
+    top: 4px;
+    -unity-font-style: italic;
+    color: rgb(120, 120, 120);
+}
+
+.object-picker__filters {
+    flex-direction: row;
+    align-items: center;
+    margin-bottom: 6px;
+}
+
+.object-picker__filters > DropdownField {
+    flex-grow: 1;
+    flex-basis: 0;
+    margin: 0 0 0 6px;
+}
+
+.object-picker__scope {
+    flex-direction: row;
+    flex-shrink: 0;
+}
+
+.object-picker__scope > Button {
+    margin: 0;
+    padding: 2px 10px;
+    border-radius: 0;
+    background-color: rgb(60, 60, 60);
+}
+
+.object-picker__scope > Button:first-child {
+    border-top-left-radius: 3px;
+    border-bottom-left-radius: 3px;
+}
+
+.object-picker__scope > Button:last-child {
+    border-top-right-radius: 3px;
+    border-bottom-right-radius: 3px;
+    border-left-width: 0;
+}
+
+.object-picker__scope > Button.object-picker__scope-button--selected {
+    background-color: rgb(44, 93, 135);
+    color: rgb(255, 255, 255);
+}
+
+.object-picker__list {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-height: 0;
+    border-width: 1px;
+    border-radius: 3px;
+    border-color: rgb(30, 30, 30);
+    background-color: rgb(38, 38, 38);
+}
+
+.object-picker__cell {
+    padding: 0 6px;
+    margin: 0;
+    height: 100%;
+    -unity-text-align: middle-left;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: rgb(150, 150, 150);
+}
+
+.object-picker__cell--name {
+    color: rgb(230, 230, 230);
+}
+
+.object-picker__cell.object-picker__cell--absent {
+    color: rgb(95, 95, 95);
+}
+
+.object-picker__footer {
+    flex-direction: row;
+    align-items: center;
+    margin-top: 8px;
+}
+
+.object-picker__footer > Button {
+    margin: 0 0 0 6px;
+    padding: 3px 10px;
+}
+
+.object-picker__status {
+    flex-grow: 1;
+    color: rgb(160, 160, 160);
+    padding: 0;
+}
+
+.object-picker__confirm {
+    background-color: rgb(44, 93, 135);
+    color: rgb(255, 255, 255);
+    min-width: 80px;
+}
+
+.object-picker__confirm:hover {
+    background-color: rgb(54, 110, 158);
+}
+
+/* Preview picking */
+
+.object-picker__preview-banner {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    padding: 6px 10px;
+    font-size: 12px;
+    color: rgb(255, 255, 255);
+    background-color: rgba(30, 80, 140, 0.85);
+    -unity-text-align: middle-center;
+}

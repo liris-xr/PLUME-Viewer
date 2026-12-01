@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using PLUME.UI.Element;
+using PLUME.Viewer.Pickers;
 using UnityEngine.UIElements;
 
 namespace PLUME.Viewer.Analysis.Interaction
@@ -16,8 +17,8 @@ namespace PLUME.Viewer.Analysis.Interaction
         public Action<InteractionHeatmapAnalysisResult, bool> toggledResultVisibility;
 
         public Button GenerateButton { get; private set; }
-        public TextField InteractorsIdsTextField { get; private set; }
-        public TextField InteractablesIdsTextField { get; private set; }
+        public ObjectPickerField InteractorsField { get; private set; }
+        public ObjectPickerField InteractablesField { get; private set; }
         public EnumField InteractionTypeEnumField { get; private set; }
         public TimeRangeElement TimeRange { get; private set; }
 
@@ -26,8 +27,8 @@ namespace PLUME.Viewer.Analysis.Interaction
             base.Awake();
 
             GenerateButton = Options.Q<Button>("generate-btn");
-            InteractorsIdsTextField = Options.Q<TextField>("interactors");
-            InteractablesIdsTextField = Options.Q<TextField>("interactables");
+            InteractorsField = Options.Q<ObjectPickerField>("interactors");
+            InteractablesField = Options.Q<ObjectPickerField>("interactables");
             InteractionTypeEnumField = Options.Q<EnumField>("interaction-type");
             TimeRange = Options.Q<TimeRangeElement>("time-range");
         }

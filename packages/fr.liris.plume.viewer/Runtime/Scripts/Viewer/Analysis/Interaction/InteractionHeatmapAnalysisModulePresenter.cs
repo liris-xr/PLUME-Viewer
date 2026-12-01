@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using PLUME.Viewer.Pickers;
 using UnityEngine;
 
 namespace PLUME.Viewer.Analysis.Interaction
@@ -18,8 +19,8 @@ namespace PLUME.Viewer.Analysis.Interaction
         public void Start()
         {
             ui.GenerateButton.clicked += OnClickGenerate;
-            ui.InteractorsIdsTextField.value = defaultInteractorsIds;
-            ui.InteractablesIdsTextField.value = defaultInteractablesIds;
+            ui.InteractorsField.Hint = ObjectHints.Guids(defaultInteractorsIds);
+            ui.InteractablesField.Hint = ObjectHints.Guids(defaultInteractablesIds);
             ui.InteractionTypeEnumField.value = defaultInteractionType;
 
             ui.clickedDeleteResult += OnClickDeleteResult;
@@ -65,9 +66,9 @@ namespace PLUME.Viewer.Analysis.Interaction
         {
             module.SetVisibleResult(null);
 
-            var interactorsIds = ui.InteractorsIdsTextField.value.Trim().Split(",").Where(s => s.Length > 0).Select(Guid.Parse).ToArray();
+            var interactorsIds = ui.InteractorsField.References.ToArray();
             var interactablesIds =
-                ui.InteractablesIdsTextField.value.Trim().Split(",").Where(s => s.Length > 0).Select(Guid.Parse).ToArray();
+                ui.InteractablesField.References.ToArray();
 
             var interactionType = (InteractionType)ui.InteractionTypeEnumField.value;
             var startTime = ui.TimeRange.StartTime;

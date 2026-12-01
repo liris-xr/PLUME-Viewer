@@ -1,4 +1,5 @@
 ﻿using System;
+using PLUME.Viewer.Pickers;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -319,6 +320,9 @@ namespace PLUME.Viewer
 
         private void ShowViewerPanel()
         {
+            // Indexed in the background now, for the object pickers to be ready when first opened.
+            RecordObjectCatalog.For(player.Record);
+
             _mainWindowUI.ViewerPanel.style.display = DisplayStyle.Flex;
             _mainWindowUI.LoadingPanel.style.display = DisplayStyle.None;
 

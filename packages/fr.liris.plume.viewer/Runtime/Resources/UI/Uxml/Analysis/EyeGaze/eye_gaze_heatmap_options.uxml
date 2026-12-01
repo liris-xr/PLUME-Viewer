@@ -1,14 +1,10 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements" xmlns:uie="UnityEditor.UIElements" editor-extension-mode="False">
     <Style src="project://database/Packages/fr.liris.plume.viewer/Runtime/Resources/UI/Styles/position_heatmap_module.uss?fileID=7433441132597879392&amp;guid=5bdf89c930640cf429376d6e120cb9e3&amp;type=3#position_heatmap_module"/>
     <ui:VisualElement>
-        <ui:TextField picking-mode="Ignore" label="XR Camera:" text="Enter Instance ID" is-delayed="true"
-                      name="xr-camera" style="color: rgb(255, 255, 255);"/>
-        <ui:TextField picking-mode="Ignore" label="Projection receivers:" text="Enter Instance ID" is-delayed="true"
-                      name="projection-receivers" style="color: rgb(255, 255, 255);"/>
-        <ui:TextField picking-mode="Ignore" label="Gaze position binding:" text="&lt;EyeGaze&gt;/pose/position"
-                      is-delayed="true" name="gaze-position-binding" style="color: rgb(255, 255, 255);"/>
-        <ui:TextField picking-mode="Ignore" label="Gaze rotation binding:" text="&lt;EyeGaze&gt;/pose/rotation"
-                      is-delayed="true" name="gaze-rotation-binding" style="color: rgb(255, 255, 255);"/>
+        <PLUME.Viewer.Pickers.ObjectPickerField label="XR Camera:" required-components="Camera" name="xr-camera"/>
+        <PLUME.Viewer.Pickers.ObjectPickerField label="Projection receivers:" multiple="true" name="projection-receivers"/>
+        <PLUME.Viewer.Pickers.InputBindingField label="Gaze position binding:" value-type="Vector3" name="gaze-position-binding"/>
+        <PLUME.Viewer.Pickers.InputBindingField label="Gaze rotation binding:" value-type="Quaternion" name="gaze-rotation-binding"/>
         <ui:Toggle label="Include children:" name="include-receivers-children" value="true"/>
         <PLUME.UI.Element.FittedEnumField label="Coordinate system:"
                       type="PLUME.Viewer.Analysis.EyeGaze.EyeGazeCoordinateSystem, PLUME.Viewer"
