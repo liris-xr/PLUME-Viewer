@@ -11,15 +11,33 @@ namespace PLUME.Viewer.Player.Module.Unity
         // for the viewer: the preview reproduces it (see MainCamera).
         private static readonly Dictionary<Camera, Vector2Int> RecordedPixelSizes = new();
 
+        // Whether each replayed camera was enabled in the recorded application, enabled for records without it. The
+        // replayed cameras themselves never render: they only place the preview, and rendering them would draw the
+        // scene once more, unseen, sharing HDRP's reflection and shadow atlases with the preview.
+        private static readonly Dictionary<Camera, bool> RecordedEnabled = new();
+
+        public static IReadOnlyCollection<Camera> ReplayedCameras => RecordedEnabled.Keys;
+
         public static bool TryGetRecordedPixelSize(Camera camera, out Vector2Int size)
         {
             return RecordedPixelSizes.TryGetValue(camera, out size);
         }
 
+        public static bool WasEnabled(Camera camera) => RecordedEnabled.TryGetValue(camera, out var enabled) && enabled;
+
         // The replayed cameras are destroyed with their scenes.
         public override void Reset()
         {
             RecordedPixelSizes.Clear();
+            RecordedEnabled.Clear();
+        }
+
+        private static Camera GetOrCreateCamera(PlayerContext ctx, ComponentIdentifier id)
+        {
+            var cam = ctx.GetOrCreateComponentByIdentifier<Camera>(id);
+            if (cam != null && RecordedEnabled.TryAdd(cam, true))
+                cam.enabled = false;
+            return cam;
         }
 
         public override void PlaySample(PlayerContext ctx, RawSample rawSample)
@@ -27,16 +45,19 @@ namespace PLUME.Viewer.Player.Module.Unity
             switch (rawSample.Payload)
             {
                 case CameraCreate cameraCreate:
-                    ctx.GetOrCreateComponentByIdentifier<Camera>(cameraCreate.Component);
+                    GetOrCreateCamera(ctx, cameraCreate.Component);
                     break;
                 case CameraDestroy cameraDestroy:
                     ctx.TryDestroyComponentByIdentifier(cameraDestroy.Component);
                     break;
                 case CameraUpdate cameraUpdate:
-                    var cam = ctx.GetOrCreateComponentByIdentifier<Camera>(cameraUpdate.Component);
+                    var cam = GetOrCreateCamera(ctx, cameraUpdate.Component);
 
                     if (cam == null)
                         break;
+
+                    if (cameraUpdate.HasEnabled)
+                        RecordedEnabled[cam] = cameraUpdate.Enabled;
 
                     if (cameraUpdate.PixelRect != null)
                     {

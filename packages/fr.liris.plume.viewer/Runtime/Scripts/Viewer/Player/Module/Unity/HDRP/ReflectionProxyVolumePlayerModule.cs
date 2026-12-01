@@ -36,6 +36,9 @@ namespace PLUME.Viewer.Player.Module.Unity.HDRP
                     if (component == null)
                         break;
 
+                    if (update.HasEnabled)
+                        component.enabled = update.Enabled;
+
                     var proxy = component.proxyVolume;
                     if (update.HasShape)
                         SetShape(proxy, update.Shape.ToEngineType());
