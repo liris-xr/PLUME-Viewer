@@ -19,7 +19,7 @@
         <ui:VisualElement name="tracks" style="flex-grow: 1;">
             <ui:VisualElement style="flex-grow: 1; background-color: rgba(0, 0, 0, 0);">
                 <ui:VisualElement name="tracks-placeholder"
-                                  style="flex-grow: 1; background-color: rgb(60, 60, 60); align-items: center; justify-content: center; align-self: auto; flex-direction: row; display: flex;">
+                                  style="flex-grow: 1; background-color: rgb(60, 60, 60); flex-direction: row; display: flex;">
                     <ui:VisualElement name="spacer"
                                       style="flex-grow: 0; height: 100%; background-color: rgb(56, 56, 56); width: 400px; flex-shrink: 0;"/>
                     <ui:ScrollView vertical-scroller-visibility="AlwaysVisible" horizontal-scroller-visibility="Hidden"
