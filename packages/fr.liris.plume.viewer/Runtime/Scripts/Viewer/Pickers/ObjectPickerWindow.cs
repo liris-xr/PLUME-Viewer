@@ -322,7 +322,7 @@ namespace PLUME.Viewer.Pickers
                 var duration = _catalog.IsBuilt && _catalog.Objects.Count > 0
                     ? _catalog.Objects.Max(info => info.LastSeenTime)
                     : 0;
-                ColumnFilterPopup.ShowTimeSpan(_dialog, anchor, title, column.SpanFilter, duration, Refilter);
+                ColumnFilterPopup.ShowTimeSpan(_dialog, anchor, column.SpanFilter, duration, Refilter);
                 return;
             }
 

@@ -39,7 +39,7 @@ namespace PLUME.Viewer.Pickers
                 choiceList.RefreshItems();
             }
 
-            var popup = new ColumnFilterPopup(title, changed, () =>
+            var popup = new ColumnFilterPopup($"Filter {title}", changed, () =>
             {
                 filter.Clear();
                 search.SetValueWithoutNotify("");
@@ -86,7 +86,7 @@ namespace PLUME.Viewer.Pickers
         }
 
         /// <param name="duration">End of the record, the span being chosen within it.</param>
-        public static void ShowTimeSpan(VisualElement host, VisualElement anchor, string title, TimeSpanFilter filter,
+        public static void ShowTimeSpan(VisualElement host, VisualElement anchor, TimeSpanFilter filter,
             ulong duration, Action changed)
         {
             var range = new TimeRangeElement { HighLimit = duration };
@@ -100,18 +100,17 @@ namespace PLUME.Viewer.Pickers
                 changed();
             };
 
-            var popup = new ColumnFilterPopup(title, changed, () =>
+            var popup = new ColumnFilterPopup("Exists during", changed, () =>
             {
                 filter.Clear();
                 range.Reset();
             });
             popup.AddToClassList("object-picker__filter-popup--wide");
-            popup.Add(new Label("Objects existing at some time between:") { name = "description" });
             popup.Add(range);
             Open(host, anchor, popup);
         }
 
-        private ColumnFilterPopup(string title, Action changed, Action clear)
+        private ColumnFilterPopup(string heading, Action changed, Action clear)
         {
             _changed = changed;
             _clear = clear;
@@ -119,8 +118,8 @@ namespace PLUME.Viewer.Pickers
 
             var header = new VisualElement();
             header.AddToClassList("object-picker__filter-popup-header");
-            header.Add(new Label($"Filter {title}"));
-            header.Add(new Button(Clear) { text = "Clear" });
+            header.Add(new Label(heading));
+            header.Add(new Button(ClearFilter) { text = "Clear" });
             Add(header);
 
             RegisterCallback<KeyDownEvent>(evt =>
@@ -160,7 +159,7 @@ namespace PLUME.Viewer.Pickers
             host.RegisterCallback(closeOnClickOutside, TrickleDown.TrickleDown);
         }
 
-        private void Clear()
+        private void ClearFilter()
         {
             _clear();
             _changed();
