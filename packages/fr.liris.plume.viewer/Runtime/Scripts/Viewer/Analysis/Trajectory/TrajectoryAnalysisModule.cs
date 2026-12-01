@@ -27,6 +27,9 @@ namespace PLUME.Viewer.Analysis.Trajectory
         private Camera _lastPlayerCamera;
 
         public PlayerContext _generationContext;
+
+        // Its own: the modules keep state that the main replay must not share.
+        private PlayerModule[] _playerModules;
         public bool IsGenerating { get; private set; }
         public float GenerationProgress { get; private set; }
 
@@ -51,12 +54,13 @@ namespace PLUME.Viewer.Analysis.Trajectory
             player.SetModuleGenerating(this);
 
             _generationContext = PlayerContext.CreatePlayerContext(recordAssetBundle);
+            _playerModules ??= player.CreatePlayerModules();
 
             // Skip frames before the start time
             if (parameters.StartTime > 0)
             {
                 var skippedFrames = record.Frames.GetInTimeRange(0, parameters.StartTime - 1u);
-                _generationContext.PlayFrames(player.PlayerModules, skippedFrames);
+                _generationContext.PlayFrames(_playerModules, skippedFrames);
             }
 
             // Frames in the time range
@@ -87,7 +91,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
                     yield return null;
                 }
                 
-                _generationContext.PlayFrame(player.PlayerModules, frame);
+                _generationContext.PlayFrame(_playerModules, frame);
 
                 var replayId = _generationContext.GetReplayInstanceId(parameters.ObjectIdentifier);
 
@@ -223,7 +227,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
                     .ToList();
             }
 
-            PlayerContext.Destroy(_generationContext);
+            PlayerContext.Destroy(_generationContext, _playerModules);
             _generationContext = null;
 
             PlayerContext.Activate(player.GetMainPlayerContext());
@@ -240,7 +244,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
         {
             if (_generationContext != null)
             {
-                PlayerContext.Destroy(_generationContext);
+                PlayerContext.Destroy(_generationContext, _playerModules);
                 _generationContext = null;
             }
 

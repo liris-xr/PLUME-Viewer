@@ -54,6 +54,9 @@ namespace PLUME.Viewer.Analysis.Position
         public MeshSampler meshSampler;
 
         public PlayerContext _generationContext;
+
+        // Its own: the modules keep state that the main replay must not share.
+        private PlayerModule[] _playerModules;
         public bool IsGenerating { get; private set; }
         public float GenerationProgress { get; private set; }
 
@@ -145,6 +148,7 @@ namespace PLUME.Viewer.Analysis.Position
                 projectionKernel = projectionShader.FindKernel("project_std_normal_distribution");
 
                 _generationContext = PlayerContext.CreatePlayerContext(assets);
+                _playerModules ??= player.CreatePlayerModules();
 
                 result = new PositionHeatmapAnalysisResult(parameters, samplesMinValueBuffer, samplesMaxValueBuffer,
                     meshSamplerResults);
@@ -171,7 +175,7 @@ namespace PLUME.Viewer.Analysis.Position
                 if (parameters.StartTime > 0)
                 {
                     var skippedFrames = record.Frames.GetInTimeRange(0, parameters.StartTime - 1u);
-                    _generationContext.PlayFrames(player.PlayerModules, skippedFrames);
+                    _generationContext.PlayFrames(_playerModules, skippedFrames);
                 }
             }
             catch (Exception e)
@@ -210,7 +214,7 @@ namespace PLUME.Viewer.Analysis.Position
 
                 try
                 {
-                    _generationContext.PlayFrame(player.PlayerModules, frame);
+                    _generationContext.PlayFrame(_playerModules, frame);
 
                     var replayProjectionCasterId = _generationContext.GetReplayInstanceId(parameters.CasterIdentifier);
                     var replayProjectionReceiversIds = new List<int>();
@@ -288,7 +292,7 @@ namespace PLUME.Viewer.Analysis.Position
 
             GenerationProgress = 1;
 
-            PlayerContext.Destroy(_generationContext);
+            PlayerContext.Destroy(_generationContext, _playerModules);
             _generationContext = null;
 
             DisposeBakedMeshes();
@@ -528,7 +532,7 @@ namespace PLUME.Viewer.Analysis.Position
         {
             if (_generationContext != null)
             {
-                PlayerContext.Destroy(_generationContext);
+                PlayerContext.Destroy(_generationContext, _playerModules);
                 _generationContext = null;
             }
 

@@ -26,6 +26,9 @@ namespace PLUME.Viewer.Player
         private readonly RecordAssetBundle _recordAssetBundle;
         private bool _active;
 
+        // Saved while another context is active.
+        private GlobalRenderState _inactiveGlobalRenderState;
+
         /**
          * Correspondence between record and replay object instance ids
          */
@@ -115,6 +118,18 @@ namespace PLUME.Viewer.Player
                 SceneManager.SetActiveScene(scene);
         }
 
+        /// <summary>
+        /// Destroys a context replayed with player modules of its own, which are reset: this also restores what they
+        /// changed outside the context, e.g. the bundle materials.
+        /// </summary>
+        public static void Destroy(PlayerContext ctx, PlayerModule[] playerModules)
+        {
+            foreach (var playerModule in playerModules)
+                playerModule.Reset();
+
+            Destroy(ctx);
+        }
+
         // Unloading completes over the next frames, while the replay goes on (e.g. rebuilt in new scenes after a jump
         // back in time): the objects are deactivated now so that they are never rendered, or found, meanwhile.
         private void UnloadScenes()
@@ -138,11 +153,16 @@ namespace PLUME.Viewer.Player
                 if (ctx == playerContext)
                     continue;
 
+                if (ctx._active)
+                    ctx._inactiveGlobalRenderState = new GlobalRenderState();
+
                 ctx.DisableRootGameObjects();
                 ctx._active = false;
             }
 
             playerContext.RestoreRootGameObjectsActive();
+            playerContext._inactiveGlobalRenderState?.Restore();
+            playerContext._inactiveGlobalRenderState = null;
             playerContext._active = true;
         }
 

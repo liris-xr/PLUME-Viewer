@@ -27,6 +27,9 @@ namespace PLUME.Viewer.Player
 
         public PlayerModule[] PlayerModules { get; private set; }
 
+        // Copied for the replays of the analyses.
+        public Transform playerModulesRoot;
+
         private RecordLoader _recordLoader;
         public Record Record { get; private set; }
         public bool IsRecordLoaded => Record != null;
@@ -506,6 +509,19 @@ namespace PLUME.Viewer.Player
 
             _currentTimeNanoseconds = endTime;
             _nothingPlayed = false;
+        }
+
+        /// <summary>
+        /// Copies of the player modules for a replay of its own (e.g. an analysis): the modules keep state (created
+        /// materials, simulations...) that must not be shared with the main replay. The copies are inactive, so they
+        /// only play the samples they are given.
+        /// </summary>
+        public PlayerModule[] CreatePlayerModules()
+        {
+            var holder = new GameObject("Player modules copy");
+            holder.SetActive(false);
+            holder.transform.SetParent(transform, false);
+            return Instantiate(playerModulesRoot.gameObject, holder.transform).GetComponentsInChildren<PlayerModule>(true);
         }
 
         public float GetRecordLoadingProgress()
