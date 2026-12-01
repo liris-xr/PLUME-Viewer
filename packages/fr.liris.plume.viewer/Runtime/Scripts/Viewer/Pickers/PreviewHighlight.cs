@@ -14,8 +14,11 @@ namespace PLUME.Viewer.Pickers
         // The accent of the viewer's UI, e.g. of the selected tab.
         private static readonly Color Color = new(58 / 255f, 121 / 255f, 187 / 255f);
 
-        public static readonly PreviewHighlight Hover = new(outlineWidth: 2.5f, fillAlpha: 0.35f);
-        public static readonly PreviewHighlight Selection = new(outlineWidth: 2.5f, fillAlpha: 0);
+        // Width on screen, in pixels.
+        private const float OutlineWidth = 4f;
+
+        public static readonly PreviewHighlight Hover = new(OutlineWidth, fillAlpha: 0.35f);
+        public static readonly PreviewHighlight Selection = new(OutlineWidth, fillAlpha: 0);
 
         private const long UpdateIntervalMs = 33;
 

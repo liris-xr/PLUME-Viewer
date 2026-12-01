@@ -27,8 +27,8 @@ Shader "Hidden/PLUME/Outline"
             float _OutlineWidth;
             float _FillAlpha;
 
-            static const int Directions = 16;
-            static const int Steps = 4;
+            static const int Directions = 24;
+            static const int Steps = 6;
 
             float4 frag(v2f_img i) : SV_Target
             {
