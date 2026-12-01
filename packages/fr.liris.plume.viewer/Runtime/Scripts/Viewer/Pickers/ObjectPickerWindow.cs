@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using PLUME.UI.Element;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -22,7 +23,7 @@ namespace PLUME.Viewer.Pickers
     }
 
     /// <summary>
-    /// Modal window listing the objects of the record, those present at the replayed time or all of them, filtered by
+    /// Modal window listing the objects of the record, those of the current frame or all of them, filtered by
     /// a search on their name, path or GUID, by scene and by component. Only the visible rows are bound, so that it
     /// stays responsive with large scenes.
     /// </summary>
@@ -33,7 +34,7 @@ namespace PLUME.Viewer.Pickers
         private const string AnyComponent = "Any component";
 
         private readonly RecordObjectCatalog _catalog;
-        private readonly Func<Guid, bool> _isPresent;
+        private readonly Func<Guid, string> _currentName;
         private readonly Func<ulong> _currentTime;
         private readonly ObjectPickerRequest _request;
 
@@ -41,7 +42,7 @@ namespace PLUME.Viewer.Pickers
         private readonly HashSet<Guid> _selection;
         private readonly List<RecordObjectInfo> _shown = new();
 
-        private readonly TextField _search;
+        private readonly SearchFieldElement _search;
         private readonly Button _presentScopeButton;
         private readonly Button _recordScopeButton;
         private readonly DropdownField _scene;
@@ -54,21 +55,22 @@ namespace PLUME.Viewer.Pickers
         private ulong _filteredTime;
 
         /// <summary>Opens the window over <paramref name="root"/>, the root of the panel.</summary>
-        /// <param name="isPresent">Whether the GameObject of a GUID exists at the replayed time.</param>
+        /// <param name="currentName">Name of the GameObject of a GUID at the replayed time, null when it does not
+        /// exist then.</param>
         /// <param name="currentTime">The replayed time, refiltering the present objects when it changes.</param>
-        public static void Show(VisualElement root, RecordObjectCatalog catalog, Func<Guid, bool> isPresent,
+        public static void Show(VisualElement root, RecordObjectCatalog catalog, Func<Guid, string> currentName,
             Func<ulong> currentTime, ObjectPickerRequest request)
         {
-            var window = new ObjectPickerWindow(catalog, isPresent, currentTime, request);
+            var window = new ObjectPickerWindow(catalog, currentName, currentTime, request);
             root.Add(window);
             window._search.Focus();
         }
 
-        private ObjectPickerWindow(RecordObjectCatalog catalog, Func<Guid, bool> isPresent, Func<ulong> currentTime,
-            ObjectPickerRequest request)
+        private ObjectPickerWindow(RecordObjectCatalog catalog, Func<Guid, string> currentName,
+            Func<ulong> currentTime, ObjectPickerRequest request)
         {
             _catalog = catalog;
-            _isPresent = isPresent;
+            _currentName = currentName;
             _currentTime = currentTime;
             _request = request;
             _selection = new HashSet<Guid>(request.Selection);
@@ -89,23 +91,18 @@ namespace PLUME.Viewer.Pickers
             header.Add(closeButton);
             dialog.Add(header);
 
-            var hint = new Label((request.Multiple ? "Ctrl/Shift+click to select several. " : "Double-click to select. ") +
+            var hint = new Label(
+                (request.Multiple ? "Ctrl/Shift+click to select several. " : "Double-click to select. ") +
                                  (request.Constraint != null
                                      ? $"Only objects {request.Constraint.Description} are listed."
                                      : ""));
             hint.AddToClassList("object-picker__hint");
             dialog.Add(hint);
 
-            _search = new TextField();
+            _search = new SearchFieldElement
+                { Placeholder = "Search by name, path or ID · t:Camera · tag:Player" };
             _search.AddToClassList("object-picker__search");
-            var placeholder = new Label("Search by name, path or ID…") { pickingMode = PickingMode.Ignore };
-            placeholder.AddToClassList("object-picker__placeholder");
-            _search.Add(placeholder);
-            _search.RegisterValueChangedCallback(evt =>
-            {
-                placeholder.style.display = evt.newValue.Length == 0 ? DisplayStyle.Flex : DisplayStyle.None;
-                Refilter();
-            });
+            _search.RegisterValueChangedCallback(_ => Refilter());
             dialog.Add(_search);
 
             var filters = new VisualElement();
@@ -113,7 +110,7 @@ namespace PLUME.Viewer.Pickers
             var scope = new VisualElement();
             scope.AddToClassList("object-picker__scope");
             _presentScopeButton = new Button(() => SetPresentOnly(true))
-                { text = "Present now", tooltip = "Objects existing at the current time of the timeline" };
+                { text = "Current frame", tooltip = "Objects existing at the current frame, updated while playing" };
             _recordScopeButton = new Button(() => SetPresentOnly(false))
                 { text = "Whole record", tooltip = "Objects existing at any time, e.g. appearing later" };
             scope.Add(_presentScopeButton);
@@ -134,7 +131,7 @@ namespace PLUME.Viewer.Pickers
                 selectionType = request.Multiple ? SelectionType.Multiple : SelectionType.Single,
                 showAlternatingRowBackgrounds = AlternatingRowBackground.ContentOnly
             };
-            _list.columns.Add(MakeColumn("Name", 200, info => info.Name, "object-picker__cell--name", MainIcon));
+            _list.columns.Add(MakeColumn("Name", 200, DisplayedName, "object-picker__cell--name", MainIcon));
             _list.columns.Add(MakeColumn("Parent", 260, ObjectPickerField.ParentPath));
             _list.columns.Add(MakeColumn("Scene", 110, info => info.SceneName ?? ""));
             _list.columns.Add(MakeColumn("Exists", 130,
@@ -211,8 +208,9 @@ namespace PLUME.Viewer.Pickers
                         label.style.backgroundImage = Icons.Load(icon(info));
 
                     // Shown in the whole record scope only: dimmed while not existing at the current time.
-                    label.EnableInClassList("object-picker__cell--absent", !_presentOnly && !_isPresent(info.Guid));
-                    label.tooltip = $"{info.Path}\nID: {info.Guid:N}\nComponents: " + (info.Components.Count == 0
+                    label.EnableInClassList("object-picker__cell--absent", !_presentOnly && !IsPresent(info));
+                    label.tooltip = $"{info.Path}\nNames: {string.Join(", ", info.Names)}\nID: {info.Guid:N}" +
+                                    "\nComponents: " + (info.Components.Count == 0
                         ? "none"
                         : string.Join(", ", info.Components.Select(c => c.Type)));
                 }
@@ -233,9 +231,25 @@ namespace PLUME.Viewer.Pickers
             Refilter();
         }
 
+        private bool IsPresent(RecordObjectInfo info)
+        {
+            return _currentName(info.Guid) != null;
+        }
+
+        // An object is identified by its GUID, whatever its names: at the current time, the name it has then; over the
+        // whole record, every name it had, in order.
+        private string DisplayedName(RecordObjectInfo info)
+        {
+            if (_presentOnly)
+                return _currentName(info.Guid) ?? info.Name;
+
+            return info.Names.Count > 1 ? string.Join(" → ", info.Names) : info.Name;
+        }
+
         private void SetPresentOnly(bool presentOnly)
         {
             _presentOnly = presentOnly;
+            _list.columns[0].title = presentOnly ? "Name" : "Name(s)";
             _presentScopeButton.EnableInClassList("object-picker__scope-button--selected", presentOnly);
             _recordScopeButton.EnableInClassList("object-picker__scope-button--selected", !presentOnly);
             Refilter();
@@ -255,7 +269,7 @@ namespace PLUME.Viewer.Pickers
 
             if (_catalog.IsBuilt)
             {
-                var terms = _search.value.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                var query = ObjectQuery.Parse(_search.value);
                 var scene = _scene.index > 0 ? _scene.value : null;
                 var component = _component.index > 0 ? _component.value : null;
 
@@ -264,8 +278,8 @@ namespace PLUME.Viewer.Pickers
                     if ((_request.Constraint == null || _request.Constraint.Accepts(info)) &&
                         (scene == null || info.SceneName == scene) &&
                         (component == null || info.HasComponent(component)) &&
-                        terms.All(term => info.SearchKey.Contains(term)) &&
-                        (!_presentOnly || _isPresent(info.Guid)))
+                        (!_presentOnly || IsPresent(info)) &&
+                        query.Matches(info, _presentOnly ? _currentName(info.Guid) : null))
                         _shown.Add(info);
                 }
             }

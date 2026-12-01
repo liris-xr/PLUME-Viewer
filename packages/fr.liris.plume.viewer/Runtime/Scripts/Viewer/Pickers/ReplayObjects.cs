@@ -14,7 +14,8 @@ namespace PLUME.Viewer.Pickers
         private static Player.Player Player => PLUME.Viewer.Player.Player.Instance;
 
         /// <summary>Whether a record is loaded and replayed.</summary>
-        public static bool IsAvailable => Player != null && Player.Record != null && Player.GetMainPlayerContext() != null;
+        public static bool IsAvailable =>
+            Player != null && Player.Record != null && Player.GetMainPlayerContext() != null;
 
         public static Record Record => Player.Record;
 
@@ -28,13 +29,16 @@ namespace PLUME.Viewer.Pickers
             return panelRoot?.Q("preview-container")?.Q("render");
         }
 
-        /// <summary>Whether the GameObject of <paramref name="guid"/> exists at the replayed time.</summary>
-        public static bool IsPresent(Guid guid)
+        /// <summary>
+        /// Name at the replayed time of the GameObject of <paramref name="guid"/>, or null when it does not exist then.
+        /// </summary>
+        public static string CurrentName(Guid guid)
         {
-            return FindGameObject(guid) != null;
+            var go = FindGameObject(guid);
+            return go != null ? go.name : null;
         }
 
-        /// <summary>The replayed GameObject of <paramref name="guid"/>, or null when absent at the replayed time.</summary>
+        /// <summary>The replayed GameObject of <paramref name="guid"/>, null when absent at the replayed time.</summary>
         public static GameObject FindGameObject(Guid guid)
         {
             var ctx = Player.GetMainPlayerContext();
@@ -56,7 +60,8 @@ namespace PLUME.Viewer.Pickers
 
         public static Camera PreviewCamera => Player.GetCurrentPreviewCamera().GetCamera();
 
-        public static IEnumerable<Renderer> Renderers => Player.GetMainPlayerContext().GetAllComponents().OfType<Renderer>();
+        public static IEnumerable<Renderer> Renderers =>
+            Player.GetMainPlayerContext().GetAllComponents().OfType<Renderer>();
 
         /// <summary>
         /// The recorded object of <paramref name="go"/>, or of its closest ancestor accepted by

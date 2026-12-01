@@ -13,6 +13,9 @@ namespace PLUME.Viewer.Pickers
         /// <summary>Last recorded name.</summary>
         public string Name { get; internal set; } = "";
 
+        /// <summary>Every name recorded for the object, renamed or not, in the order they were first given.</summary>
+        public IReadOnlyList<string> Names => NameList;
+
         /// <summary>Names of the ancestors and of the object, from the last recorded parents.</summary>
         public string Path { get; internal set; } = "";
 
@@ -32,6 +35,7 @@ namespace PLUME.Viewer.Pickers
         public IReadOnlyList<RecordComponentInfo> Components => ComponentList;
 
         internal readonly List<RecordComponentInfo> ComponentList = new();
+        internal readonly List<string> NameList = new();
         internal Guid ParentGuid;
         internal ulong LastDestroyTime;
         internal ulong LastCreateTime;

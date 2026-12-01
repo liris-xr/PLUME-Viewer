@@ -87,7 +87,8 @@ namespace PLUME.Viewer.Pickers
             {
                 info.LastSeenTime = info.LastDestroyTime > info.LastCreateTime ? info.LastDestroyTime : record.Duration;
                 info.Path = BuildPath(info);
-                info.SearchKey = $"{info.Name}\n{info.Path}\n{info.Guid:N}".ToLowerInvariant();
+                info.SearchKey = $"{string.Join("\n", info.NameList)}\n{info.Path}\n{info.Guid:N}"
+                    .ToLowerInvariant();
             }
 
             Objects = _objects.Values.OrderBy(info => info.Path, StringComparer.OrdinalIgnoreCase).ToArray();
@@ -97,7 +98,8 @@ namespace PLUME.Viewer.Pickers
                 .OrderBy(type => type).ToArray();
         }
 
-        private void AddSample(ulong time, IMessage payload, Dictionary<MessageDescriptor, FieldDescriptor> componentFields)
+        private void AddSample(ulong time, IMessage payload,
+            Dictionary<MessageDescriptor, FieldDescriptor> componentFields)
         {
             switch (payload)
             {
@@ -112,7 +114,12 @@ namespace PLUME.Viewer.Pickers
                     var info = GetOrAdd(update.Id.Guid, time);
 
                     if (update.HasName)
+                    {
                         info.Name = update.Name;
+
+                        if (!info.NameList.Contains(update.Name))
+                            info.NameList.Add(update.Name);
+                    }
 
                     if (update.HasTag)
                         info.Tag = update.Tag;
@@ -182,7 +189,8 @@ namespace PLUME.Viewer.Pickers
 
             // Guarded against cycles: the last recorded parents are from different times.
             for (var parentGuid = info.ParentGuid;
-                 parentGuid != Guid.Empty && visited.Add(parentGuid) && _objects.TryGetValue(parentGuid, out var parent);
+                 parentGuid != Guid.Empty && visited.Add(parentGuid) &&
+                 _objects.TryGetValue(parentGuid, out var parent);
                  parentGuid = parent.ParentGuid)
             {
                 names.Add(parent.Name);

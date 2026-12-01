@@ -20,21 +20,22 @@ namespace PLUME.Viewer.Pickers
     /// <summary>
     /// Field referencing recorded objects, shown by name. They are chosen in a searchable list of the record's objects,
     /// by clicking them in the preview, or pasted (Ctrl+V) from copied references. A single reference shows inline,
-    /// like an object field; several in a list, like an array in the Unity inspector.
+    /// like an object field; several in a list, like an array in the Unity inspector. Its value is the GUIDs of the
+    /// references, separated by commas.
     /// </summary>
-    public class ObjectPickerField : VisualElement
+    public class ObjectPickerField : BaseField<string>
     {
         [Preserve]
         public new class UxmlFactory : UxmlFactory<ObjectPickerField, UxmlTraits>
         {
         }
 
-        public new class UxmlTraits : VisualElement.UxmlTraits
+        public new class UxmlTraits : BaseFieldTraits<string, UxmlStringAttributeDescription>
         {
-            private readonly UxmlStringAttributeDescription _label = new() { name = "label" };
             private readonly UxmlBoolAttributeDescription _multiple = new() { name = "multiple" };
             private readonly UxmlEnumAttributeDescription<ObjectReference> _reference = new() { name = "reference" };
-            private readonly UxmlStringAttributeDescription _emptyText = new() { name = "empty-text", defaultValue = "None" };
+            private readonly UxmlStringAttributeDescription _emptyText = new()
+                { name = "empty-text", defaultValue = "None" };
 
             private readonly UxmlStringAttributeDescription _requiredComponents = new()
                 { name = "required-components" };
@@ -48,24 +49,10 @@ namespace PLUME.Viewer.Pickers
                 field.RequiredComponents = _requiredComponents.GetValueFromBag(bag, cc)
                     .Split(',', StringSplitOptions.RemoveEmptyEntries).Select(type => type.Trim()).ToArray();
                 field.Multiple = _multiple.GetValueFromBag(bag, cc);
-                field.Label = _label.GetValueFromBag(bag, cc);
             }
         }
 
         private const string StyleSheetPath = "UI/Styles/object_picker";
-
-        /// <summary>Raised when the referenced objects change.</summary>
-        public event Action<IReadOnlyList<Guid>> changed;
-
-        public string Label
-        {
-            get => _label;
-            set
-            {
-                _label = value;
-                Refresh();
-            }
-        }
 
         public bool Multiple
         {
@@ -101,7 +88,9 @@ namespace PLUME.Viewer.Pickers
             set
             {
                 _requiredComponents = value ?? Array.Empty<string>();
-                Constraint = _requiredComponents.Length > 0 ? ObjectConstraint.WithAnyComponent(_requiredComponents) : null;
+                Constraint = _requiredComponents.Length > 0
+                    ? ObjectConstraint.WithAnyComponent(_requiredComponents)
+                    : null;
             }
         }
 
@@ -121,46 +110,49 @@ namespace PLUME.Viewer.Pickers
 
         public IReadOnlyList<Guid> References => _references;
 
-        // ReSharper disable once InconsistentNaming: named like the value of the built-in fields it replaced.
-        /// <summary>GUIDs of the references, separated by commas.</summary>
-        public string value
-        {
-            get => GuidList.Format(_references);
-            set => SetReferences(GuidList.Parse(value));
-        }
-
         private readonly List<Guid> _references = new();
         private string[] _requiredComponents = Array.Empty<string>();
-        private string _label = "";
         private string _emptyText = "None";
         private ObjectHint _hint;
         private bool _referencesSet;
 
-        // Single reference: label, box showing the entry, pick button. Several: list.
-        private Label _singleLabel;
-        private VisualElement _singleBox;
+        // Input of a single reference: box showing the entry. Of several: list, whose header is the label.
+        private readonly VisualElement _input;
         private VisualElement _singleContent;
         private ListView _list;
 
-        public ObjectPickerField()
+        public ObjectPickerField() : this(null)
         {
+        }
+
+        public ObjectPickerField(string label) : base(label, new VisualElement())
+        {
+            _input = this.Q(className: inputUssClassName);
             styleSheets.Add(Resources.Load<StyleSheet>(StyleSheetPath));
             AddToClassList("object-picker-field");
-            focusable = true;
             tooltip = "Ctrl+V to paste copied references";
             RegisterCallback<KeyDownEvent>(OnKeyDown);
             RegisterCallback<AttachToPanelEvent>(_ => Refresh());
             BuildLayout(false);
         }
 
+        /// <summary>Takes the valid GUIDs of <paramref name="newValue"/>, without duplicates.</summary>
+        public override void SetValueWithoutNotify(string newValue)
+        {
+            var references = GuidList.Parse(newValue).Distinct().ToList();
+            base.SetValueWithoutNotify(GuidList.Format(references));
+            _references.Clear();
+            _references.AddRange(references);
+            Refresh();
+        }
+
         private void BuildLayout(bool multiple)
         {
-            Clear();
-            _singleLabel = null;
-            _singleBox = null;
+            _input.Clear();
             _singleContent = null;
             _list = null;
             EnableInClassList("object-picker-field--multiple", multiple);
+            labelElement.style.display = multiple ? DisplayStyle.None : DisplayStyle.Flex;
 
             if (multiple)
             {
@@ -171,7 +163,7 @@ namespace PLUME.Viewer.Pickers
                     showBoundCollectionSize = false,
                     selectionType = SelectionType.None
                 };
-                Add(_list);
+                _input.Add(_list);
 
                 // The add button opens the window rather than adding a default entry; entries are removed with
                 // their own button.
@@ -183,30 +175,20 @@ namespace PLUME.Viewer.Pickers
             }
             else
             {
-                var row = new VisualElement();
-                row.AddToClassList("object-picker-field__row");
-                Add(row);
-
-                // Themed like the labels of the built-in fields, to align with them.
-                _singleLabel = new Label();
-                _singleLabel.AddToClassList("unity-base-field__label");
-                _singleLabel.AddToClassList("object-picker-field__label");
-                row.Add(_singleLabel);
-
-                _singleBox = new VisualElement { tooltip = "Click to choose · Ctrl+V to paste a reference" };
-                _singleBox.AddToClassList("object-picker-field__box");
-                _singleBox.RegisterCallback<ClickEvent>(_ => OpenWindow());
-                row.Add(_singleBox);
+                var box = new VisualElement { tooltip = "Click to choose · Ctrl+V to paste a reference" };
+                box.AddToClassList("object-picker-field__box");
+                box.RegisterCallback<ClickEvent>(_ => OpenWindow());
+                _input.Add(box);
 
                 _singleContent = new VisualElement();
                 _singleContent.AddToClassList("object-picker-field__content");
-                _singleBox.Add(_singleContent);
+                box.Add(_singleContent);
 
                 // Like the object selector of Unity's object fields: the whole box opens it.
                 var browseIcon = new VisualElement { pickingMode = PickingMode.Ignore };
                 browseIcon.AddToClassList("object-picker-field__browse");
-                _singleBox.Add(browseIcon);
-                row.Add(MakePickButton());
+                box.Add(browseIcon);
+                _input.Add(MakePickButton());
             }
 
             Refresh();
@@ -225,13 +207,15 @@ namespace PLUME.Viewer.Pickers
                 return;
 
             var catalog = ReplayObjects.Catalog;
-            ObjectPickerWindow.Show(panel.visualTree, catalog, ReplayObjects.IsPresent, () => ReplayObjects.CurrentTime,
+            ObjectPickerWindow.Show(panel.visualTree, catalog, ReplayObjects.CurrentName,
+                () => ReplayObjects.CurrentTime,
                 new ObjectPickerRequest
                 {
-                    Title = _label.TrimEnd(':', ' '),
+                    Title = Title,
                     Multiple = Multiple,
                     Constraint = Constraint,
-                    Selection = _references.Select(reference => ResolveGameObject(catalog, reference)?.Guid ?? reference),
+                    Selection = _references.Select(reference =>
+                        ResolveGameObject(catalog, reference)?.Guid ?? reference),
                     Confirmed = picked => SetReferences(picked.Select(ToReference).Where(guid => guid.HasValue)
                         .Select(guid => guid.Value))
                 });
@@ -264,19 +248,14 @@ namespace PLUME.Viewer.Pickers
             evt.StopPropagation();
         }
 
+        // Through value, which notifies the change like any field.
         private void SetReferences(IEnumerable<Guid> references)
         {
             _referencesSet = true;
-            var newReferences = references.Distinct().ToList();
-
-            if (newReferences.SequenceEqual(_references))
-                return;
-
-            _references.Clear();
-            _references.AddRange(newReferences);
-            Refresh();
-            changed?.Invoke(_references);
+            value = GuidList.Format(references);
         }
+
+        private string Title => (label ?? "").TrimEnd(':', ' ');
 
         private Guid? ToReference(RecordObjectInfo info)
         {
@@ -311,9 +290,8 @@ namespace PLUME.Viewer.Pickers
             if (_list != null)
             {
                 // The list tells it is empty: only an empty text with a meaning of its own (e.g. "All") is added.
-                var title = _label.TrimEnd(':', ' ');
-                _list.headerTitle = _references.Count > 0 ? $"{title} ({_references.Count})"
-                    : _emptyText != "None" ? $"{title}: {_emptyText}" : title;
+                _list.headerTitle = _references.Count > 0 ? $"{Title} ({_references.Count})"
+                    : _emptyText != "None" ? $"{Title}: {_emptyText}" : Title;
                 _list.RefreshItems();
                 return;
             }
@@ -321,12 +299,13 @@ namespace PLUME.Viewer.Pickers
             if (_singleContent == null)
                 return;
 
-            _singleLabel.text = _label;
             _singleContent.Clear();
 
             if (_references.Count == 0)
             {
-                var requiredTypes = _requiredComponents.Length > 0 ? $" ({string.Join(" or ", _requiredComponents)})" : "";
+                var requiredTypes = _requiredComponents.Length > 0
+                    ? $" ({string.Join(" or ", _requiredComponents)})"
+                    : "";
                 var empty = new Label(_emptyText + requiredTypes);
                 empty.AddToClassList("object-picker-field__empty");
                 _singleContent.Add(empty);

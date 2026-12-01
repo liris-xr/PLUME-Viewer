@@ -1,18 +1,15 @@
 /* Field */
 
-.object-picker-field {
-    margin: 1px 3px;
-}
-
-.object-picker-field__row {
+.object-picker-field > .unity-base-field__input {
     flex-direction: row;
     align-items: center;
-    min-height: 20px;
+    min-width: 0;
 }
 
-.object-picker-field__label {
-    padding: 2px 0;
-    margin: 0;
+/* Several references: the list takes the whole width, its header standing for the label. */
+.object-picker-field--multiple > .unity-base-field__input {
+    flex-direction: column;
+    align-items: stretch;
 }
 
 .object-picker-field__box {
@@ -261,13 +258,6 @@
     padding-left: 6px;
 }
 
-.object-picker__placeholder {
-    position: absolute;
-    left: 8px;
-    top: 4px;
-    -unity-font-style: italic;
-    color: rgb(120, 120, 120);
-}
 
 .object-picker__filters {
     flex-direction: row;

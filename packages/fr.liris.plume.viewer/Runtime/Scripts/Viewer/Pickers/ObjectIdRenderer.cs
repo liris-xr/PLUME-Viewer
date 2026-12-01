@@ -19,7 +19,8 @@ namespace PLUME.Viewer.Pickers
         private static Material _material;
         private static Texture2D _readback;
 
-        /// <param name="viewportPoint">Point in the viewport of <paramref name="camera"/>, (0, 0) at bottom left.</param>
+        /// <param name="viewportPoint">Point in the viewport of <paramref name="camera"/>, (0, 0) at bottom
+        /// left.</param>
         /// <returns>The frontmost renderer at that point, or null.</returns>
         public static Renderer Pick(Camera camera, Vector2 viewportPoint, IEnumerable<Renderer> renderers)
         {
@@ -36,7 +37,8 @@ namespace PLUME.Viewer.Pickers
                 return null;
 
             if (_readback == null)
-                _readback = new Texture2D(1, 1, TextureFormat.RGBA32, false, true) { hideFlags = HideFlags.HideAndDontSave };
+                _readback = new Texture2D(1, 1, TextureFormat.RGBA32, false, true)
+                    { hideFlags = HideFlags.HideAndDontSave };
 
             var target = RenderTexture.GetTemporary(
                 new RenderTextureDescriptor(1, 1, RenderTextureFormat.ARGB32, 24) { sRGB = false });
@@ -55,7 +57,7 @@ namespace PLUME.Viewer.Pickers
             return id > 0 && id <= candidates.Count ? candidates[id - 1] : null;
         }
 
-        /// <summary>Draws the silhouette of <paramref name="renderers"/> seen by the camera in white into target.</summary>
+        /// <summary>Draws the silhouette of <paramref name="renderers"/> seen by the camera, in white.</summary>
         public static void DrawSilhouette(RenderTexture target, Camera camera, IEnumerable<Renderer> renderers)
         {
             var drawn = new List<Renderer>();
@@ -80,7 +82,8 @@ namespace PLUME.Viewer.Pickers
             IReadOnlyList<Renderer> renderers, Func<int, Vector4> color)
         {
             if (_material == null)
-                _material = new Material(Resources.Load<Shader>("Shaders/ObjectId")) { hideFlags = HideFlags.HideAndDontSave };
+                _material = new Material(Resources.Load<Shader>("Shaders/ObjectId"))
+                    { hideFlags = HideFlags.HideAndDontSave };
 
             using var cmd = new CommandBuffer { name = "PLUME object ids" };
             cmd.SetRenderTarget(target);
@@ -105,7 +108,9 @@ namespace PLUME.Viewer.Pickers
         // A skinned mesh is skinned relative to its root bone, with whose matrix it is drawn.
         private static Matrix4x4 DrawMatrix(Renderer r)
         {
-            return r is SkinnedMeshRenderer { rootBone: { } rootBone } ? rootBone.localToWorldMatrix : r.localToWorldMatrix;
+            return r is SkinnedMeshRenderer { rootBone: { } rootBone }
+                ? rootBone.localToWorldMatrix
+                : r.localToWorldMatrix;
         }
 
         // Zooms the projection on the pixel at the point, so that it covers the whole 1x1 target.

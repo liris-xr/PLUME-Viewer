@@ -15,8 +15,8 @@ namespace PLUME.Viewer.Pickers
 
         public int SampleCount { get; }
 
-        internal RecordInputBinding(string path, InputAction.ValueOneofCase valueType, IReadOnlyList<string> actionNames,
-            int sampleCount)
+        internal RecordInputBinding(string path, InputAction.ValueOneofCase valueType,
+            IReadOnlyList<string> actionNames, int sampleCount)
         {
             Path = path;
             ValueType = valueType;
