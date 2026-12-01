@@ -362,7 +362,7 @@ namespace PLUME.Viewer.Pickers
             var removeButton = new Button(() =>
             {
                 // The entry goes away under the pointer, which never leaves it.
-                PreviewHighlight.Hide();
+                PreviewHighlight.Hover.Hide();
                 var removed = (Guid)entry.userData;
                 SetReferences(_references.Where(guid => guid != removed));
             }) { text = "×", tooltip = "Remove" };
@@ -373,7 +373,7 @@ namespace PLUME.Viewer.Pickers
 
             // Shows which object an entry is, when it exists at the replayed time.
             entry.RegisterCallback<PointerEnterEvent>(_ => HighlightInPreview((Guid)entry.userData));
-            entry.RegisterCallback<PointerLeaveEvent>(_ => PreviewHighlight.Hide());
+            entry.RegisterCallback<PointerLeaveEvent>(_ => PreviewHighlight.Hover.Hide());
             return entry;
         }
 
@@ -418,7 +418,7 @@ namespace PLUME.Viewer.Pickers
             var catalog = GetBuiltCatalog();
 
             if (preview != null && catalog != null && ResolveGameObject(catalog, reference) is { } info)
-                PreviewHighlight.Show(preview, ReplayObjects.FindGameObject(info.Guid));
+                PreviewHighlight.Hover.Show(preview, ReplayObjects.FindGameObject(info.Guid));
         }
 
         /// <summary>Path of the parent of an object, empty for a root.</summary>

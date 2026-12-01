@@ -61,7 +61,7 @@ namespace PLUME.Viewer.Pickers
             _preview.UnregisterCallback<PointerMoveEvent>(OnPointerMove, TrickleDown.TrickleDown);
             _preview.panel?.visualTree.UnregisterCallback<KeyDownEvent>(OnKeyDown, TrickleDown.TrickleDown);
             _banner.RemoveFromHierarchy();
-            PreviewHighlight.Hide();
+            PreviewHighlight.Hover.Hide();
 
             if (_active == this)
                 _active = null;
@@ -107,7 +107,7 @@ namespace PLUME.Viewer.Pickers
             _pointerMoved = false;
             var hovered = PickAt(_pointer);
             SetBanner(hovered);
-            PreviewHighlight.Show(_preview, hovered != null ? ReplayObjects.FindGameObject(hovered.Guid) : null);
+            PreviewHighlight.Hover.Show(_preview, hovered != null ? ReplayObjects.FindGameObject(hovered.Guid) : null);
         }
 
         private void SetBanner(RecordObjectInfo hovered)

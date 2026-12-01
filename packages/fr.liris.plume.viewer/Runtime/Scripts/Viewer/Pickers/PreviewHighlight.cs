@@ -1,38 +1,61 @@
+using System;
 using UnityEngine;
 using UnityEngine.UIElements;
 
 namespace PLUME.Viewer.Pickers
 {
     /// <summary>
-    /// Highlights an object and its children in the preview with a tinted silhouette, drawn over the render and kept
-    /// up to date while the replay or the camera moves. One object at a time.
+    /// Highlights an object and its children in the preview, drawn over the render and kept up to date while the
+    /// replay or the camera moves: <see cref="Hover"/> fills the object under the pointer, <see cref="Selection"/>
+    /// outlines the selected one.
     /// </summary>
-    public static class PreviewHighlight
+    public sealed class PreviewHighlight
     {
-        private const long UpdateIntervalMs = 33;
-        private static readonly Color Tint = new(0.35f, 0.7f, 1f, 0.5f);
+        // The accent of the viewer's UI, e.g. of the selected tab.
+        private static readonly Color Color = new(58 / 255f, 121 / 255f, 187 / 255f);
 
-        private static VisualElement _overlay;
-        private static IVisualElementScheduledItem _update;
-        private static RenderTexture _mask;
-        private static GameObject _target;
+        public static readonly PreviewHighlight Hover = new(outlineWidth: 0, fillAlpha: 0.45f);
+        public static readonly PreviewHighlight Selection = new(outlineWidth: 2.5f, fillAlpha: 0);
+
+        private const long UpdateIntervalMs = 33;
+
+        private static readonly int OutlineColorProperty = Shader.PropertyToID("_OutlineColor");
+        private static readonly int OutlineWidthProperty = Shader.PropertyToID("_OutlineWidth");
+        private static readonly int FillAlphaProperty = Shader.PropertyToID("_FillAlpha");
+
+        private static Material _outlineMaterial;
+
+        // Width on screen, in pixels.
+        private readonly float _outlineWidth;
+        private readonly float _fillAlpha;
+        private VisualElement _overlay;
+        private IVisualElementScheduledItem _update;
+        private RenderTexture _mask;
+        private RenderTexture _outline;
+        private Func<GameObject> _target;
+
+        private PreviewHighlight(float outlineWidth, float fillAlpha)
+        {
+            _outlineWidth = outlineWidth;
+            _fillAlpha = fillAlpha;
+        }
 
         /// <param name="preview">Element showing the preview camera's render, stretched to it.</param>
-        public static void Show(VisualElement preview, GameObject target)
+        public void Show(VisualElement preview, GameObject target)
         {
-            if (target == null)
-            {
-                Hide();
-                return;
-            }
+            Show(preview, () => target);
+        }
 
+        /// <param name="target">The object, looked up again at every update: e.g. by its GUID, so that it is still
+        /// outlined once replayed again after a jump in time. Null while there is none.</param>
+        public void Show(VisualElement preview, Func<GameObject> target)
+        {
             if (_overlay == null || _overlay.parent != preview)
             {
                 Hide();
                 _overlay = new VisualElement { pickingMode = PickingMode.Ignore };
                 _overlay.style.position = Position.Absolute;
                 _overlay.style.left = _overlay.style.top = _overlay.style.right = _overlay.style.bottom = 0;
-                _overlay.style.unityBackgroundImageTintColor = Tint;
                 preview.Add(_overlay);
                 _update = _overlay.schedule.Execute(Render).Every(UpdateIntervalMs);
             }
@@ -41,49 +64,62 @@ namespace PLUME.Viewer.Pickers
             Render();
         }
 
-        public static void Hide()
+        public void Hide()
         {
             _update?.Pause();
             _overlay?.RemoveFromHierarchy();
             _overlay = null;
             _target = null;
-
-            if (_mask != null)
-            {
-                _mask.Release();
-                Object.Destroy(_mask);
-                _mask = null;
-            }
+            Release(ref _mask);
+            Release(ref _outline);
         }
 
-        private static void Render()
+        private void Render()
         {
-            // Destroyed, e.g. by a jump back in time.
-            if (_target == null || !ReplayObjects.IsAvailable)
-            {
-                Hide();
+            var target = ReplayObjects.IsAvailable ? _target?.Invoke() : null;
+            _overlay.style.display = target != null ? DisplayStyle.Flex : DisplayStyle.None;
+
+            if (target == null)
                 return;
-            }
 
             var camera = ReplayObjects.PreviewCamera;
-            // Half the resolution is enough for a tint.
-            var width = Mathf.Max(1, camera.pixelWidth / 2);
-            var height = Mathf.Max(1, camera.pixelHeight / 2);
+            var width = Mathf.Max(1, camera.pixelWidth);
+            var height = Mathf.Max(1, camera.pixelHeight);
 
             if (_mask == null || _mask.width != width || _mask.height != height)
             {
-                if (_mask != null)
-                {
-                    _mask.Release();
-                    Object.Destroy(_mask);
-                }
-
-                _mask = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32);
-                _overlay.style.backgroundImage = Background.FromRenderTexture(_mask);
+                Release(ref _mask);
+                Release(ref _outline);
+                _mask = new RenderTexture(width, height, 24, RenderTextureFormat.R8);
+                _outline = new RenderTexture(width, height, 0, RenderTextureFormat.ARGB32);
+                _overlay.style.backgroundImage = Background.FromRenderTexture(_outline);
             }
 
-            ObjectIdRenderer.DrawSilhouette(_mask, camera, _target.GetComponentsInChildren<Renderer>());
+            if (_outlineMaterial == null)
+                _outlineMaterial = new Material(Resources.Load<Shader>("Shaders/Outline"))
+                    { hideFlags = HideFlags.HideAndDontSave };
+
+            ObjectIdRenderer.DrawSilhouette(_mask, camera, target.GetComponentsInChildren<Renderer>());
+
+            // The same width on screen, whatever the resolution of the render shown in the preview.
+            var shownWidth = _overlay.layout.width > 0 ? _overlay.layout.width : width;
+            // Written to a texture encoded as sRGB in linear color space, which a UI color already is.
+            _outlineMaterial.SetColor(OutlineColorProperty,
+                QualitySettings.activeColorSpace == ColorSpace.Linear ? Color.linear : Color);
+            _outlineMaterial.SetFloat(OutlineWidthProperty, _outlineWidth * width / shownWidth);
+            _outlineMaterial.SetFloat(FillAlphaProperty, _fillAlpha);
+            Graphics.Blit(_mask, _outline, _outlineMaterial);
             _overlay.MarkDirtyRepaint();
+        }
+
+        private static void Release(ref RenderTexture texture)
+        {
+            if (texture == null)
+                return;
+
+            texture.Release();
+            UnityEngine.Object.Destroy(texture);
+            texture = null;
         }
     }
 }
