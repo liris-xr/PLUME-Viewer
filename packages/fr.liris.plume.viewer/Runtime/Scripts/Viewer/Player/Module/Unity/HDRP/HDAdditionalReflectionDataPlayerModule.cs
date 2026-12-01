@@ -31,6 +31,8 @@ namespace PLUME.Viewer.Player.Module.Unity.HDRP
                     if (probe == null)
                         break;
 
+                    if (update.HasEnabled)
+                        probe.enabled = update.Enabled;
                     if (update.HasMode)
                         probe.mode = update.Mode.ToEngineType();
                     if (update.BakedTexture != null)

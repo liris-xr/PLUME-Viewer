@@ -24,6 +24,9 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
                 {
                     var cs = ctx.GetOrCreateComponentByIdentifier<CanvasScaler>(canvasScalerUpdate.Component);
 
+                    if (canvasScalerUpdate.HasEnabled)
+                        cs.enabled = canvasScalerUpdate.Enabled;
+
                     if (canvasScalerUpdate.HasUiScaleMode)
                         cs.uiScaleMode = canvasScalerUpdate.UiScaleMode.ToEngineType();
 

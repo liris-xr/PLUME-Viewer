@@ -30,6 +30,13 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
                     ctx.TryDestroyComponentByIdentifier(textMeshProDestroy.Component);
                     break;
                 }
+                case TextMeshProUpdate textMeshProUpdate:
+                {
+                    var textMeshPro = ctx.GetOrCreateComponentByIdentifier<TextMeshPro>(textMeshProUpdate.Component);
+                    if (textMeshPro != null && textMeshProUpdate.HasEnabled)
+                        textMeshPro.enabled = textMeshProUpdate.Enabled;
+                    break;
+                }
                 case TMPTextUpdate tmpTextUpdate:
                 {
                     // Abstract: a UI or a 3D text, whichever its create made.

@@ -27,6 +27,9 @@ namespace PLUME.Viewer.Player.Module.Unity.HDRP
                     var replayCamData =
                         ctx.GetOrCreateComponentByIdentifier<HDAdditionalCameraData>(camDataUpdate.Component);
 
+                    if (camDataUpdate.HasEnabled)
+                        replayCamData.enabled = camDataUpdate.Enabled;
+
                     if (camDataUpdate.HasClearColorMode)
                     {
                         replayCamData.clearColorMode = camDataUpdate.ClearColorMode.ToEngineType();

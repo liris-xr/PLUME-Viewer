@@ -27,6 +27,8 @@ namespace PLUME.Viewer.Player.Module.Unity.HDRP
                     if (sky == null)
                         break;
 
+                    if (update.HasEnabled)
+                        sky.enabled = update.Enabled;
                     if (update.Profile != null)
                         sky.profile = ctx.GetOrDefaultAssetByIdentifier<VolumeProfile>(update.Profile);
                     if (update.HasStaticLightingSkyUniqueId)

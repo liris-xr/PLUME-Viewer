@@ -50,6 +50,8 @@ namespace PLUME.Viewer.Player.Module.Unity
 
         private static void ApplyUpdate(PlayerContext ctx, AudioSource source, AudioSourceUpdate update)
         {
+            if (update.HasEnabled)
+                source.enabled = update.Enabled;
             if (update.AudioClip != null)
                 source.clip = ctx.GetOrDefaultAssetByIdentifier<AudioClip>(update.AudioClip);
             if (update.AudioMixerGroup != null)

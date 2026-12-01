@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using PLUME.Viewer.Player;
+using PLUME.Viewer.Player.Module.Unity;
 using UnityEngine;
 
 namespace PLUME.Viewer
@@ -14,8 +15,6 @@ namespace PLUME.Viewer
         private Camera _camera;
 
         private Camera _followedMainCamera;
-
-        private Camera[] _camerasBuffer = new Camera[16];
 
         public void Awake()
         {
@@ -30,7 +29,7 @@ namespace PLUME.Viewer
         {
             size = default;
             return _followedMainCamera != null &&
-                   Player.Module.Unity.CameraPlayerModule.TryGetRecordedPixelSize(_followedMainCamera, out size) &&
+                   CameraPlayerModule.TryGetRecordedPixelSize(_followedMainCamera, out size) &&
                    size.x > 0 && size.y > 0;
         }
 
@@ -81,8 +80,8 @@ namespace PLUME.Viewer
         }
 
         /// <summary>
-        /// The camera that was the main camera of the recorded application: the first enabled camera tagged
-        /// MainCamera (in hierarchy order) in the scene that was active in the recording. Falls back to such a camera in
+        /// The camera that was the main camera of the recorded application: the first camera tagged MainCamera, enabled
+        /// and active in the recording (in hierarchy order), in the scene that was active in the recording. Falls back to such a camera in
         /// the other replay scenes (e.g. an XR rig in DontDestroyOnLoad). Unlike Camera.main, this ignores Unity's active
         /// scene, which the player changes to create objects, and the scenes of other contexts (e.g. a heatmap being
         /// generated).
@@ -95,21 +94,15 @@ namespace PLUME.Viewer
             if (ctx == null)
                 return null;
 
-            if (Camera.allCamerasCount > _camerasBuffer.Length)
-                _camerasBuffer = new Camera[Mathf.NextPowerOfTwo(Camera.allCamerasCount)];
-
-            var nCameras = Camera.GetAllCameras(_camerasBuffer);
             var activeScene = ctx.GetRecordedActiveScene();
 
             Camera inActiveScene = null;
             Camera inOtherScene = null;
 
-            for (var i = 0; i < nCameras; ++i)
+            foreach (var candidate in CameraPlayerModule.ReplayedCameras)
             {
-                var candidate = _camerasBuffer[i];
-                _camerasBuffer[i] = null;
-
-                if (candidate == null || candidate == _camera || !candidate.CompareTag("MainCamera"))
+                if (candidate == null || !CameraPlayerModule.WasEnabled(candidate) ||
+                    !candidate.gameObject.activeInHierarchy || !candidate.CompareTag("MainCamera"))
                     continue;
 
                 var scene = candidate.gameObject.scene;
