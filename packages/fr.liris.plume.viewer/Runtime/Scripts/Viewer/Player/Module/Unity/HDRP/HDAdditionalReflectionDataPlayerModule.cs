@@ -57,7 +57,13 @@ namespace PLUME.Viewer.Player.Module.Unity.HDRP
                         probe.proxyVolume =
                             ctx.GetOrCreateComponentByIdentifier<ReflectionProxyVolumeComponent>(update.ProxyVolume);
                     if (update.InfluenceVolume != null)
+                    {
                         ApplyInfluenceVolume(probe.influenceVolume, update.InfluenceVolume);
+                        // HDRP copies the influence to the reflection probe's bounds, which culling uses, only when the
+                        // probe is enabled or edited: the probe was enabled with the default influence.
+                        probe.PrepareCulling();
+                    }
+
                     break;
                 }
             }
