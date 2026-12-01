@@ -128,6 +128,10 @@ namespace PLUME.Viewer
                     controller.ExpandItem(id, false, false);
             }
 
+            // The selection outlives the replayed objects, recreated by a jump back in time.
+            if (ViewerSelection.GameObject != Guid.Empty)
+                _hierarchyTree.SetSelectionByIdWithoutNotify(new[] { ViewerSelection.GameObject.GetHashCode() });
+
             _hierarchyTree.RefreshItems();
 
             Profiler.EndSample();

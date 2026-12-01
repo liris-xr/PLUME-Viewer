@@ -127,6 +127,7 @@ namespace PLUME.Viewer.Inspector
             {
                 var title = new VisualElement();
                 title.AddToClassList("inspector__title");
+                title.Add(MakeIcon(Icons.GameObject));
                 title.Add(new Toggle { name = "active", focusable = false, tooltip = "Active" });
                 title.Add(new Label { name = "name" });
                 title.Add(new CopyReferenceButton(guid, "GameObject"));
@@ -150,7 +151,10 @@ namespace PLUME.Viewer.Inspector
             section.AddToClassList("inspector__component");
 
             var reference = ReplayObjects.GetRecordIdentifier(component);
-            section.Q<Toggle>().Add(new CopyReferenceButton(reference, type.Name));
+            var toggle = section.Q<Toggle>();
+            // Between the foldout arrow and the name, like the Unity inspector.
+            toggle.Q(className: Toggle.inputUssClassName).Insert(1, MakeIcon(Icons.ForComponent(type.Name)));
+            toggle.Add(new CopyReferenceButton(reference, type.Name));
 
             foreach (var property in ComponentProperties.For(type))
             {
@@ -165,6 +169,13 @@ namespace PLUME.Viewer.Inspector
             }
 
             return section;
+        }
+
+        private static VisualElement MakeIcon(string path)
+        {
+            var icon = new VisualElement { style = { backgroundImage = Icons.Load(path) } };
+            icon.AddToClassList("inspector__icon");
+            return icon;
         }
 
         private static List<Component> RecordedComponents(GameObject go)

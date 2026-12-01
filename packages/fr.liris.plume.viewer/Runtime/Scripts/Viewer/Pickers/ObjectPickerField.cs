@@ -139,6 +139,7 @@ namespace PLUME.Viewer.Pickers
         // Single reference: label, box showing the entry, pick button. Several: list.
         private Label _singleLabel;
         private VisualElement _singleBox;
+        private VisualElement _singleContent;
         private ListView _list;
 
         public ObjectPickerField()
@@ -157,6 +158,7 @@ namespace PLUME.Viewer.Pickers
             Clear();
             _singleLabel = null;
             _singleBox = null;
+            _singleContent = null;
             _list = null;
             EnableInClassList("object-picker-field--multiple", multiple);
 
@@ -196,9 +198,14 @@ namespace PLUME.Viewer.Pickers
                 _singleBox.RegisterCallback<ClickEvent>(_ => OpenWindow());
                 row.Add(_singleBox);
 
-                var browseButton = new Button(OpenWindow) { tooltip = "Choose an object" };
-                browseButton.AddToClassList("object-picker-field__browse");
-                row.Add(browseButton);
+                _singleContent = new VisualElement();
+                _singleContent.AddToClassList("object-picker-field__content");
+                _singleBox.Add(_singleContent);
+
+                // Like the object selector of Unity's object fields: the whole box opens it.
+                var browseIcon = new VisualElement { pickingMode = PickingMode.Ignore };
+                browseIcon.AddToClassList("object-picker-field__browse");
+                _singleBox.Add(browseIcon);
                 row.Add(MakePickButton());
             }
 
@@ -311,24 +318,24 @@ namespace PLUME.Viewer.Pickers
                 return;
             }
 
-            if (_singleBox == null)
+            if (_singleContent == null)
                 return;
 
             _singleLabel.text = _label;
-            _singleBox.Clear();
+            _singleContent.Clear();
 
             if (_references.Count == 0)
             {
                 var requiredTypes = _requiredComponents.Length > 0 ? $" ({string.Join(" or ", _requiredComponents)})" : "";
                 var empty = new Label(_emptyText + requiredTypes);
                 empty.AddToClassList("object-picker-field__empty");
-                _singleBox.Add(empty);
+                _singleContent.Add(empty);
                 return;
             }
 
             var entry = MakeEntry();
             BindEntry(entry, _references[0]);
-            _singleBox.Add(entry);
+            _singleContent.Add(entry);
         }
 
         // Null until a record is loaded and indexed, refreshing the field once it is.
@@ -351,6 +358,10 @@ namespace PLUME.Viewer.Pickers
         {
             var entry = new VisualElement();
             entry.AddToClassList("object-picker-field__entry");
+
+            var icon = new VisualElement { name = "icon" };
+            icon.AddToClassList("object-picker-field__entry-icon");
+            entry.Add(icon);
 
             var name = new Label { name = "name" };
             name.AddToClassList("object-picker-field__entry-name");
@@ -383,7 +394,9 @@ namespace PLUME.Viewer.Pickers
             var catalog = GetBuiltCatalog();
             var name = entry.Q<Label>("name");
             var detail = entry.Q<Label>("detail");
+            var icon = entry.Q("icon");
             entry.userData = reference;
+            icon.style.backgroundImage = null;
             entry.RemoveFromClassList("object-picker-field__entry--missing");
 
             if (catalog != null && catalog.TryGet(reference, out var info))
@@ -391,12 +404,14 @@ namespace PLUME.Viewer.Pickers
                 name.text = info.Name;
                 detail.text = ParentPath(info);
                 entry.tooltip = info.Path;
+                icon.style.backgroundImage = Icons.Load(Icons.GameObject);
             }
             else if (catalog != null && catalog.TryGetComponent(reference, out var component))
             {
                 name.text = $"{component.GameObject.Name} ({component.Type})";
                 detail.text = ParentPath(component.GameObject);
                 entry.tooltip = $"{component.Type} of {component.GameObject.Path}";
+                icon.style.backgroundImage = Icons.Load(Icons.ForComponent(component.Type));
             }
             else
             {

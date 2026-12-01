@@ -134,7 +134,7 @@ namespace PLUME.Viewer.Pickers
                 selectionType = request.Multiple ? SelectionType.Multiple : SelectionType.Single,
                 showAlternatingRowBackgrounds = AlternatingRowBackground.ContentOnly
             };
-            _list.columns.Add(MakeColumn("Name", 200, info => info.Name, "object-picker__cell--name"));
+            _list.columns.Add(MakeColumn("Name", 200, info => info.Name, "object-picker__cell--name", MainIcon));
             _list.columns.Add(MakeColumn("Parent", 260, ObjectPickerField.ParentPath));
             _list.columns.Add(MakeColumn("Scene", 110, info => info.SceneName ?? ""));
             _list.columns.Add(MakeColumn("Exists", 130,
@@ -180,8 +180,9 @@ namespace PLUME.Viewer.Pickers
             schedule.Execute(RefilterIfTimeChanged).Every(500);
         }
 
+        /// <param name="icon">Resource path of the icon of a row's object, or null for a column without.</param>
         private Column MakeColumn(string title, float width, Func<RecordObjectInfo, string> text,
-            string cellClass = null)
+            string cellClass = null, Func<RecordObjectInfo, string> icon = null)
         {
             return new Column
             {
@@ -197,6 +198,7 @@ namespace PLUME.Viewer.Pickers
                     if (cellClass != null)
                         cell.AddToClassList(cellClass);
 
+                    cell.EnableInClassList("object-picker__cell--icon", icon != null);
                     return cell;
                 },
                 bindCell = (cell, index) =>
@@ -204,6 +206,10 @@ namespace PLUME.Viewer.Pickers
                     var info = _shown[index];
                     var label = (Label)cell;
                     label.text = text(info);
+
+                    if (icon != null)
+                        label.style.backgroundImage = Icons.Load(icon(info));
+
                     // Shown in the whole record scope only: dimmed while not existing at the current time.
                     label.EnableInClassList("object-picker__cell--absent", !_presentOnly && !_isPresent(info.Guid));
                     label.tooltip = $"{info.Path}\nID: {info.Guid:N}\nComponents: " + (info.Components.Count == 0
@@ -211,6 +217,12 @@ namespace PLUME.Viewer.Pickers
                         : string.Join(", ", info.Components.Select(c => c.Type)));
                 }
             };
+        }
+
+        // What the object is for, like the icon of the Unity hierarchy: its first component, Transform excepted.
+        private static string MainIcon(RecordObjectInfo info)
+        {
+            return info.Components.Count > 0 ? Icons.ForComponent(info.Components[0].Type) : Icons.GameObject;
         }
 
         private void OnCatalogBuilt()

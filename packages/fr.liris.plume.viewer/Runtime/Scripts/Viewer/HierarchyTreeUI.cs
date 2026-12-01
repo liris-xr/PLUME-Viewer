@@ -21,6 +21,7 @@ namespace PLUME.Viewer
         {
             var root = document.rootVisualElement;
             HierarchyTree = root.Q("viewer").Q<TreeView>("hierarchy-tree");
+            HierarchyTree.styleSheets.Add(Resources.Load<StyleSheet>("UI/Styles/hierarchy"));
 
             HierarchyTree.makeItem = MakeItem;
             HierarchyTree.bindItem = BindItem;
@@ -37,6 +38,7 @@ namespace PLUME.Viewer
         {
             // Grown to the whole row, so that clicking beside the name selects it too.
             var label = new Label { name = "name", style = { flexGrow = 1 } };
+            label.AddToClassList("hierarchy-item");
             // Temporary fix for tree view selection not working reliably. Registered once per pooled row, which
             // carries the index it is bound to.
             label.RegisterCallback<MouseDownEvent>(evt => OnMouseDownEvent(evt, (int)label.userData));
@@ -48,6 +50,8 @@ namespace PLUME.Viewer
             var label = (Label)element;
             var item = HierarchyTree.GetItemDataForIndex<HierarchyTreeItemData>(index);
             label.userData = index;
+
+            label.style.backgroundImage = Icons.Load(item.IsScene ? Icons.Scene : Icons.GameObject);
 
             if (item.IsScene)
             {

@@ -42,10 +42,10 @@
 }
 
 .tabbed-pane__tab-icon {
-    width: 14px;
-    height: 14px;
+    /* Half the size the icons are drawn at, for high DPI screens. */
+    width: 16px;
+    height: 16px;
     margin-right: 5px;
-    -unity-background-scale-mode: scale-to-fit;
 }
 
 .tabbed-pane__content {

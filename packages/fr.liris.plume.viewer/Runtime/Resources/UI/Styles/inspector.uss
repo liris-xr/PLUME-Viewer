@@ -13,8 +13,7 @@
 .inspector__pick {
     margin: 0;
     padding: 1px 8px 1px 22px;
-    background-image: resource("UI/Images/Dark/d_color_picker");
-    -unity-background-scale-mode: scale-to-fit;
+    background-image: resource("UI/Images/Dark/eyedropper");
     background-position-x: left 4px;
     background-size: 14px 14px;
 }
@@ -29,6 +28,14 @@
 .inspector__title {
     flex-direction: row;
     align-items: center;
+}
+
+.inspector__icon {
+    width: 16px;
+    height: 16px;
+    margin-right: 4px;
+    flex-shrink: 0;
+    -unity-background-image-tint-color: rgb(210, 210, 210);
 }
 
 .inspector__title > Toggle {

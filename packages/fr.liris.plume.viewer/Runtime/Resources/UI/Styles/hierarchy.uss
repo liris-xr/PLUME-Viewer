@@ -1,0 +1,8 @@
+/* Icons are drawn at twice their size, for high DPI screens. */
+.hierarchy-item {
+    padding-left: 20px;
+    background-size: 16px 16px;
+    background-position-x: left 0;
+    background-repeat: no-repeat;
+    -unity-background-image-tint-color: rgb(200, 200, 200);
+}
