@@ -8,9 +8,9 @@ namespace PLUME.UI.Element
 {
     public static class PopupFieldExtensions
     {
-        // Around a menu item's label: its padding and checkmark (.unity-base-dropdown__item in dark_theme.uss), and
-        // the menu's borders.
-        private const float MenuItemChrome = 18 + 18 + 4;
+        // Around a menu item's text: the item's padding and checkmark (.unity-base-dropdown__item in dark_theme.uss),
+        // the label's padding, and the menu's two borders on each side. Narrower, the menu scrolls sideways.
+        private const float MenuItemChrome = 18 + 18 + 3 + 4;
 
         /// <summary>
         /// Widens a popup field's input to its widest choice. Unity sizes the opened menu to the input, so a narrower
