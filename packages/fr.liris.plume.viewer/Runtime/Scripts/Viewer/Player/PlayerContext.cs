@@ -267,14 +267,16 @@ namespace PLUME.Viewer.Player
                 PlaySample(playerModules, sample);
             }
 
-            // In increasing order once the frame is played: an index is a position among the final siblings, some of
-            // which can be created or parented after it in the frame (e.g. every object of a keyframe).
+            // Only moved transforms record their index, a position among the final siblings, some of which can be
+            // created or parented after it in the frame (e.g. every object of a keyframe). Once the frame is played,
+            // the moved ones go after their siblings, which keep their order, then to their index in increasing order.
+            _pendingSiblingIndices.RemoveAll(pending => pending.Transform == null);
+            foreach (var (t, _) in _pendingSiblingIndices)
+                t.SetAsLastSibling();
+
             _pendingSiblingIndices.Sort((a, b) => a.Index.CompareTo(b.Index));
             foreach (var (t, index) in _pendingSiblingIndices)
-            {
-                if (t != null)
-                    t.SetSiblingIndex(index);
-            }
+                t.SetSiblingIndex(index);
 
             _pendingSiblingIndices.Clear();
 
