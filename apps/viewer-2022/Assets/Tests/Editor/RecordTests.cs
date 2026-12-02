@@ -1,3 +1,4 @@
+using Google.Protobuf;
 using NUnit.Framework;
 using PLUME.Sample.Unity;
 using PLUME.Sample.Unity.XRITK;
@@ -6,18 +7,21 @@ namespace PLUME.Tests
 {
     public class RecordTests
     {
+        private static bool IsObjectSample(IMessage message) =>
+            Record.IsObjectSample(message.Descriptor, message.ToByteArray());
+
         [Test]
         public void ObjectSamplesDescribeObjectsAndInteractions()
         {
-            Assert.IsTrue(Record.IsObjectSample(new GameObjectCreate()));
-            Assert.IsTrue(Record.IsObjectSample(new GameObjectUpdate()));
-            Assert.IsTrue(Record.IsObjectSample(new GameObjectDestroy()));
-            Assert.IsTrue(Record.IsObjectSample(new CameraCreate()));
-            Assert.IsTrue(Record.IsObjectSample(new TransformUpdate { ParentTransform = new ComponentIdentifier() }));
-            Assert.IsTrue(Record.IsObjectSample(new XRITKInteraction()));
+            Assert.IsTrue(IsObjectSample(new GameObjectCreate()));
+            Assert.IsTrue(IsObjectSample(new GameObjectUpdate()));
+            Assert.IsTrue(IsObjectSample(new GameObjectDestroy()));
+            Assert.IsTrue(IsObjectSample(new CameraCreate()));
+            Assert.IsTrue(IsObjectSample(new TransformUpdate { ParentTransform = new ComponentIdentifier() }));
+            Assert.IsTrue(IsObjectSample(new XRITKInteraction()));
 
-            Assert.IsFalse(Record.IsObjectSample(new TransformUpdate()));
-            Assert.IsFalse(Record.IsObjectSample(new CameraUpdate()));
+            Assert.IsFalse(IsObjectSample(new TransformUpdate()));
+            Assert.IsFalse(IsObjectSample(new CameraUpdate()));
         }
     }
 }

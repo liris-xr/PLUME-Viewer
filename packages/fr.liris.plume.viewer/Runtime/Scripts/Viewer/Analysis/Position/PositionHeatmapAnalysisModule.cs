@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using PLUME.Sample;
 using PLUME.Sample.Unity;
 using PLUME.Viewer.Player;
 using UnityEngine;
@@ -170,13 +171,12 @@ namespace PLUME.Viewer.Analysis.Position
 
             Exception failure = null;
 
+            var skippedFrames = record.FramesToReplayBefore(parameters.StartTime);
+            yield return skippedFrames.WaitUntilDecoded();
+
             try
             {
-                if (parameters.StartTime > 0)
-                {
-                    var skippedFrames = record.Frames.GetInTimeRange(0, parameters.StartTime - 1u);
-                    _generationContext.PlayFrames(_playerModules, skippedFrames);
-                }
+                _generationContext.PlayFrames(_playerModules, skippedFrames);
             }
             catch (Exception e)
             {
@@ -211,6 +211,9 @@ namespace PLUME.Viewer.Analysis.Position
                     lastYieldTime = time;
                     yield return null;
                 }
+
+                while (!frame.IsDecoded())
+                    yield return null;
 
                 try
                 {
@@ -633,7 +636,7 @@ namespace PLUME.Viewer.Analysis.Position
                 goRenderer.SetSharedMaterials(new List<Material>());
             }
 
-            var frames = player.Record.Frames.GetInTimeRange(0, player.GetCurrentPlayTimeInNanoseconds());
+            var frames = player.Record.FramesToReplayUntil(player.GetCurrentPlayTimeInNanoseconds());
             foreach (var frame in frames)
             {
                 foreach (var sample in frame.Data)

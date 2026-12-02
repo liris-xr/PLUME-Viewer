@@ -56,6 +56,9 @@ namespace PLUME.Viewer.Player
         // Requests in the same frame (e.g. dragging the timeline) are coalesced: only the latest one is applied.
         private ulong? _pendingSeekTime;
 
+        // The frames to play or to seek to are not decoded yet: the replay waits for them.
+        private bool _waitingForFrames;
+
         // Global volume that registers the record's bundled diffusion profiles with HDRP at runtime.
         private Volume _diffusionProfileVolume;
 
@@ -407,7 +410,7 @@ namespace PLUME.Viewer.Player
         {
             ApplyPendingSeek();
 
-            if (_isPlaying)
+            if (_isPlaying && _pendingSeekTime == null)
             {
                 if (_currentTimeNanoseconds >= Record.Duration && !_nothingPlayed)
                 {
@@ -419,9 +422,14 @@ namespace PLUME.Viewer.Player
                 else
                 {
                     var duration = (ulong)(Time.fixedDeltaTime * _playSpeed * 1_000_000_000);
-                    PlayUntil(Math.Min(_currentTimeNanoseconds + duration, Record.Duration));
+                    var endTime = Math.Min(_currentTimeNanoseconds + duration, Record.Duration);
+                    _waitingForFrames = !Record.AreFramesDecoded(NextFrameTime, endTime);
+                    if (!_waitingForFrames)
+                        PlayUntil(endTime);
                 }
             }
+
+            AudioListener.pause = !_isPlaying || _waitingForFrames;
 
             if (GetModuleGenerating() != null && _isPlaying)
             {
@@ -440,6 +448,7 @@ namespace PLUME.Viewer.Player
             foreach (var rig in _clonedRigs)
                 rig.Dispose();
 
+            Record?.Dispose();
             _recordLoader?.Dispose();
             _bundleLoader?.Dispose();
 
@@ -471,6 +480,7 @@ namespace PLUME.Viewer.Player
             if (!_isPlaying) return false;
 
             _isPlaying = false;
+            _waitingForFrames = false;
             AudioListener.pause = true;
 
             return true;
@@ -495,15 +505,19 @@ namespace PLUME.Viewer.Player
             if (_pendingSeekTime is not { } time || _mainPlayerContext == null || Record == null)
                 return;
 
+            // Replayed from the last keyframe at or before the time, which creates every object again, when the time
+            // is behind or past that keyframe: the frames in between are not played.
+            var keyframeTime = Record.KeyframeTimeAtOrBefore(time);
+            var replayFromKeyframe = time < _currentTimeNanoseconds || keyframeTime > _currentTimeNanoseconds;
+
+            // Kept pending, the replay showing the current time, until the frames to play are decoded.
+            _waitingForFrames = !Record.AreFramesDecoded(replayFromKeyframe ? keyframeTime : NextFrameTime, time);
+            if (_waitingForFrames)
+                return;
+
             _pendingSeekTime = null;
-
-            if (time < _currentTimeNanoseconds)
-            {
-                // Replayed from the last keyframe at or before the time, which creates every object again.
-                var keyframeIdx = Record.Keyframes.FirstIndexBeforeTimestamp(time == ulong.MaxValue ? time : time + 1);
-                ResetReplay(keyframeIdx < 0 ? 0 : Record.Keyframes[keyframeIdx].Timestamp);
-            }
-
+            if (replayFromKeyframe)
+                ResetReplay(keyframeTime);
             PlayUntil(time);
         }
 
@@ -516,14 +530,16 @@ namespace PLUME.Viewer.Player
             _nothingPlayed = true;
         }
 
+        // The first time not played yet: the current time itself while nothing is played.
+        private ulong NextFrameTime => _nothingPlayed ? _currentTimeNanoseconds : _currentTimeNanoseconds + 1;
+
         private void PlayUntil(ulong endTime)
         {
             if (endTime < _currentTimeNanoseconds || endTime == _currentTimeNanoseconds && !_nothingPlayed)
                 return;
 
-            var startTime = _nothingPlayed ? _currentTimeNanoseconds : _currentTimeNanoseconds + 1;
-            var frames = Record.Frames.GetInTimeRange(startTime, endTime);
-            var otherSamples = Record.OtherSamples.GetInTimeRange(startTime, endTime);
+            var frames = Record.Frames.GetInTimeRange(NextFrameTime, endTime);
+            var otherSamples = Record.OtherSamples.GetInTimeRange(NextFrameTime, endTime);
 
             _mainPlayerContext.Play(PlayerModules, frames, otherSamples);
 
@@ -594,6 +610,12 @@ namespace PLUME.Viewer.Player
         public bool IsPlaying()
         {
             return _isPlaying;
+        }
+
+        /// <summary>Whether the replay waits for frames to be decoded, to play them or to seek to them.</summary>
+        public bool IsBuffering()
+        {
+            return _waitingForFrames;
         }
 
         /// <summary>The replayed time, or the time the replay is about to jump to.</summary>

@@ -1,6 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
-using Google.Protobuf;
+using Google.Protobuf.Reflection;
 using PLUME.Sample;
 using PLUME.Sample.Common;
 using PLUME.Sample.LSL;
@@ -10,7 +11,11 @@ using PLUME.Sample.Unity.XRITK;
 
 namespace PLUME
 {
-    public class Record
+    /// <summary>
+    /// A record: its frames are listed, their data decoded on demand from the record file by keyframe segment, see
+    /// <see cref="FrameSample.Data"/>. Disposing it stops their decoding.
+    /// </summary>
+    public class Record : IDisposable
     {
         public RecordMetadata metadata { get; internal set; }
         public GraphicsSettings graphicsSettings { get; internal set; }
@@ -49,8 +54,12 @@ namespace PLUME
         private readonly SamplesSortedList<RawSample> _otherSamples;
         private readonly SamplesSortedList<RawSample> _objectSamples;
 
-        internal Record()
+        private readonly FrameDecoder _decoder;
+
+        internal Record(FrameDecoder decoder)
         {
+            _decoder = decoder;
+
             _frames = new SamplesSortedList<FrameSample>();
             _keyframes = new SamplesSortedList<FrameSample>();
             _markers = new SamplesSortedList<RawSample<Marker>>();
@@ -77,12 +86,13 @@ namespace PLUME
             _frames.Add(frame);
             if (frame.IsKeyframe)
                 _keyframes.Add(frame);
-            foreach (var sample in frame.Data)
-            {
-                if (IsObjectSample(sample.Payload))
-                    _objectSamples.Add(sample);
-            }
             Duration = Math.Max(Duration, frame.Timestamp);
+        }
+
+        internal void AddObjectSamples(IEnumerable<RawSample> samples)
+        {
+            foreach (var sample in samples)
+                _objectSamples.Add(sample);
         }
 
         internal void AddMarkerSample(RawSample<Marker> marker)
@@ -125,10 +135,54 @@ namespace PLUME
         /// Whether the sample creates, destroys, updates or reparents an object, creates a component (every component
         /// type has a "&lt;Type&gt;Create" sample) or is an interaction.
         /// </summary>
-        internal static bool IsObjectSample(IMessage payload) =>
-            payload is GameObjectUpdate or GameObjectDestroy or XRITKInteraction
-                or TransformUpdate { ParentTransform: not null } ||
-            payload.Descriptor.Name.EndsWith("Create", StringComparison.Ordinal);
+        internal static bool IsObjectSample(MessageDescriptor type, ReadOnlySpan<byte> payload) =>
+            type == GameObjectUpdate.Descriptor || type == GameObjectDestroy.Descriptor ||
+            type == XRITKInteraction.Descriptor || type.Name.EndsWith("Create", StringComparison.Ordinal) ||
+            type == TransformUpdate.Descriptor &&
+            SampleReader.HasField(payload, TransformUpdate.ParentTransformFieldNumber);
+
+        /// <summary>
+        /// Whether the frames from <paramref name="startTime"/> to <paramref name="endTime"/> are decoded, requesting
+        /// their decoding if not.
+        /// </summary>
+        public bool AreFramesDecoded(ulong startTime, ulong endTime)
+        {
+            var frames = Frames.GetInTimeRange(startTime, endTime);
+            return frames.Count == 0 || _decoder.AreDecoded(frames[0], frames[frames.Count - 1]);
+        }
+
+        /// <summary>
+        /// The time of the last keyframe at or before <paramref name="time"/>, which creates every object again: a
+        /// replay of the time can start from it. 0 without such a keyframe.
+        /// </summary>
+        public ulong KeyframeTimeAtOrBefore(ulong time)
+        {
+            var index = Keyframes.FirstIndexBeforeTimestamp(time == ulong.MaxValue ? time : time + 1);
+            return index < 0 ? 0 : Keyframes[index].Timestamp;
+        }
+
+        /// <summary>
+        /// The frames to replay to get the state at <paramref name="time"/>: from the last keyframe at or before it.
+        /// </summary>
+        public IReadOnlySamplesSortedList<FrameSample> FramesToReplayUntil(ulong time) =>
+            Frames.GetInTimeRange(KeyframeTimeAtOrBefore(time), time);
+
+        /// <summary>
+        /// The frames to replay to get the state just before <paramref name="time"/>: from the last keyframe at or
+        /// before it.
+        /// </summary>
+        public IReadOnlySamplesSortedList<FrameSample> FramesToReplayBefore(ulong time)
+        {
+            var keyframeTime = KeyframeTimeAtOrBefore(time);
+            return keyframeTime < time
+                ? Frames.GetInTimeRange(keyframeTime, time - 1)
+                : new SamplesSortedListSlice<FrameSample>(_frames, 0, 0);
+        }
+
+        public void Dispose()
+        {
+            _decoder.Dispose();
+        }
 
         public string ToSafeString()
         {

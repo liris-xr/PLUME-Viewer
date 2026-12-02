@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using PLUME.Sample;
 using PLUME.Sample.Common;
 using PLUME.Viewer.Player;
 using UnityEngine;
@@ -56,12 +57,9 @@ namespace PLUME.Viewer.Analysis.Trajectory
             _generationContext = PlayerContext.CreatePlayerContext(record, recordAssetBundle);
             _playerModules ??= player.CreatePlayerModules();
 
-            // Skip frames before the start time
-            if (parameters.StartTime > 0)
-            {
-                var skippedFrames = record.Frames.GetInTimeRange(0, parameters.StartTime - 1u);
-                _generationContext.PlayFrames(_playerModules, skippedFrames);
-            }
+            var skippedFrames = record.FramesToReplayBefore(parameters.StartTime);
+            yield return skippedFrames.WaitUntilDecoded();
+            _generationContext.PlayFrames(_playerModules, skippedFrames);
 
             // Frames in the time range
             var frames = record.Frames.GetInTimeRange(parameters.StartTime, parameters.EndTime);
@@ -90,6 +88,9 @@ namespace PLUME.Viewer.Analysis.Trajectory
                     lastYieldTime = time;
                     yield return null;
                 }
+
+                while (!frame.IsDecoded())
+                    yield return null;
                 
                 _generationContext.PlayFrame(_playerModules, frame);
 

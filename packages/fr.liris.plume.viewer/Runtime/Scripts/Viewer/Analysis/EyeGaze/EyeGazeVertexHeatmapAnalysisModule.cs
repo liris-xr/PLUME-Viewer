@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
 using PLUME;
+using PLUME.Sample;
 using PLUME.Sample.Unity;
 using PLUME.Sample.Unity.XRITK;
 using PLUME.Viewer.Player;
@@ -145,11 +146,9 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             projectionShader.SetFloat("n_sigmas", parameters.NSigmas);
             projectionShader.SetBuffer(projectionKernel, "samples_max_value", maxValueBuffer);
 
-            if (parameters.StartTime > 0)
-            {
-                var skippedFrames = record.Frames.GetInTimeRange(0, parameters.StartTime - 1u);
-                _generationContext.PlayFrames(_playerModules, skippedFrames);
-            }
+            var skippedFrames = record.FramesToReplayBefore(parameters.StartTime);
+            yield return skippedFrames.WaitUntilDecoded();
+            _generationContext.PlayFrames(_playerModules, skippedFrames);
 
             var stopwatch = Stopwatch.StartNew();
             var lastYieldTime = stopwatch.ElapsedMilliseconds;
@@ -195,6 +194,9 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                     lastYieldTime = elapsed;
                     yield return null;
                 }
+
+                while (!frame.IsDecoded())
+                    yield return null;
 
                 _generationContext.PlayFrame(_playerModules, frame);
 
@@ -627,7 +629,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 r.SetSharedMaterials(new List<Material>());
             }
 
-            var frameSamples = player.Record.Frames.GetInTimeRange(0, player.GetCurrentPlayTimeInNanoseconds());
+            var frameSamples = player.Record.FramesToReplayUntil(player.GetCurrentPlayTimeInNanoseconds());
             foreach (var frameSample in frameSamples)
             {
                 foreach (var sample in frameSample.Data)
