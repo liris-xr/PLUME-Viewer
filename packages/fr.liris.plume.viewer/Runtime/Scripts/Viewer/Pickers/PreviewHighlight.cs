@@ -20,8 +20,6 @@ namespace PLUME.Viewer.Pickers
         public static readonly PreviewHighlight Hover = new(OutlineWidth, fillAlpha: 0.35f);
         public static readonly PreviewHighlight Selection = new(OutlineWidth, fillAlpha: 0);
 
-        private const long UpdateIntervalMs = 33;
-
         private static readonly int OutlineColorProperty = Shader.PropertyToID("_OutlineColor");
         private static readonly int OutlineWidthProperty = Shader.PropertyToID("_OutlineWidth");
         private static readonly int FillAlphaProperty = Shader.PropertyToID("_FillAlpha");
@@ -32,7 +30,6 @@ namespace PLUME.Viewer.Pickers
         private readonly float _outlineWidth;
         private readonly float _fillAlpha;
         private VisualElement _overlay;
-        private IVisualElementScheduledItem _update;
         private RenderTexture _mask;
         private RenderTexture _outline;
         private Func<GameObject> _target;
@@ -60,7 +57,9 @@ namespace PLUME.Viewer.Pickers
                 _overlay.style.position = Position.Absolute;
                 _overlay.style.left = _overlay.style.top = _overlay.style.right = _overlay.style.bottom = 0;
                 preview.Add(_overlay);
-                _update = _overlay.schedule.Execute(Render).Every(UpdateIntervalMs);
+                // Every frame once the camera has moved and before it renders, whatever the render pipeline: a mask
+                // drawn less often or earlier lags behind the moving image.
+                Application.onBeforeRender += Render;
             }
 
             _target = target;
@@ -69,7 +68,7 @@ namespace PLUME.Viewer.Pickers
 
         public void Hide()
         {
-            _update?.Pause();
+            Application.onBeforeRender -= Render;
             _overlay?.RemoveFromHierarchy();
             _overlay = null;
             _target = null;
@@ -79,6 +78,10 @@ namespace PLUME.Viewer.Pickers
 
         private void Render()
         {
+            // The preview is gone, e.g. its window closed.
+            if (_overlay.panel == null)
+                return;
+
             var target = ReplayObjects.IsAvailable ? _target?.Invoke() : null;
             _overlay.style.display = target != null ? DisplayStyle.Flex : DisplayStyle.None;
 
