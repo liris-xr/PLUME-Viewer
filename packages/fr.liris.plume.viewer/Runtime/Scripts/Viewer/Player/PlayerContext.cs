@@ -213,6 +213,12 @@ namespace PLUME.Viewer.Player
             return _transformsByInstanceId.GetValueOrDefault(instanceId);
         }
 
+        /// <summary>The Transform of the instance id, or the one of its GameObject.</summary>
+        public Transform FindTransformOf(int instanceId)
+        {
+            return FindTransformByInstanceId(instanceId) ?? FindGameObjectByInstanceId(instanceId)?.transform;
+        }
+
         public void Reset()
         {
             UnloadScenes();

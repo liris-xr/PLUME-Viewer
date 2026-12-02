@@ -168,7 +168,7 @@ namespace PLUME.Viewer.Pickers
             var componentType = descriptor.Name[..^"Create".Length];
             var componentGuid = ParseGuid(component.Guid);
 
-            if (componentType == nameof(Transform) || _components.ContainsKey(componentGuid))
+            if (_components.ContainsKey(componentGuid))
                 return;
 
             var owner = GetOrAdd(component.GameObject.Guid, time);

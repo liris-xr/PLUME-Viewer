@@ -256,7 +256,7 @@ namespace PLUME.Viewer.Analysis.Position
                         if (replayProjectionReceiversIds.Count > 0)
                         {
                             var projectionCaster =
-                                _generationContext.FindGameObjectByInstanceId(replayProjectionCasterId.Value);
+                                _generationContext.FindTransformOf(replayProjectionCasterId.Value);
 
                             if (projectionCaster != null)
                             {
@@ -334,12 +334,12 @@ namespace PLUME.Viewer.Analysis.Position
 
         private void ProjectCurrentPosition(
             PlayerContext ctx,
-            GameObject projectionCasterGameObject,
+            Transform projectionCaster,
             GameObject[] projectionReceiversGameObjects,
             IDictionary<int, MeshSamplerResult> meshSamplerResults, int projectionKernel)
         {
             _projectionCamera.transform.SetPositionAndRotation(
-                projectionCasterGameObject.transform.position, Quaternion.Euler(90, 0, 0));
+                projectionCaster.position, Quaternion.Euler(90, 0, 0));
 
             var wasRendererEnabled = new Dictionary<Renderer, bool>();
 

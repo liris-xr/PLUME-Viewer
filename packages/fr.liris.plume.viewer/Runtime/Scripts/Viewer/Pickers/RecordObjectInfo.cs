@@ -31,7 +31,7 @@ namespace PLUME.Viewer.Pickers
         /// <summary>Time of its last destruction, or the record duration when it lives until the end.</summary>
         public ulong LastSeenTime { get; internal set; }
 
-        /// <summary>Recorded components (e.g. a "Camera", an "XRBaseInteractor"), Transform excepted.</summary>
+        /// <summary>Recorded components (e.g. a "Transform", a "Camera", an "XRBaseInteractor").</summary>
         public IReadOnlyList<RecordComponentInfo> Components => ComponentList;
 
         internal readonly List<RecordComponentInfo> ComponentList = new();
