@@ -41,11 +41,28 @@
 .timeline-scroller Label {
     display: none;
 }
-/* The range shown, like a scrollbar whose ends resize it: the slider grabs an end only within its thumb. */
+/* The range shown, like the Animation window's scrollbar: a rounded thumb on a dark track, whose ends resize it (the
+   slider grabs an end only within its thumb). The slider places the end thumbs just outside the bar: together they
+   make one rounded thumb, its ends a shade lighter. */
+.timeline-scroller .unity-min-max-slider__input {
+    min-height: 14px;
+    height: 14px;
+    margin: 0;
+    background-color: rgb(36, 36, 36);
+    border-radius: 3px;
+}
+
+.timeline-scroller .unity-min-max-slider__tracker {
+    display: none;
+}
+
 .timeline-scroller .unity-min-max-slider__dragger {
+    top: 1px;
     height: 12px;
-    margin-top: 2px;
-    -unity-background-image-tint-color: rgb(150, 150, 150);
+    margin: 0;
+    background-image: none;
+    background-color: rgb(94, 94, 94);
+    border-radius: 0;
 }
 
 .timeline-scroller .unity-min-max-slider__min-thumb,
@@ -53,18 +70,26 @@
     width: 8px;
     height: 100%;
     top: 0;
-    border-radius: 3px;
+    background-color: rgb(108, 108, 108);
 }
 
 .timeline-scroller .unity-min-max-slider__min-thumb {
-    left: 0;
+    border-top-left-radius: 6px;
+    border-bottom-left-radius: 6px;
 }
 
 .timeline-scroller .unity-min-max-slider__max-thumb {
-    right: 0;
+    border-top-right-radius: 6px;
+    border-bottom-right-radius: 6px;
 }
 
-.timeline-scroller .unity-min-max-slider__min-thumb:hover,
-.timeline-scroller .unity-min-max-slider__max-thumb:hover {
-    background-color: rgba(255, 255, 255, 0.25);
+.timeline-scroller .unity-min-max-slider__dragger:hover,
+.timeline-scroller .unity-min-max-slider__dragger:hover > .unity-min-max-slider__min-thumb,
+.timeline-scroller .unity-min-max-slider__dragger:hover > .unity-min-max-slider__max-thumb {
+    background-color: rgb(110, 110, 110);
+}
+
+.timeline-scroller .unity-min-max-slider__dragger > .unity-min-max-slider__min-thumb:hover,
+.timeline-scroller .unity-min-max-slider__dragger > .unity-min-max-slider__max-thumb:hover {
+    background-color: rgb(140, 140, 140);
 }
