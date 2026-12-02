@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Linq;
+using PLUME.Viewer.Pickers;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -27,10 +28,10 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         {
             ui.GenerateButton.clicked += OnClickGenerate;
             ui.CancelButton.clicked += OnClickCancel;
-            ui.XrCameraIdTextField.value = defaultXrCameraId;
-            ui.ProjectionReceiversIdsTextField.value = defaultProjectionReceiversIds;
-            ui.GazePositionBindingTextField.value = defaultGazePositionBindingPath;
-            ui.GazeRotationBindingTextField.value = defaultGazeRotationBindingPath;
+            ui.XrCameraField.Hint = ObjectHints.FirstOf(ObjectHints.Guids(defaultXrCameraId), ObjectHints.Tagged("MainCamera"));
+            ui.ProjectionReceiversField.Hint = ObjectHints.Guids(defaultProjectionReceiversIds);
+            ui.GazePositionBindingField.Hint = InputBindingHints.Paths(defaultGazePositionBindingPath);
+            ui.GazeRotationBindingField.Hint = InputBindingHints.Paths(defaultGazeRotationBindingPath);
             ui.EyeGazeCoordinateSystemEnumField.value = defaultCoordinateSystem;
             ui.FovealAngleField.value = defaultFovealVisionOpticalAxisAngle;
             ui.NSigmasField.value = defaultNSigmas;
@@ -83,9 +84,8 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
             var generationParameters = new EyeGazeAnalysisModuleParameters
             {
-                XrCameraIdentifier = Guid.Parse(ui.XrCameraIdTextField.value.Trim()),
-                ReceiversIdentifiers = ui.ProjectionReceiversIdsTextField.value.Trim().Split(",")
-                    .Where(s => s.Length > 0).Select(Guid.Parse).ToArray(),
+                XrCameraIdentifier = ui.XrCameraField.References.FirstOrDefault(),
+                ReceiversIdentifiers = ui.ProjectionReceiversField.References.ToArray(),
                 IncludeReceiversChildren = ui.IncludeReceiversChildrenToggle.value,
                 StartTime = ui.TimeRange.StartTime,
                 EndTime = ui.TimeRange.EndTime,
@@ -93,8 +93,8 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 FovealVisionOpticalAxisAngle = ui.FovealAngleField.value,
                 NSigmas = ui.NSigmasField.value,
                 SamplesPerSquareMeter = ui.SamplesPerSquareMeterField.value,
-                GazePositionBindingPath = ui.GazePositionBindingTextField.value.Trim(),
-                GazeRotationBindingPath = ui.GazeRotationBindingTextField.value.Trim()
+                GazePositionBindingPath = ui.GazePositionBindingField.Path,
+                GazeRotationBindingPath = ui.GazeRotationBindingField.Path
             };
 
             var onFinishCallback = new Action<EyeGazeAnalysisResult>(result =>

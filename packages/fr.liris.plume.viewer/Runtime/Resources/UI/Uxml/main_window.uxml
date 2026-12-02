@@ -42,7 +42,9 @@
                     <ui:TwoPaneSplitView fixed-pane-initial-dimension="300" name="horizontal-pane-split-view-1" picking-mode="Ignore">
                         <ui:TwoPaneSplitView orientation="Vertical" fixed-pane-initial-dimension="300" name="vertical-pane-split-view" picking-mode="Ignore" style="min-width: 200px;">
                             <ui:Instance template="records" name="records-container" style="flex-grow: 1; min-height: 200px; display: none;" />
-                            <ui:Instance template="hierarchy" name="hierarchy" style="flex-grow: 1; min-height: 200px;" />
+                            <PLUME.UI.Element.TabbedPaneElement name="left-tabs" tabs="Hierarchy" icons="UI/Images/Dark/hierarchy" style="min-height: 200px;">
+                                <ui:Instance template="hierarchy" name="hierarchy" style="flex-grow: 1;" />
+                            </PLUME.UI.Element.TabbedPaneElement>
                         </ui:TwoPaneSplitView>
                         <ui:TwoPaneSplitView fixed-pane-index="1" fixed-pane-initial-dimension="300" name="horizontal-pane-split-view-2" picking-mode="Ignore">
                             <ui:VisualElement name="container" picking-mode="Ignore" style="flex-grow: 1;">
@@ -55,10 +57,11 @@
                                     <PLUME.UI.Element.CollapseBarElement orientation="ReversedHorizontal" name="timeline-collapse-bar" />
                                 </ui:VisualElement>
                             </ui:VisualElement>
-                            <ui:TwoPaneSplitView orientation="Vertical" fixed-pane-initial-dimension="300" name="vertical-pane-split-view" picking-mode="Ignore" style="min-width: 200px;">
-                                <ui:Instance template="analysis" name="analysis-container" focusable="true" style="flex-grow: 1; min-height: 200px;" />
-                                <ui:Instance template="markers" name="markers" focusable="true" style="flex-grow: 1; min-height: 200px;" />
-                            </ui:TwoPaneSplitView>
+                            <PLUME.UI.Element.TabbedPaneElement name="right-tabs" tabs="Analysis,Markers,Inspector" icons="UI/Images/Dark/analysis,UI/Images/Dark/marker,UI/Images/Dark/inspector" style="min-width: 200px;">
+                                <ui:Instance template="analysis" name="analysis-container" focusable="true" style="flex-grow: 1;" />
+                                <ui:Instance template="markers" name="markers" focusable="true" style="flex-grow: 1;" />
+                                <PLUME.Viewer.Inspector.InspectorPanel name="inspector" style="flex-grow: 1;" />
+                            </PLUME.UI.Element.TabbedPaneElement>
                         </ui:TwoPaneSplitView>
                     </ui:TwoPaneSplitView>
                 </ui:VisualElement>

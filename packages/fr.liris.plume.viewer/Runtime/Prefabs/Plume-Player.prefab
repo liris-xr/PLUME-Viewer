@@ -3383,7 +3383,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   player: {fileID: 1041767726375591474}
-  refreshInterval: 1
+  refreshIntervalSeconds: 0.25
 --- !u!1 &7682777821827282733
 GameObject:
   m_ObjectHideFlags: 0

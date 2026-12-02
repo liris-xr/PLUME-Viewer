@@ -1,3 +1,4 @@
+using PLUME.Viewer.Pickers;
 using UnityEngine;
 
 namespace PLUME.Viewer.Analysis.EyeGaze
@@ -18,9 +19,9 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         private void Start()
         {
             ui.EnabledToggle.value = false;
-            ui.XrCameraIdTextField.value = defaultXrCameraId;
-            ui.GazePositionBindingTextField.value = defaultGazePositionBindingPath;
-            ui.GazeRotationBindingTextField.value = defaultGazeRotationBindingPath;
+            ui.XrCameraField.Hint = ObjectHints.FirstOf(ObjectHints.Guids(defaultXrCameraId), ObjectHints.Tagged("MainCamera"));
+            ui.GazePositionBindingField.Hint = InputBindingHints.Paths(defaultGazePositionBindingPath);
+            ui.GazeRotationBindingField.Hint = InputBindingHints.Paths(defaultGazeRotationBindingPath);
             ui.CoordinateSystemEnumField.value = defaultCoordinateSystem;
             ui.FovealAngleField.value = defaultFovealAngleDeg;
             ui.NearOffsetField.value = defaultNearOffset;
@@ -30,9 +31,9 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         private void FixedUpdate()
         {
             module.isEnabled = ui.EnabledToggle.value;
-            module.xrCameraId = ui.XrCameraIdTextField.value.Trim();
-            module.gazePositionBindingPath = ui.GazePositionBindingTextField.value.Trim();
-            module.gazeRotationBindingPath = ui.GazeRotationBindingTextField.value.Trim();
+            module.xrCameraId = ui.XrCameraField.value.Trim();
+            module.gazePositionBindingPath = ui.GazePositionBindingField.Path;
+            module.gazeRotationBindingPath = ui.GazeRotationBindingField.Path;
             module.coordinateSystem = (EyeGazeCoordinateSystem)ui.CoordinateSystemEnumField.value;
             module.halfAngleDeg = ui.FovealAngleField.value;
             module.nearOffset = ui.NearOffsetField.value;

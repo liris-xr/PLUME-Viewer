@@ -1,4 +1,5 @@
 ﻿using System;
+using PLUME.Viewer.Pickers;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -39,10 +40,23 @@ namespace PLUME.Viewer
 
         private void OnDestroy()
         {
+            ViewerSelection.changed -= OnSelectionChanged;
+
             if (player == null)
                 return;
 
             player.OnFinishLoading -= OnPlayerFinishLoading;
+        }
+
+        // Outlines the selected object in the preview, found by its GUID so that it stays outlined after a jump in
+        // time, which replays it again.
+        private void OnSelectionChanged(Guid gameObject)
+        {
+            if (gameObject == Guid.Empty)
+                PreviewHighlight.Selection.Hide();
+            else
+                PreviewHighlight.Selection.Show(_mainWindowUI.PreviewRender,
+                    () => ReplayObjects.IsAvailable ? ReplayObjects.FindGameObject(gameObject) : null);
         }
 
         // The label is built here rather than declared in the UXML so that reporting a failure never depends on the
@@ -85,6 +99,7 @@ namespace PLUME.Viewer
             }
 
             _mainWindowUI.CloseButton.clicked += Application.Quit;
+            ViewerSelection.changed += OnSelectionChanged;
             
             _mainWindowUI.PreviewRenderAspectRatio.RegisterCallback<FocusInEvent>(OnPreviewRenderFocused);
             _mainWindowUI.PreviewRenderAspectRatio.RegisterCallback<FocusOutEvent>(OnPreviewRenderUnfocused);
@@ -319,6 +334,9 @@ namespace PLUME.Viewer
 
         private void ShowViewerPanel()
         {
+            // Indexed in the background now, for the object pickers to be ready when first opened.
+            RecordObjectCatalog.For(player.Record);
+
             _mainWindowUI.ViewerPanel.style.display = DisplayStyle.Flex;
             _mainWindowUI.LoadingPanel.style.display = DisplayStyle.None;
 

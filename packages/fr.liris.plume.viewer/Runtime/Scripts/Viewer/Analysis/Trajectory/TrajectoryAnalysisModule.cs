@@ -101,11 +101,12 @@ namespace PLUME.Viewer.Analysis.Trajectory
 
                 objectNeverFound = false;
 
-                var go = _generationContext.FindGameObjectByInstanceId(replayId.Value);
+                // A Transform, or a GameObject for references made before, e.g. pasted.
+                var t = _generationContext.FindTransformOf(replayId.Value);
 
                 // Identifiers of transforms, components and assets share the same map, so the id may not resolve to a
-                // GameObject.
-                if (go == null)
+                // Transform.
+                if (t == null)
                 {
                     unresolvedLookups++;
                     continue;
@@ -113,7 +114,6 @@ namespace PLUME.Viewer.Analysis.Trajectory
 
                 // TODO: if frame contains a teleportation sample, add a new segment, instead of using a threshold
 
-                var t = go.transform;
                 Quaternion? rotation = parameters.IncludeRotations ? t.rotation : null;
                 var point = new TrajectorySegmentPoint(frame.Timestamp, t.position, rotation, null);
 
@@ -133,8 +133,8 @@ namespace PLUME.Viewer.Analysis.Trajectory
                                  "trajectory is empty. Check the object identifier and the time range.");
             else if (unresolvedLookups > 0)
                 Debug.LogWarning($"[Trajectory] {unresolvedLookups} of {nFrames} frames were skipped because " +
-                                 $"{parameters.ObjectIdentifier} resolved to something that is not a GameObject. It " +
-                                 "is probably a transform, component or asset identifier rather than a GameObject one.");
+                                 $"{parameters.ObjectIdentifier} resolved to something that is neither a Transform nor " +
+                                 "a GameObject, e.g. another component or an asset.");
 
             if (parameters.VisibleMarkers != null)
             {

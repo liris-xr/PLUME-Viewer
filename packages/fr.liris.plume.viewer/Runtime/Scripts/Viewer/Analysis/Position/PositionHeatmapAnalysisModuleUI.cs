@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Linq;
 using PLUME.UI.Element;
+using PLUME.Viewer.Pickers;
 using UnityEngine.UIElements;
 
 namespace PLUME.Viewer.Analysis.Position
@@ -20,8 +21,8 @@ namespace PLUME.Viewer.Analysis.Position
         public ProgressBar GenerationProgressBar { get; private set; }
         public VisualElement GeneratingPanel { get; private set; }
         public Button CancelButton { get; private set; }
-        public TextField ProjectionCasterIdTextField { get; private set; }
-        public TextField ProjectionReceiversIdsTextField { get; private set; }
+        public ObjectPickerField ProjectionCasterField { get; private set; }
+        public ObjectPickerField ProjectionReceiversField { get; private set; }
         public Toggle IncludeReceiversChildrenToggle { get; private set; }
         public TimeRangeElement TimeRange { get; private set; }
 
@@ -33,8 +34,8 @@ namespace PLUME.Viewer.Analysis.Position
             GeneratingPanel = Options.Q("generating");
             CancelButton = GeneratingPanel.Q<Button>("cancel-btn");
             GenerationProgressBar = GeneratingPanel.Q<ProgressBar>("progress-bar");
-            ProjectionCasterIdTextField = Options.Q<TextField>("projection-caster");
-            ProjectionReceiversIdsTextField = Options.Q<TextField>("projection-receivers");
+            ProjectionCasterField = Options.Q<ObjectPickerField>("projection-caster");
+            ProjectionReceiversField = Options.Q<ObjectPickerField>("projection-receivers");
             IncludeReceiversChildrenToggle = Options.Q<Toggle>("include-receivers-children");
             TimeRange = Options.Q<TimeRangeElement>("time-range");
         }

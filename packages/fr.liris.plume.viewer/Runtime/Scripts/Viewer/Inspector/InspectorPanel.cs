@@ -1,0 +1,204 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using PLUME.Viewer.Pickers;
+using UnityEngine;
+using UnityEngine.Scripting;
+using UnityEngine.UIElements;
+
+#pragma warning disable CS0618 // UxmlTraits/UxmlFactory retained for Unity 2022 compatibility (UxmlElement is 2023.2+)
+namespace PLUME.Viewer.Inspector
+{
+    /// <summary>
+    /// Shows the selected GameObject as replayed at the current time, like the Unity inspector: its name, state and
+    /// recorded components with their values, kept up to date while shown.
+    /// </summary>
+    public class InspectorPanel : VisualElement
+    {
+        [Preserve]
+        public new class UxmlFactory : UxmlFactory<InspectorPanel, UxmlTraits>
+        {
+        }
+
+        private const long RefreshIntervalMs = 250;
+
+        private readonly VisualElement _header;
+        private readonly Label _message;
+        private readonly ScrollView _components;
+
+        // Value labels of the shown components, updated in place while the structure stays the same.
+        private readonly List<(Label Label, Component Component, ComponentProperty Property)> _values = new();
+        private readonly List<Component> _shownComponents = new();
+        private GameObject _shownGameObject;
+
+        public InspectorPanel()
+        {
+            styleSheets.Add(Resources.Load<StyleSheet>("UI/Styles/inspector"));
+            AddToClassList("inspector");
+
+            _header = new VisualElement();
+            _header.AddToClassList("inspector__header");
+            Add(_header);
+
+            _message = new Label();
+            _message.AddToClassList("inspector__message");
+            Add(_message);
+
+            _components = new ScrollView();
+            _components.AddToClassList("inspector__components");
+            Add(_components);
+
+            // Subscribed while shown only: the static event would otherwise keep the panel alive.
+            RegisterCallback<AttachToPanelEvent>(_ => ViewerSelection.changed += OnSelectionChanged);
+            RegisterCallback<DetachFromPanelEvent>(_ => ViewerSelection.changed -= OnSelectionChanged);
+            schedule.Execute(Refresh).Every(RefreshIntervalMs);
+            Refresh();
+        }
+
+        private void OnSelectionChanged(Guid _)
+        {
+            Refresh();
+        }
+
+        private void Refresh()
+        {
+            // Hidden, e.g. in another tab.
+            if (panel == null || resolvedStyle.display == DisplayStyle.None)
+                return;
+
+            var guid = ViewerSelection.GameObject;
+            var go = guid != Guid.Empty && ReplayObjects.IsAvailable ? ReplayObjects.FindGameObject(guid) : null;
+            var components = go != null ? RecordedComponents(go) : new List<Component>();
+
+            if (go != _shownGameObject || !components.SequenceEqual(_shownComponents))
+                Rebuild(guid, go, components);
+
+            if (go != null)
+                RefreshHeader(guid, go);
+
+            foreach (var (label, component, property) in _values)
+                label.text = component != null ? ReadValue(component, property) : "";
+        }
+
+        private void Rebuild(Guid guid, GameObject go, List<Component> components)
+        {
+            _shownGameObject = go;
+            _shownComponents.Clear();
+            _shownComponents.AddRange(components);
+            _values.Clear();
+            _components.Clear();
+            _header.Clear();
+            _header.style.display = go != null ? DisplayStyle.Flex : DisplayStyle.None;
+
+            if (go == null)
+            {
+                _message.text = guid == Guid.Empty
+                    ? "Select an object in the hierarchy to inspect it."
+                    : "The selected object does not exist at the current time.";
+                _message.style.display = DisplayStyle.Flex;
+                return;
+            }
+
+            _message.style.display = DisplayStyle.None;
+
+            foreach (var component in components)
+                _components.Add(MakeComponentSection(component));
+        }
+
+        private void RefreshHeader(Guid guid, GameObject go)
+        {
+            if (_header.childCount == 0)
+            {
+                var title = new VisualElement();
+                title.AddToClassList("inspector__title");
+                title.Add(MakeIcon(Icons.GameObject));
+                title.Add(new Toggle { name = "active", focusable = false, tooltip = "Active" });
+                title.Add(new Label { name = "name" });
+                title.Add(new CopyReferenceButton(guid, "GameObject"));
+                _header.Add(title);
+                _header.Add(new Label { name = "path" });
+                _header.Add(new Label { name = "details" });
+                _header.Q<Toggle>("active").SetEnabled(false);
+            }
+
+            _header.Q<Toggle>("active").SetValueWithoutNotify(go.activeSelf);
+            _header.Q<Label>("name").text = go.name;
+            _header.Q<Label>("path").text = GetPath(go.transform);
+            // The recorded layer number: the viewer's own layer names say nothing of the recorded application.
+            _header.Q<Label>("details").text = $"Tag {ReplayTag(go)}   ·   Layer {go.layer}";
+        }
+
+        private VisualElement MakeComponentSection(Component component)
+        {
+            var type = component.GetType();
+            var section = new Foldout { text = type.Name, value = true };
+            section.AddToClassList("inspector__component");
+
+            var reference = ReplayObjects.GetRecordIdentifier(component);
+            var toggle = section.Q<Toggle>();
+            // Between the foldout arrow and the name, like the Unity inspector.
+            toggle.Q(className: Toggle.inputUssClassName).Insert(1, MakeIcon(Icons.ForComponent(type.Name)));
+            toggle.Add(new CopyReferenceButton(reference, type.Name));
+
+            foreach (var property in ComponentProperties.For(type))
+            {
+                var row = new VisualElement();
+                row.AddToClassList("inspector__property");
+                row.Add(new Label(ComponentProperties.DisplayName(property.Name))
+                    { name = "name", tooltip = property.Name });
+                var value = new Label { name = "value" };
+                row.Add(value);
+                section.Add(row);
+                _values.Add((value, component, property));
+            }
+
+            return section;
+        }
+
+        private static VisualElement MakeIcon(string path)
+        {
+            var icon = new VisualElement { style = { backgroundImage = Icons.Load(path) } };
+            icon.AddToClassList("inspector__icon");
+            return icon;
+        }
+
+        private static List<Component> RecordedComponents(GameObject go)
+        {
+            // The viewer adds components of its own (e.g. proxies), which the record does not have.
+            return go.GetComponents<Component>()
+                .Where(component => component != null && ReplayObjects.GetRecordIdentifier(component) != Guid.Empty)
+                .ToList();
+        }
+
+        private static string ReadValue(Component component, ComponentProperty property)
+        {
+            try
+            {
+                return ComponentProperties.Format(property.Get(component));
+            }
+            catch (Exception)
+            {
+                // Some getters throw when unsupported by the pipeline or platform replayed.
+                return "—";
+            }
+        }
+
+        // The tag of the replayed object is only set when known to the viewer's project, unlike the recorded one.
+        private static string ReplayTag(GameObject go)
+        {
+            return ReplayObjects.GetRecordedTag(go) ?? go.tag;
+        }
+
+        private static string GetPath(Transform t)
+        {
+            var names = new List<string>();
+
+            for (var parent = t.parent; parent != null; parent = parent.parent)
+                names.Add(parent.name);
+
+            names.Reverse();
+            return string.Join("/", names);
+        }
+    }
+}
+#pragma warning restore CS0618

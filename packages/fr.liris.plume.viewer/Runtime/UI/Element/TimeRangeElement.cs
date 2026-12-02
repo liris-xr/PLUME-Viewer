@@ -44,6 +44,9 @@ namespace PLUME.UI.Element
         public EventCallback<ChangeEvent<ulong>> startTimeChanged;
         public EventCallback<ChangeEvent<ulong>> endTimeChanged;
 
+        /// <summary>Raised when the user changes the range, with the fields or the slider.</summary>
+        public event Action rangeChanged;
+
         private readonly MinMaxSlider _slider;
         private readonly TimeFieldElement _startTimeField;
         private readonly TimeFieldElement _endTimeField;
@@ -147,17 +150,20 @@ namespace PLUME.UI.Element
         private void OnStartTimeFieldValueChanged(ChangeEvent<ulong> evt)
         {
             StartTime = evt.newValue;
+            rangeChanged?.Invoke();
         }
 
         private void OnEndTimeFieldValueChanged(ChangeEvent<ulong> evt)
         {
             EndTime = evt.newValue;
+            rangeChanged?.Invoke();
         }
 
         private void OnSliderValueChanged(ChangeEvent<Vector2> evt)
         {
             StartTime = (ulong)evt.newValue.x;
             EndTime = (ulong)evt.newValue.y;
+            rangeChanged?.Invoke();
         }
 
         public void Reset()

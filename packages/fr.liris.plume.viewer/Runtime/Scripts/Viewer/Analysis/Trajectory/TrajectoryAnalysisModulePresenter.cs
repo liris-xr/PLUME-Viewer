@@ -1,6 +1,8 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
+using PLUME.Viewer.Pickers;
 using UnityEngine;
 
 namespace PLUME.Viewer.Analysis.Trajectory
@@ -23,7 +25,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
         {
             ui.GenerateButton.clicked += OnClickGenerate;
             ui.CancelButton.clicked += OnClickCancel;
-            ui.ObjectIdTextField.value = defaultObjectId;
+            ui.ObjectField.Hint = ObjectHints.FirstOf(ObjectHints.Guids(defaultObjectId), ObjectHints.Tagged("MainCamera"));
             ui.MarkersTextField.value = defaultMarkers;
             ui.TeleportationToleranceTextField.value = defaultTeleportationTolerance.ToString(CultureInfo.InvariantCulture);
             ui.TeleportationSegments.value = defaultTeleportationSegments;
@@ -65,7 +67,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
 
         private void OnClickGenerate()
         {
-            var objectId = Guid.Parse(ui.ObjectIdTextField.value.Trim());
+            var objectId = ui.ObjectField.References.FirstOrDefault();
             var markers = ui.MarkersTextField.value.Split(",");
             var teleportationTolerance = float.Parse(ui.TeleportationToleranceTextField.value);
             var teleportationSegments = ui.TeleportationSegments.value;

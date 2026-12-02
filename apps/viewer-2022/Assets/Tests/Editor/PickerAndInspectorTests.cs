@@ -1,0 +1,107 @@
+using System;
+using NUnit.Framework;
+using PLUME.Viewer;
+using PLUME.Viewer.Inspector;
+using PLUME.Viewer.Pickers;
+using UnityEngine;
+
+namespace PLUME.Tests
+{
+    public class PickerAndInspectorTests
+    {
+        [Test]
+        public void GuidListRoundTripsAndSkipsInvalidEntries()
+        {
+            var a = Guid.NewGuid();
+            var b = Guid.NewGuid();
+
+            var parsed = GuidList.Parse($" {a:N} , not-a-guid,,{b:D}");
+
+            Assert.AreEqual(new[] { a, b }, parsed);
+            Assert.AreEqual(new[] { a, b }, GuidList.Parse(GuidList.Format(parsed)));
+            Assert.IsEmpty(GuidList.Parse(null));
+        }
+
+        [Test]
+        public void DisplayNameSplitsWordsLikeTheUnityInspector()
+        {
+            Assert.AreEqual("Local Position", ComponentProperties.DisplayName("localPosition"));
+            Assert.AreEqual("Enabled", ComponentProperties.DisplayName("enabled"));
+            Assert.AreEqual("Use GUI Layout", ComponentProperties.DisplayName("useGUILayout"));
+            Assert.AreEqual("World Position", ComponentProperties.DisplayName("World Position"));
+        }
+
+        [Test]
+        public void QueryMatchesWordsTypesAndTagsLikeTheUnityHierarchy()
+        {
+            var types = new[] { "Transform", "Light", "HDAdditionalLightData" };
+
+            Assert.IsTrue(ObjectQuery.Parse("").IsEmpty);
+            Assert.IsTrue(ObjectQuery.Parse("sun").Matches("directional light sun", types, "Untagged"));
+            Assert.IsFalse(ObjectQuery.Parse("moon").Matches("directional light sun", types, "Untagged"));
+            Assert.IsTrue(ObjectQuery.Parse("t:light").Matches("x", types, null));
+            Assert.IsTrue(ObjectQuery.Parse("t:Light sun").Matches("directional light sun", types, null));
+            Assert.IsFalse(ObjectQuery.Parse("t:Camera").Matches("x", types, null));
+            Assert.IsTrue(ObjectQuery.Parse("tag:player").Matches("x", types, "Player"));
+            Assert.IsFalse(ObjectQuery.Parse("tag:Player").Matches("x", types, "Untagged"));
+        }
+
+        [Test]
+        public void ColumnFilterKeepsRowsContainingTheTextAndHavingAChosenValue()
+        {
+            var filter = new ColumnFilter();
+            Assert.IsFalse(filter.IsActive);
+            Assert.IsTrue(filter.Accepts(new[] { "Camera" }));
+
+            filter.Text = "cam";
+            Assert.IsTrue(filter.Accepts(new[] { "Transform", "Camera" }));
+            Assert.IsFalse(filter.Accepts(new[] { "Light" }));
+
+            filter.Text = "";
+            filter.Chosen.Add("Light");
+            Assert.IsTrue(filter.Accepts(new[] { "Light", "LensFlare" }));
+            Assert.IsFalse(filter.Accepts(new[] { "Lights" }));
+
+            filter.Clear();
+            Assert.IsFalse(filter.IsActive);
+        }
+
+        [Test]
+        public void TimeSpanFilterKeepsWhatExistsAtSomeTimeOfTheSpan()
+        {
+            var filter = new TimeSpanFilter { Start = 10, End = 20 };
+
+            Assert.IsTrue(filter.Accepts(0, 100));
+            Assert.IsTrue(filter.Accepts(15, 15));
+            Assert.IsTrue(filter.Accepts(20, 30));
+            Assert.IsFalse(filter.Accepts(0, 9));
+            Assert.IsFalse(filter.Accepts(21, 30));
+
+            filter.End = null;
+            Assert.IsTrue(filter.Accepts(50, 60));
+
+            filter.Clear();
+            Assert.IsFalse(filter.IsActive);
+        }
+
+        [Test]
+        public void ComponentIconsFollowTheComponentKind()
+        {
+            Assert.AreEqual(Icons.ForComponent("MeshRenderer"), Icons.ForComponent("LineRenderer"));
+            Assert.AreEqual(Icons.ForComponent("BoxCollider"), Icons.ForComponent("CharacterController"));
+            Assert.AreEqual(Icons.ForComponent("XRBaseInteractor"), Icons.ForComponent("XRBaseInteractable"));
+            Assert.AreNotEqual(Icons.ForComponent("MeshRenderer"), Icons.ForComponent("CanvasRenderer"));
+            Assert.AreNotEqual(Icons.ForComponent("Camera"), Icons.ForComponent("Light"));
+            Assert.AreEqual(Icons.ForComponent("SomeUnknownScript"), Icons.ForComponent("AnotherScript"));
+        }
+
+        [Test]
+        public void FormatIsShortAndCultureInvariant()
+        {
+            Assert.AreEqual("(1.5, 0, -2.125)", ComponentProperties.Format(new Vector3(1.5f, 0, -2.125f)));
+            Assert.AreEqual("0.333", ComponentProperties.Format(1 / 3f));
+            Assert.AreEqual("true", ComponentProperties.Format(true));
+            Assert.AreEqual("None", ComponentProperties.Format(null));
+        }
+    }
+}

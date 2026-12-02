@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Linq;
+using PLUME.Viewer.Pickers;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -19,8 +20,8 @@ namespace PLUME.Viewer.Analysis.Position
         {
             ui.GenerateButton.clicked += OnClickGenerate;
             ui.CancelButton.clicked += OnClickCancel;
-            ui.ProjectionCasterIdTextField.value = defaultProjectionCasterId;
-            ui.ProjectionReceiversIdsTextField.value = defaultProjectionReceiversIds;
+            ui.ProjectionCasterField.Hint = ObjectHints.FirstOf(ObjectHints.Guids(defaultProjectionCasterId), ObjectHints.Tagged("MainCamera"));
+            ui.ProjectionReceiversField.Hint = ObjectHints.Guids(defaultProjectionReceiversIds);
 
             ui.clickedDeleteResult += OnClickDeleteResult;
             ui.clickedExportResult += OnClickExportResult;
@@ -68,9 +69,8 @@ namespace PLUME.Viewer.Analysis.Position
 
             var parameters = new PositionHeatmapAnalysisModuleParameters
             {
-                CasterIdentifier = Guid.Parse(ui.ProjectionCasterIdTextField.value.Trim()),
-                ReceiversIdentifiers = ui.ProjectionReceiversIdsTextField.value.Trim().Split(",")
-                    .Where(s => s.Length > 0).Select(Guid.Parse).ToArray(),
+                CasterIdentifier = ui.ProjectionCasterField.References.FirstOrDefault(),
+                ReceiversIdentifiers = ui.ProjectionReceiversField.References.ToArray(),
                 StartTime = ui.TimeRange.StartTime,
                 EndTime = ui.TimeRange.EndTime,
                 IncludeReceiversChildren = ui.IncludeReceiversChildrenToggle.value

@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using PLUME.UI.Element;
+using PLUME.Viewer.Pickers;
 using UnityEngine.UIElements;
 
 namespace PLUME.Viewer.Analysis.EyeGaze
@@ -19,10 +20,10 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         public ProgressBar GenerationProgressBar { get; private set; }
         public VisualElement GeneratingPanel { get; private set; }
         public Button CancelButton { get; private set; }
-        public TextField XrCameraIdTextField { get; private set; }
-        public TextField ProjectionReceiversIdsTextField { get; private set; }
-        public TextField GazePositionBindingTextField { get; private set; }
-        public TextField GazeRotationBindingTextField { get; private set; }
+        public ObjectPickerField XrCameraField { get; private set; }
+        public ObjectPickerField ProjectionReceiversField { get; private set; }
+        public InputBindingField GazePositionBindingField { get; private set; }
+        public InputBindingField GazeRotationBindingField { get; private set; }
         public Toggle IncludeReceiversChildrenToggle { get; private set; }
         public TimeRangeElement TimeRange { get; private set; }
         public EnumField EyeGazeCoordinateSystemEnumField { get; private set; }
@@ -37,10 +38,10 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             GeneratingPanel = Options.Q("generating");
             CancelButton = GeneratingPanel.Q<Button>("cancel-btn");
             GenerationProgressBar = GeneratingPanel.Q<ProgressBar>("progress-bar");
-            XrCameraIdTextField = Options.Q<TextField>("xr-camera");
-            ProjectionReceiversIdsTextField = Options.Q<TextField>("projection-receivers");
-            GazePositionBindingTextField = Options.Q<TextField>("gaze-position-binding");
-            GazeRotationBindingTextField = Options.Q<TextField>("gaze-rotation-binding");
+            XrCameraField = Options.Q<ObjectPickerField>("xr-camera");
+            ProjectionReceiversField = Options.Q<ObjectPickerField>("projection-receivers");
+            GazePositionBindingField = Options.Q<InputBindingField>("gaze-position-binding");
+            GazeRotationBindingField = Options.Q<InputBindingField>("gaze-rotation-binding");
             IncludeReceiversChildrenToggle = Options.Q<Toggle>("include-receivers-children");
             TimeRange = Options.Q<TimeRangeElement>("time-range");
             EyeGazeCoordinateSystemEnumField = Options.Q<EnumField>("coordinate-system");

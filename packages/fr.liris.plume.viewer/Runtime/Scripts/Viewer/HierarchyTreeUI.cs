@@ -1,8 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using PLUME.Viewer.Pickers;
 using UnityEngine;
-using UnityEngine.Profiling;
 using UnityEngine.UIElements;
 
 namespace PLUME.Viewer
@@ -15,104 +15,145 @@ namespace PLUME.Viewer
 
         public TreeView HierarchyTree { get; private set; }
 
-        private bool _loggedMissingNameLabel;
-        
-        private readonly Dictionary<int, VisualElement> _itemIdToVisualElement = new();
+        /// <summary>Filters the hierarchy with the syntax of <see cref="Pickers.ObjectQuery"/>.</summary>
+        public TextField SearchField { get; private set; }
+
+        private static readonly StyleColor ActiveColor = new(Color.white);
+        private static readonly StyleColor InactiveColor = new(Color.gray);
+
+        private bool _settingItems;
 
         private void Awake()
         {
             var root = document.rootVisualElement;
             HierarchyTree = root.Q("viewer").Q<TreeView>("hierarchy-tree");
+            SearchField = root.Q("viewer").Q<TextField>("hierarchy-search");
+            root.Q("viewer").Q<Button>("hierarchy-pick").clicked += PickInPreview;
+            HierarchyTree.parent.styleSheets.Add(Resources.Load<StyleSheet>("UI/Styles/hierarchy"));
 
-            HierarchyTree.makeItem = () =>
-            {
-                Profiler.BeginSample("MakeItem");
-                var container = new VisualElement();
-                container.style.flexDirection = FlexDirection.Row;
-                container.Add(new Label { name = "name" });
-                Profiler.EndSample();
-                return container;
-            };
-            HierarchyTree.bindItem = (element, i) =>
-            {
-                Profiler.BeginSample("BindItem");
-                var itemData = HierarchyTree.GetItemDataForIndex<HierarchyTreeItemData>(i);
-                _itemIdToVisualElement[itemData.GetId()] = element;
-                TryUpdateItemVisualElement(itemData);
-                // Temporary fix for tree view selection not working reliably
-                element.RegisterCallback<MouseDownEvent>(evt => OnMouseDownEvent(evt, i));
-                Profiler.EndSample();
-            };
-            HierarchyTree.unbindItem = (element, i) =>
-            {
-                Profiler.BeginSample("UnbindItem");
-                var itemData = HierarchyTree.GetItemDataForIndex<HierarchyTreeItemData>(i);
-                _itemIdToVisualElement.Remove(itemData.GetId());
-                Profiler.EndSample();
-            };
+            HierarchyTree.makeItem = MakeItem;
+            HierarchyTree.bindItem = BindItem;
             HierarchyTree.SetRootItems(new List<TreeViewItemData<HierarchyTreeItemData>>());
             HierarchyTree.RegisterCallback<KeyDownEvent>(OnKeyDownEvent);
+            HierarchyTree.selectionChanged += _ =>
+            {
+                if (!_settingItems)
+                    ViewerSelection.Select(HierarchyTree.GetSelectedItems<HierarchyTreeItemData>()
+                        .Select(item => item.data).FirstOrDefault(data => !data.IsScene).GameObjectGuid);
+            };
+            ViewerSelection.changed += Reveal;
             HierarchyTree.ClearSelection();
         }
 
-        internal bool TryUpdateItemVisualElement(HierarchyTreeItemData itemData)
+        private void PickInPreview()
         {
-            var visualElement = _itemIdToVisualElement.GetValueOrDefault(itemData.GetId());
-            
-            if (visualElement == null)
-                return false;
+            var preview = ReplayObjects.FindPreview(HierarchyTree.panel?.visualTree);
 
-            var label = visualElement.Q<Label>("name");
-
-            if (label == null)
-            {
-                // Logged once: this runs per item per refresh, and the template either has the label or it never will.
-                if (!_loggedMissingNameLabel)
-                {
-                    _loggedMissingNameLabel = true;
-                    Debug.LogWarning($"Hierarchy item '{itemData.Name}' has no 'name' label; the tree item template no " +
-                                     "longer matches what this code expects. Hierarchy names will not be shown.");
-                }
-
-                return false;
-            }
-
-            try
-            {
-                label.text = itemData.Name;
-                label.style.color = itemData.Enabled ? new StyleColor(Color.white) : new StyleColor(Color.gray);
-                label.MarkDirtyRepaint();
-            }
-            catch (Exception e)
-            {
-                Debug.LogError($"Failed to bind hierarchy item '{itemData.Name}' " +
-                               $"(guid={itemData.GameObjectGuid}, id={itemData.GetId()}).\n{e}");
-                return false;
-            }
-
-            return true;
+            if (ReplayObjects.IsAvailable && preview != null)
+                PreviewPickSession.Start(preview, null, picked => ViewerSelection.Select(picked.Guid));
         }
-        
+
+        /// <summary>
+        /// Shows <paramref name="items"/>, keeping the selection: it outlives the replayed objects, which a jump back
+        /// in time replays again.
+        /// </summary>
+        internal void SetItems(IList<TreeViewItemData<HierarchyTreeItemData>> items)
+        {
+            // Setting the items clears the tree's selection, which is not the user's choice.
+            _settingItems = true;
+            HierarchyTree.SetRootItems(items);
+
+            if (ViewerSelection.GameObject != Guid.Empty)
+                HierarchyTree.SetSelectionByIdWithoutNotify(new[] { ViewerSelection.GameObject.GetHashCode() });
+
+            _settingItems = false;
+        }
+
+        private VisualElement MakeItem()
+        {
+            // Grown to the whole row, so that clicking beside the name selects it too.
+            var label = new Label { name = "name", style = { flexGrow = 1 } };
+            label.AddToClassList("hierarchy-item");
+            // Temporary fix for tree view selection not working reliably. Registered once per pooled row, which
+            // carries the index it is bound to.
+            label.RegisterCallback<MouseDownEvent>(evt => OnMouseDownEvent(evt, (int)label.userData));
+            return label;
+        }
+
+        private void BindItem(VisualElement element, int index)
+        {
+            var label = (Label)element;
+            var item = HierarchyTree.GetItemDataForIndex<HierarchyTreeItemData>(index);
+            label.userData = index;
+
+            label.style.backgroundImage = Icons.Load(item.IsScene ? Icons.Scene : Icons.GameObject);
+
+            if (item.IsScene)
+            {
+                label.text = item.SceneName;
+                label.tooltip = "";
+                label.style.unityFontStyleAndWeight = FontStyle.Bold;
+                label.style.color = ActiveColor;
+                return;
+            }
+
+            // Null once destroyed, until the tree is rebuilt.
+            var go = item.GameObject;
+            label.text = go != null ? go.name : "";
+            // Tells apart objects of the same name, e.g. in search results.
+            label.tooltip = go != null ? GetPath(go.transform) : "";
+            label.style.unityFontStyleAndWeight = FontStyle.Normal;
+            label.style.color = go != null && go.activeInHierarchy ? ActiveColor : InactiveColor;
+        }
+
+        private static string GetPath(Transform t)
+        {
+            var path = t.name;
+
+            for (var parent = t.parent; parent != null; parent = parent.parent)
+                path = parent.name + "/" + path;
+
+            return path;
+        }
+
+        private void OnDestroy()
+        {
+            ViewerSelection.changed -= Reveal;
+        }
+
+        // Selects and scrolls to an object selected elsewhere (e.g. picked in the preview), expanding its ancestors.
+        private void Reveal(Guid gameObjectGuid)
+        {
+            var id = gameObjectGuid.GetHashCode();
+            var controller = HierarchyTree.viewController;
+
+            if (gameObjectGuid == Guid.Empty || !controller.GetAllItemIds().Contains(id))
+                return;
+
+            for (var parentId = controller.GetParentId(id); parentId != -1; parentId = controller.GetParentId(parentId))
+                HierarchyTree.ExpandItem(parentId);
+
+            HierarchyTree.SetSelectionByIdWithoutNotify(new[] { id });
+            HierarchyTree.ScrollToItemById(id);
+        }
+
         private void OnMouseDownEvent(MouseDownEvent evt, int index)
         {
             if (evt.ctrlKey)
-            {
-                // Add to existing selection
                 HierarchyTree.AddToSelection(index);
-            }
             else
-            {
                 HierarchyTree.SetSelection(index);
-            }
         }
 
         private void OnKeyDownEvent(KeyDownEvent evt)
         {
             if (!evt.ctrlKey || evt.keyCode != KeyCode.C) return;
 
-            var selectedItems = HierarchyTree.GetSelectedItems<HierarchyTreeItemData>();
+            var guids = HierarchyTree.GetSelectedItems<HierarchyTreeItemData>()
+                .Where(item => !item.data.IsScene)
+                .Select(item => item.data.GameObjectGuid.ToString("N"));
 
-            GUIUtility.systemCopyBuffer = string.Join(",", selectedItems.Select(t => t.data.GameObjectGuid.ToString("N")));
+            GUIUtility.systemCopyBuffer = string.Join(",", guids);
         }
     }
 }
