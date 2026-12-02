@@ -100,7 +100,14 @@ namespace PLUME.UI.Element.Docking
         {
             public DockPanel Panel { get; }
 
+            // A double click is two quick, still clicks close to each other: not a click then a drag of the tab.
+            private const float DoubleClickSeconds = 0.3f;
+            private const float DoubleClickPixels = 4;
+
             private readonly DockTabsView _view;
+            private Vector2 _pressPosition;
+            private Vector2 _lastClickPosition;
+            private float _lastClickTime = float.NegativeInfinity;
 
             public Tab(DockTabsView view, DockPanel panel)
             {
@@ -121,8 +128,13 @@ namespace PLUME.UI.Element.Docking
 
                 RegisterCallback<PointerDownEvent>(evt =>
                 {
-                    if (evt.button == (int)MouseButton.LeftMouse && evt.clickCount == 2)
-                        view._area.ToggleMaximize(view.Tabs);
+                    if (evt.button == (int)MouseButton.LeftMouse)
+                        _pressPosition = evt.position;
+                }, TrickleDown.TrickleDown);
+                RegisterCallback<PointerUpEvent>(evt =>
+                {
+                    if (evt.button == (int)MouseButton.LeftMouse)
+                        OnLeftClickReleased(evt.position);
                 }, TrickleDown.TrickleDown);
 
                 RegisterCallback<PointerUpEvent>(evt =>
@@ -135,6 +147,25 @@ namespace PLUME.UI.Element.Docking
                 });
 
                 this.AddManipulator(new DragSource(() => panel, _ => panel.Title, StyleGhost));
+            }
+
+            private void OnLeftClickReleased(Vector2 position)
+            {
+                if (Vector2.Distance(position, _pressPosition) > DoubleClickPixels)
+                    return;
+
+                var now = Time.realtimeSinceStartup;
+
+                if (now - _lastClickTime <= DoubleClickSeconds &&
+                    Vector2.Distance(position, _lastClickPosition) <= DoubleClickPixels)
+                {
+                    _lastClickTime = float.NegativeInfinity;
+                    _view._area.ToggleMaximize(_view.Tabs);
+                    return;
+                }
+
+                _lastClickTime = now;
+                _lastClickPosition = position;
             }
 
             public void DragEnter()
