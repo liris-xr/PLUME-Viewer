@@ -238,27 +238,30 @@ namespace PLUME.Viewer
                 if (!tracks.TryGetValue(streamId, out var physioTracks))
                     continue;
 
+                // The samples of every channel in a single pass over those of the stream, sorted by time.
+                var times = new List<double>[physioTracks.Length];
+                var values = new List<float>[physioTracks.Length];
+
                 for (var channelIdx = 0; channelIdx < physioTracks.Length; ++channelIdx)
                 {
-                    var min = float.MaxValue;
-                    var max = float.MinValue;
+                    times[channelIdx] = new List<double>();
+                    values[channelIdx] = new List<float>();
+                }
 
-                    var points = new List<Vector2>();
-
-                    foreach (var unpackedSample in streamSamplesGroup)
+                foreach (var unpackedSample in streamSamplesGroup)
+                {
+                    for (var channelIdx = 0; channelIdx < physioTracks.Length; ++channelIdx)
                     {
                         if (!TryGetChannelValue(unpackedSample.Payload, channelIdx, out var val))
                             continue;
 
-                        min = Math.Min(min, val);
-                        max = Math.Max(max, val);
-                        points.Add(new Vector2(unpackedSample.Timestamp, val));
+                        times[channelIdx].Add(unpackedSample.Timestamp);
+                        values[channelIdx].Add(val);
                     }
-
-                    physioTracks[channelIdx].SetPoints(points);
-                    physioTracks[channelIdx].SetMinValue(min);
-                    physioTracks[channelIdx].SetMaxValue(max);
                 }
+
+                for (var channelIdx = 0; channelIdx < physioTracks.Length; ++channelIdx)
+                    physioTracks[channelIdx].SetSamples(times[channelIdx].ToArray(), values[channelIdx].ToArray());
             }
         }
 
@@ -288,7 +291,6 @@ namespace PLUME.Viewer
         public void RefreshTimelineScale()
         {
             Timeline.Duration = player.Record.Duration;
-            Timeline.TicksPerDivision = 10;
             Timeline.TimeDivisionDuration = 100000000;
             Timeline.TimeDivisionWidth = 100;
         }
