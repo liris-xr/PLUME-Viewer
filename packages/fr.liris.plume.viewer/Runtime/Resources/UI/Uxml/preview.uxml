@@ -4,7 +4,7 @@
     <Style src="project://database/Packages/fr.liris.plume.viewer/Runtime/Resources/UI/Styles/preview.uss?fileID=7433441132597879392&amp;guid=aae19869823c7c94cb5fd0a5f4f6137e&amp;type=3#preview"/>
     <ui:VisualElement name="preview" focusable="true">
         <ui:VisualElement name="preview-toolbar">
-            <PLUME.UI.Element.FittedEnumField label="Camera:" type="PLUME.Viewer.PreviewCameraType, PLUME.Viewer" name="camera-selection"/>
+            <PLUME.UI.Element.FittedDropdownField label="Camera:" name="camera-selection"/>
             <PLUME.UI.Element.FittedDropdownField label="Aspect:" name="aspect-selection"
                               tooltip="Aspect ratio of the preview: the recorded application's screen, or a preset."/>
             <ui:Button text="Auto Adjust View" name="reset-view" enable-rich-text="false"
