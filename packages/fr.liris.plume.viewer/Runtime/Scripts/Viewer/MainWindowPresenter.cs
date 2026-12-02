@@ -83,8 +83,8 @@ namespace PLUME.Viewer
             _panels = new ViewerDockPanels(_mainWindowUI, player);
             _mainWindowUI.Dock.Initialize(_panels, ViewerDockPanels.DefaultLayout, LayoutPrefsKey);
 
-            _mainWindowUI.Timeline.RegisterCallback<KeyDownEvent>(OnPlayPauseKeyDown);
-            _mainWindowUI.PlayPauseButton.RegisterCallback<KeyDownEvent>(OnPlayPauseKeyDown);
+            // Wherever the focus is, e.g. in a preview after clicking it: key events bubble up to the panel's root.
+            _mainWindowUI.ViewerPanel.panel.visualTree.RegisterCallback<KeyDownEvent>(OnPlayPauseKeyDown);
 
             _mainWindowUI.PlayPauseButton.toggled += OnTogglePlayPause;
             _mainWindowUI.TimeIndicator.timeChanged += OnTimeIndicatorChanged;
@@ -122,13 +122,30 @@ namespace PLUME.Viewer
             player.JumpToTime(Math.Clamp(time, 0, player.Record.Duration));
         }
 
+        // Space plays or pauses, unless typed in a text field; Shift+Space maximizes a panel.
         private void OnPlayPauseKeyDown(KeyDownEvent evt)
         {
-            if (evt.keyCode == KeyCode.Space)
+            // The play button itself is pressed by Space when focused.
+            if (evt.keyCode != KeyCode.Space || evt.modifiers != EventModifiers.None || IsInTextField(evt.target) ||
+                evt.target == _mainWindowUI.PlayPauseButton ||
+                _mainWindowUI.ViewerPanel.resolvedStyle.display == DisplayStyle.None)
+                return;
+
+            player.TogglePlaying();
+            _mainWindowUI.RefreshPlayPauseButton();
+            evt.StopPropagation();
+        }
+
+        private static bool IsInTextField(IEventHandler target)
+        {
+            for (var element = target as VisualElement; element != null; element = element.parent)
             {
-                player.TogglePlaying();
-                _mainWindowUI.RefreshPlayPauseButton();
+                if (element.ClassListContains(TextField.ussClassName) ||
+                    element.ClassListContains("unity-base-text-field"))
+                    return true;
             }
+
+            return false;
         }
 
         private void OnClickDecreaseSpeed()
