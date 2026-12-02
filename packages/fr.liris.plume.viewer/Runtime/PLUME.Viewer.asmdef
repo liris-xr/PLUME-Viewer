@@ -33,6 +33,11 @@
             "define": "HDRP_ENABLED"
         },
         {
+            "name": "com.unity.render-pipelines.high-definition",
+            "expression": "16.0.0",
+            "define": "HDRP_16_OR_NEWER"
+        },
+        {
             "name": "com.unity.render-pipelines.universal",
             "expression": "",
             "define": "URP_ENABLED"
