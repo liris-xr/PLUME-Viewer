@@ -1,19 +1,16 @@
-﻿#define USE_INPUT_SYSTEM
-using System;
-using UnityEngine;
+﻿using UnityEngine;
 using UnityEngine.InputSystem;
 
 namespace PLUME.Viewer
 {
+    /// <summary>
+    /// Orthographic camera looking down, moved by its preview (see <see cref="PreviewNavigation"/>): it pans, zooms,
+    /// and flies with WASD/QE while <see cref="Flying"/>.
+    /// </summary>
     [RequireComponent(typeof(Camera))]
-    [RequireComponent(typeof(OrthoCameraController))]
     public class TopViewCamera : PreviewCamera
     {
-        [NonSerialized] public bool InputDisabled = true;
-        [NonSerialized] public bool ZoomDisabled = true;
-
         private Camera _camera;
-        private OrthoCameraController _orthoCameraController;
 
         /// <summary>
         /// Movement speed.
@@ -25,39 +22,28 @@ namespace PLUME.Viewer
         /// </summary>
         public float moveSpeedIncrement = 2.5f;
 
-        /// <summary>
-        /// Scale factor of the turbo mode.
+        private const float ShiftSpeedFactor = 3f;
+        private const float MinOrthographicSize = 0.5f;
+
+        /// <summary>Moves with WASD/QE (and the arrows, PageUp/PageDown), e.g. while the right button is held.
         /// </summary>
-        public float turbo = 10.0f;
+        public bool Flying { get; set; }
 
         private InputAction _moveAction;
         private InputAction _speedAction;
         private InputAction _yMoveAction;
-        private InputAction _zoomAction;
-
-        private float _inputChangeSpeed;
-        private float _inputVertical, _inputHorizontal, _inputYAxis, _scrollYAxis;
-        private bool _leftShiftBoost, _leftShift;
 
         private void Awake()
         {
             _camera = GetComponent<Camera>();
-            _orthoCameraController = GetComponent<OrthoCameraController>();
         }
 
         private void OnEnable()
         {
-            RegisterInputs();
-        }
-
-        private void RegisterInputs()
-        {
             var map = new InputActionMap("Top View Camera");
-
             _moveAction = map.AddAction("move");
             _speedAction = map.AddAction("speed");
             _yMoveAction = map.AddAction("yMove");
-            _zoomAction = map.AddAction("zoom", binding: "<Mouse>/scroll");
 
             _moveAction.AddCompositeBinding("Dpad")
                 .With("Up", "<Keyboard>/w")
@@ -77,73 +63,50 @@ namespace PLUME.Viewer
                 .With("Up", "<Keyboard>/e")
                 .With("Down", "<Keyboard>/q");
 
-            _moveAction.Enable();
-            _speedAction.Enable();
-            _yMoveAction.Enable();
-            _zoomAction.Enable();
-        }
-
-        private void UpdateInputs()
-        {
-            _leftShiftBoost = false;
-
-            _leftShift = Keyboard.current?.leftShiftKey?.isPressed ?? false;
-            _inputChangeSpeed = _speedAction.ReadValue<Vector2>().y;
-
-            var moveDelta = _moveAction.ReadValue<Vector2>();
-            _inputVertical = moveDelta.y;
-            _inputHorizontal = moveDelta.x;
-            _inputYAxis = _yMoveAction.ReadValue<Vector2>().y;
-            _scrollYAxis = _zoomAction.ReadValue<Vector2>().y;
+            map.Enable();
         }
 
         private void Update()
         {
-            if (InputDisabled)
-            {
-                _orthoCameraController.enabled = false;
+            if (!Flying)
                 return;
-            }
 
-            // Disable inputs if the camera is not selected
-            if (Player.Player.Instance == null || Player.Player.Instance.GetCurrentPreviewCamera() != this)
-            {
-                _orthoCameraController.enabled = false;
-                return;
-            }
-            
-            _orthoCameraController.enabled = true;
+            var speedChange = _speedAction.ReadValue<Vector2>().y;
 
-            UpdateInputs();
+            if (speedChange != 0)
+                moveSpeed = Mathf.Max(moveSpeedIncrement, moveSpeed + speedChange * moveSpeedIncrement);
 
-            if (_inputChangeSpeed != 0.0f)
-            {
-                moveSpeed += _inputChangeSpeed * moveSpeedIncrement;
-                if (moveSpeed < moveSpeedIncrement) moveSpeed = moveSpeedIncrement;
-            }
+            var move = _moveAction.ReadValue<Vector2>();
+            var vertical = _yMoveAction.ReadValue<Vector2>().y;
+            var speed = Time.unscaledDeltaTime * moveSpeed *
+                        (Keyboard.current?.shiftKey.isPressed == true ? ShiftSpeedFactor : 1);
+            transform.position += new Vector3(move.x, vertical, move.y) * speed;
+        }
 
-            var moved = _inputVertical != 0.0f || _inputHorizontal != 0.0f || _inputYAxis != 0.0f ||
-                        (!ZoomDisabled && _scrollYAxis != 0.0f);
-            if (moved)
-            {
-                var t = transform;
+        /// <summary>Moves sideways so that the scene under the pointer follows it.</summary>
+        /// <param name="delta">Pointer movement, in pixels, y down.</param>
+        /// <param name="viewHeight">Height of the preview, in the pixels of <paramref name="delta"/>.</param>
+        public void Pan(Vector2 delta, float viewHeight)
+        {
+            var worldPerPixel = 2 * _camera.orthographicSize / Mathf.Max(1, viewHeight);
+            var t = transform;
+            t.position += (-t.right * delta.x + t.up * delta.y) * worldPerPixel;
+        }
 
-                if (!ZoomDisabled)
-                {
-                    var zoom = Math.Sign(_scrollYAxis) * -0.5f;
-                    _camera.orthographicSize = Math.Max(_camera.orthographicSize + zoom, 1);
-                }
+        /// <param name="amount">Positive to zoom in, e.g. a wheel step.</param>
+        public void Zoom(float amount)
+        {
+            _camera.orthographicSize = Mathf.Max(MinOrthographicSize,
+                _camera.orthographicSize * Mathf.Pow(0.85f, amount));
+        }
 
-                var speed = Time.deltaTime * moveSpeed;
-                if (_leftShiftBoost && _leftShift)
-                    speed *= turbo;
-
-                var position = t.position;
-                position.x += speed * _inputHorizontal;
-                position.y += speed * _inputYAxis;
-                position.z += speed * _inputVertical;
-                t.position = position;
-            }
+        /// <summary>Centers <paramref name="bounds"/> and zooms to show them whole.</summary>
+        public void Frame(Bounds bounds)
+        {
+            var position = transform.position;
+            transform.position = new Vector3(bounds.center.x, position.y, bounds.center.z);
+            var extents = Mathf.Max(bounds.extents.z, bounds.extents.x / Mathf.Max(0.01f, _camera.aspect));
+            _camera.orthographicSize = Mathf.Max(MinOrthographicSize, extents * 1.2f);
         }
 
         public override Camera GetCamera()

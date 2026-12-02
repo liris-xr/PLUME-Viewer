@@ -14,6 +14,9 @@ namespace PLUME.Viewer.Pickers
 
         private static PreviewPickSession _active;
 
+        /// <summary>A session is picking, which a click in the preview ends rather than selecting.</summary>
+        public static bool IsActive => _active != null;
+
         private readonly VisualElement _preview;
         private readonly ObjectConstraint _constraint;
         private readonly Action<RecordObjectInfo> _picked;

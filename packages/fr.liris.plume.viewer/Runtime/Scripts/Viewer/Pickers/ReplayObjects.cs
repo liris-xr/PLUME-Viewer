@@ -24,6 +24,13 @@ namespace PLUME.Viewer.Pickers
         // Read by windows that may outlive the replay, e.g. when the viewer quits.
         public static ulong CurrentTime => IsAvailable ? Player.GetCurrentPlayTimeInNanoseconds() : 0;
 
+        /// <summary>Replays the record up to <paramref name="time"/>, in nanoseconds.</summary>
+        public static void JumpTo(ulong time)
+        {
+            if (IsAvailable)
+                Player.JumpToTime(time);
+        }
+
         /// <summary>The element showing the render of the active preview (see <see cref="PreviewCamera"/>), or null
         /// when no preview is open.</summary>
         public static VisualElement ActivePreview => PreviewPanel.Active?.Render;
@@ -61,6 +68,29 @@ namespace PLUME.Viewer.Pickers
 
         public static IEnumerable<Renderer> Renderers =>
             Player.GetMainPlayerContext().GetAllComponents().OfType<Renderer>();
+
+        /// <summary>
+        /// The recorded GameObjects from the root of the hierarchy of <paramref name="go"/> down to its recorded object
+        /// (see <see cref="Resolve"/>): clicking the same object again selects the next one, deeper, like in the Unity
+        /// scene view. Empty when there is none.
+        /// </summary>
+        public static List<RecordObjectInfo> RecordedPath(GameObject go)
+        {
+            var ctx = Player.GetMainPlayerContext();
+            var catalog = Catalog;
+            var path = new List<RecordObjectInfo>();
+
+            if (go != null && go.GetComponentInParent<LODGroup>() is { } lodGroup)
+                go = lodGroup.gameObject;
+
+            for (var t = go != null ? go.transform : null; t != null; t = t.parent)
+            {
+                if (catalog.TryGet(ctx.GetRecordIdentifier(t.gameObject.GetInstanceID()), out var info))
+                    path.Insert(0, info);
+            }
+
+            return path;
+        }
 
         /// <summary>
         /// The recorded object of <paramref name="go"/>, or of its closest ancestor accepted by

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using PLUME.UI.Element;
 using PLUME.Viewer.Pickers;
 using PLUME.Viewer.Player;
@@ -36,7 +37,13 @@ namespace PLUME.Viewer
 
         private readonly Player.Player _player;
         private readonly AspectRatioContainerElement _aspectRatio;
-        private readonly EnumField _cameraField;
+        // Offered in this order, the recorded point of view first.
+        private static readonly (PreviewCameraType Type, string Name)[] CameraChoices =
+        {
+            (PreviewCameraType.Main, "Main"), (PreviewCameraType.Free, "Free"), (PreviewCameraType.TopView, "Top View")
+        };
+
+        private readonly DropdownField _cameraField;
         private readonly DropdownField _aspectField;
         private readonly Button _resetViewButton;
         private readonly ToggleButton _maximizeButton;
@@ -44,11 +51,15 @@ namespace PLUME.Viewer
         private readonly PreviewHighlight _selection;
         private Vector2Int _aspect;
 
+        // Whether the free camera was placed in this preview: it starts from the main camera's view, then stays where
+        // it was left.
+        private bool _freeCameraPlaced;
+
         /// <param name="aspectIndex">Index of the aspect ratio choice: 0 for the recorded one, then the presets.
         /// </param>
         /// <param name="toggleMaximize">Maximizes the preview in the main window, or restores it.</param>
-        /// <param name="stateChanged">Called when the camera or aspect ratio is changed, to save them.</param>
-        public PreviewPanel(Player.Player player, PreviewCameraType cameraType, int aspectIndex,
+        /// <param name="stateChanged">Called when the aspect ratio is changed, to save it.</param>
+        public PreviewPanel(Player.Player player, int aspectIndex,
             Action toggleMaximize, Func<bool> isMaximized, Action stateChanged)
         {
             _player = player;
@@ -57,21 +68,18 @@ namespace PLUME.Viewer
             Root.AddToClassList("preview-panel");
             _aspectRatio = Root.Q<AspectRatioContainerElement>("aspect-ratio");
             Render = Root.Q("render");
-            _cameraField = Root.Q<EnumField>("camera-selection");
+            _cameraField = Root.Q<DropdownField>("camera-selection");
             _aspectField = Root.Q<DropdownField>("aspect-selection");
             _resetViewButton = Root.Q<Button>("reset-view");
             _maximizeButton = Root.Q<ToggleButton>("toggle-maximize-preview-btn");
 
             Rig = player.AcquirePreviewRig();
-            Rig.SetCurrent(cameraType);
+            Rig.SetCurrent(PreviewCameraType.Main);
             Render.style.backgroundImage = Background.FromRenderTexture(Rig.Texture);
 
-            _cameraField.Init(cameraType);
-            _cameraField.RegisterValueChangedCallback(evt =>
-            {
-                SetCamera((PreviewCameraType)evt.newValue);
-                stateChanged();
-            });
+            _cameraField.choices = CameraChoices.Select(choice => choice.Name).ToList();
+            _cameraField.index = 0;
+            _cameraField.RegisterValueChangedCallback(_ => SetCamera(CameraChoices[_cameraField.index].Type));
             _resetViewButton.clicked += () => Rig.Current.ResetView();
             _maximizeButton.toggled += _ => toggleMaximize();
 
@@ -83,10 +91,9 @@ namespace PLUME.Viewer
             _aspectField.RegisterValueChangedCallback(_ => stateChanged());
 
             Root.RegisterCallback<PointerEnterEvent>(_ => Activate());
-            _aspectRatio.RegisterCallback<FocusInEvent>(_ => SetInputEnabled(true));
-            _aspectRatio.RegisterCallback<FocusOutEvent>(_ => SetInputEnabled(false));
-            Render.RegisterCallback<MouseEnterEvent>(_ => Rig.TopView.ZoomDisabled = false);
-            Render.RegisterCallback<MouseLeaveEvent>(_ => Rig.TopView.ZoomDisabled = true);
+            Render.RegisterCallback<FocusInEvent>(_ => Activate());
+            Render.AddManipulator(new PreviewNavigation(Rig, SwitchToFreeCamera));
+            Render.AddManipulator(new PreviewSelection(() => Rig.Current.GetCamera()));
             _aspectRatio.RegisterCallback<NavigationMoveEvent>(OnNavigationMove);
             _aspectRatio.RegisterCallback<KeyDownEvent>(evt =>
             {
@@ -102,21 +109,19 @@ namespace PLUME.Viewer
             Active ??= this;
         }
 
-        /// <summary>State saved with the layout: the camera and the aspect ratio, given back as
-        /// <see cref="ParseState"/> reads them.</summary>
+        /// <summary>State saved with the layout: the aspect ratio, given back as <see cref="ParseState"/> reads it.
+        /// A preview always opens on the main camera.</summary>
         public string SaveState()
         {
-            return $"{(int)Rig.Current.GetCameraType()};{_aspectField.index}";
+            return _aspectField.index.ToString();
         }
 
-        public static (PreviewCameraType camera, int aspectIndex) ParseState(string state)
+        /// <summary>The aspect ratio index, also from states saved with the camera before it ("camera;aspect").
+        /// </summary>
+        public static int ParseState(string state)
         {
             var parts = (state ?? "").Split(';');
-
-            return parts.Length == 2 && int.TryParse(parts[0], out var camera) &&
-                   Enum.IsDefined(typeof(PreviewCameraType), camera) && int.TryParse(parts[1], out var aspect)
-                ? ((PreviewCameraType)camera, aspect)
-                : (PreviewCameraType.Main, 0);
+            return int.TryParse(parts[^1], out var aspect) ? aspect : 0;
         }
 
         /// <summary>Called every frame.</summary>
@@ -162,8 +167,23 @@ namespace PLUME.Viewer
 
         private void SetCamera(PreviewCameraType type)
         {
+            if (type == PreviewCameraType.Free && !_freeCameraPlaced)
+            {
+                Rig.Free.ResetView();
+                _freeCameraPlaced = true;
+            }
+
             Rig.SetCurrent(type);
+            _cameraField.SetValueWithoutNotify(CameraChoices.First(choice => choice.Type == type).Name);
             RefreshCameraControls();
+        }
+
+        // The recorded main camera does not move: navigating continues from its view with the free camera.
+        private void SwitchToFreeCamera()
+        {
+            Rig.Free.ResetView();
+            _freeCameraPlaced = true;
+            SetCamera(PreviewCameraType.Free);
         }
 
         private void RefreshCameraControls()
@@ -174,19 +194,8 @@ namespace PLUME.Viewer
                 type == PreviewCameraType.Free ? DisplayStyle.Flex : DisplayStyle.None;
             Render.Q<Label>("top-view-camera-instructions").style.display =
                 type == PreviewCameraType.TopView ? DisplayStyle.Flex : DisplayStyle.None;
-        }
-
-        // The cameras move with the keyboard while the preview has the focus.
-        private void SetInputEnabled(bool enabled)
-        {
-            if (enabled)
-                Activate();
-
-            Rig.Free.InputDisabled = !enabled;
-            Rig.TopView.InputDisabled = !enabled;
-
-            if (!enabled)
-                Rig.TopView.ZoomDisabled = true;
+            Render.Q<Label>("main-camera-instructions").style.display =
+                type == PreviewCameraType.Main ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
         private static void OnNavigationMove(NavigationMoveEvent evt)
@@ -241,7 +250,9 @@ namespace PLUME.Viewer
             if (gameObject == Guid.Empty)
                 _selection.Hide();
             else
-                _selection.Show(Render, () => ReplayObjects.IsAvailable ? ReplayObjects.FindGameObject(gameObject) : null);
+                _selection.Show(Render, () => ReplayObjects.IsAvailable
+                ? ViewerSelection.Objects.Select(ReplayObjects.FindGameObject)
+                : Enumerable.Empty<GameObject>());
         }
     }
 }

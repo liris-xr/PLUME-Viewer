@@ -176,19 +176,30 @@ namespace PLUME.Viewer.Pickers
             }
             else
             {
-                var box = new VisualElement { tooltip = "Click to choose · Ctrl+V to paste a reference" };
+                // Like Unity's object fields: a click shows the object, the target opens the selector.
+                var box = new VisualElement { tooltip = "Click to show in the hierarchy · Ctrl+V to paste a reference" };
                 box.AddToClassList("object-picker-field__box");
-                box.RegisterCallback<ClickEvent>(_ => OpenWindow());
+                box.RegisterCallback<ClickEvent>(_ =>
+                {
+                    if (_references.Count > 0)
+                        Reveal(_references[0]);
+                    else
+                        OpenWindow();
+                });
                 _input.Add(box);
 
                 _singleContent = new VisualElement();
                 _singleContent.AddToClassList("object-picker-field__content");
                 box.Add(_singleContent);
 
-                // Like the object selector of Unity's object fields: the whole box opens it.
-                var browseIcon = new VisualElement { pickingMode = PickingMode.Ignore };
-                browseIcon.AddToClassList("object-picker-field__browse");
-                box.Add(browseIcon);
+                var browseButton = new VisualElement { tooltip = "Choose an object" };
+                browseButton.AddToClassList("object-picker-field__browse");
+                browseButton.RegisterCallback<ClickEvent>(evt =>
+                {
+                    OpenWindow();
+                    evt.StopPropagation();
+                });
+                box.Add(browseButton);
                 _input.Add(MakePickButton());
             }
 
@@ -297,6 +308,20 @@ namespace PLUME.Viewer.Pickers
             return component?.Guid;
         }
 
+        // Selects the referenced GameObject (the one of a component) and shows it in the hierarchy, going first to its
+        // first appearance when it does not exist at the replayed time.
+        private static void Reveal(Guid reference)
+        {
+            if (!ReplayObjects.IsAvailable || !ReplayObjects.Catalog.IsBuilt ||
+                ResolveGameObject(ReplayObjects.Catalog, reference) is not { } info)
+                return;
+
+            if (ReplayObjects.FindGameObject(info.Guid) == null && info.FirstSeenTime != ulong.MaxValue)
+                ReplayObjects.JumpTo(info.FirstSeenTime);
+
+            ViewerSelection.Reveal(info.Guid);
+        }
+
         private static RecordObjectInfo ResolveGameObject(RecordObjectCatalog catalog, Guid reference)
         {
             if (catalog.TryGet(reference, out var info))
@@ -391,6 +416,10 @@ namespace PLUME.Viewer.Pickers
             // Not a click on the box, which would open the window.
             removeButton.RegisterCallback<ClickEvent>(evt => evt.StopPropagation());
             entry.Add(removeButton);
+
+            // In a list, an entry shows its object; in a single field, the box does.
+            if (Multiple)
+                entry.RegisterCallback<ClickEvent>(_ => Reveal((Guid)entry.userData));
 
             // Shows which object an entry is, when it exists at the replayed time.
             entry.RegisterCallback<PointerEnterEvent>(_ => HighlightInPreview((Guid)entry.userData));

@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -32,7 +34,7 @@ namespace PLUME.Viewer.Pickers
         private VisualElement _overlay;
         private RenderTexture _mask;
         private RenderTexture _outline;
-        private Func<GameObject> _target;
+        private Func<IEnumerable<GameObject>> _targets;
 
         private PreviewHighlight(float outlineWidth, float fillAlpha, Func<Camera> camera)
         {
@@ -57,6 +59,12 @@ namespace PLUME.Viewer.Pickers
         /// outlined once replayed again after a jump in time. Null while there is none.</param>
         public void Show(VisualElement preview, Func<GameObject> target)
         {
+            Show(preview, () => target() is { } go ? new[] { go } : Array.Empty<GameObject>());
+        }
+
+        /// <param name="targets">The objects, looked up again at every update, like a single target.</param>
+        public void Show(VisualElement preview, Func<IEnumerable<GameObject>> targets)
+        {
             if (_overlay == null || _overlay.parent != preview)
             {
                 Hide();
@@ -69,7 +77,7 @@ namespace PLUME.Viewer.Pickers
                 Application.onBeforeRender += Render;
             }
 
-            _target = target;
+            _targets = targets;
             Render();
         }
 
@@ -78,7 +86,7 @@ namespace PLUME.Viewer.Pickers
             Application.onBeforeRender -= Render;
             _overlay?.RemoveFromHierarchy();
             _overlay = null;
-            _target = null;
+            _targets = null;
             Release(ref _mask);
             Release(ref _outline);
         }
@@ -89,10 +97,12 @@ namespace PLUME.Viewer.Pickers
             if (_overlay.panel == null || !(_overlay.layout.width > 0))
                 return;
 
-            var target = ReplayObjects.IsAvailable ? _target?.Invoke() : null;
-            _overlay.style.display = target != null ? DisplayStyle.Flex : DisplayStyle.None;
+            var renderers = ReplayObjects.IsAvailable && _targets != null
+                ? _targets().Where(go => go != null).SelectMany(go => go.GetComponentsInChildren<Renderer>()).ToList()
+                : new List<Renderer>();
+            _overlay.style.display = renderers.Count > 0 ? DisplayStyle.Flex : DisplayStyle.None;
 
-            if (target == null)
+            if (renderers.Count == 0)
                 return;
 
             var camera = _camera();
@@ -112,7 +122,7 @@ namespace PLUME.Viewer.Pickers
                 _outlineMaterial = new Material(Resources.Load<Shader>("Shaders/Outline"))
                     { hideFlags = HideFlags.HideAndDontSave };
 
-            ObjectIdRenderer.DrawSilhouette(_mask, camera, target.GetComponentsInChildren<Renderer>());
+            ObjectIdRenderer.DrawSilhouette(_mask, camera, renderers);
 
             // The same width on screen, whatever the resolution of the render shown in the preview.
             var shownWidth = _overlay.layout.width > 0 ? _overlay.layout.width : width;

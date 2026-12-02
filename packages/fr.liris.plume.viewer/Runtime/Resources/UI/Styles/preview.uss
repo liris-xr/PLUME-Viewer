@@ -69,3 +69,23 @@
 #toggle-maximize-preview-btn.toggle-btn--state2 .img {
     background-image: resource("UI/Images/minimize");
 }
+
+/* Controls of the camera, discreet in a corner of the render. */
+.preview-help {
+    position: absolute;
+    left: 0;
+    top: 0;
+    padding: 3px 6px;
+    font-size: 11px;
+    color: rgb(220, 220, 220);
+    background-color: rgba(0, 0, 0, 0.45);
+    border-bottom-right-radius: 3px;
+}
+
+/* Rectangle selection, like the scene view's. */
+.preview-selection-rectangle {
+    position: absolute;
+    border-width: 1px;
+    border-color: rgb(58, 121, 187);
+    background-color: rgba(58, 121, 187, 0.15);
+}

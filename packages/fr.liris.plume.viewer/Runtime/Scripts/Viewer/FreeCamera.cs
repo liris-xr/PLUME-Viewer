@@ -1,18 +1,17 @@
-﻿#define USE_INPUT_SYSTEM
-using System;
+﻿using System;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
 namespace PLUME.Viewer
 {
+    /// <summary>
+    /// Camera moved like the Unity scene view's, by its preview (see <see cref="PreviewNavigation"/>): it looks around,
+    /// flies with WASD/QE while <see cref="Flying"/>, pans, orbits and zooms around a pivot in front of it.
+    /// </summary>
     [RequireComponent(typeof(Camera))]
     public class FreeCamera : PreviewCamera
     {
-        [NonSerialized] public bool InputDisabled = true;
-
         private Camera _camera;
-
-        private const float MouseSensitivityMultiplier = 0.01f;
 
         /// <summary>
         /// Rotation speed when using the mouse.
@@ -29,20 +28,23 @@ namespace PLUME.Viewer
         /// </summary>
         public float moveSpeedIncrement = 2.5f;
 
-        /// <summary>
-        /// Scale factor of the turbo mode.
-        /// </summary>
-        public float turbo = 10.0f;
+        // Degrees per pixel per unit of lookSpeedMouse: 0.2 degree per pixel by default, like the scene view.
+        private const float LookDegreesPerPixel = 0.05f;
+        private const float ShiftSpeedFactor = 3f;
+        private const float MinPivotDistance = 0.1f;
 
-        private InputAction _lookAction;
+        /// <summary>Moves with WASD/QE (and the arrows, PageUp/PageDown), e.g. while the right button is held.
+        /// </summary>
+        public bool Flying { get; set; }
+
+        // Distance to the point orbited around and zoomed to, in front of the camera.
+        private float _pivotDistance = 5f;
+
         private InputAction _moveAction;
         private InputAction _speedAction;
         private InputAction _yMoveAction;
 
-        private float _inputRotateAxisX, _inputRotateAxisY;
-        private float _inputChangeSpeed;
-        private float _inputVertical, _inputHorizontal, _inputYAxis;
-        private bool _leftShiftBoost, _leftShift, _fire1;
+        private Vector3 Pivot => transform.position + transform.forward * _pivotDistance;
 
         private void Awake()
         {
@@ -57,8 +59,6 @@ namespace PLUME.Viewer
         private void RegisterInputs()
         {
             var map = new InputActionMap("Free Camera");
-
-            _lookAction = map.AddAction("look", binding: "<Mouse>/delta");
             _moveAction = map.AddAction("move");
             _speedAction = map.AddAction("speed");
             _yMoveAction = map.AddAction("yMove");
@@ -81,79 +81,82 @@ namespace PLUME.Viewer
                 .With("Up", "<Keyboard>/e")
                 .With("Down", "<Keyboard>/q");
 
-            _moveAction.Enable();
-            _lookAction.Enable();
-            _speedAction.Enable();
-            _yMoveAction.Enable();
-        }
-
-        private void UpdateInputs()
-        {
-            _inputRotateAxisX = 0.0f;
-            _inputRotateAxisY = 0.0f;
-            _leftShiftBoost = false;
-
-            var lookDelta = _lookAction.ReadValue<Vector2>();
-            _inputRotateAxisX = lookDelta.x * lookSpeedMouse * MouseSensitivityMultiplier;
-            _inputRotateAxisY = lookDelta.y * lookSpeedMouse * MouseSensitivityMultiplier;
-
-            _leftShift = Keyboard.current?.leftShiftKey?.isPressed ?? false;
-            _inputChangeSpeed = _speedAction.ReadValue<Vector2>().y;
-
-            var moveDelta = _moveAction.ReadValue<Vector2>();
-            _inputVertical = moveDelta.y;
-            _inputHorizontal = moveDelta.x;
-            _inputYAxis = _yMoveAction.ReadValue<Vector2>().y;
+            map.Enable();
         }
 
         private void Update()
         {
-            if (InputDisabled)
+            if (!Flying)
                 return;
 
-            // Disable inputs if the camera is not selected
-            if (Player.Player.Instance == null || Player.Player.Instance.GetCurrentPreviewCamera() != this)
-                return;
+            var speedChange = _speedAction.ReadValue<Vector2>().y;
 
-            if (Mouse.current?.rightButton?.isPressed == false)
-                return;
+            if (speedChange != 0)
+                moveSpeed = Mathf.Max(moveSpeedIncrement, moveSpeed + speedChange * moveSpeedIncrement);
 
-            UpdateInputs();
+            var move = _moveAction.ReadValue<Vector2>();
+            var vertical = _yMoveAction.ReadValue<Vector2>().y;
+            var speed = Time.unscaledDeltaTime * moveSpeed *
+                        (Keyboard.current?.shiftKey.isPressed == true ? ShiftSpeedFactor : 1);
+            var t = transform;
+            t.position += (t.forward * move.y + t.right * move.x + Vector3.up * vertical) * speed;
+        }
 
-            if (_inputChangeSpeed != 0.0f)
-            {
-                moveSpeed += _inputChangeSpeed * moveSpeedIncrement;
-                if (moveSpeed < moveSpeedIncrement) moveSpeed = moveSpeedIncrement;
-            }
+        /// <param name="delta">Pointer movement, in pixels, y down.</param>
+        public void Look(Vector2 delta)
+        {
+            Rotate(delta);
+        }
 
-            var moved = _inputRotateAxisX != 0.0f || _inputRotateAxisY != 0.0f || _inputVertical != 0.0f ||
-                        _inputHorizontal != 0.0f || _inputYAxis != 0.0f;
-            if (moved)
-            {
-                var localEulerAngles = transform.localEulerAngles;
-                var rotationX = localEulerAngles.x;
-                var newRotationY = localEulerAngles.y + _inputRotateAxisX;
+        /// <summary>Turns around the pivot, keeping looking at it.</summary>
+        public void Orbit(Vector2 delta)
+        {
+            var pivot = Pivot;
+            Rotate(delta);
+            transform.position = pivot - transform.forward * _pivotDistance;
+        }
 
-                // Weird clamping code due to weird Euler angle mapping...
-                var newRotationX = (rotationX - _inputRotateAxisY);
-                if (rotationX <= 90.0f && newRotationX >= 0.0f)
-                    newRotationX = Mathf.Clamp(newRotationX, 0.0f, 90.0f);
-                if (rotationX >= 270.0f)
-                    newRotationX = Mathf.Clamp(newRotationX, 270.0f, 360.0f);
+        /// <summary>Moves sideways so that the scene under the pointer follows it.</summary>
+        /// <param name="viewHeight">Height of the preview, in the pixels of <paramref name="delta"/>.</param>
+        public void Pan(Vector2 delta, float viewHeight)
+        {
+            var worldPerPixel = 2 * _pivotDistance * Mathf.Tan(_camera.fieldOfView * 0.5f * Mathf.Deg2Rad) /
+                                Mathf.Max(1, viewHeight);
+            var t = transform;
+            t.position += (-t.right * delta.x + t.up * delta.y) * worldPerPixel;
+        }
 
-                var t = transform;
-                t.localRotation = Quaternion.Euler(newRotationX, newRotationY, t.localEulerAngles.z);
+        /// <summary>Moves toward the pivot, in steps proportional to its distance.</summary>
+        /// <param name="amount">Positive to move forward, e.g. a wheel step.</param>
+        public void Dolly(float amount)
+        {
+            var step = Mathf.Max(MinPivotDistance, _pivotDistance) * 0.15f * amount;
+            transform.position += transform.forward * step;
+            _pivotDistance = Mathf.Max(MinPivotDistance, _pivotDistance - step);
+        }
 
-                var speed = Time.deltaTime * this.moveSpeed;
-                if (_leftShiftBoost && _leftShift)
-                    speed *= turbo;
+        /// <param name="amount">Positive to fly faster, e.g. a wheel step while flying.</param>
+        public void ChangeFlySpeed(float amount)
+        {
+            moveSpeed = Mathf.Clamp(moveSpeed * Mathf.Pow(1.25f, amount), 0.1f, 1000f);
+        }
 
-                var position = t.position;
-                position += t.forward * (speed * _inputVertical);
-                position += t.right * (speed * _inputHorizontal);
-                position += Vector3.up * (speed * _inputYAxis);
-                t.position = position;
-            }
+        /// <summary>Looks at <paramref name="bounds"/> from where they fill the view, keeping the direction.</summary>
+        public void Frame(Bounds bounds)
+        {
+            var radius = Mathf.Max(bounds.extents.magnitude, 0.1f);
+            _pivotDistance = radius / Mathf.Sin(_camera.fieldOfView * 0.5f * Mathf.Deg2Rad);
+            transform.position = bounds.center - transform.forward * _pivotDistance;
+        }
+
+        // Yaw around the world up, pitch clamped short of vertical.
+        private void Rotate(Vector2 delta)
+        {
+            var angles = transform.eulerAngles;
+            var pitch = angles.x > 180 ? angles.x - 360 : angles.x;
+            pitch = Mathf.Clamp(pitch + delta.y * lookSpeedMouse * LookDegreesPerPixel, -89f, 89f);
+            var yaw = angles.y + delta.x * lookSpeedMouse * LookDegreesPerPixel;
+            transform.rotation = Quaternion.Euler(pitch, yaw, 0);
         }
 
         public override Camera GetCamera()
