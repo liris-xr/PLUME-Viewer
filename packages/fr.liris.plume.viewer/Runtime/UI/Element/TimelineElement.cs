@@ -286,6 +286,12 @@ namespace PLUME.UI.Element
             UpdateTimescaleTicksClippingRect();
         }
 
+        /// <summary>The time ranges whose frames are decoded, shown along the time scale.</summary>
+        public void SetDecodedRanges(IReadOnlyList<(ulong Start, ulong End)> ranges)
+        {
+            _timeScale.SetDecodedRanges(ranges);
+        }
+
         public void SetCurrentTime(ulong time)
         {
             _time = time;

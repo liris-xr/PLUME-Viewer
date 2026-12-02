@@ -317,6 +317,11 @@ namespace PLUME.Viewer
             }
         }
 
+        public void RefreshDecodedRanges()
+        {
+            Timeline.SetDecodedRanges(player.Record.DecodedRanges());
+        }
+
         public void RefreshPlayPauseButton()
         {
             var playing = player.IsPlaying();

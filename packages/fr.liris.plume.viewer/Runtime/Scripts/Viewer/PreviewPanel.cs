@@ -47,6 +47,9 @@ namespace PLUME.Viewer
         private readonly DropdownField _aspectField;
         private readonly Button _resetViewButton;
         private readonly ToggleButton _maximizeButton;
+        private readonly VisualElement _bufferingIndicator;
+        private readonly VisualElement _bufferingSpinner;
+        private const float SpinnerDegreesPerSecond = 360;
         private readonly Func<bool> _isMaximized;
         private readonly PreviewHighlight _selection;
         private Vector2Int _aspect;
@@ -72,6 +75,8 @@ namespace PLUME.Viewer
             _aspectField = Root.Q<DropdownField>("aspect-selection");
             _resetViewButton = Root.Q<Button>("reset-view");
             _maximizeButton = Root.Q<ToggleButton>("toggle-maximize-preview-btn");
+            _bufferingIndicator = Render.Q("buffering-indicator");
+            _bufferingSpinner = _bufferingIndicator.Q("buffering-spinner");
 
             Rig = player.AcquirePreviewRig();
             Rig.SetCurrent(PreviewCameraType.Main);
@@ -125,7 +130,7 @@ namespace PLUME.Viewer
         }
 
         /// <summary>Called every frame.</summary>
-        public void Update(bool generating)
+        public void Update(bool generating, bool buffering)
         {
             // A preview in a tab not shown renders nothing, for no cost.
             var visible = Render.panel != null && Render.layout.width > 0;
@@ -139,6 +144,9 @@ namespace PLUME.Viewer
 
             _maximizeButton.SetStateWithoutNotify(_isMaximized());
             Render.Q<Label>("generating-label").style.display = generating ? DisplayStyle.Flex : DisplayStyle.None;
+            _bufferingIndicator.style.display = buffering ? DisplayStyle.Flex : DisplayStyle.None;
+            if (buffering)
+                _bufferingSpinner.style.rotate = new Rotate(new Angle(Time.unscaledTime * SpinnerDegreesPerSecond % 360));
             UpdateAspect();
         }
 

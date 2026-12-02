@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using Unity.Profiling;
 using UnityEngine;
 using UnityEngine.Scripting;
@@ -104,9 +105,12 @@ namespace PLUME.UI.Element
             _timeLabelsContainer = new VisualElement();
             _timeScaleTicks = new VisualElement();
             _timeScaleTicks.generateVisualContent += GenerateTimescaleTicks;
+            _decodedRanges = new VisualElement { pickingMode = PickingMode.Ignore };
+            _decodedRanges.AddToClassList("time-scale__decoded-ranges");
 
             Add(_timeLabelsContainer);
             Add(_timeScaleTicks);
+            Add(_decodedRanges);
 
             _timeLabelsContainer.AddToClassList("time-scale__labels");
             _timeScaleTicks.AddToClassList("time-scale__ticks");
@@ -178,6 +182,8 @@ namespace PLUME.UI.Element
         private static readonly List<Vertex> Vertices = new();
         private static readonly List<ushort> Indices = new();
         private readonly List<Label> _labels = new();
+        private readonly VisualElement _decodedRanges;
+        private IReadOnlyList<(ulong Start, ulong End)> _decodedRangeTimes = Array.Empty<(ulong, ulong)>();
         private bool _repaintScheduled;
 
         public void Repaint()
@@ -191,8 +197,42 @@ namespace PLUME.UI.Element
             {
                 _repaintScheduled = false;
                 GenerateTimescaleLabels();
+                PlaceDecodedRanges();
                 _timeScaleTicks.MarkDirtyRepaint();
             });
+        }
+
+        /// <summary>The time ranges whose frames are decoded, shown along the top of the scale.</summary>
+        public void SetDecodedRanges(IReadOnlyList<(ulong Start, ulong End)> ranges)
+        {
+            if (ranges.SequenceEqual(_decodedRangeTimes))
+                return;
+
+            _decodedRangeTimes = ranges;
+            PlaceDecodedRanges();
+        }
+
+        private void PlaceDecodedRanges()
+        {
+            while (_decodedRanges.childCount < _decodedRangeTimes.Count)
+            {
+                var range = new VisualElement { pickingMode = PickingMode.Ignore };
+                range.AddToClassList("time-scale__decoded-range");
+                _decodedRanges.Add(range);
+            }
+
+            var pixelsPerNanosecond = PixelsPerNanosecond;
+            for (var i = 0; i < _decodedRanges.childCount; i++)
+            {
+                var range = _decodedRanges[i];
+                range.style.display = i < _decodedRangeTimes.Count ? DisplayStyle.Flex : DisplayStyle.None;
+                if (i >= _decodedRangeTimes.Count)
+                    continue;
+
+                var (start, end) = _decodedRangeTimes[i];
+                range.style.left = start * pixelsPerNanosecond;
+                range.style.width = (end - start) * pixelsPerNanosecond;
+            }
         }
 
         private float PixelsPerNanosecond =>

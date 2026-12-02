@@ -23,6 +23,10 @@ namespace PLUME.Viewer
         private MainWindowUI _mainWindowUI;
 
         private bool _loading = true;
+
+        // Seconds the replay waits for frames before the previews show it.
+        private const float BufferingIndicatorDelay = 1;
+        private float? _bufferingSince;
         private bool _showedLoadingError;
         private ViewerDockPanels _panels;
 
@@ -114,8 +118,12 @@ namespace PLUME.Viewer
 
             var generating = player.GetModuleGenerating() != null;
 
+            // Shown after a second of waiting only: shorter waits would flash it.
+            _bufferingSince = player.IsBuffering() ? _bufferingSince ?? Time.unscaledTime : null;
+            var buffering = Time.unscaledTime - _bufferingSince >= BufferingIndicatorDelay;
+
             foreach (var preview in _panels.Previews)
-                preview.Update(generating);
+                preview.Update(generating, buffering);
         }
 
         private void OnTimeIndicatorChanged(ChangeEvent<ulong> evt)
@@ -360,6 +368,7 @@ namespace PLUME.Viewer
             _mainWindowUI.RefreshPlayPauseButton();
 
             _mainWindowUI.RefreshTimelineCursor();
+            _mainWindowUI.RefreshDecodedRanges();
         }
     }
 }
