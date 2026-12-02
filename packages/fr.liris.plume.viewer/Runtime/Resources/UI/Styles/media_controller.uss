@@ -2,11 +2,11 @@
     --media-controller-btn-hover-color: rgb(0, 119, 255);
 }
 
-/* In the timeline header, left of the time scale: the time on a first row, the speed on a second. */
+/* In the timeline header, left of the time scale: the playback and time on a first row, the speed on a second. */
 #playback-controls {
     width: 100%;
     height: 100%;
-    padding: 3px 6px;
+    padding: 4px 8px;
     justify-content: space-between;
 }
 
@@ -15,94 +15,100 @@
     align-items: center;
 }
 
-.playback-controls__row > * {
+/* Buttons side by side in a frame, like the Animation window's toolbar. */
+.playback-controls__group {
+    flex-direction: row;
     flex-shrink: 0;
+    border-width: 1px;
+    border-radius: 3px;
+    border-color: rgb(36, 36, 36);
+    overflow: hidden;
 }
 
+.playback-controls__btn {
+    width: 24px;
+    height: 18px;
+    margin: 0;
+    padding: 0;
+    border-width: 0 1px 0 0;
+    border-radius: 0;
+    border-color: rgb(36, 36, 36);
+    background-color: rgb(88, 88, 88);
+    align-items: center;
+    justify-content: center;
+    -unity-font-style: bold;
+}
+
+#go-to-end-btn,
+#increase-speed-btn {
+    border-right-width: 0;
+}
+
+.playback-controls__btn:hover:enabled {
+    background-color: rgb(103, 103, 103);
+}
+
+.playback-controls__btn:active:enabled,
+#play-pause-btn.toggle-btn--state2 {
+    background-color: rgb(70, 96, 124);
+}
+
+.playback-controls__btn .img {
+    width: 16px;
+    height: 16px;
+}
+
+#go-to-start-btn .img {
+    background-image: resource("UI/Images/Dark/go_to_start");
+}
+
+#go-to-end-btn .img {
+    background-image: resource("UI/Images/Dark/go_to_end");
+}
+
+#play-pause-btn.toggle-btn--state1 .img {
+    background-image: resource("UI/Images/Dark/play");
+}
+
+#play-pause-btn.toggle-btn--state2 .img {
+    background-image: resource("UI/Images/Dark/pause");
+}
+
+/* The time, read at a glance: no wider than it needs. */
 #playback-controls #time-field {
-    flex-grow: 1;
-    flex-shrink: 1;
-    min-width: 0;
-    width: auto;
-    margin: 0 0 0 6px;
+    width: 112px;
+    flex-grow: 0;
+    flex-shrink: 0;
+    margin: 0 0 0 8px;
 }
 
 #playback-controls #time-field #unity-text-input {
-    height: 22px;
-    padding: 0 6px;
+    height: 20px;
+    padding: 0 4px;
+    font-size: 13px;
     -unity-text-align: middle-center;
 }
 
-#speed-group {
-    justify-content: flex-end;
-}
-
 .playback-controls__label {
-    flex-grow: 1;
     padding: 0;
-    margin: 0;
-    color: rgb(150, 150, 150);
-    -unity-text-align: middle-right;
-    margin-right: 6px;
-}
-
-#speed-group .media-controller__btn {
-    height: 16px;
-    min-width: 18px;
+    margin: 0 6px 0 0;
+    color: rgb(170, 170, 170);
+    -unity-text-align: middle-left;
 }
 
 #speed-textfield {
     width: 40px;
     min-width: 40px;
     max-width: 40px;
-    height: 16px;
-    margin: 0 2px;
+    height: 18px;
+    margin: 0;
+    border-width: 0 1px 0 0;
+    border-color: rgb(36, 36, 36);
 }
 
 #speed-textfield #unity-text-input {
-    -unity-text-align: middle-center;
-    justify-content: center;
-}
-
-.media-controller__btn-group {
-    flex-direction: row;
-    align-items: center;
-    justify-content: center;
-    height: 100%;
-}
-
-.media-controller__btn {
-    height: 22px;
-    min-width: 22px;
-    width: auto;
-    flex-grow: 0;
-    flex-shrink: 0;
-    align-items: center;
-    justify-content: center;
-}
-
-.media-controller__btn .img {
-    width: 12px;
-    height: 12px;
-}
-
-.media-controller__btn:hover:enabled .img {
-    -unity-background-image-tint-color: var(--media-controller-btn-hover-color);
-}
-
-.media-controller__btn:hover:enabled {
-    color: var(--media-controller-btn-hover-color);
-}
-
-#play-pause-btn.toggle-btn--state1 .img {
-    background-image: resource("UI/Images/media-play");
-}
-
-#play-pause-btn.toggle-btn--state2 .img {
-    background-image: resource("UI/Images/media-pause");
-}
-
-#speed-factor-textfield {
-    max-width: 50px;
     margin: 0;
+    border-width: 0;
+    border-radius: 0;
+    -unity-text-align: middle-center;
 }

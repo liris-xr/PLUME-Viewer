@@ -90,7 +90,8 @@ namespace PLUME.Viewer
             _mainWindowUI.TimeIndicator.timeChanged += OnTimeIndicatorChanged;
             _mainWindowUI.TimeScale.dragged += OnTimeScaleDragged;
             _mainWindowUI.TimeScale.clicked += OnTimeScaleClicked;
-            _mainWindowUI.StopButton.clicked += OnClickStop;
+            _mainWindowUI.GoToStartButton.clicked += OnClickStop;
+            _mainWindowUI.GoToEndButton.clicked += () => player.JumpToTime(player.Record.Duration);
             _mainWindowUI.DecreaseSpeedButton.clicked += OnClickDecreaseSpeed;
             _mainWindowUI.IncreaseSpeedButton.clicked += OnClickIncreaseSpeed;
         }
@@ -227,7 +228,8 @@ namespace PLUME.Viewer
 
             var isGenerating = player.GetModuleGenerating() != null;
             _mainWindowUI.PlayPauseButton.SetEnabled(!isGenerating);
-            _mainWindowUI.StopButton.SetEnabled(!isGenerating);
+            _mainWindowUI.GoToStartButton.SetEnabled(!isGenerating);
+            _mainWindowUI.GoToEndButton.SetEnabled(!isGenerating);
             _mainWindowUI.DecreaseSpeedButton.SetEnabled(!isGenerating);
             _mainWindowUI.IncreaseSpeedButton.SetEnabled(!isGenerating);
 

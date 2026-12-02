@@ -35,7 +35,9 @@ namespace PLUME.Viewer
 
         // Playback controls, in the timeline's header.
         public ToggleButton PlayPauseButton { get; private set; }
-        public Button StopButton { get; private set; }
+        /// <summary>Stops playing and goes back to the start.</summary>
+        public Button GoToStartButton { get; private set; }
+        public Button GoToEndButton { get; private set; }
 
         public Button DecreaseSpeedButton { get; private set; }
         public Button IncreaseSpeedButton { get; private set; }
@@ -68,7 +70,8 @@ namespace PLUME.Viewer
             TimelineContainer = ViewerPanel.Q("timeline-container");
 
             PlayPauseButton = Timeline.Q<ToggleButton>("play-pause-btn");
-            StopButton = Timeline.Q<Button>("stop-btn");
+            GoToStartButton = Timeline.Q<Button>("go-to-start-btn");
+            GoToEndButton = Timeline.Q<Button>("go-to-end-btn");
             DecreaseSpeedButton = Timeline.Q<Button>("decrease-speed-btn");
             IncreaseSpeedButton = Timeline.Q<Button>("increase-speed-btn");
             SpeedTextField = Timeline.Q<TextField>("speed-textfield");
