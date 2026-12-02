@@ -7,6 +7,10 @@
                 <ui:Label text="Projection caster ID" class="result-field__label"/>
                 <ui:Label text="Value" name="value" class="result-field__value"/>
             </ui:VisualElement>
+            <ui:VisualElement name="projection-caster-offset" class="result-field">
+                <ui:Label text="Projection caster offset" class="result-field__label"/>
+                <ui:Label text="Value" name="value" class="result-field__value"/>
+            </ui:VisualElement>
             <ui:VisualElement name="projection-receivers" class="result-field" style="flex-grow: 1;">
                 <ui:Label text="Projection receivers IDs" class="result-field__label"/>
                 <ui:Label text="Value" name="value" class="result-field__value"

@@ -268,7 +268,8 @@ namespace PLUME.Viewer.Analysis.Position
 
                                 if (projectionReceiversGameObjects.Length > 0)
                                 {
-                                    ProjectCurrentPosition(_generationContext, projectionCaster,
+                                    ProjectCurrentPosition(_generationContext,
+                                        projectionCaster.position + parameters.CasterOffset,
                                         projectionReceiversGameObjects,
                                         meshSamplerResults, projectionKernel);
                                 }
@@ -334,12 +335,12 @@ namespace PLUME.Viewer.Analysis.Position
 
         private void ProjectCurrentPosition(
             PlayerContext ctx,
-            Transform projectionCaster,
+            Vector3 projectionPosition,
             GameObject[] projectionReceiversGameObjects,
             IDictionary<int, MeshSamplerResult> meshSamplerResults, int projectionKernel)
         {
             _projectionCamera.transform.SetPositionAndRotation(
-                projectionCaster.position, Quaternion.Euler(90, 0, 0));
+                projectionPosition, Quaternion.Euler(90, 0, 0));
 
             var wasRendererEnabled = new Dictionary<Renderer, bool>();
 
