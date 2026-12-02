@@ -1,10 +1,12 @@
 using System;
 using System.IO;
+using Google.Protobuf;
 using PLUME.Sample;
 using PLUME.Sample.Common;
 using PLUME.Sample.LSL;
 using PLUME.Sample.Unity;
 using PLUME.Sample.Unity.Settings;
+using PLUME.Sample.Unity.XRITK;
 
 namespace PLUME
 {
@@ -28,6 +30,12 @@ namespace PLUME
         public readonly IReadOnlySamplesSortedList<RawSample<StreamClose>> LslStreamCloseSamples;
         public readonly IReadOnlySamplesSortedList<RawSample> OtherSamples;
 
+        /// <summary>
+        /// The frame samples that readers of the whole record need, see <see cref="IsObjectSample"/>: kept apart so
+        /// that they do not read every frame.
+        /// </summary>
+        public readonly IReadOnlySamplesSortedList<RawSample> ObjectSamples;
+
         private readonly SamplesSortedList<FrameSample> _frames;
         private readonly SamplesSortedList<FrameSample> _keyframes;
         private readonly SamplesSortedList<RawSample<Marker>> _markers;
@@ -39,6 +47,7 @@ namespace PLUME
         private readonly SamplesSortedList<RawSample<StreamClose>> _lslStreamCloseSamples;
 
         private readonly SamplesSortedList<RawSample> _otherSamples;
+        private readonly SamplesSortedList<RawSample> _objectSamples;
 
         internal Record()
         {
@@ -50,6 +59,7 @@ namespace PLUME
             _lslStreamOpenSamples = new SamplesSortedList<RawSample<StreamOpen>>();
             _lslStreamCloseSamples = new SamplesSortedList<RawSample<StreamClose>>();
             _otherSamples = new SamplesSortedList<RawSample>();
+            _objectSamples = new SamplesSortedList<RawSample>();
 
             Frames = _frames.AsReadOnly();
             Keyframes = _keyframes.AsReadOnly();
@@ -59,6 +69,7 @@ namespace PLUME
             LslStreamOpenSamples = _lslStreamOpenSamples.AsReadOnly();
             LslStreamCloseSamples = _lslStreamCloseSamples.AsReadOnly();
             OtherSamples = _otherSamples.AsReadOnly();
+            ObjectSamples = _objectSamples.AsReadOnly();
         }
 
         internal void AddFrame(FrameSample frame)
@@ -66,6 +77,11 @@ namespace PLUME
             _frames.Add(frame);
             if (frame.IsKeyframe)
                 _keyframes.Add(frame);
+            foreach (var sample in frame.Data)
+            {
+                if (IsObjectSample(sample.Payload))
+                    _objectSamples.Add(sample);
+            }
             Duration = Math.Max(Duration, frame.Timestamp);
         }
 
@@ -105,6 +121,15 @@ namespace PLUME
             Duration = Math.Max(Duration, sample.Timestamp);
         }
         
+        /// <summary>
+        /// Whether the sample creates, destroys, updates or reparents an object, creates a component (every component
+        /// type has a "&lt;Type&gt;Create" sample) or is an interaction.
+        /// </summary>
+        internal static bool IsObjectSample(IMessage payload) =>
+            payload is GameObjectUpdate or GameObjectDestroy or XRITKInteraction
+                or TransformUpdate { ParentTransform: not null } ||
+            payload.Descriptor.Name.EndsWith("Create", StringComparison.Ordinal);
+
         public string ToSafeString()
         {
             var recordName = metadata.Name;
