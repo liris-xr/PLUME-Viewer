@@ -29,6 +29,9 @@ namespace PLUME.Viewer.Player
         private readonly RecordAssetBundle _recordAssetBundle;
         private bool _active;
 
+        /// <summary>The objects the replayed samples refer to by id.</summary>
+        public RecordIds Ids { get; }
+
         // Saved while another context is active.
         private GlobalRenderState _inactiveGlobalRenderState;
 
@@ -71,14 +74,15 @@ namespace PLUME.Viewer.Player
 
         public IReadOnlyList<float> FrameUnscaledDeltaTimes { get; private set; } = Array.Empty<float>();
 
-        private PlayerContext(RecordAssetBundle recordAssetBundle)
+        private PlayerContext(Record record, RecordAssetBundle recordAssetBundle)
         {
+            Ids = record.Ids;
             _recordAssetBundle = recordAssetBundle;
         }
 
-        internal static PlayerContext CreatePlayerContext(RecordAssetBundle assets)
+        internal static PlayerContext CreatePlayerContext(Record record, RecordAssetBundle assets)
         {
-            var ctx = new PlayerContext(assets);
+            var ctx = new PlayerContext(record, assets);
             Contexts.Add(ctx);
             return ctx;
         }
@@ -374,8 +378,8 @@ namespace PLUME.Viewer.Player
             // The recorded local values are replayed as they are: keeping the world position would change them, and for
             // a RectTransform its size too.
             t.SetParent(parent, false);
-            updatedHierarchy?.Invoke(new HierarchyUpdateGameObjectParentEvent(transformIdentifier.GameObject,
-                parentTransformIdentifier.GameObject, t.GetSiblingIndex()));
+            updatedHierarchy?.Invoke(new HierarchyUpdateGameObjectParentEvent(Ids.GetGameObject(transformIdentifier),
+                Ids.GetGameObject(parentTransformIdentifier), t.GetSiblingIndex()));
         }
 
         public void SetName(GameObjectIdentifier id, GameObject go, string name)
@@ -389,7 +393,7 @@ namespace PLUME.Viewer.Player
             var t = GetOrCreateTransformByIdentifier(transformIdentifier);
             _pendingSiblingIndices.Add((t, siblingIndex));
             updatedHierarchy?.Invoke(
-                new HierarchyUpdateGameObjectSiblingIndexEvent(transformIdentifier.GameObject, siblingIndex));
+                new HierarchyUpdateGameObjectSiblingIndexEvent(Ids.GetGameObject(transformIdentifier), siblingIndex));
         }
 
         public void SetActive(GameObjectIdentifier id, GameObject go, bool active)
@@ -594,8 +598,8 @@ namespace PLUME.Viewer.Player
 
         public GameObject GetOrCreateGameObjectByIdentifier(GameObjectIdentifier id)
         {
-            var gameObjectGuid = RecordGuid.Parse(id.Guid);
-            var transformGuid = RecordGuid.Parse(id.TransformGuid);
+            var gameObjectGuid = Ids.GetGuid(id);
+            var transformGuid = Ids.GetTransformGuid(id);
 
             if (transformGuid == Guid.Empty)
                 return null;
@@ -646,8 +650,8 @@ namespace PLUME.Viewer.Player
 
         public Transform GetOrCreateTransformByIdentifier(ComponentIdentifier id)
         {
-            var transformGuid = RecordGuid.Parse(id.Guid);
-            var gameObjectGuid = RecordGuid.Parse(id.GameObject.Guid);
+            var transformGuid = Ids.GetGuid(id);
+            var gameObjectGuid = Ids.GetGuid(Ids.GetGameObject(id));
 
             if (transformGuid == Guid.Empty)
                 return null;
@@ -692,14 +696,14 @@ namespace PLUME.Viewer.Player
             _transformsByInstanceId[newTransform.GetInstanceID()] = newTransform;
             TryAddIdentifierCorrespondence(transformGuid, newTransform.GetInstanceID());
             TryAddIdentifierCorrespondence(gameObjectGuid, newGameObject.GetInstanceID());
-            updatedHierarchy?.Invoke(new HierarchyCreateGameObjectEvent(id.GameObject));
+            updatedHierarchy?.Invoke(new HierarchyCreateGameObjectEvent(Ids.GetGameObject(id)));
             return newTransform;
         }
 
         public RectTransform GetOrCreateRectTransformByIdentifier(ComponentIdentifier id)
         {
-            var transformGuid = RecordGuid.Parse(id.Guid);
-            var gameObjectGuid = RecordGuid.Parse(id.GameObject.Guid);
+            var transformGuid = Ids.GetGuid(id);
+            var gameObjectGuid = Ids.GetGuid(Ids.GetGameObject(id));
 
             if (transformGuid == Guid.Empty)
                 return null;
@@ -754,31 +758,37 @@ namespace PLUME.Viewer.Player
             _transformsByInstanceId[newTransform.GetInstanceID()] = newTransform;
             TryAddIdentifierCorrespondence(transformGuid, newTransform.GetInstanceID());
             TryAddIdentifierCorrespondence(gameObjectGuid, newGameObject.GetInstanceID());
-            updatedHierarchy?.Invoke(new HierarchyCreateGameObjectEvent(id.GameObject));
+            updatedHierarchy?.Invoke(new HierarchyCreateGameObjectEvent(Ids.GetGameObject(id)));
             return newTransform;
         }
 
         public T GetOrDefaultAssetByIdentifier<T>(AssetIdentifier id) where T : Object
         {
-            if (_runtimeAssets.TryGetValue(RecordGuid.Parse(id.Guid), out var runtimeAsset))
+            if (_runtimeAssets.TryGetValue(Ids.GetGuid(id), out var runtimeAsset))
                 return runtimeAsset as T;
 
-            return _recordAssetBundle.GetOrDefaultAssetByIdentifier<T>(id);
+            return _recordAssetBundle.GetOrDefaultAsset<T>(Ids.GetAssetBundlePath(id));
+        }
+
+        /// <summary>An asset of the bundle the record does not declare, e.g. exported along with it.</summary>
+        public T GetOrDefaultAssetByBundlePath<T>(string assetBundlePath) where T : Object
+        {
+            return _recordAssetBundle.GetOrDefaultAsset<T>(assetBundlePath);
         }
 
         public bool HasRuntimeAsset(AssetIdentifier id)
         {
-            return _runtimeAssets.ContainsKey(RecordGuid.Parse(id.Guid));
+            return _runtimeAssets.ContainsKey(Ids.GetGuid(id));
         }
 
         public void AddRuntimeAsset(AssetIdentifier id, Object asset)
         {
-            _runtimeAssets[RecordGuid.Parse(id.Guid)] = asset;
+            _runtimeAssets[Ids.GetGuid(id)] = asset;
         }
 
         public void RemoveRuntimeAsset(AssetIdentifier id)
         {
-            _runtimeAssets.Remove(RecordGuid.Parse(id.Guid));
+            _runtimeAssets.Remove(Ids.GetGuid(id));
         }
 
         public T GetOrCreateComponentByIdentifier<T>(ComponentIdentifier id) where T : Component
@@ -788,7 +798,7 @@ namespace PLUME.Viewer.Player
 
         public Component GetOrCreateComponentByIdentifier(ComponentIdentifier id, Type type)
         {
-            var componentGuid = RecordGuid.Parse(id.Guid);
+            var componentGuid = Ids.GetGuid(id);
 
             if (componentGuid == Guid.Empty)
                 return null;
@@ -819,7 +829,7 @@ namespace PLUME.Viewer.Player
                 return type.IsInstanceOfType(knownComponent) ? knownComponent : null;
             }
 
-            var go = GetOrCreateGameObjectByIdentifier(id.GameObject);
+            var go = GetOrCreateGameObjectByIdentifier(Ids.GetGameObject(id));
 
             // A component already added along with another one (e.g. the CanvasRenderer a Graphic requires, or the
             // renderer of a visual effect) is the recorded one: adding it again would fail, or duplicate it. A component
@@ -860,8 +870,8 @@ namespace PLUME.Viewer.Player
         
         public bool TryDestroyGameObjectByIdentifier(GameObjectIdentifier id)
         {
-            var gameObjectGuid = RecordGuid.Parse(id.Guid);
-            var transformGuid = RecordGuid.Parse(id.TransformGuid);
+            var gameObjectGuid = Ids.GetGuid(id);
+            var transformGuid = Ids.GetTransformGuid(id);
 
             var goReplayInstanceId = GetReplayInstanceId(gameObjectGuid);
             var transformReplayInstanceId = GetReplayInstanceId(transformGuid);
@@ -895,7 +905,7 @@ namespace PLUME.Viewer.Player
 
         public bool TryDestroyComponentByIdentifier(ComponentIdentifier identifier)
         {
-            var guid = RecordGuid.Parse(identifier.Guid);
+            var guid = Ids.GetGuid(identifier);
             var componentReplayInstanceId = GetReplayInstanceId(guid);
 
             if (componentReplayInstanceId.HasValue)
@@ -979,7 +989,7 @@ namespace PLUME.Viewer.Player
             if (recordIdentifier == null || replayAsset == null)
                 return false;
 
-            var guid = RecordGuid.Parse(recordIdentifier.Guid);
+            var guid = Ids.GetGuid(recordIdentifier);
 
             return _idMap.TryAdd(guid, replayAsset.GetInstanceID()) &&
                    _invertIdMap.TryAdd(replayAsset.GetInstanceID(), guid);

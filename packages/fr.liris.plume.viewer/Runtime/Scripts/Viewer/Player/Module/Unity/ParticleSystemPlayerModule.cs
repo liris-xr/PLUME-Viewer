@@ -166,7 +166,7 @@ namespace PLUME.Viewer.Player.Module.Unity
             {
                 var prefab = ctx.GetOrDefaultAssetByIdentifier<GameObject>(update.Source);
                 var source = prefab == null ? null : FindByPath(prefab.transform, update.SourcePath);
-                return GetSourceSystem(source, update.Source.AssetBundlePath);
+                return GetSourceSystem(source, ctx.Ids.GetAssetBundlePath(update.Source));
             }
 
             if (update.SourceSceneSystem == null)
@@ -177,8 +177,7 @@ namespace PLUME.Viewer.Player.Module.Unity
             var componentGuid = update.SourceSceneSystem.ComponentGuid;
             var settingsPath = $"Custom:UnityEngine.GameObject, UnityEngine.CoreModule:{SceneSettingsFolder}/" +
                                $"{sceneGuid}.prefab:{sceneGuid}";
-            var settings = ctx.GetOrDefaultAssetByIdentifier<GameObject>(new AssetIdentifier
-                { Guid = sceneGuid, AssetBundlePath = settingsPath });
+            var settings = ctx.GetOrDefaultAssetByBundlePath<GameObject>(settingsPath);
             var copy = settings == null ? null : settings.transform.Find(componentGuid);
             return GetSourceSystem(copy, settingsPath);
         }

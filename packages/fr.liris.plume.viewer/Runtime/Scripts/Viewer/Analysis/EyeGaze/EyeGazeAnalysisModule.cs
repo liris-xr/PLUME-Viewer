@@ -144,7 +144,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
                 projectionKernel = projectionShader.FindKernel("project_std_normal_distribution");
 
-                _generationContext = PlayerContext.CreatePlayerContext(assets);
+                _generationContext = PlayerContext.CreatePlayerContext(record, assets);
                 _playerModules ??= player.CreatePlayerModules();
             }
             catch (Exception e)

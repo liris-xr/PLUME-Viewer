@@ -6,7 +6,6 @@ using Google.Protobuf;
 using Google.Protobuf.Reflection;
 using PLUME.Sample;
 using PLUME.Sample.Unity;
-using PLUME.Viewer.Player;
 using UnityEngine;
 
 namespace PLUME.Viewer.Pickers
@@ -114,17 +113,19 @@ namespace PLUME.Viewer.Pickers
         private void AddSample(ulong time, IMessage payload,
             Dictionary<MessageDescriptor, FieldDescriptor> componentFields)
         {
+            var ids = _record.Ids;
+
             switch (payload)
             {
                 case GameObjectCreate create:
-                    GetOrAdd(create.Id.Guid, time).LastCreateTime = time;
+                    GetOrAdd(ids.GetGuid(create.Id), time).LastCreateTime = time;
                     return;
                 case GameObjectDestroy destroy:
-                    GetOrAdd(destroy.Id.Guid, time).LastDestroyTime = time;
+                    GetOrAdd(ids.GetGuid(destroy.Id), time).LastDestroyTime = time;
                     return;
                 case GameObjectUpdate update:
                 {
-                    var info = GetOrAdd(update.Id.Guid, time);
+                    var info = GetOrAdd(ids.GetGuid(update.Id), time);
 
                     if (update.HasName)
                     {
@@ -142,8 +143,8 @@ namespace PLUME.Viewer.Pickers
                     return;
                 }
                 case TransformUpdate { ParentTransform: not null } update:
-                    GetOrAdd(update.Component.GameObject.Guid, time).ParentGuid =
-                        ParseGuid(update.ParentTransform.GameObject.Guid);
+                    GetOrAdd(ids.GetGuid(ids.GetGameObject(update.Component)), time).ParentGuid =
+                        ids.GetGuid(ids.GetGameObject(update.ParentTransform));
                     return;
             }
 
@@ -162,25 +163,23 @@ namespace PLUME.Viewer.Pickers
             }
 
             if (componentField?.Accessor.GetValue(payload) is not ComponentIdentifier component ||
-                component.GameObject == null)
+                ids.GetGameObject(component) == null)
                 return;
 
             var componentType = descriptor.Name[..^"Create".Length];
-            var componentGuid = ParseGuid(component.Guid);
+            var componentGuid = ids.GetGuid(component);
 
             if (_components.ContainsKey(componentGuid))
                 return;
 
-            var owner = GetOrAdd(component.GameObject.Guid, time);
+            var owner = GetOrAdd(ids.GetGuid(ids.GetGameObject(component)), time);
             var componentInfo = new RecordComponentInfo(componentGuid, componentType, owner);
             _components[componentGuid] = componentInfo;
             owner.ComponentList.Add(componentInfo);
         }
 
-        private RecordObjectInfo GetOrAdd(string guidString, ulong time)
+        private RecordObjectInfo GetOrAdd(Guid guid, ulong time)
         {
-            var guid = ParseGuid(guidString);
-
             if (!_objects.TryGetValue(guid, out var info))
                 _objects[guid] = info = new RecordObjectInfo(guid);
 
@@ -188,11 +187,6 @@ namespace PLUME.Viewer.Pickers
                 info.FirstSeenTime = time;
 
             return info;
-        }
-
-        private static Guid ParseGuid(string guid)
-        {
-            return string.IsNullOrEmpty(guid) ? Guid.Empty : RecordGuid.Parse(guid);
         }
 
         private string BuildPath(RecordObjectInfo info)

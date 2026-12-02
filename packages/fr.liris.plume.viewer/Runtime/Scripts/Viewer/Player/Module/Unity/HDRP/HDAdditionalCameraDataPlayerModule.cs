@@ -117,7 +117,7 @@ namespace PLUME.Viewer.Player.Module.Unity.HDRP
                     if (camDataUpdate.HasFocusDistance || camDataUpdate.HasIso ||
                         camDataUpdate.HasShutterSpeed || camDataUpdate.HasAperture)
                     {
-                        var go = ctx.GetOrCreateGameObjectByIdentifier(camDataUpdate.Component.GameObject);
+                        var go = ctx.GetOrCreateGameObjectByIdentifier(ctx.Ids.GetGameObject(camDataUpdate.Component));
                         var cam = go.GetComponent<Camera>();
                         if (cam == null)
                         {

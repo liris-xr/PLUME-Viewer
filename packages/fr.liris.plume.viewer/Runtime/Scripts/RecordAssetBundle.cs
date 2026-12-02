@@ -1,6 +1,5 @@
 using System;
 using System.Linq;
-using PLUME.Sample.Unity;
 using PLUME.Viewer.Player;
 using UnityEngine;
 using UnityEngine.Rendering.HighDefinition;
@@ -113,35 +112,29 @@ namespace PLUME
             }
         }
 
-        public T GetOrDefaultAssetByIdentifier<T>(AssetIdentifier identifier) where T : Object
+        public T GetOrDefaultAsset<T>(string assetBundlePath) where T : Object
         {
-            // Null whenever the record left the corresponding message field unset.
-            if (identifier == null)
+            // Null whenever the record has no asset, e.g. left the corresponding message field unset.
+            if (string.IsNullOrEmpty(assetBundlePath))
                 return null;
 
-            if (string.IsNullOrEmpty(identifier.Guid) || PLUME.Viewer.Player.RecordGuid.Parse(identifier.Guid) == Guid.Empty)
-                return null;
-
-            if (string.IsNullOrEmpty(identifier.AssetBundlePath))
-                return null;
-
-            if (!_assetsByPath.TryGetValue((identifier.AssetBundlePath, typeof(T)), out var asset))
+            if (!_assetsByPath.TryGetValue((assetBundlePath, typeof(T)), out var asset))
             {
-                asset = LoadAsset<T>(identifier);
-                _assetsByPath[(identifier.AssetBundlePath, typeof(T))] = asset;
+                asset = LoadAsset<T>(assetBundlePath);
+                _assetsByPath[(assetBundlePath, typeof(T))] = asset;
             }
 
             return asset as T;
         }
 
-        private Object LoadAsset<T>(AssetIdentifier identifier) where T : Object
+        private Object LoadAsset<T>(string assetBundlePath) where T : Object
         {
-            var splitAssetIdentifier = identifier.AssetBundlePath.Split(":", 4);
+            var splitAssetIdentifier = assetBundlePath.Split(":", 4);
 
             if (splitAssetIdentifier.Length < 4)
             {
-                Debug.LogWarning($"Asset {identifier.Guid} not loaded: its bundle path " +
-                                 $"'{identifier.AssetBundlePath}' has {splitAssetIdentifier.Length} of the 4 expected " +
+                Debug.LogWarning("Asset not loaded: its bundle path " +
+                                 $"'{assetBundlePath}' has {splitAssetIdentifier.Length} of the 4 expected " +
                                  "'source:type:path:name' parts.");
                 return null;
             }

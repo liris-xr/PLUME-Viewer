@@ -40,7 +40,8 @@ namespace PLUME.Viewer.Player.Module.Unity
                 // keyframe: only a change is applied.
                 var renderPipelineId = qualitySettingsUpdate.RenderPipelineAsset ??
                                        Player.Instance.Record.graphicsSettings.DefaultRenderPipelineAsset;
-                if (string.IsNullOrEmpty(renderPipelineId?.AssetBundlePath))
+                var renderPipelinePath = ctx.Ids.GetAssetBundlePath(renderPipelineId);
+                if (string.IsNullOrEmpty(renderPipelinePath))
                     return;
 
                 var renderPipeline = ctx.GetOrDefaultAssetByIdentifier<RenderPipelineAsset>(renderPipelineId);
@@ -56,7 +57,7 @@ namespace PLUME.Viewer.Player.Module.Unity
                 {
                     _missingRenderPipelineReported = true;
                     Debug.LogWarning("The record's render pipeline asset is not in its bundle " +
-                                     $"({renderPipelineId.AssetBundlePath}): replaying with the viewer's render " +
+                                     $"({renderPipelinePath}): replaying with the viewer's render " +
                                      "pipeline.");
                 }
             }

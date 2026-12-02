@@ -147,7 +147,7 @@ namespace PLUME.Viewer.Analysis.Position
 
                 projectionKernel = projectionShader.FindKernel("project_std_normal_distribution");
 
-                _generationContext = PlayerContext.CreatePlayerContext(assets);
+                _generationContext = PlayerContext.CreatePlayerContext(record, assets);
                 _playerModules ??= player.CreatePlayerModules();
 
                 result = new PositionHeatmapAnalysisResult(parameters, samplesMinValueBuffer, samplesMaxValueBuffer,

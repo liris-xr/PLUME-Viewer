@@ -90,6 +90,24 @@ namespace PLUME
                             continue;
                         }
 
+                        if (payload.Is(GameObjectDeclaration.Descriptor))
+                        {
+                            record.Ids.Declare(payload.Unpack<GameObjectDeclaration>());
+                            continue;
+                        }
+
+                        if (payload.Is(ComponentDeclaration.Descriptor))
+                        {
+                            record.Ids.Declare(payload.Unpack<ComponentDeclaration>());
+                            continue;
+                        }
+
+                        if (payload.Is(AssetDeclaration.Descriptor))
+                        {
+                            record.Ids.Declare(payload.Unpack<AssetDeclaration>());
+                            continue;
+                        }
+
                         var unpackedSample = RawSampleUtils.UnpackAsRawSample(timestamp, payload, _sampleTypeRegistry);
 
                         switch (unpackedSample)

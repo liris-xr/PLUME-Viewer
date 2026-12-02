@@ -13,6 +13,9 @@ namespace PLUME
         public RecordMetadata metadata { get; internal set; }
         public GraphicsSettings graphicsSettings { get; internal set; }
 
+        /// The objects the samples refer to by id.
+        public RecordIds Ids { get; } = new();
+
         /// Duration in nanoseconds
         public ulong Duration { get; private set; }
 

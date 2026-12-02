@@ -119,20 +119,21 @@ namespace PLUME.Viewer.Player
 
             OnFinishLoading += () =>
             {
-                var renderPipelineAssetIdentifier = Record.graphicsSettings.DefaultRenderPipelineAsset;
+                var renderPipelineAssetPath =
+                    Record.Ids.GetAssetBundlePath(Record.graphicsSettings.DefaultRenderPipelineAsset);
 
                 // A record without a default render pipeline asset was made with the built-in pipeline (or with a
                 // pipeline assigned per quality level only, replayed by the quality settings). A scriptable pipeline
                 // record whose asset is not in the bundle (e.g. only the quality level's asset was exported) keeps
                 // the viewer's pipeline: switching to the built-in one would render all its materials magenta.
-                if (string.IsNullOrEmpty(renderPipelineAssetIdentifier?.AssetBundlePath))
+                if (string.IsNullOrEmpty(renderPipelineAssetPath))
                 {
                     _viewerRenderPipeline = GraphicsSettings.defaultRenderPipeline;
                     _renderPipelineSwitched = true;
                     GraphicsSettings.defaultRenderPipeline = null;
                 }
-                else if (RecordAssetBundle.GetOrDefaultAssetByIdentifier<RenderPipelineAsset>(
-                             renderPipelineAssetIdentifier) is { } recordRenderPipeline &&
+                else if (RecordAssetBundle.GetOrDefaultAsset<RenderPipelineAsset>(
+                             renderPipelineAssetPath) is { } recordRenderPipeline &&
                          recordRenderPipeline != GraphicsSettings.defaultRenderPipeline)
                 {
                     // E.g. a URP project, whose quality levels usually have no asset of their own.
@@ -177,10 +178,6 @@ namespace PLUME.Viewer.Player
                         return;
 
                     RecordAssetBundle = recordAssetBundle;
-                    _mainPlayerContext = PlayerContext.CreatePlayerContext(recordAssetBundle);
-                    // Forwarded rather than subscribed directly: subscribing would copy the delegate as it stands at
-                    // load time, so later subscribers would never be called and unsubscribing would not take effect.
-                    _mainPlayerContext.updatedHierarchy += evt => mainContextUpdatedHierarchy?.Invoke(evt);
                 });
 
                 _recordLoader = new RecordLoader(recordPath, typeRegistryProvider.GetTypeRegistry());
@@ -198,6 +195,12 @@ namespace PLUME.Viewer.Player
 
                 if (lifetime.IsCancellationRequested)
                     return;
+
+                // Once both are loaded: the context resolves the record's ids to the bundle's assets.
+                _mainPlayerContext = PlayerContext.CreatePlayerContext(Record, RecordAssetBundle);
+                // Forwarded rather than subscribed directly: subscribing would copy the delegate as it stands at
+                // load time, so later subscribers would never be called and unsubscribing would not take effect.
+                _mainPlayerContext.updatedHierarchy += evt => mainContextUpdatedHierarchy?.Invoke(evt);
 
                 stage = "applying the record's graphics settings";
                 OnFinishLoading();

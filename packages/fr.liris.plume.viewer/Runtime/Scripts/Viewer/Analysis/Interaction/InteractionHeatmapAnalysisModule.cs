@@ -62,9 +62,6 @@ namespace PLUME.Viewer.Analysis.Interaction
             
             foreach (var interaction in interactionSamples)
             {
-                var interactorGameObjectIdentifier = interaction.Interactor.GameObject;
-                var interactableGameObjectIdentifier = interaction.Interactable.GameObject;
-
                 if (parameters.InteractionType == InteractionType.Hover &&
                     interaction.Type != XRITKInteractionType.HoverEnter)
                     continue;
@@ -75,8 +72,9 @@ namespace PLUME.Viewer.Analysis.Interaction
                     interaction.Type != XRITKInteractionType.ActivateEnter)
                     continue;
 
-                var interactorGameObjectGuid = Guid.Parse(interactorGameObjectIdentifier.Guid);
-                var interactableGameObjectGuid = Guid.Parse(interactableGameObjectIdentifier.Guid);
+                var interactorGameObjectGuid = record.Ids.GetGuid(record.Ids.GetGameObject(interaction.Interactor));
+                var interactableGameObjectGuid =
+                    record.Ids.GetGuid(record.Ids.GetGameObject(interaction.Interactable));
 
                 if (!parameters.InteractorsIds.Contains(interactorGameObjectGuid)) continue;
 
