@@ -30,6 +30,9 @@ namespace PLUME
 
         public LoadingStatus Status { get; private set; }
 
+        /// <summary>The record's first frame once decoded, before the rest of the record.</summary>
+        public FrameSample FirstFrame { get; private set; }
+
         private readonly TypeRegistry _sampleTypeRegistry;
 
         public RecordLoader(string recordPath, TypeRegistry sampleTypeRegistry)
@@ -98,6 +101,7 @@ namespace PLUME
                                 // Unpack frame
                                 var frameSample = UnpackFrame(frame);
                                 record.AddFrame(frameSample);
+                                FirstFrame ??= frameSample;
                                 break;
                             case RawSample<Marker> marker:
                                 record.AddMarkerSample(marker);

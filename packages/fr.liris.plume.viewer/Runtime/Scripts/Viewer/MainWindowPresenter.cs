@@ -327,10 +327,13 @@ namespace PLUME.Viewer
                     }
                     else if (!player.IsRecordLoaded)
                     {
-                        _mainWindowUI.LoadingPanel.Q<ProgressBar>("progress-bar").value =
-                            player.GetRecordLoadingProgress();
-                        _mainWindowUI.LoadingPanel.Q<ProgressBar>("progress-bar").title =
-                            $"Loading record... {player.GetRecordLoadingProgress():P}";
+                        // Its first frame's assets are loaded meanwhile, and after if they take longer.
+                        var decoding = player.GetRecordLoadingProgress() < 1;
+                        var progress = decoding ? player.GetRecordLoadingProgress() : player.GetAssetsLoadingProgress();
+                        _mainWindowUI.LoadingPanel.Q<ProgressBar>("progress-bar").value = progress;
+                        _mainWindowUI.LoadingPanel.Q<ProgressBar>("progress-bar").title = decoding
+                            ? $"Loading record... {progress:P}"
+                            : $"Loading assets... {progress:P}";
                     }
                 }
                 else

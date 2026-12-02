@@ -1,5 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
+using Cysharp.Threading.Tasks;
 using PLUME.Sample.Unity;
 using PLUME.Viewer.Player;
 using UnityEngine;
@@ -170,17 +173,51 @@ namespace PLUME
         {
             if (!_subAssetsByName.TryGetValue((assetPath, assetType), out var subAssets))
             {
-                subAssets = new System.Collections.Generic.Dictionary<string, Object>();
-
-                // The first of the sub-assets sharing a name, as before.
-                foreach (var asset in _assetBundle.LoadAssetWithSubAssets(assetPath, assetType))
-                    if (!subAssets.ContainsKey(asset.name))
-                        subAssets[asset.name] = asset;
-
+                subAssets = ByName(_assetBundle.LoadAssetWithSubAssets(assetPath, assetType));
                 _subAssetsByName[(assetPath, assetType)] = subAssets;
             }
 
             return subAssets.TryGetValue(assetName, out var subAsset) ? subAsset : null;
+        }
+
+        // The first of the sub-assets sharing a name, as before.
+        private static Dictionary<string, Object> ByName(Object[] assets)
+        {
+            var byName = new Dictionary<string, Object>();
+            foreach (var asset in assets)
+                byName.TryAdd(asset.name, asset);
+            return byName;
+        }
+
+        /// <summary>
+        /// Loads the files of assets in the background, so that replaying them does not load them on the main thread:
+        /// e.g. tens of seconds for a scene exported as a single FBX of thousands of meshes.
+        /// </summary>
+        /// <param name="progress">Called with the fraction of the files loaded.</param>
+        public async UniTask PreloadAsync(IEnumerable<AssetIdentifier> assets, Action<float> progress,
+            CancellationToken cancellationToken)
+        {
+            var files = new HashSet<(string, Type)>();
+            foreach (var asset in assets)
+            {
+                // Builtin assets are not in the bundle.
+                var parts = asset.AssetBundlePath.Split(":", 4);
+                if (parts.Length == 4 && parts[0] == "Custom" && Type.GetType(parts[1]) is { } type)
+                    files.Add((parts[2], type));
+            }
+
+            files.ExceptWith(_subAssetsByName.Keys);
+
+            var loaded = 0;
+            foreach (var file in files)
+            {
+                var request = _assetBundle.LoadAssetWithSubAssetsAsync(file.Item1, file.Item2);
+                await request.WithCancellation(cancellationToken);
+                _subAssetsByName.TryAdd(file, ByName(request.allAssets));
+                progress(++loaded / (float)files.Count);
+            }
+
+            progress(1);
         }
 
         private static Object LoadBuiltinAsset(Type assetType, string assetPath, string assetName)
