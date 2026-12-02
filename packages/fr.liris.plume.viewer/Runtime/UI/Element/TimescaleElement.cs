@@ -114,41 +114,40 @@ namespace PLUME.UI.Element
 
             RegisterCallback<GeometryChangedEvent>(_ => Repaint());
 
-            RegisterCallback<PointerMoveEvent>(OnMouseMove);
-
-            this.AddManipulator(new Clickable(evt =>
-            {
-                if (evt is IMouseEvent e)
-                {
-                    OnMouseClick(e);
-                }
-            }));
+            // Scrubs like the Animation window's ruler: seeks on press, then follows the pointer, captured, until
+            // release, wherever it goes.
+            RegisterCallback<PointerDownEvent>(OnPointerDown);
+            RegisterCallback<PointerMoveEvent>(OnPointerMove);
+            RegisterCallback<PointerUpEvent>(OnPointerUp);
         }
 
-        private void OnMouseMove(PointerMoveEvent evt)
+        private void OnPointerDown(PointerDownEvent evt)
         {
-            var leftButtonPressed = (evt.pressedButtons & 0x1) > 0;
+            if (evt.button != (int)MouseButton.LeftMouse)
+                return;
 
-            if (leftButtonPressed) // left button
-            {
-                var mousePos = evt.localPosition;
-                var pixelsToDuration = _timeDivisionDuration / _timeDivisionWidth;
-                var time = (ulong)((mousePos.x - resolvedStyle.paddingLeft) * pixelsToDuration);
-                dragged?.Invoke(time);
-            }
+            this.CapturePointer(evt.pointerId);
+            clicked?.Invoke(TimeAt(evt.localPosition.x));
+            evt.StopPropagation();
         }
 
-        private void OnMouseClick(IMouseEvent evt)
+        private void OnPointerMove(PointerMoveEvent evt)
         {
-            var leftButtonPressed = evt.button == 0;
+            if (this.HasPointerCapture(evt.pointerId))
+                dragged?.Invoke(TimeAt(evt.localPosition.x));
+        }
 
-            if (leftButtonPressed) // left button
-            {
-                var mousePos = evt.localMousePosition;
-                var pixelsToDuration = _timeDivisionDuration / _timeDivisionWidth;
-                var time = (ulong)((mousePos.x - resolvedStyle.paddingLeft) * pixelsToDuration);
-                clicked?.Invoke(time);
-            }
+        private void OnPointerUp(PointerUpEvent evt)
+        {
+            if (evt.button == (int)MouseButton.LeftMouse && this.HasPointerCapture(evt.pointerId))
+                this.ReleasePointer(evt.pointerId);
+        }
+
+        // Before the start, the start: the time is unsigned.
+        private ulong TimeAt(float localX)
+        {
+            return (ulong)(Mathf.Max(0, localX - resolvedStyle.paddingLeft) *
+                           (_timeDivisionDuration / _timeDivisionWidth));
         }
 
         public void RecalculateSize()
