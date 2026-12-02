@@ -12,6 +12,9 @@ using UnityEngine;
 
 namespace PLUME
 {
+    /// <summary>Whether to parse a sample, from its type and the bytes of its payload.</summary>
+    internal delegate bool SampleFilter(MessageDescriptor type, ReadOnlySpan<byte> payload);
+
     /// <summary>
     /// Reads the length-delimited samples of a record stream one at a time, into a buffer reused for all of them: their
     /// containers (packed sample, <see cref="Any"/>, frame) are read in place, only payloads are parsed into messages.
@@ -45,7 +48,7 @@ namespace PLUME
         private readonly Stream _stream;
         private readonly TypeRegistry _registry;
 
-        // The payload types by the hash of their type URL: found without decoding the URL of every sample.
+        // The payload types by a hash of their type URL: found without decoding the URL of every sample.
         private readonly Dictionary<int, List<(byte[] Url, MessageDescriptor Type)>> _types = new();
 
         private byte[] _buffer = new byte[4096];
@@ -63,6 +66,8 @@ namespace PLUME
 
         /// <summary>The type of the sample's payload, null if it is not in the registry.</summary>
         public MessageDescriptor Type { get; private set; }
+
+        private ReadOnlySpan<byte> Sample => new(_buffer, 0, _length);
 
         /// <summary>
         /// Reads the next sample, or returns false at the end of the stream. A sample cut off by the end of the stream
@@ -82,16 +87,17 @@ namespace PLUME
             Type = null;
             _payloadStart = _payloadEnd = 0;
 
+            var sample = Sample;
             var position = 0;
-            while (position < _length)
+            while (position < sample.Length)
             {
-                var tag = ReadTag(ref position);
+                var tag = ReadTag(sample, ref position);
                 if (tag == TimestampTag)
-                    Timestamp = ReadVarint(ref position);
+                    Timestamp = ReadVarint(sample, ref position);
                 else if (tag == PayloadTag)
-                    Type = ReadAny(ref position, out _payloadStart, out _payloadEnd);
+                    Type = ReadAny(sample, ref position, out _payloadStart, out _payloadEnd);
                 else
-                    Skip(tag, ref position);
+                    Skip(sample, tag, ref position);
             }
 
             return true;
@@ -106,72 +112,93 @@ namespace PLUME
             var frameNumber = 0;
             var isKeyframe = false;
 
+            var sample = Sample;
             var position = _payloadStart;
             while (position < _payloadEnd)
             {
-                var tag = ReadTag(ref position);
+                var tag = ReadTag(sample, ref position);
                 if (tag == FrameNumberTag)
-                    frameNumber = (int)ReadVarint(ref position);
+                    frameNumber = (int)ReadVarint(sample, ref position);
                 else if (tag == KeyframeTag)
-                    isKeyframe = ReadVarint(ref position) != 0;
+                    isKeyframe = ReadVarint(sample, ref position) != 0;
                 else
-                    Skip(tag, ref position);
+                    Skip(sample, tag, ref position);
             }
 
             return (frameNumber, isKeyframe);
         }
 
-        /// <summary>The data of the frame sample read, at its timestamp, without those of types not in the registry.</summary>
-        public List<RawSample> ParseFrameData()
+        /// <summary>
+        /// The data of the frame sample read that pass the filter, if any, at its timestamp. Data of types not in the
+        /// registry are skipped.
+        /// </summary>
+        public List<RawSample> ParseFrameData(SampleFilter filter = null)
         {
             var data = new List<RawSample>();
 
+            var sample = Sample;
             var position = _payloadStart;
             while (position < _payloadEnd)
             {
-                var tag = ReadTag(ref position);
+                var tag = ReadTag(sample, ref position);
                 if (tag != FrameDataTag)
                 {
-                    Skip(tag, ref position);
+                    Skip(sample, tag, ref position);
                     continue;
                 }
 
-                var type = ReadAny(ref position, out var valueStart, out var valueEnd);
-                if (type != null)
+                var type = ReadAny(sample, ref position, out var valueStart, out var valueEnd);
+                if (type != null && (filter == null || filter(type, sample[valueStart..valueEnd])))
                     data.Add(RawSampleUtils.Wrap(Timestamp, Parse(type, valueStart, valueEnd)));
             }
 
             return data;
         }
 
+        /// <summary>Whether the message has the field, read from its bytes without parsing it.</summary>
+        public static bool HasField(ReadOnlySpan<byte> message, int fieldNumber)
+        {
+            var position = 0;
+            while (position < message.Length)
+            {
+                var tag = ReadTag(message, ref position);
+                if (WireFormat.GetTagFieldNumber(tag) == fieldNumber)
+                    return true;
+                Skip(message, tag, ref position);
+            }
+
+            return false;
+        }
+
         private IMessage Parse(MessageDescriptor type, int start, int end) =>
             type?.Parser.ParseFrom(new ReadOnlySpan<byte>(_buffer, start, end - start));
 
         // Reads an Any field: returns the type of its value, whose bytes are those from valueStart to valueEnd.
-        private MessageDescriptor ReadAny(ref int position, out int valueStart, out int valueEnd)
+        private MessageDescriptor ReadAny(ReadOnlySpan<byte> data, ref int position, out int valueStart,
+            out int valueEnd)
         {
-            var end = ReadLengthDelimited(ref position);
+            var end = ReadLengthDelimited(data, ref position);
             MessageDescriptor type = null;
             valueStart = valueEnd = position;
 
             while (position < end)
             {
-                var tag = ReadTag(ref position);
+                var tag = ReadTag(data, ref position);
                 if (tag == TypeUrlTag)
                 {
-                    var urlEnd = ReadLengthDelimited(ref position);
-                    type = FindType(new ReadOnlySpan<byte>(_buffer, position, urlEnd - position));
+                    var urlEnd = ReadLengthDelimited(data, ref position);
+                    type = FindType(data[position..urlEnd]);
                     position = urlEnd;
                 }
                 else if (tag == ValueTag)
                 {
-                    valueEnd = ReadLengthDelimited(ref position);
+                    valueEnd = ReadLengthDelimited(data, ref position);
                     valueStart = position;
                     position = valueEnd;
                 }
                 else
                 {
-                    Skip(tag, ref position);
+                    Skip(data, tag, ref position);
                 }
             }
 
@@ -180,9 +207,10 @@ namespace PLUME
 
         private MessageDescriptor FindType(ReadOnlySpan<byte> url)
         {
-            var hash = 17;
-            foreach (var b in url)
-                hash = hash * 31 + b;
+            // Of the length and the last bytes only: type URLs share their start, the package of the types.
+            var hash = url.Length;
+            for (var index = Math.Max(0, url.Length - 8); index < url.Length; index++)
+                hash = hash * 31 + url[index];
 
             if (!_types.TryGetValue(hash, out var candidates))
                 _types[hash] = candidates = new List<(byte[], MessageDescriptor)>();
@@ -203,26 +231,26 @@ namespace PLUME
             return type;
         }
 
-        private uint ReadTag(ref int position) => (uint)ReadVarint(ref position);
+        private static uint ReadTag(ReadOnlySpan<byte> data, ref int position) => (uint)ReadVarint(data, ref position);
 
         // Returns the end of the field, starting at the position.
-        private int ReadLengthDelimited(ref int position)
+        private static int ReadLengthDelimited(ReadOnlySpan<byte> data, ref int position)
         {
-            var length = ReadVarint(ref position);
-            if (length > (ulong)(_length - position))
+            var length = ReadVarint(data, ref position);
+            if (length > (ulong)(data.Length - position))
                 throw new InvalidDataException("A field of a sample is cut off.");
             return position + (int)length;
         }
 
-        private ulong ReadVarint(ref int position)
+        private static ulong ReadVarint(ReadOnlySpan<byte> data, ref int position)
         {
             ulong value = 0;
             for (var shift = 0; shift < 64; shift += 7)
             {
-                if (position >= _length)
+                if (position >= data.Length)
                     throw new InvalidDataException("A field of a sample is cut off.");
 
-                var b = _buffer[position++];
+                var b = data[position++];
                 value |= (ulong)(b & 0x7F) << shift;
                 if ((b & 0x80) == 0)
                     return value;
@@ -231,18 +259,18 @@ namespace PLUME
             throw new InvalidDataException("A varint of a sample is invalid.");
         }
 
-        private void Skip(uint tag, ref int position)
+        private static void Skip(ReadOnlySpan<byte> data, uint tag, ref int position)
         {
             switch (WireFormat.GetTagWireType(tag))
             {
                 case WireFormat.WireType.Varint:
-                    ReadVarint(ref position);
+                    ReadVarint(data, ref position);
                     break;
                 case WireFormat.WireType.Fixed64:
                     position += 8;
                     break;
                 case WireFormat.WireType.LengthDelimited:
-                    position = ReadLengthDelimited(ref position);
+                    position = ReadLengthDelimited(data, ref position);
                     break;
                 case WireFormat.WireType.Fixed32:
                     position += 4;
@@ -251,7 +279,7 @@ namespace PLUME
                     throw new InvalidDataException($"A sample has a field of unsupported wire type in tag {tag}.");
             }
 
-            if (position > _length)
+            if (position > data.Length)
                 throw new InvalidDataException("A field of a sample is cut off.");
         }
 

@@ -122,7 +122,7 @@ namespace PLUME.Viewer.Analysis.Interaction
                 goRenderer.SetSharedMaterials(new List<Material>());
             }
 
-            var frames = player.Record.Frames.GetInTimeRange(0, player.GetCurrentPlayTimeInNanoseconds());
+            var frames = player.Record.FramesToReplayUntil(player.GetCurrentPlayTimeInNanoseconds());
             foreach (var frame in frames)
             {
                 foreach (var sample in frame.Data)

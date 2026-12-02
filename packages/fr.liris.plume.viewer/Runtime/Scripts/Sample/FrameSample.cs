@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System.Collections;
+using System.Collections.Generic;
 
 namespace PLUME.Sample
 {
@@ -8,17 +9,42 @@ namespace PLUME.Sample
         public bool HasTimestamp => true;
 
         public readonly int FrameNumber;
-        public readonly List<RawSample> Data;
 
         /// <summary>Whether the frame creates every live object with its full state, so replays can start from it.</summary>
         public readonly bool IsKeyframe;
 
-        public FrameSample(ulong timestamp, int frameNumber, List<RawSample> data, bool isKeyframe = false)
+        internal readonly FrameDecoder.Segment Segment;
+
+        /// <summary>The frame's position in its <see cref="Segment"/>.</summary>
+        internal readonly int Index;
+
+        internal FrameSample(ulong timestamp, int frameNumber, bool isKeyframe, FrameDecoder.Segment segment,
+            int index)
         {
             Timestamp = timestamp;
             FrameNumber = frameNumber;
-            Data = data;
             IsKeyframe = isKeyframe;
+            Segment = segment;
+            Index = index;
+        }
+
+        /// <summary>The frame's samples, decoded from the record file: waits for their decoding.</summary>
+        public List<RawSample> Data => Segment.Decoder.GetData(this);
+
+        /// <summary>Whether <see cref="Data"/> is decoded, requesting its decoding if not: polled to wait for it.</summary>
+        public bool IsDecoded() => Segment.Decoder.AreDecoded(this, this);
+    }
+
+    public static class FrameSampleExtensions
+    {
+        /// <summary>Waits in a coroutine, without blocking, for the data of the frames to be decoded.</summary>
+        public static IEnumerator WaitUntilDecoded(this IEnumerable<FrameSample> frames)
+        {
+            foreach (var frame in frames)
+            {
+                while (!frame.IsDecoded())
+                    yield return null;
+            }
         }
     }
 }
