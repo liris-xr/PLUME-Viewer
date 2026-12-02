@@ -17,3 +17,55 @@
     width: 100%;
     height: 100%;
 }
+
+#preview {
+    flex-grow: 1;
+}
+
+/* Above the render, like the Scene view's toolbar. */
+#preview-toolbar {
+    flex-direction: row;
+    flex-shrink: 0;
+    align-items: center;
+    height: 24px;
+    padding: 0 4px;
+    background-color: var(--unity-colors-window-background);
+    border-bottom-width: 1px;
+    border-color: rgb(25, 25, 25);
+}
+
+#preview-toolbar > * {
+    flex-shrink: 0;
+    margin: 0 6px 0 0;
+}
+
+#preview-toolbar .unity-base-field__label {
+    padding: 0;
+    margin: 0 5px 0 0;
+    min-width: auto;
+    -unity-text-align: middle-left;
+}
+
+#preview-toolbar > Button {
+    height: 18px;
+}
+
+.preview-toolbar__btn {
+    width: 22px;
+    height: 18px;
+    align-items: center;
+    justify-content: center;
+}
+
+.preview-toolbar__btn .img {
+    width: 12px;
+    height: 12px;
+}
+
+#toggle-maximize-preview-btn.toggle-btn--state1 .img {
+    background-image: resource("UI/Images/maximize");
+}
+
+#toggle-maximize-preview-btn.toggle-btn--state2 .img {
+    background-image: resource("UI/Images/minimize");
+}

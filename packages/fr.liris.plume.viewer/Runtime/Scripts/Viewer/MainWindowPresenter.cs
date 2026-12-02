@@ -20,17 +20,10 @@ namespace PLUME.Viewer
 
         private bool _loading = true;
         private bool _showedLoadingError;
+        private ViewerDockPanels _panels;
 
-        // Preview aspect ratios offered after the recorded one, as width:height.
-        private static readonly Vector2Int[] AspectPresets =
-        {
-            new(16, 9), new(16, 10), new(4, 3), new(21, 9), new(1, 1), new(9, 16)
-        };
-
-        // Height of the preview texture for landscape aspect ratios, width for portrait ones.
-        private const int PreviewResolution = 1080;
-
-        private Vector2Int _previewAspect;
+        // Saved per version of the default layout: a new panel kind must not be missing from an older save.
+        private const string LayoutPrefsKey = "PLUME.Viewer.Layout.2";
 
         private void Awake()
         {
@@ -40,23 +33,10 @@ namespace PLUME.Viewer
 
         private void OnDestroy()
         {
-            ViewerSelection.changed -= OnSelectionChanged;
-
             if (player == null)
                 return;
 
             player.OnFinishLoading -= OnPlayerFinishLoading;
-        }
-
-        // Outlines the selected object in the preview, found by its GUID so that it stays outlined after a jump in
-        // time, which replays it again.
-        private void OnSelectionChanged(Guid gameObject)
-        {
-            if (gameObject == Guid.Empty)
-                PreviewHighlight.Selection.Hide();
-            else
-                PreviewHighlight.Selection.Show(_mainWindowUI.PreviewRender,
-                    () => ReplayObjects.IsAvailable ? ReplayObjects.FindGameObject(gameObject) : null);
         }
 
         // The label is built here rather than declared in the UXML so that reporting a failure never depends on the
@@ -99,18 +79,9 @@ namespace PLUME.Viewer
             }
 
             _mainWindowUI.CloseButton.clicked += Application.Quit;
-            ViewerSelection.changed += OnSelectionChanged;
-            
-            _mainWindowUI.PreviewRenderAspectRatio.RegisterCallback<FocusInEvent>(OnPreviewRenderFocused);
-            _mainWindowUI.PreviewRenderAspectRatio.RegisterCallback<FocusOutEvent>(OnPreviewRenderUnfocused);
 
-            _mainWindowUI.PreviewRender.RegisterCallback<MouseEnterEvent>(OnPreviewRenderMouseEnter);
-            _mainWindowUI.PreviewRender.RegisterCallback<MouseLeaveEvent>(OnPreviewRenderMouseLeave);
-
-            _mainWindowUI.PreviewRenderAspectRatio.RegisterCallback<NavigationMoveEvent>(OnPreviewRenderNavigationMove);
-            _mainWindowUI.PreviewRenderAspectRatio.RegisterCallback<KeyDownEvent>(OnPreviewRenderKeyDown);
-            _mainWindowUI.PreviewRender.style.backgroundImage =
-                Background.FromRenderTexture(player.PreviewRenderTexture);
+            _panels = new ViewerDockPanels(_mainWindowUI, player);
+            _mainWindowUI.Dock.Initialize(_panels, ViewerDockPanels.DefaultLayout, LayoutPrefsKey);
 
             _mainWindowUI.Timeline.RegisterCallback<KeyDownEvent>(OnPlayPauseKeyDown);
             _mainWindowUI.PlayPauseButton.RegisterCallback<KeyDownEvent>(OnPlayPauseKeyDown);
@@ -122,96 +93,17 @@ namespace PLUME.Viewer
             _mainWindowUI.StopButton.clicked += OnClickStop;
             _mainWindowUI.DecreaseSpeedButton.clicked += OnClickDecreaseSpeed;
             _mainWindowUI.IncreaseSpeedButton.clicked += OnClickIncreaseSpeed;
-            _mainWindowUI.ToggleMaximizePreviewButton.toggled += OnClickToggleMaximizePreview;
-
-            _mainWindowUI.CameraEnumField.SetValueWithoutNotify(player.GetCurrentPreviewCamera().GetCameraType());
-            _mainWindowUI.CameraEnumField.RegisterValueChangedCallback(OnCameraSelectionChanged);
-
-            RefreshResetViewButton();
-            _mainWindowUI.ResetViewButton.clicked += OnClickResetView;
-
-            var aspectChoices = new System.Collections.Generic.List<string> { "Recorded (unknown)" };
-            foreach (var preset in AspectPresets)
-                aspectChoices.Add($"{preset.x}:{preset.y}");
-            _mainWindowUI.AspectDropdown.choices = aspectChoices;
-            _mainWindowUI.AspectDropdown.index = 0;
         }
 
         private void Update()
         {
-            if (_mainWindowUI.AspectDropdown == null)
+            if (_panels == null)
                 return;
 
-            // The recorded size is known once the main camera is replayed, and changes with the recorded window.
-            var hasRecordedSize = player.GetMainCamera().TryGetRecordedPixelSize(out var recordedSize);
-            var recordedLabel = hasRecordedSize
-                ? $"Recorded ({recordedSize.x}×{recordedSize.y})"
-                : "Recorded (unknown)";
-            var choices = _mainWindowUI.AspectDropdown.choices;
+            var generating = player.GetModuleGenerating() != null;
 
-            if (choices.Count > 0 && choices[0] != recordedLabel)
-            {
-                var index = _mainWindowUI.AspectDropdown.index;
-                choices[0] = recordedLabel;
-                _mainWindowUI.AspectDropdown.choices = choices;
-                if (index == 0)
-                    _mainWindowUI.AspectDropdown.SetValueWithoutNotify(recordedLabel);
-            }
-
-            var selected = _mainWindowUI.AspectDropdown.index;
-            var aspect = selected > 0 && selected <= AspectPresets.Length
-                ? AspectPresets[selected - 1]
-                : hasRecordedSize ? recordedSize : AspectPresets[0];
-
-            if (aspect == _previewAspect)
-                return;
-
-            _previewAspect = aspect;
-            _mainWindowUI.PreviewRenderAspectRatio.SetAspectRatio(aspect.x, aspect.y);
-
-            var ratio = aspect.x / (float)aspect.y;
-            if (ratio >= 1)
-                player.SetPreviewSize(Mathf.RoundToInt(PreviewResolution * ratio), PreviewResolution);
-            else
-                player.SetPreviewSize(PreviewResolution, Mathf.RoundToInt(PreviewResolution / ratio));
-        }
-
-        private void OnClickResetView()
-        {
-            var cam = player.GetCurrentPreviewCamera();
-
-            if (cam != null)
-            {
-                cam.ResetView();
-            }
-        }
-
-        private void RefreshResetViewButton()
-        {
-            _mainWindowUI.ResetViewButton.SetEnabled(player.GetCurrentPreviewCamera().GetCameraType() !=
-                                                     PreviewCameraType.Main);
-        }
-
-        private void OnCameraSelectionChanged(ChangeEvent<Enum> evt)
-        {
-            var cameraType = (PreviewCameraType)evt.newValue;
-
-            switch (cameraType)
-            {
-                case PreviewCameraType.Free:
-                    player.SetCurrentPreviewCamera(player.GetFreeCamera());
-                    break;
-                case PreviewCameraType.TopView:
-                    player.SetCurrentPreviewCamera(player.GetTopViewCamera());
-                    break;
-                case PreviewCameraType.Main:
-                    player.SetCurrentPreviewCamera(player.GetMainCamera());
-                    break;
-                default:
-                    throw new ArgumentOutOfRangeException();
-            }
-
-            RefreshResetViewButton();
+            foreach (var preview in _panels.Previews)
+                preview.Update(generating);
         }
 
         private void OnTimeIndicatorChanged(ChangeEvent<ulong> evt)
@@ -236,74 +128,6 @@ namespace PLUME.Viewer
                 player.TogglePlaying();
                 _mainWindowUI.RefreshPlayPauseButton();
             }
-        }
-
-        private void OnPreviewRenderKeyDown(KeyDownEvent evt)
-        {
-            if (evt.keyCode == KeyCode.Escape)
-            {
-                _mainWindowUI.PreviewRenderAspectRatio.Blur();
-                _mainWindowUI.Timeline.Focus();
-            }
-        }
-
-        private void OnPreviewRenderNavigationMove(NavigationMoveEvent evt)
-        {
-            // Prevent navigation keys to change focus to another pane (WASD, arrows, joystick, ...)
-#pragma warning disable CS0618 // PreventDefault kept for Unity 2022 compat; StopPropagation semantics differ
-            evt.PreventDefault();
-#pragma warning restore CS0618
-        }
-
-        private void OnPreviewRenderMouseEnter(MouseEnterEvent evt)
-        {
-            if (player.GetTopViewCamera() != null)
-            {
-                player.GetTopViewCamera().ZoomDisabled = false;
-            }
-        }
-
-        private void OnPreviewRenderMouseLeave(MouseLeaveEvent evt)
-        {
-            if (player.GetTopViewCamera() != null)
-            {
-                player.GetTopViewCamera().ZoomDisabled = true;
-            }
-        }
-
-        private void OnPreviewRenderFocused(FocusInEvent evt)
-        {
-            if (player.GetFreeCamera() != null)
-            {
-                player.GetFreeCamera().InputDisabled = false;
-            }
-
-            if (player.GetTopViewCamera() != null)
-            {
-                player.GetTopViewCamera().InputDisabled = false;
-            }
-        }
-
-        private void OnPreviewRenderUnfocused(FocusOutEvent evt)
-        {
-            if (player.GetFreeCamera() != null)
-            {
-                player.GetFreeCamera().InputDisabled = true;
-            }
-
-            if (player.GetTopViewCamera() != null)
-            {
-                player.GetTopViewCamera().InputDisabled = true;
-                player.GetTopViewCamera().ZoomDisabled = true;
-            }
-        }
-
-        private void OnClickToggleMaximizePreview(bool state)
-        {
-            if (state)
-                _mainWindowUI.CollapseSidePanels();
-            else
-                _mainWindowUI.InflateSidePanels();
         }
 
         private void OnClickDecreaseSpeed()
@@ -406,14 +230,6 @@ namespace PLUME.Viewer
             _mainWindowUI.StopButton.SetEnabled(!isGenerating);
             _mainWindowUI.DecreaseSpeedButton.SetEnabled(!isGenerating);
             _mainWindowUI.IncreaseSpeedButton.SetEnabled(!isGenerating);
-
-            _mainWindowUI.PreviewRender.Q<Label>("generating-label").style.display =
-                isGenerating ? DisplayStyle.Flex : DisplayStyle.None;
-
-            _mainWindowUI.PreviewRender.Q<Label>("free-camera-instructions").style.display =
-                player.GetCurrentPreviewCamera() is FreeCamera ? DisplayStyle.Flex : DisplayStyle.None;
-            _mainWindowUI.PreviewRender.Q<Label>("top-view-camera-instructions").style.display =
-                player.GetCurrentPreviewCamera() is TopViewCamera ? DisplayStyle.Flex : DisplayStyle.None;
 
             if (!_mainWindowUI.IsTimeIndicatorFocused())
             {

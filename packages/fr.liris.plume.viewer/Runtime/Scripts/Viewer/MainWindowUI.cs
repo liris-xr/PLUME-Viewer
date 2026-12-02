@@ -6,6 +6,7 @@ using System.Xml.Linq;
 using PLUME.Sample.Common;
 using PLUME.Sample.LSL;
 using PLUME.UI.Element;
+using PLUME.UI.Element.Docking;
 using UnityEngine;
 using UnityEngine.UIElements;
 using Color = UnityEngine.Color;
@@ -32,33 +33,25 @@ namespace PLUME.Viewer
         public TimeFieldElement TimeIndicator { get; private set; }
         public TimeScaleElement TimeScale { get; private set; }
 
-        public VisualElement MediaController { get; private set; }
+        // Playback controls, in the timeline's header.
         public ToggleButton PlayPauseButton { get; private set; }
         public Button StopButton { get; private set; }
-        public Button ResetViewButton { get; private set; }
 
         public Button DecreaseSpeedButton { get; private set; }
         public Button IncreaseSpeedButton { get; private set; }
         public TextField SpeedTextField { get; private set; }
-        public EnumField CameraEnumField { get; private set; }
-        public DropdownField AspectDropdown { get; private set; }
 
-        public ToggleButton ToggleMaximizePreviewButton { get; private set; }
-        public VisualElement Preview { get; private set; }
-        public AspectRatioContainerElement PreviewRenderAspectRatio { get; private set; }
-        public VisualElement PreviewRender { get; private set; }
-
-        public CollapseBarElement RecordsCollapseBar { get; private set; }
-        public CollapseBarElement TimelineCollapseBar { get; private set; }
-        public CollapseBarElement AnalysisCollapseBar { get; private set; }
-
+        public VisualElement HierarchyContainer { get; private set; }
         public VisualElement AnalysisContainer { get; private set; }
         public VisualElement MarkersContainer { get; private set; }
         public VisualElement MarkersListView { get; private set; }
+        public VisualElement TimelineContainer { get; private set; }
 
-        public TwoPaneSplitView VerticalSplitView { get; private set; }
-        public TwoPaneSplitView HorizontalSplitView1 { get; private set; }
-        public TwoPaneSplitView HorizontalSplitView2 { get; private set; }
+        /// <summary>Panels laid out like the editor windows of Unity, of which the user changes the layout.</summary>
+        public DockArea Dock { get; private set; }
+
+        /// <summary>Hidden parent of the contents of closed panels of a single instance, e.g. the hierarchy.</summary>
+        public VisualElement PanelStore { get; private set; }
 
         private void Awake()
         {
@@ -66,65 +59,28 @@ namespace PLUME.Viewer
 
             LoadingPanel = root.Q("loading-panel");
             ViewerPanel = root.Q("viewer");
-            
+
             CloseButton = ViewerPanel.Q<Button>("close-btn");
 
             Timeline = ViewerPanel.Q<TimelineElement>("timeline");
             TimeIndicator = Timeline.Q<TimeFieldElement>();
             TimeScale = Timeline.Q<TimeScaleElement>();
+            TimelineContainer = ViewerPanel.Q("timeline-container");
 
-            MediaController = ViewerPanel.Q<VisualElement>("media-controller");
-            PlayPauseButton = MediaController.Q<ToggleButton>("play-pause-btn");
-            StopButton = MediaController.Q<Button>("stop-btn");
-            ResetViewButton = MediaController.Q<Button>("reset-view");
+            PlayPauseButton = Timeline.Q<ToggleButton>("play-pause-btn");
+            StopButton = Timeline.Q<Button>("stop-btn");
+            DecreaseSpeedButton = Timeline.Q<Button>("decrease-speed-btn");
+            IncreaseSpeedButton = Timeline.Q<Button>("increase-speed-btn");
+            SpeedTextField = Timeline.Q<TextField>("speed-textfield");
 
-            DecreaseSpeedButton = MediaController.Q<Button>("decrease-speed-btn");
-            IncreaseSpeedButton = MediaController.Q<Button>("increase-speed-btn");
-            SpeedTextField = MediaController.Q<TextField>("speed-textfield");
-            CameraEnumField = MediaController.Q<EnumField>("camera-selection");
-            AspectDropdown = MediaController.Q<DropdownField>("aspect-selection");
-
-            ToggleMaximizePreviewButton = MediaController.Q<ToggleButton>("toggle-maximize-preview-btn");
-            Preview = ViewerPanel.Q("preview");
-            PreviewRenderAspectRatio = ViewerPanel.Q("preview").Q<AspectRatioContainerElement>("aspect-ratio");
-            PreviewRender = PreviewRenderAspectRatio.Q<VisualElement>("render");
-
-            RecordsCollapseBar = ViewerPanel.Q<CollapseBarElement>("records-collapse-bar");
-            TimelineCollapseBar = ViewerPanel.Q<CollapseBarElement>("timeline-collapse-bar");
-            AnalysisCollapseBar = ViewerPanel.Q<CollapseBarElement>("analysis-collapse-bar");
-
+            HierarchyContainer = ViewerPanel.Q("hierarchy");
             AnalysisContainer = ViewerPanel.Q("analysis-container");
-
             MarkersContainer = ViewerPanel.Q("markers");
             MarkersListView = MarkersContainer.Q<ListView>("markers-list");
 
-            VerticalSplitView = ViewerPanel.Q<TwoPaneSplitView>("vertical-pane-split-view");
-            HorizontalSplitView1 = ViewerPanel.Q<TwoPaneSplitView>("horizontal-pane-split-view-1");
-            HorizontalSplitView2 = ViewerPanel.Q<TwoPaneSplitView>("horizontal-pane-split-view-2");
-
-            RecordsCollapseBar.toggledCollapse += collapsed =>
-            {
-                if (collapsed)
-                    HorizontalSplitView1.CollapseChild(0);
-                else
-                    HorizontalSplitView1.UnCollapse();
-            };
-
-            AnalysisCollapseBar.toggledCollapse += collapsed =>
-            {
-                if (collapsed)
-                    HorizontalSplitView2.CollapseChild(1);
-                else
-                    HorizontalSplitView2.UnCollapse();
-            };
-
-            TimelineCollapseBar.toggledCollapse += collapsed =>
-            {
-                if (collapsed)
-                    VerticalSplitView.CollapseChild(1);
-                else
-                    VerticalSplitView.UnCollapse();
-            };
+            PanelStore = ViewerPanel.Q("panel-store");
+            Dock = new DockArea();
+            ViewerPanel.Q("dock-area-container").Add(Dock);
         }
 
         public bool IsTimeIndicatorFocused()
@@ -357,20 +313,6 @@ namespace PLUME.Viewer
         public void RefreshSpeed()
         {
             SpeedTextField.value = player.GetPlaySpeed().ToString("x#.###", CultureInfo.InvariantCulture);
-        }
-
-        public void CollapseSidePanels()
-        {
-            RecordsCollapseBar.Collapse();
-            TimelineCollapseBar.Collapse();
-            AnalysisCollapseBar.Collapse();
-        }
-
-        public void InflateSidePanels()
-        {
-            RecordsCollapseBar.Inflate();
-            TimelineCollapseBar.Inflate();
-            AnalysisCollapseBar.Inflate();
         }
     }
 }

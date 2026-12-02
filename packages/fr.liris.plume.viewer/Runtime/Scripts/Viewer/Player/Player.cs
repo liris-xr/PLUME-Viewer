@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Threading;
@@ -56,8 +57,6 @@ namespace PLUME.Viewer.Player
         // Global volume that registers the record's bundled diffusion profiles with HDRP at runtime.
         private Volume _diffusionProfileVolume;
 
-        public RenderTexture PreviewRenderTexture { get; private set; }
-
         /// <summary>Message of the failure that aborted loading, or null while loading is still viable.</summary>
         public string LoadingError { get; private set; }
 
@@ -67,7 +66,14 @@ namespace PLUME.Viewer.Player
         public TopViewCamera topViewCamera;
         public MainCamera mainCamera;
 
-        private PreviewCamera _currentCamera;
+        // The rig of the scene's cameras, and the clones of other previews.
+        private PreviewCameraRig _primaryRig;
+        private bool _primaryRigAcquired;
+        private readonly List<PreviewCameraRig> _clonedRigs = new();
+
+        /// <summary>Rig of the preview last used (hovered or focused), whose camera
+        /// <see cref="GetCurrentPreviewCamera"/> is.</summary>
+        public PreviewCameraRig ActivePreviewRig { get; private set; }
 
         public Action<IHierarchyUpdateEvent> mainContextUpdatedHierarchy;
 
@@ -101,18 +107,13 @@ namespace PLUME.Viewer.Player
             DontDestroyOnLoad(gameObject);
             AudioListener.pause = true;
 
-            // 24-bit depth buffer is required so the preview cameras have a depth attachment to
-            // test/write against; without it opaque geometry draws in submission order (internal
-            // meshes bleed through surfaces), which is most visible when replaying HDRP records.
-            PreviewRenderTexture = new RenderTexture(1920, 1080, 24);
-            freeCamera.PreviewRenderTexture = PreviewRenderTexture;
-            topViewCamera.PreviewRenderTexture = PreviewRenderTexture;
-            mainCamera.PreviewRenderTexture = PreviewRenderTexture;
             freeCamera.transform.position = new Vector3(-2.24f, 1.84f, 0.58f);
             freeCamera.transform.rotation = Quaternion.Euler(25f, -140f, 0f);
             topViewCamera.transform.position = new Vector3(0, 3.25f, -4);
             topViewCamera.GetCamera().orthographicSize = 7;
-            SetCurrentPreviewCamera(mainCamera);
+            _primaryRig = new PreviewCameraRig(freeCamera, topViewCamera, mainCamera, false);
+            _primaryRig.SetCurrent(PreviewCameraType.Main);
+            ActivePreviewRig = _primaryRig;
 
             PlayerModules = FindObjectsByType<PlayerModule>(FindObjectsSortMode.None);
 
@@ -334,42 +335,52 @@ namespace PLUME.Viewer.Player
             throw new FileNotFoundException("Failed to open bundle file.");
         }
 
-        public void SetCurrentPreviewCamera(PreviewCamera camera)
-        {
-            var rt = RenderTexture.active;
-            RenderTexture.active = PreviewRenderTexture;
-            GL.Clear(true, true, Color.clear);
-            RenderTexture.active = rt;
-
-            freeCamera.SetEnabled(false);
-            topViewCamera.SetEnabled(false);
-            mainCamera.SetEnabled(false);
-            _currentCamera = camera;
-            camera.SetEnabled(true);
-        }
-
-        /// <summary>
-        /// Resizes the preview, keeping the texture that the preview cameras and the main window use.
+        /// <summary>Cameras for a new preview: the scene's while no other preview uses them, clones otherwise.
         /// </summary>
-        public void SetPreviewSize(int width, int height)
+        public PreviewCameraRig AcquirePreviewRig()
         {
-            if (PreviewRenderTexture.width == width && PreviewRenderTexture.height == height)
-                return;
+            if (!_primaryRigAcquired)
+            {
+                _primaryRigAcquired = true;
+                return _primaryRig;
+            }
 
-            PreviewRenderTexture.Release();
-            PreviewRenderTexture.width = width;
-            PreviewRenderTexture.height = height;
-            PreviewRenderTexture.Create();
+            T Clone<T>(T camera) where T : PreviewCamera
+            {
+                return Instantiate(camera.gameObject, camera.transform.parent).GetComponent<T>();
+            }
 
-            // A camera computes its aspect when its target is assigned, not when the target is resized.
-            freeCamera.GetCamera().ResetAspect();
-            topViewCamera.GetCamera().ResetAspect();
-            mainCamera.GetCamera().ResetAspect();
+            var rig = new PreviewCameraRig(Clone(freeCamera), Clone(topViewCamera), Clone(mainCamera), true);
+            _clonedRigs.Add(rig);
+            return rig;
         }
 
+        /// <summary>Stops the cameras of a closed preview.</summary>
+        public void ReleasePreviewRig(PreviewCameraRig rig)
+        {
+            if (rig == _primaryRig)
+            {
+                _primaryRigAcquired = false;
+                rig.Disable();
+            }
+            else if (_clonedRigs.Remove(rig))
+            {
+                rig.Dispose();
+            }
+
+            if (ActivePreviewRig == rig)
+                ActivePreviewRig = _primaryRig;
+        }
+
+        public void SetActivePreviewRig(PreviewCameraRig rig)
+        {
+            ActivePreviewRig = rig;
+        }
+
+        /// <summary>The camera of the active preview, or the recorded main camera when no preview is shown.</summary>
         public PreviewCamera GetCurrentPreviewCamera()
         {
-            return _currentCamera;
+            return ActivePreviewRig.Current != null ? ActivePreviewRig.Current : mainCamera;
         }
 
         private void Update()
@@ -409,11 +420,10 @@ namespace PLUME.Viewer.Player
                 Instance = null;
 
             // Unassigned when this instance lost the singleton race and aborted its Awake.
-            if (PreviewRenderTexture != null)
-            {
-                PreviewRenderTexture.Release();
-                Destroy(PreviewRenderTexture);
-            }
+            _primaryRig?.Dispose();
+
+            foreach (var rig in _clonedRigs)
+                rig.Dispose();
 
             _recordLoader?.Dispose();
             _bundleLoader?.Dispose();
@@ -562,16 +572,7 @@ namespace PLUME.Viewer.Player
             return _mainPlayerContext;
         }
 
-        public FreeCamera GetFreeCamera()
-        {
-            return freeCamera;
-        }
-
-        public TopViewCamera GetTopViewCamera()
-        {
-            return topViewCamera;
-        }
-
+        /// <summary>The replayed main camera of the record, e.g. for its recorded size.</summary>
         public MainCamera GetMainCamera()
         {
             return mainCamera;

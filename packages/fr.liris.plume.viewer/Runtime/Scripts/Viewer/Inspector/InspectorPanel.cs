@@ -31,6 +31,26 @@ namespace PLUME.Viewer.Inspector
         private readonly List<(Label Label, Component Component, ComponentProperty Property)> _values = new();
         private readonly List<Component> _shownComponents = new();
         private GameObject _shownGameObject;
+        private Guid? _lockedObject;
+
+        /// <summary>The GameObject inspected: the selected one, unless locked on another.</summary>
+        public Guid Inspected => _lockedObject ?? ViewerSelection.GameObject;
+
+        public bool IsLocked => _lockedObject.HasValue;
+
+        /// <summary>Keeps inspecting <paramref name="gameObject"/> whatever is selected, like a locked Unity
+        /// inspector.</summary>
+        public void Lock(Guid gameObject)
+        {
+            _lockedObject = gameObject;
+            Refresh();
+        }
+
+        public void Unlock()
+        {
+            _lockedObject = null;
+            Refresh();
+        }
 
         public InspectorPanel()
         {
@@ -67,7 +87,7 @@ namespace PLUME.Viewer.Inspector
             if (panel == null || resolvedStyle.display == DisplayStyle.None)
                 return;
 
-            var guid = ViewerSelection.GameObject;
+            var guid = Inspected;
             var go = guid != Guid.Empty && ReplayObjects.IsAvailable ? ReplayObjects.FindGameObject(guid) : null;
             var components = go != null ? RecordedComponents(go) : new List<Component>();
 

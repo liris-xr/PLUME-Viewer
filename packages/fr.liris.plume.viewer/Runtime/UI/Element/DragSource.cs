@@ -32,6 +32,10 @@ namespace PLUME.UI.Element
 
         private const float StartDistance = 5;
 
+        /// <summary>Position of the pointer dragging, in panel space: e.g. for a target to show where the drop goes.
+        /// </summary>
+        public static Vector2 PointerPosition { get; private set; }
+
         private readonly Func<object> _payload;
         private readonly Func<object, string> _text;
 
@@ -129,6 +133,7 @@ namespace PLUME.UI.Element
                 target.panel.visualTree.Add(_ghost);
             }
 
+            PointerPosition = evt.position;
             _ghost.style.left = evt.position.x + 12;
             _ghost.style.top = evt.position.y + 4;
             var picked = target.panel.Pick(evt.position);

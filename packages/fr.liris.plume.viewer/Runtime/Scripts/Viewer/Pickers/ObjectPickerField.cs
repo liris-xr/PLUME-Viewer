@@ -226,7 +226,7 @@ namespace PLUME.Viewer.Pickers
 
         private void StartPreviewPick()
         {
-            var preview = ReplayObjects.FindPreview(panel?.visualTree);
+            var preview = ReplayObjects.ActivePreview;
 
             if (!ReplayObjects.IsAvailable || preview == null)
                 return;
@@ -435,7 +435,7 @@ namespace PLUME.Viewer.Pickers
 
         private void HighlightInPreview(Guid reference)
         {
-            var preview = ReplayObjects.FindPreview(panel?.visualTree);
+            var preview = ReplayObjects.ActivePreview;
             var catalog = GetBuiltCatalog();
 
             if (preview != null && catalog != null && ResolveGameObject(catalog, reference) is { } info)
