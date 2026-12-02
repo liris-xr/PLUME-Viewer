@@ -60,13 +60,9 @@ namespace PLUME.Viewer.Pickers
                 return;
 
             if (_labels.Count > 0)
-            {
                 _box.Show(string.Join(", ", _labels), false, string.Join("\n", _labels));
-                return;
-            }
-
-            var hasMarkers = ReplayObjects.IsAvailable && RecordMarkers.For(ReplayObjects.Record).Count > 0;
-            _box.Show(!ReplayObjects.IsAvailable || hasMarkers ? "None" : "None (the record has no markers)", true);
+            else
+                _box.Show("None", true);
         }
 
         private void OpenWindow()

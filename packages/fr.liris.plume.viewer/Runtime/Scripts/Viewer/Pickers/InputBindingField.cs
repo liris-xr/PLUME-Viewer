@@ -108,7 +108,7 @@ namespace PLUME.Viewer.Pickers
 
             if (Path.Length == 0)
             {
-                _box.Show(bindings.Length == 0 ? $"None (the record has no {ValueType} binding)" : "None", true);
+                _box.Show("None", true);
                 return;
             }
 
