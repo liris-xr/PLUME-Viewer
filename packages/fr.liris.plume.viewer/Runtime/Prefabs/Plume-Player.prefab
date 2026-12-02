@@ -593,6 +593,7 @@ GameObject:
   - component: {fileID: 2212083007568512951}
   - component: {fileID: 9129862104527479467}
   - component: {fileID: 8697856971881622567}
+  - component: {fileID: 2967533025773909703}
   m_Layer: 0
   m_Name: CameraGUI
   m_TagString: Untagged
@@ -4092,3 +4093,15 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 0768c01362a510343b513a38d9b7c360, type: 3}
   m_Name:
   m_EditorClassIdentifier:
+--- !u!114 &2967533025773909703
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2212083007568512938}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b67a2b0e53ea4536851628becb10df7b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: PLUME.Viewer::PLUME.Viewer.UICamera

@@ -1,4 +1,5 @@
 #if HDRP_ENABLED
+using System.Collections.Generic;
 using PLUME.Sample.Unity.HDRP;
 using UnityEngine;
 using UnityEngine.Rendering.HighDefinition;
@@ -11,13 +12,26 @@ namespace PLUME.Viewer.Player.Module.Unity.HDRP
     /// </summary>
     public class HDAdditionalReflectionDataPlayerModule : PlayerModule
     {
+#if HDRP_16_OR_NEWER
+        // Every replayed probe, which the atlas is fitted to whenever a frame is played: whatever changed meanwhile,
+        // e.g. the record's pipeline applied after the probes are created, or their objects activated.
+        private readonly HashSet<HDProbe> _probes = new();
+
+        public override void OnFramePlayed(PlayerContext ctx)
+        {
+            _probes.RemoveWhere(probe => probe == null);
+            ReflectionProbeAtlas.Fit(_probes);
+        }
+#endif
+
         public override void PlaySample(PlayerContext ctx, RawSample rawSample)
         {
             switch (rawSample.Payload)
             {
                 case HDAdditionalReflectionDataCreate reflectionDataCreate:
                 {
-                    ctx.GetOrCreateComponentByIdentifier<HDAdditionalReflectionData>(reflectionDataCreate.Component);
+                    Track(ctx.GetOrCreateComponentByIdentifier<HDAdditionalReflectionData>(
+                        reflectionDataCreate.Component));
                     break;
                 }
                 case HDAdditionalReflectionDataDestroy reflectionDataDestroy:
@@ -31,6 +45,7 @@ namespace PLUME.Viewer.Player.Module.Unity.HDRP
                     if (probe == null)
                         break;
 
+                    Track(probe);
                     if (update.HasEnabled)
                         probe.enabled = update.Enabled;
                     if (update.HasMode)
@@ -67,6 +82,14 @@ namespace PLUME.Viewer.Player.Module.Unity.HDRP
                     break;
                 }
             }
+        }
+
+        private void Track(HDProbe probe)
+        {
+#if HDRP_16_OR_NEWER
+            if (probe != null)
+                _probes.Add(probe);
+#endif
         }
 
         private static void ApplyInfluenceVolume(UnityEngine.Rendering.HighDefinition.InfluenceVolume volume,
