@@ -213,7 +213,10 @@ namespace PLUME.Viewer.Pickers
                 {
                     Title = Title,
                     Multiple = Multiple,
-                    Constraint = Constraint,
+                    // Exactly what the field references, e.g. the Transforms and not their GameObjects, whatever the
+                    // filters set in the window.
+                    Constraint = new ObjectConstraint(entity =>
+                        (Constraint == null || Constraint.Accepts(entity)) && ToReference(entity) == entity.Guid),
                     Selection = _references,
                     Confirmed = picked => SetReferences(picked.Select(ToReference).Where(guid => guid.HasValue)
                         .Select(guid => guid.Value))
