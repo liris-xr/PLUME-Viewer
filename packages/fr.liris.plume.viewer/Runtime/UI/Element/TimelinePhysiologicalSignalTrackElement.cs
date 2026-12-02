@@ -1,55 +1,52 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
+﻿using System.Collections.Generic;
+using Unity.Profiling;
 using UnityEngine;
 using UnityEngine.Scripting;
 using UnityEngine.UIElements;
-using Random = UnityEngine.Random;
 
 #pragma warning disable CS0618 // UxmlTraits/UxmlFactory retained for Unity 2022 compatibility (UxmlElement is 2023.2+)
 namespace PLUME.UI.Element
 {
+    /// <summary>
+    /// Track of the timeline showing a channel of a physiological signal: a header naming it, and its curve over the
+    /// time range the timeline shows. The curve is drawn from at most a few points per pixel (see
+    /// <see cref="SignalSeries.Decimate"/>), and only again when the range or the size changes.
+    /// </summary>
     public class TimelinePhysiologicalSignalTrackElement : VisualElement
     {
-        private const ulong DurationDefault = 1_000_000_000u;
-        private const ulong TimeDivisionDurationDefault = 100_000_000u;
-        private const float TimeDivisionWidthDefault = 100;
-
         [Preserve]
         public new class UxmlFactory : UxmlFactory<TimelinePhysiologicalSignalTrackElement, UxmlTraits>
         {
         }
 
-        [Preserve]
-        public new class UxmlTraits : VisualElement.UxmlTraits
-        {
-            private readonly UxmlUnsignedLongAttributeDescription _duration = new()
-                { name = "duration", defaultValue = DurationDefault };
+        private static readonly ProfilerMarker DrawMarker = new("PLUME.Timeline.DrawSignal");
 
-            private readonly UxmlUnsignedLongAttributeDescription _timeDivisionDuration = new()
-                { name = "time-division-duration", defaultValue = TimeDivisionDurationDefault };
+        private const float LineWidth = 1.5f;
+        private const int PointsPerStroke = 500;
 
-            private readonly UxmlFloatAttributeDescription _timeDivisionWidth = new()
-                { name = "time-division-width", defaultValue = TimeDivisionWidthDefault };
+        // More samples per pixel column than this draw the curve as a band, cheaper than a line through them all.
+        private const int DenseSamplesPerColumn = 2;
 
-            public override void Init(VisualElement ve, IUxmlAttributes bag, CreationContext cc)
-            {
-                base.Init(ve, bag, cc);
-                var ele = ve as TimelinePhysiologicalSignalTrackElement;
-                ele._duration = _duration.GetValueFromBag(bag, cc);
-                ele._timeDivisionDuration = _timeDivisionDuration.GetValueFromBag(bag, cc);
-                ele._timeDivisionWidth = _timeDivisionWidth.GetValueFromBag(bag, cc);
-            }
-        }
+        // Width of the columns of the band: wider is cheaper, the band joining them smoothly.
+        private const int EnvelopePixelsPerColumn = 2;
 
-        private readonly Scroller _horizontalScroller;
-        private readonly VisualElement _trackContent;
-        private readonly VisualElement _trackContentContainer;
+        // The band's vertices per column: its fading top edge, top, bottom and fading bottom edge.
+        private const int VerticesPerColumn = 4;
+
+        // Width over which the band's edges fade, in pixels.
+        private const float Feather = 1f;
+
+        // Buffers to draw without allocating, shared by the tracks, drawn one at a time.
+        private static float[] Mins = new float[0];
+        private static Vertex[] BandVertices = new Vertex[0];
+        private static ushort[] BandIndices = new ushort[0];
+        private static float[] Maxs = new float[0];
+
+        // Points of the curve last drawn, kept to draw without allocating.
+        private static readonly List<Vector2> Points = new();
+
+        private readonly VisualElement _curve;
         private readonly VisualElement _colorPane;
-
-        private readonly List<VisualElement> _curveCanvases = new();
-        
-        private Color _channelColor = Color.red;
 
         private readonly Label _nameLabel;
         private readonly Label _frequencyLabel;
@@ -59,13 +56,13 @@ namespace PLUME.UI.Element
         private readonly Label _maxValueLabel;
         private readonly Label _currentValueLabel;
 
-        private ulong _duration;
-        private ulong _timeDivisionDuration;
-        private float _timeDivisionWidth;
+        private Color _channelColor = Color.red;
+        private SignalSeries _series;
+        private int _currentIndex = int.MinValue;
 
-        private List<Vector2> _points = new();
-
-        private Rect? _clippingRect;
+        // Time range shown, in nanoseconds.
+        private double _start;
+        private double _end;
 
         public TimelinePhysiologicalSignalTrackElement()
         {
@@ -73,12 +70,10 @@ namespace PLUME.UI.Element
             var track = uxml.Instantiate().Q("track");
             hierarchy.Add(track);
 
-            _horizontalScroller = track.Q<ScrollView>("track-content-container").horizontalScroller;
-
             _colorPane = track.Q("color");
+            _curve = track.Q("track-content");
+            _curve.generateVisualContent += DrawCurve;
 
-            _trackContent = track.Q("track-content");
-            _trackContentContainer = track.Q("track-content-container");
             _nameLabel = track.Q("track-header").Q<Label>("name");
             _frequencyLabel = track.Q("track-header").Q<Label>("frequency");
             _channelLabel = track.Q("track-header").Q<Label>("channel");
@@ -88,30 +83,38 @@ namespace PLUME.UI.Element
             _currentValueLabel = track.Q("track-header").Q<Label>("current-value");
         }
 
-        public void SetMinValue(float value)
+        /// <param name="times">Times of the samples, sorted, in nanoseconds.</param>
+        public void SetSamples(double[] times, float[] values)
         {
-            _minValueLabel.text = $"Min: {value:0.000}";
+            _series = new SignalSeries(times, values);
+            _currentIndex = int.MinValue;
+            _minValueLabel.text = $"Min: {_series.Min:0.000}";
+            _maxValueLabel.text = $"Max: {_series.Max:0.000}";
+            _curve.MarkDirtyRepaint();
         }
 
-        public void SetMaxValue(float value)
+        /// <summary>Shows the curve between <paramref name="start"/> and <paramref name="end"/>, in nanoseconds.
+        /// </summary>
+        public void SetVisibleRange(double start, double end)
         {
-            _maxValueLabel.text = $"Max: {value:0.000}";
+            if (start == _start && end == _end)
+                return;
+
+            _start = start;
+            _end = end;
+            _curve.MarkDirtyRepaint();
         }
 
         public void SetCurrentTime(ulong time)
         {
-            Vector2? nearestValue;
+            var index = _series?.IndexAtOrBefore(time) ?? -1;
 
-            try
-            {
-                nearestValue = _points?.Last(v => v.x < time);
-            }
-            catch
-            {
-                nearestValue = null;
-            }
+            // Labels are only rebuilt when their text changes.
+            if (index == _currentIndex)
+                return;
 
-            _currentValueLabel.text = nearestValue == null ? "Nearest: N/A" : $"Nearest: {nearestValue.Value.y:0.000}";
+            _currentIndex = index;
+            _currentValueLabel.text = index < 0 ? "Nearest: N/A" : $"Nearest: {_series.ValueAt(index):0.000}";
         }
 
         public void SetStreamColor(Color color)
@@ -122,9 +125,7 @@ namespace PLUME.UI.Element
         public void SetChannelColor(Color color)
         {
             _channelColor = color;
-            
-            foreach (var canvas in _curveCanvases)
-                canvas.MarkDirtyRepaint();
+            _curve.MarkDirtyRepaint();
         }
 
         public void SetName(string name)
@@ -142,126 +143,132 @@ namespace PLUME.UI.Element
             _channelLabel.text = $"(Channel {channel})";
         }
 
-        public void SetPoints(List<Vector2> points)
+        // A band through the lowest and highest values of the columns, joined from column to column, with edges fading
+        // out over a pixel for them to look smooth (antialiased) like the line of a sparse curve.
+        private void DrawEnvelope(MeshGenerationContext mgc, int columns, float offset, float scale)
         {
-            _points = points;
-            
-            const int maxPointsPerCanvas = 5000;
-            
-            foreach (var t in _curveCanvases)
-                _trackContent.Remove(t);
-            
-            for (var i = 0; i < _points.Count; i += maxPointsPerCanvas)
+            // Vertex indices are 16 bits.
+            columns = Mathf.Min(columns, ushort.MaxValue / VerticesPerColumn);
+
+            if (Mins.Length < columns)
             {
-                var canvas = new VisualElement();
-                canvas.style.flexShrink = 0;
-                canvas.style.flexGrow = 1;
-                canvas.style.width = Length.Percent(100);
-                canvas.style.height = Length.Percent(100);
-                canvas.style.position = Position.Absolute;
-                canvas.style.left = 0;
-                canvas.style.top = 0;
-                var offset = i;
-                canvas.generateVisualContent += mgc => DrawPartialCurve(mgc, offset, Math.Min(_points.Count - offset, maxPointsPerCanvas));
-                _curveCanvases.Add(canvas);
-                _trackContent.Add(canvas);
+                Mins = new float[columns];
+                Maxs = new float[columns];
             }
-            
-            Repaint();
-        }
 
-        private void RecalculateSize()
-        {
-            _trackContent.style.minWidth = Duration / (float)TimeDivisionDuration * TimeDivisionWidth;
-            _horizontalScroller.lowValue = 0;
-            _horizontalScroller.highValue = Duration / (float)TimeDivisionDuration * TimeDivisionWidth;
-            Repaint();
-        }
+            _series.Envelope(_start, _end, columns, Mins, Maxs);
 
-        public void Repaint()
-        {
-            foreach (var canvas in _curveCanvases)
-                canvas.MarkDirtyRepaint();
-        }
+            if (BandVertices.Length != columns * VerticesPerColumn)
+            {
+                BandVertices = new Vertex[columns * VerticesPerColumn];
+                BandIndices = new ushort[(columns - 1) * 18];
+            }
 
-        private (long, long) GetVisibleTimeRange()
-        {
-            var lowTime = (long) (_horizontalScroller.value / _timeDivisionWidth * _timeDivisionDuration);
-            var highTime = (long) (lowTime + _trackContentContainer.layout.width / _timeDivisionWidth * _timeDivisionDuration);
-            return (lowTime, highTime);
-        }
-        
-        private void DrawPartialCurve(MeshGenerationContext mgc, int offset, int nPoints)
-        {
-            if (_points.Count <= 1)
+            var opaque = (Color32)_channelColor;
+            var transparent = opaque;
+            transparent.a = 0;
+            var indexCount = 0;
+
+            for (var column = 0; column < columns; column++)
+            {
+                var drawn = !float.IsNaN(Mins[column]);
+                var top = drawn ? offset - (Maxs[column] - _series.Min) * scale : 0;
+                var bottom = drawn ? offset - (Mins[column] - _series.Min) * scale : 0;
+
+                // At least as thick as the line, for flat parts to show.
+                var center = (top + bottom) / 2;
+                top = Mathf.Min(top, center - LineWidth / 2);
+                bottom = Mathf.Max(bottom, center + LineWidth / 2);
+
+                var x = (column + 0.5f) * EnvelopePixelsPerColumn;
+                var first = column * VerticesPerColumn;
+                BandVertices[first] = new Vertex { position = new Vector3(x, top - Feather, Vertex.nearZ), tint = transparent };
+                BandVertices[first + 1] = new Vertex { position = new Vector3(x, top, Vertex.nearZ), tint = opaque };
+                BandVertices[first + 2] = new Vertex { position = new Vector3(x, bottom, Vertex.nearZ), tint = opaque };
+                BandVertices[first + 3] = new Vertex { position = new Vector3(x, bottom + Feather, Vertex.nearZ), tint = transparent };
+
+                if (column == 0 || !drawn || float.IsNaN(Mins[column - 1]))
+                    continue;
+
+                // The fading top edge, the band, the fading bottom edge.
+                var previous = first - VerticesPerColumn;
+
+                for (var row = 0; row < VerticesPerColumn - 1; row++)
+                {
+                    BandIndices[indexCount++] = (ushort)(previous + row);
+                    BandIndices[indexCount++] = (ushort)(first + row);
+                    BandIndices[indexCount++] = (ushort)(first + row + 1);
+                    BandIndices[indexCount++] = (ushort)(previous + row);
+                    BandIndices[indexCount++] = (ushort)(first + row + 1);
+                    BandIndices[indexCount++] = (ushort)(previous + row + 1);
+                }
+            }
+
+            if (indexCount == 0)
                 return;
-            
-            // TODO: handle the case where minY == maxY
-            var minY = _points.Min(v => v.y);
-            var maxY = _points.Max(v => v.y);
-            var canvasHeight = mgc.visualElement.layout.height;
-            
-            var (minTimeVisible, maxTimeVisible) = GetVisibleTimeRange();
 
-            var curvePoints = _points.GetRange(offset, nPoints);
-            var visiblePoints = curvePoints.Where(p => p.x >= minTimeVisible && p.x <= maxTimeVisible).ToList();
-            
-            if (visiblePoints.Count == 0)
+            var mesh = mgc.Allocate(BandVertices.Length, indexCount);
+            mesh.SetAllVertices(BandVertices);
+
+            for (var i = 0; i < indexCount; i++)
+                mesh.SetNextIndex(BandIndices[i]);
+        }
+
+        private Vector2 ToCanvas(Vector2 point, float offset, float scale)
+        {
+            return new Vector2(point.x, offset - (point.y - _series.Min) * scale);
+        }
+
+        private void DrawCurve(MeshGenerationContext mgc)
+        {
+            var rect = _curve.contentRect;
+
+            if (_series == null || _series.Count < 2 || rect.width <= 0 || rect.height <= 0)
                 return;
-            
-            var painter2D = mgc.painter2D;
-            painter2D.lineWidth = 2.0f;
-            painter2D.strokeColor = _channelColor;
-            painter2D.lineJoin = LineJoin.Round;
-            painter2D.lineCap = LineCap.Round;
-            
-            painter2D.BeginPath();
-            painter2D.MoveTo(new Vector2(visiblePoints[0].x / _timeDivisionDuration * _timeDivisionWidth,
-                canvasHeight - (visiblePoints[0].y - minY) / (maxY - minY) * canvasHeight));
-            
-            for (var i = 0; i < visiblePoints.Count; i++)
-            {
-                var x = visiblePoints[i].x / _timeDivisionDuration * _timeDivisionWidth;
-                painter2D.LineTo(new Vector2(x,
-                    canvasHeight - (visiblePoints[i].y - minY) / (maxY - minY) * canvasHeight));
-            }
-            
-            painter2D.Stroke();
-        }
 
-        public void SetScrollOffset(float scrollOffset)
-        {
-            _horizontalScroller.value = scrollOffset;
-        }
-
-        public ulong Duration
-        {
-            get => _duration;
-            set
+            using (DrawMarker.Auto())
             {
-                _duration = value;
-                RecalculateSize();
-            }
-        }
+                // A constant signal is drawn in the middle.
+                var range = _series.Max - _series.Min;
+                var scale = range > 0 ? (rect.height - LineWidth) / range : 0;
+                var offset = range > 0 ? rect.height - LineWidth / 2 : rect.height / 2;
 
-        public ulong TimeDivisionDuration
-        {
-            get => _timeDivisionDuration;
-            set
-            {
-                _timeDivisionDuration = value;
-                RecalculateSize();
-            }
-        }
+                var columns = Mathf.CeilToInt(rect.width);
 
-        public float TimeDivisionWidth
-        {
-            get => _timeDivisionWidth;
-            set
-            {
-                _timeDivisionWidth = value;
-                RecalculateSize();
+                // Dense: a bar per pixel column from its lowest to its highest value, as a plain mesh; otherwise an
+                // anti-aliased line through the samples.
+                if (_series.LowerBound(_end) - _series.LowerBound(_start) > DenseSamplesPerColumn * columns)
+                {
+                    DrawEnvelope(mgc, Mathf.CeilToInt(rect.width / EnvelopePixelsPerColumn), offset, scale);
+                    return;
+                }
+
+                _series.Decimate(_start, _end, columns, Points);
+
+                if (Points.Count < 2)
+                    return;
+
+                var painter = mgc.painter2D;
+                painter.lineWidth = LineWidth;
+                painter.strokeColor = _channelColor;
+                // Few points in this mode, so round joins (smoother) are affordable.
+                painter.lineJoin = LineJoin.Round;
+                painter.lineCap = LineCap.Round;
+
+                // In paths of a limited length: a stroke is one mesh, whose 16-bit indices a long path overflows.
+                for (var start = 0; start < Points.Count - 1; start += PointsPerStroke)
+                {
+                    var end = Mathf.Min(Points.Count - 1, start + PointsPerStroke);
+                    painter.BeginPath();
+                    painter.MoveTo(ToCanvas(Points[start], offset, scale));
+
+                    for (var i = start + 1; i <= end; i++)
+                        painter.LineTo(ToCanvas(Points[i], offset, scale));
+
+                    painter.Stroke();
+                }
             }
         }
     }
 }
+#pragma warning restore CS0618

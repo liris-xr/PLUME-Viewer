@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using Unity.Profiling;
 using UnityEngine;
 using UnityEngine.Scripting;
 using UnityEngine.UIElements;
@@ -12,7 +13,6 @@ namespace PLUME.UI.Element
         private const ulong DurationDefault = 1_000_000_000u;
         private const ulong TimeDivisionDurationDefault = 100_000_000u;
         private const float TimeDivisionWidthDefault = 100;
-        private const int TicksPerDivisionDefault = 10;
 
         [Preserve]
         public new class UxmlFactory : UxmlFactory<TimelineElement, UxmlTraits>
@@ -28,9 +28,6 @@ namespace PLUME.UI.Element
             private readonly UxmlUnsignedLongAttributeDescription _timeDivisionDuration = new()
                 { name = "time-division-duration", defaultValue = TimeDivisionDurationDefault };
 
-            private readonly UxmlIntAttributeDescription _ticksPerDivision = new()
-                { name = "ticks-per-division", defaultValue = TicksPerDivisionDefault };
-
             private readonly UxmlFloatAttributeDescription _timeDivisionWidth = new()
                 { name = "time-division-width", defaultValue = TimeDivisionWidthDefault };
 
@@ -40,14 +37,17 @@ namespace PLUME.UI.Element
                 var ele = ve as TimelineElement;
                 ele.Duration = _duration.GetValueFromBag(bag, cc);
                 ele.TimeDivisionDuration = _timeDivisionDuration.GetValueFromBag(bag, cc);
-                ele.TicksPerDivision = _ticksPerDivision.GetValueFromBag(bag, cc);
                 ele.TimeDivisionWidth = _timeDivisionWidth.GetValueFromBag(bag, cc);
             }
         }
 
         private readonly TimeScaleElement _timeScale;
 
+        private static readonly ProfilerMarker UpdateMarker = new("PLUME.Timeline.Update");
+
         private readonly VisualElement _timeCursor;
+        private readonly VisualElement _timeCursorScrollOffset;
+        private readonly VisualElement _timeCursorTimeOffset;
 
         private readonly VisualElement _markersContainer;
         private readonly List<TimelineMarkerElement> _markers = new();
@@ -56,17 +56,20 @@ namespace PLUME.UI.Element
         private readonly ScrollView _timeScaleScrollView;
 
         private readonly VisualElement _tracksPlaceholder;
-        private readonly VisualElement _tracksContainer;
+        private readonly ListView _tracksContainer;
         private readonly List<TimelinePhysiologicalSignalTrackElement> _tracks = new();
 
         private ulong _time;
 
         private ulong _duration;
         private ulong _timeDivisionDuration;
-        private int _ticksPerDivision;
         private float _timeDivisionWidth;
 
         private const ulong MinimumVisibleDuration = 1_000_000_000u; // in ns
+
+        // Time range shown, in nanoseconds.
+        private double _visibleStart;
+        private double _visibleEnd;
 
         public TimelineElement()
         {
@@ -77,13 +80,24 @@ namespace PLUME.UI.Element
             _timeScaleScrollView = timeline.Q<ScrollView>("time-scale-scroll-view");
 
             _tracksPlaceholder = timeline.Q("tracks-placeholder");
-            _tracksContainer = timeline.Q("tracks-container");
+            _tracksContainer = timeline.Q<ListView>("tracks-container");
+            _tracksContainer.itemsSource = _tracks;
+            _tracksContainer.makeItem = () => new VisualElement();
+            // A track is moved into the row showing it, and drawn only meanwhile.
+            _tracksContainer.bindItem = (row, index) =>
+            {
+                row.Clear();
+                row.Add(_tracks[index]);
+            };
+            _tracksContainer.unbindItem = (row, _) => row.Clear();
 
             _timeScale = timeline.Q<TimeScaleElement>("time-scale");
 
             _markersContainer = timeline.Q("markers-container");
 
             _timeCursor = timeline.Q("time-cursor");
+            _timeCursorScrollOffset = _timeCursor.Q("scroll-offset");
+            _timeCursorTimeOffset = _timeCursor.Q("time-offset");
 
             _timelineScroller = timeline.Q<MinMaxSlider>("timeline-scroller");
             _timelineScroller.lowLimit = 0;
@@ -123,12 +137,9 @@ namespace PLUME.UI.Element
 
         public void AddTrack(TimelinePhysiologicalSignalTrackElement physiologicalSignalTrack)
         {
-            physiologicalSignalTrack.Duration = Duration;
-            physiologicalSignalTrack.TimeDivisionWidth = TimeDivisionWidth;
-            physiologicalSignalTrack.TimeDivisionDuration = TimeDivisionDuration;
-
+            physiologicalSignalTrack.SetVisibleRange(_visibleStart, _visibleEnd);
             _tracks.Add(physiologicalSignalTrack);
-            _tracksContainer.Add(physiologicalSignalTrack);
+            _tracksContainer.RefreshItems();
             _tracksPlaceholder.style.display = DisplayStyle.None;
             _tracksContainer.style.display = DisplayStyle.Flex;
         }
@@ -136,7 +147,7 @@ namespace PLUME.UI.Element
         public void ClearTracks()
         {
             _tracks.Clear();
-            _tracksContainer.Clear();
+            _tracksContainer.RefreshItems();
             _tracksPlaceholder.style.display = DisplayStyle.Flex;
             _tracksContainer.style.display = DisplayStyle.None;
         }
@@ -184,6 +195,7 @@ namespace PLUME.UI.Element
 
         private void UpdateTimelineScroller()
         {
+            using var _ = UpdateMarker.Auto();
             var range = _timelineScroller.maxValue - _timelineScroller.minValue;
             var minTime = (ulong)(_timelineScroller.minValue * _duration);
             var timeRange = Math.Max(MinimumVisibleDuration, (ulong)(range * _duration));
@@ -219,21 +231,31 @@ namespace PLUME.UI.Element
                     break;
             }
 
-            TimeDivisionDuration = timeRange / 10 - timeRange / 10 % roundingMagnitude;
-            TimeDivisionWidth = timelineContentWidth / timeRange * TimeDivisionDuration;
+            // Set only when changed: each change relayouts the time scale and the markers.
+            var timeDivisionDuration = timeRange / 10 - timeRange / 10 % roundingMagnitude;
+            var timeDivisionWidth = timelineContentWidth / timeRange * timeDivisionDuration;
+
+            if (timeDivisionDuration != TimeDivisionDuration)
+                TimeDivisionDuration = timeDivisionDuration;
+            if (!Mathf.Approximately(timeDivisionWidth, TimeDivisionWidth))
+                TimeDivisionWidth = timeDivisionWidth;
 
             var scrollOffset = minTime / (float)TimeDivisionDuration * TimeDivisionWidth;
             _timeScaleScrollView.horizontalScroller.value = scrollOffset;
-            _timeCursor.Q("scroll-offset").style.left = -scrollOffset;
+            _timeCursorScrollOffset.style.left = -scrollOffset;
 
             foreach (var marker in _markers)
             {
                 marker.SetScrollOffset(scrollOffset);
             }
 
+            // The tracks draw the time range shown, between the edges of the time scale.
+            _visibleStart = minTime;
+            _visibleEnd = minTime + timelineContentWidth / TimeDivisionWidth * (double)TimeDivisionDuration;
+
             foreach (var track in _tracks)
             {
-                track.SetScrollOffset(scrollOffset);
+                track.SetVisibleRange(_visibleStart, _visibleEnd);
             }
 
             UpdateTimescaleTicksClippingRect();
@@ -242,7 +264,7 @@ namespace PLUME.UI.Element
         public void SetCurrentTime(ulong time)
         {
             _time = time;
-            _timeCursor.Q("time-offset").style.left = time / (float)TimeDivisionDuration * TimeDivisionWidth;
+            _timeCursorTimeOffset.style.left = time / (float)TimeDivisionDuration * TimeDivisionWidth;
 
             foreach (var track in _tracks)
             {
@@ -278,11 +300,6 @@ namespace PLUME.UI.Element
                 _duration = value;
                 _timeScale.Duration = value;
 
-                foreach (var track in _tracks)
-                {
-                    track.Duration = value;
-                }
-
                 UpdateTimescaleScrollerLimits();
             }
         }
@@ -294,11 +311,6 @@ namespace PLUME.UI.Element
             {
                 _timeDivisionDuration = value;
                 _timeScale.TimeDivisionDuration = value;
-
-                foreach (var track in _tracks)
-                {
-                    track.TimeDivisionDuration = value;
-                }
 
                 foreach (var marker in _markers)
                 {
@@ -317,27 +329,12 @@ namespace PLUME.UI.Element
                 _timeDivisionWidth = value;
                 _timeScale.TimeDivisionWidth = value;
 
-                foreach (var track in _tracks)
-                {
-                    track.TimeDivisionWidth = value;
-                }
-
                 foreach (var marker in _markers)
                 {
                     marker.TimeDivisionWidth = value;
                 }
 
                 UpdateTimescaleScrollerLimits();
-            }
-        }
-
-        public int TicksPerDivision
-        {
-            get => _ticksPerDivision;
-            set
-            {
-                _ticksPerDivision = value;
-                _timeScale.TicksPerDivision = value;
             }
         }
     }
