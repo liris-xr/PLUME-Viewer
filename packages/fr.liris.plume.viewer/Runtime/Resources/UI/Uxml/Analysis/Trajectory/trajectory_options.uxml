@@ -2,8 +2,7 @@
     <Style src="project://database/Packages/fr.liris.plume.viewer/Runtime/Resources/UI/Styles/trajectory_module.uss?fileID=7433441132597879392&amp;guid=9d72ddf75e2746018e5bc508e5c3f08b&amp;type=3#trajectory_module"/>
     <ui:VisualElement>
         <PLUME.Viewer.Pickers.ObjectPickerField label="Object:" required-components="Transform" reference="Component" name="object-id"/>
-        <ui:TextField picking-mode="Ignore" label="Markers:" text="Enter marker labels" is-delayed="true" name="markers"
-                      style="color: rgb(255, 255, 255);"/>
+        <PLUME.Viewer.Pickers.MarkerPickerField label="Markers:" name="markers"/>
         <ui:TextField picking-mode="Ignore" label="Teleportation tolerance:" text="Enter tolerance (m)"
                       is-delayed="true" name="teleportation-tolerance" style="color: rgb(255, 255, 255);"/>
         <ui:Toggle label="Teleportation segments:" value="true" name="teleportation-segments"/>

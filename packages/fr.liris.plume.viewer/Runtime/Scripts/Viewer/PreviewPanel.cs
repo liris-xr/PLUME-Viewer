@@ -190,12 +190,6 @@ namespace PLUME.Viewer
         {
             var type = Rig.Current.GetCameraType();
             _resetViewButton.SetEnabled(type != PreviewCameraType.Main);
-            Render.Q<Label>("free-camera-instructions").style.display =
-                type == PreviewCameraType.Free ? DisplayStyle.Flex : DisplayStyle.None;
-            Render.Q<Label>("top-view-camera-instructions").style.display =
-                type == PreviewCameraType.TopView ? DisplayStyle.Flex : DisplayStyle.None;
-            Render.Q<Label>("main-camera-instructions").style.display =
-                type == PreviewCameraType.Main ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
         private static void OnNavigationMove(NavigationMoveEvent evt)

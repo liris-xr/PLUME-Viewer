@@ -13,6 +13,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
         public Player.Player player;
 
         public string defaultObjectId = "";
+        /// <summary>Marker labels shown by default, separated by commas.</summary>
         public string defaultMarkers = "";
         public float defaultTeleportationTolerance = 0.1f;
         public bool defaultTeleportationSegments = true;
@@ -26,7 +27,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
             ui.GenerateButton.clicked += OnClickGenerate;
             ui.CancelButton.clicked += OnClickCancel;
             ui.ObjectField.Hint = ObjectHints.FirstOf(ObjectHints.Guids(defaultObjectId), ObjectHints.Tagged("MainCamera"));
-            ui.MarkersTextField.value = defaultMarkers;
+            ui.MarkersField.value = string.Join("\n", defaultMarkers.Split(',').Select(marker => marker.Trim()));
             ui.TeleportationToleranceTextField.value = defaultTeleportationTolerance.ToString(CultureInfo.InvariantCulture);
             ui.TeleportationSegments.value = defaultTeleportationSegments;
             ui.DecimationToleranceTextField.value = defaultDecimationTolerance.ToString(CultureInfo.InvariantCulture);
@@ -68,7 +69,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
         private void OnClickGenerate()
         {
             var objectId = ui.ObjectField.References.FirstOrDefault();
-            var markers = ui.MarkersTextField.value.Split(",");
+            var markers = ui.MarkersField.Labels.ToArray();
             var teleportationTolerance = float.Parse(ui.TeleportationToleranceTextField.value);
             var teleportationSegments = ui.TeleportationSegments.value;
             var decimationTolerance = float.Parse(ui.DecimationToleranceTextField.value);

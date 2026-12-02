@@ -269,10 +269,6 @@ PrefabInstance:
       value: eff8c3343341490e902a0c4a24ea12c0
       objectReference: {fileID: 0}
     - target: {fileID: 8286422931029270945, guid: b4a12f1ba345b14438d4ad048811be15, type: 3}
-      propertyPath: defaultMarkers
-      value: Egg Pick Up
-      objectReference: {fileID: 0}
-    - target: {fileID: 8286422931029270945, guid: b4a12f1ba345b14438d4ad048811be15, type: 3}
       propertyPath: defaultObjectId
       value: 33b60d91957b471caf8b05fbcfd37d5d
       objectReference: {fileID: 0}

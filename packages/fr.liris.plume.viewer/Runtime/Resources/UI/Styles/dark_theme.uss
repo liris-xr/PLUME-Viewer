@@ -2135,8 +2135,15 @@
 .unity-composite-field > .unity-composite-field__input {
     flex-direction: row;
     flex-wrap: nowrap;
-    flex: 1 0 auto;
+    flex: 1 1 0;
+    min-width: 0;
     margin-right: 0;
+}
+
+/* X, Y, Z... share the width evenly: sized by their content, their text, as wide as them, would never shrink. */
+.unity-composite-field__field {
+    flex: 1 1 0;
+    min-width: 0;
 }
 
 .unity-composite-field--multi-line > .unity-base-field__input {

@@ -70,6 +70,7 @@ namespace PLUME.Viewer.Analysis.Position
             var parameters = new PositionHeatmapAnalysisModuleParameters
             {
                 CasterIdentifier = ui.ProjectionCasterField.References.FirstOrDefault(),
+                CasterOffset = ui.ProjectionCasterOffsetField.value,
                 ReceiversIdentifiers = ui.ProjectionReceiversField.References.ToArray(),
                 StartTime = ui.TimeRange.StartTime,
                 EndTime = ui.TimeRange.EndTime,

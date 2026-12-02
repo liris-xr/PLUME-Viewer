@@ -76,7 +76,7 @@ namespace PLUME.Viewer.Pickers
                     toggle.text = shownChoices[index].Length > 0 ? shownChoices[index] : "(none)";
                     toggle.SetValueWithoutNotify(filter.Chosen.Contains(shownChoices[index]));
                 }) { selectionType = SelectionType.None };
-                choiceList.AddToClassList("object-picker__filter-popup-choices");
+                choiceList.AddToClassList("picker-window__filter-popup-choices");
                 popup.Add(choiceList);
                 RefreshChoices();
             }
@@ -105,7 +105,7 @@ namespace PLUME.Viewer.Pickers
                 filter.Clear();
                 range.Reset();
             });
-            popup.AddToClassList("object-picker__filter-popup--wide");
+            popup.AddToClassList("picker-window__filter-popup--wide");
             popup.Add(range);
             Open(host, anchor, popup);
         }
@@ -114,10 +114,10 @@ namespace PLUME.Viewer.Pickers
         {
             _changed = changed;
             _clear = clear;
-            AddToClassList("object-picker__filter-popup");
+            AddToClassList("picker-window__filter-popup");
 
             var header = new VisualElement();
-            header.AddToClassList("object-picker__filter-popup-header");
+            header.AddToClassList("picker-window__filter-popup-header");
             header.Add(new Label(heading));
             header.Add(new Button(ClearFilter) { text = "Clear" });
             Add(header);

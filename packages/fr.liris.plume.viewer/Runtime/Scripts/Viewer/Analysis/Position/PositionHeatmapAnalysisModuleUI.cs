@@ -22,6 +22,7 @@ namespace PLUME.Viewer.Analysis.Position
         public VisualElement GeneratingPanel { get; private set; }
         public Button CancelButton { get; private set; }
         public ObjectPickerField ProjectionCasterField { get; private set; }
+        public Vector3Field ProjectionCasterOffsetField { get; private set; }
         public ObjectPickerField ProjectionReceiversField { get; private set; }
         public Toggle IncludeReceiversChildrenToggle { get; private set; }
         public TimeRangeElement TimeRange { get; private set; }
@@ -35,6 +36,7 @@ namespace PLUME.Viewer.Analysis.Position
             CancelButton = GeneratingPanel.Q<Button>("cancel-btn");
             GenerationProgressBar = GeneratingPanel.Q<ProgressBar>("progress-bar");
             ProjectionCasterField = Options.Q<ObjectPickerField>("projection-caster");
+            ProjectionCasterOffsetField = Options.Q<Vector3Field>("projection-caster-offset");
             ProjectionReceiversField = Options.Q<ObjectPickerField>("projection-receivers");
             IncludeReceiversChildrenToggle = Options.Q<Toggle>("include-receivers-children");
             TimeRange = Options.Q<TimeRangeElement>("time-range");
@@ -68,6 +70,8 @@ namespace PLUME.Viewer.Analysis.Position
 
                 resultEntry.Q("projection-caster").Q<Label>("value").text =
                     result.Parameters.CasterIdentifier.ToString();
+                resultEntry.Q("projection-caster-offset").Q<Label>("value").text =
+                    result.Parameters.CasterOffset.ToString();
                 resultEntry.Q("projection-receivers").Q<Label>("value").text = projectionReceiversIds;
                 resultEntry.Q("start-time").Q<Label>("value").text = startTimeStr;
                 resultEntry.Q("end-time").Q<Label>("value").text = endTimeStr;

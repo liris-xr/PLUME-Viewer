@@ -46,8 +46,8 @@ namespace PLUME.Viewer.Pickers
             _multiple = multiple;
 
             _banner = new Label { pickingMode = PickingMode.Ignore };
-            _banner.styleSheets.Add(Resources.Load<StyleSheet>("UI/Styles/object_picker"));
-            _banner.AddToClassList("object-picker__preview-banner");
+            _banner.styleSheets.Add(Resources.Load<StyleSheet>("UI/Styles/picker"));
+            _banner.AddToClassList("picker-window__preview-banner");
             SetBanner(null);
             _preview.Add(_banner);
 

@@ -53,7 +53,7 @@ namespace PLUME.Viewer.Pickers
             }
         }
 
-        private const string StyleSheetPath = "UI/Styles/object_picker";
+        private const string StyleSheetPath = "UI/Styles/picker";
 
         public bool Multiple
         {
@@ -130,7 +130,7 @@ namespace PLUME.Viewer.Pickers
         {
             _input = this.Q(className: inputUssClassName);
             styleSheets.Add(Resources.Load<StyleSheet>(StyleSheetPath));
-            AddToClassList("object-picker-field");
+            AddToClassList("picker-field");
             tooltip = "Ctrl+V to paste copied references";
             RegisterCallback<KeyDownEvent>(OnKeyDown);
             RegisterCallback<AttachToPanelEvent>(_ => Refresh());
@@ -152,7 +152,7 @@ namespace PLUME.Viewer.Pickers
             _input.Clear();
             _singleContent = null;
             _list = null;
-            EnableInClassList("object-picker-field--multiple", multiple);
+            EnableInClassList("picker-field--multiple", multiple);
             labelElement.style.display = multiple ? DisplayStyle.None : DisplayStyle.Flex;
 
             if (multiple)
@@ -178,7 +178,7 @@ namespace PLUME.Viewer.Pickers
             {
                 // Like Unity's object fields: a click shows the object, the target opens the selector.
                 var box = new VisualElement { tooltip = "Click to show in the hierarchy · Ctrl+V to paste a reference" };
-                box.AddToClassList("object-picker-field__box");
+                box.AddToClassList("picker-field__box");
                 box.RegisterCallback<ClickEvent>(_ =>
                 {
                     if (_references.Count > 0)
@@ -189,11 +189,11 @@ namespace PLUME.Viewer.Pickers
                 _input.Add(box);
 
                 _singleContent = new VisualElement();
-                _singleContent.AddToClassList("object-picker-field__content");
+                _singleContent.AddToClassList("picker-field__content");
                 box.Add(_singleContent);
 
                 var browseButton = new VisualElement { tooltip = "Choose an object" };
-                browseButton.AddToClassList("object-picker-field__browse");
+                browseButton.AddToClassList("picker-field__browse");
                 browseButton.RegisterCallback<ClickEvent>(evt =>
                 {
                     OpenWindow();
@@ -209,7 +209,7 @@ namespace PLUME.Viewer.Pickers
         private Button MakePickButton()
         {
             var button = new Button(StartPreviewPick) { tooltip = "Pick in the preview" };
-            button.AddToClassList("object-picker-field__pick");
+            button.AddToClassList("picker-field__pick");
             return button;
         }
 
@@ -262,21 +262,37 @@ namespace PLUME.Viewer.Pickers
             evt.StopPropagation();
         }
 
-        /// <summary>A dragged <see cref="RecordEntity"/> the field can reference, like a pick.</summary>
+        /// <summary>A dragged <see cref="RecordEntity"/>, or list of them, of which the field can reference one, like
+        /// a pick.</summary>
         public bool CanAccept(object payload)
         {
-            if (!enabledInHierarchy || payload is not RecordEntity entity)
-                return false;
-
-            // A field of GameObjects takes the GameObject of a component, whatever the component.
-            var checkedEntity = Reference == ObjectReference.GameObject ? new RecordEntity(entity.GameObject) : entity;
-            return (Constraint == null || Constraint.Accepts(checkedEntity)) && ToReference(entity) != null;
+            return enabledInHierarchy && AcceptedReferences(payload).Any();
         }
 
+        /// <summary>References the dragged entities it can: all of them for a field of several references, the first
+        /// one otherwise.</summary>
         public void Accept(object payload)
         {
-            if (ToReference((RecordEntity)payload) is { } reference)
-                SetReferences(Multiple ? _references.Append(reference) : new[] { reference });
+            var references = AcceptedReferences(payload).ToList();
+
+            if (references.Count > 0)
+                SetReferences(Multiple ? _references.Concat(references) : references.Take(1));
+        }
+
+        private IEnumerable<Guid> AcceptedReferences(object payload)
+        {
+            var entities = payload switch
+            {
+                RecordEntity entity => new[] { entity },
+                IReadOnlyList<RecordEntity> list => list,
+                _ => Array.Empty<RecordEntity>()
+            };
+
+            // A field of GameObjects takes the GameObject of a component, whatever the component.
+            return entities
+                .Where(entity => Constraint == null || Constraint.Accepts(
+                    Reference == ObjectReference.GameObject ? new RecordEntity(entity.GameObject) : entity))
+                .Select(ToReference).Where(reference => reference != null).Select(reference => reference.Value);
         }
 
         // Through value, which notifies the change like any field.
@@ -362,7 +378,7 @@ namespace PLUME.Viewer.Pickers
                     ? $" ({string.Join(" or ", _requiredComponents)})"
                     : "";
                 var empty = new Label(_emptyText + requiredTypes);
-                empty.AddToClassList("object-picker-field__empty");
+                empty.AddToClassList("picker-field__empty");
                 _singleContent.Add(empty);
                 return;
             }
@@ -391,18 +407,18 @@ namespace PLUME.Viewer.Pickers
         private VisualElement MakeEntry()
         {
             var entry = new VisualElement();
-            entry.AddToClassList("object-picker-field__entry");
+            entry.AddToClassList("picker-field__entry");
 
             var icon = new VisualElement { name = "icon" };
-            icon.AddToClassList("object-picker-field__entry-icon");
+            icon.AddToClassList("picker-field__entry-icon");
             entry.Add(icon);
 
             var name = new Label { name = "name" };
-            name.AddToClassList("object-picker-field__entry-name");
+            name.AddToClassList("picker-field__entry-name");
             entry.Add(name);
 
             var detail = new Label { name = "detail" };
-            detail.AddToClassList("object-picker-field__entry-detail");
+            detail.AddToClassList("picker-field__entry-detail");
             entry.Add(detail);
 
             var removeButton = new Button(() =>
@@ -412,7 +428,7 @@ namespace PLUME.Viewer.Pickers
                 var removed = (Guid)entry.userData;
                 SetReferences(_references.Where(guid => guid != removed));
             }) { text = "×", tooltip = "Remove" };
-            removeButton.AddToClassList("object-picker-field__remove");
+            removeButton.AddToClassList("picker-field__remove");
             // Not a click on the box, which would open the window.
             removeButton.RegisterCallback<ClickEvent>(evt => evt.StopPropagation());
             entry.Add(removeButton);
@@ -435,7 +451,7 @@ namespace PLUME.Viewer.Pickers
             var icon = entry.Q("icon");
             entry.userData = reference;
             icon.style.backgroundImage = null;
-            entry.RemoveFromClassList("object-picker-field__entry--missing");
+            entry.RemoveFromClassList("picker-field__entry--missing");
 
             if (catalog != null && catalog.TryGet(reference, out var info))
             {
@@ -455,7 +471,7 @@ namespace PLUME.Viewer.Pickers
             {
                 name.text = catalog == null ? "Loading…" : "Missing object";
                 detail.text = "";
-                entry.EnableInClassList("object-picker-field__entry--missing", catalog != null);
+                entry.EnableInClassList("picker-field__entry--missing", catalog != null);
                 entry.tooltip = catalog == null ? "Indexing the record" : "This object is not in the record";
             }
 

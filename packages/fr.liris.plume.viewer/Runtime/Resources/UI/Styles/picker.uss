@@ -1,18 +1,18 @@
 /* Field */
 
-.object-picker-field > .unity-base-field__input {
+.picker-field > .unity-base-field__input {
     flex-direction: row;
     align-items: center;
     min-width: 0;
 }
 
 /* Several references: the list takes the whole width, its header standing for the label. */
-.object-picker-field--multiple > .unity-base-field__input {
+.picker-field--multiple > .unity-base-field__input {
     flex-direction: column;
     align-items: stretch;
 }
 
-.object-picker-field__box {
+.picker-field__box {
     flex-direction: row;
     flex-grow: 1;
     flex-shrink: 1;
@@ -25,11 +25,11 @@
     background-color: var(--unity-colors-input_field-background);
 }
 
-.object-picker-field__box:hover {
+.picker-field__box:hover {
     border-color: rgb(110, 110, 110);
 }
 
-.object-picker-field__empty {
+.picker-field__empty {
     flex-grow: 1;
     -unity-font-style: italic;
     color: rgb(125, 125, 125);
@@ -38,7 +38,18 @@
     text-overflow: ellipsis;
 }
 
-.object-picker-field__entry {
+/* The value of a field of record data, e.g. marker labels or a binding path. */
+.picker-field__value {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+    padding: 0 5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.picker-field__entry {
     flex-direction: row;
     flex-grow: 1;
     align-items: center;
@@ -47,7 +58,7 @@
     padding-left: 5px;
 }
 
-.object-picker-field__entry-icon {
+.picker-field__entry-icon {
     width: 16px;
     height: 16px;
     margin-right: 4px;
@@ -55,7 +66,7 @@
     -unity-background-image-tint-color: rgb(200, 200, 200);
 }
 
-.object-picker-field__entry-name {
+.picker-field__entry-name {
     padding: 0;
     margin: 0;
     flex-shrink: 1;
@@ -64,7 +75,7 @@
     color: rgb(230, 230, 230);
 }
 
-.object-picker-field__entry-detail {
+.picker-field__entry-detail {
     padding: 0;
     margin: 0 0 0 6px;
     flex-grow: 1;
@@ -77,20 +88,20 @@
 }
 
 /* Inline, the name takes all the room: the path is in the tooltip. */
-.object-picker-field__box .object-picker-field__entry-detail {
+.picker-field__box .picker-field__entry-detail {
     display: none;
 }
 
-.object-picker-field__box .object-picker-field__entry-name {
+.picker-field__box .picker-field__entry-name {
     flex-grow: 1;
 }
 
-.object-picker-field__entry--missing > .object-picker-field__entry-name {
+.picker-field__entry--missing > .picker-field__entry-name {
     color: rgb(230, 120, 100);
     -unity-font-style: italic;
 }
 
-.object-picker-field__remove {
+.picker-field__remove {
     margin: 0 1px;
     padding: 0 5px;
     border-width: 0;
@@ -99,12 +110,12 @@
     color: rgb(140, 140, 140);
 }
 
-.object-picker-field__remove:hover {
+.picker-field__remove:hover {
     background-color: rgba(255, 255, 255, 0.12);
     color: rgb(255, 255, 255);
 }
 
-.object-picker-field__content {
+.picker-field__content {
     flex-direction: row;
     flex-grow: 1;
     flex-shrink: 1;
@@ -113,7 +124,7 @@
     align-items: center;
 }
 
-.object-picker-field__browse {
+.picker-field__browse {
     width: 18px;
     height: 18px;
     margin-right: 1px;
@@ -125,11 +136,11 @@
     -unity-background-image-tint-color: rgb(170, 170, 170);
 }
 
-.object-picker-field__browse:hover {
+.picker-field__browse:hover {
     -unity-background-image-tint-color: rgb(255, 255, 255);
 }
 
-.object-picker-field__pick {
+.picker-field__pick {
     width: 20px;
     height: 20px;
     margin: 0 0 0 2px;
@@ -144,20 +155,20 @@
     -unity-background-image-tint-color: rgb(190, 190, 190);
 }
 
-.object-picker-field__pick:hover {
+.picker-field__pick:hover {
     -unity-background-image-tint-color: rgb(255, 255, 255);
     background-color: rgba(255, 255, 255, 0.1);
 }
 
 /* Several references: a list like an array of the Unity inspector. */
 
-.object-picker-field--multiple .unity-list-view__footer {
+.picker-field--multiple .unity-list-view__footer {
     flex-direction: row;
     justify-content: flex-end;
     align-items: center;
 }
 
-.object-picker-field--multiple .unity-list-view__footer > .object-picker-field__pick {
+.picker-field--multiple .unity-list-view__footer > .picker-field__pick {
     width: 18px;
     height: 18px;
     margin-right: 2px;
@@ -185,7 +196,7 @@
 
 /* Window */
 
-.object-picker {
+.picker-window {
     position: absolute;
     left: 0;
     top: 0;
@@ -196,7 +207,7 @@
     background-color: rgba(0, 0, 0, 0.55);
 }
 
-.object-picker__dialog {
+.picker-window__dialog {
     width: 760px;
     max-width: 90%;
     height: 75%;
@@ -207,27 +218,27 @@
     background-color: rgb(48, 48, 48);
 }
 
-.object-picker__header,
-.object-picker__hint,
-.object-picker__filters,
-.object-picker__footer {
+.picker-window__header,
+.picker-window__hint,
+.picker-window__filters,
+.picker-window__footer {
     flex-shrink: 0;
 }
 
-.object-picker__header {
+.picker-window__header {
     flex-direction: row;
     align-items: center;
     margin-bottom: 2px;
 }
 
-.object-picker__header > #title {
+.picker-window__header > #title {
     flex-grow: 1;
     font-size: 15px;
     -unity-font-style: bold;
     padding: 0;
 }
 
-.object-picker__close {
+.picker-window__close {
     width: 22px;
     height: 22px;
     margin: 0;
@@ -237,12 +248,12 @@
     color: rgb(170, 170, 170);
 }
 
-.object-picker__close:hover {
+.picker-window__close:hover {
     background-color: rgba(255, 255, 255, 0.1);
     color: rgb(255, 255, 255);
 }
 
-.object-picker__hint {
+.picker-window__hint {
     color: rgb(150, 170, 190);
     margin-bottom: 6px;
     padding: 0;
@@ -251,7 +262,7 @@
 
 
 
-.object-picker__filters {
+.picker-window__filters {
     flex-direction: row;
     align-items: center;
     justify-content: space-between;
@@ -259,7 +270,7 @@
 }
 
 
-.object-picker__scope {
+.picker-window__scope {
     flex-direction: row;
     flex-shrink: 0;
     border-width: 1px;
@@ -268,7 +279,7 @@
     overflow: hidden;
 }
 
-.object-picker__scope > Button {
+.picker-window__scope > Button {
     margin: 0;
     padding: 2px 10px;
     border-width: 0;
@@ -276,24 +287,24 @@
     background-color: rgb(60, 60, 60);
 }
 
-.object-picker__scope > Button.object-picker__scope-button--selected {
+.picker-window__scope > Button.picker-window__scope-button--selected {
     background-color: rgb(44, 93, 135);
     color: rgb(255, 255, 255);
 }
 
-.object-picker__clear-filters {
+.picker-window__clear-filters {
     margin: 0;
     padding: 2px 8px;
 }
 
-.object-picker__column-header {
+.picker-window__column-header {
     flex-direction: row;
     align-items: center;
     flex-grow: 1;
     min-width: 0;
 }
 
-.object-picker__column-header > #title {
+.picker-window__column-header > #title {
     flex-grow: 1;
     flex-shrink: 1;
     min-width: 0;
@@ -303,7 +314,7 @@
     -unity-font-style: bold;
 }
 
-.object-picker__funnel {
+.picker-window__funnel {
     width: 18px;
     height: 18px;
     margin: 0 2px;
@@ -317,17 +328,17 @@
     -unity-background-image-tint-color: rgb(120, 120, 120);
 }
 
-.object-picker__funnel:hover {
+.picker-window__funnel:hover {
     background-color: rgba(255, 255, 255, 0.1);
     -unity-background-image-tint-color: rgb(220, 220, 220);
 }
 
-.object-picker__funnel--active,
-.object-picker__funnel--active:hover {
+.picker-window__funnel--active,
+.picker-window__funnel--active:hover {
     -unity-background-image-tint-color: rgb(90, 170, 255);
 }
 
-.object-picker__filter-popup {
+.picker-window__filter-popup {
     position: absolute;
     width: 240px;
     max-height: 300px;
@@ -338,29 +349,29 @@
     background-color: rgb(56, 56, 56);
 }
 
-.object-picker__filter-popup--wide {
+.picker-window__filter-popup--wide {
     width: 340px;
 }
 
 
-.object-picker__filter-popup-header {
+.picker-window__filter-popup-header {
     flex-direction: row;
     align-items: center;
     justify-content: space-between;
     margin-bottom: 4px;
 }
 
-.object-picker__filter-popup-header > Label {
+.picker-window__filter-popup-header > Label {
     -unity-font-style: bold;
     padding: 0;
 }
 
-.object-picker__filter-popup-header > Button {
+.picker-window__filter-popup-header > Button {
     margin: 0;
     padding: 1px 6px;
 }
 
-.object-picker__filter-popup-choices {
+.picker-window__filter-popup-choices {
     margin-top: 4px;
     height: 200px;
     border-width: 1px;
@@ -368,11 +379,11 @@
     background-color: rgb(40, 40, 40);
 }
 
-.object-picker__filter-popup-choices Toggle {
+.picker-window__filter-popup-choices Toggle {
     margin: 0 4px;
 }
 
-.object-picker__list {
+.picker-window__list {
     flex-grow: 1;
     flex-shrink: 1;
     min-height: 0;
@@ -382,7 +393,7 @@
     background-color: rgb(38, 38, 38);
 }
 
-.object-picker__cell {
+.picker-window__cell {
     padding: 0 6px;
     margin: 0;
     height: 100%;
@@ -392,11 +403,11 @@
     color: rgb(150, 150, 150);
 }
 
-.object-picker__cell--name {
+.picker-window__cell--name {
     color: rgb(230, 230, 230);
 }
 
-.object-picker__cell--icon {
+.picker-window__cell--icon {
     padding-left: 26px;
     background-size: 16px 16px;
     background-position-x: left 6px;
@@ -404,40 +415,40 @@
     -unity-background-image-tint-color: rgb(200, 200, 200);
 }
 
-.object-picker__cell.object-picker__cell--absent {
+.picker-window__cell.picker-window__cell--absent {
     color: rgb(95, 95, 95);
 }
 
-.object-picker__footer {
+.picker-window__footer {
     flex-direction: row;
     align-items: center;
     margin-top: 8px;
 }
 
-.object-picker__footer > Button {
+.picker-window__footer > Button {
     margin: 0 0 0 6px;
     padding: 3px 10px;
 }
 
-.object-picker__status {
+.picker-window__status {
     flex-grow: 1;
     color: rgb(160, 160, 160);
     padding: 0;
 }
 
-.object-picker__confirm {
+.picker-window__confirm {
     background-color: rgb(44, 93, 135);
     color: rgb(255, 255, 255);
     min-width: 80px;
 }
 
-.object-picker__confirm:hover {
+.picker-window__confirm:hover {
     background-color: rgb(54, 110, 158);
 }
 
 /* Preview picking */
 
-.object-picker__preview-banner {
+.picker-window__preview-banner {
     position: absolute;
     left: 0;
     right: 0;
@@ -450,19 +461,19 @@
 }
 
 /* An object dragged over the field, e.g. from the hierarchy: accepted or not, like Unity's object fields. */
-.object-picker-field.drop-target--accepted .object-picker-field__box {
+.picker-field.drop-target--accepted .picker-field__box {
     border-color: rgb(58, 121, 187);
     background-color: rgba(58, 121, 187, 0.2);
 }
 
-.object-picker-field.drop-target--accepted .unity-list-view {
+.picker-field.drop-target--accepted .unity-list-view {
     background-color: rgba(58, 121, 187, 0.2);
 }
 
-.object-picker-field.drop-target--refused .object-picker-field__box {
+.picker-field.drop-target--refused .picker-field__box {
     border-color: rgb(180, 70, 70);
 }
 
-.object-picker-field.drop-target--refused .unity-list-view {
+.picker-field.drop-target--refused .unity-list-view {
     background-color: rgba(180, 70, 70, 0.15);
 }
