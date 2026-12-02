@@ -7,7 +7,31 @@
                           style="flex-grow: 1; flex-direction: row; border-left-width: 0; border-right-width: 0; height: 50px; max-height: 50px; min-height: 50px;">
             <ui:VisualElement name="time-info-panel"
                               style="flex-grow: 0; height: 100%; align-items: center; justify-content: center; flex-shrink: 0; max-width: none; min-width: auto; width: 400px; background-color: rgb(48, 48, 48); border-right-width: 1px; border-left-color: rgb(35, 35, 35); border-right-color: rgb(35, 35, 35); border-top-color: rgb(35, 35, 35); border-bottom-color: rgb(35, 35, 35);">
-                <PLUME.UI.Element.TimeFieldElement name="time-field"/>
+                <!-- Playback, in a single row: transport, then the time shown and the duration, then the speed. -->
+                <ui:VisualElement name="playback-controls">
+                    <ui:VisualElement name="transport" class="playback-controls__group">
+                        <ui:Button name="go-to-start-btn" class="playback-controls__btn" tooltip="Go to the start (Home)">
+                            <ui:VisualElement picking-mode="Ignore" class="img"/>
+                        </ui:Button>
+                        <ui:Button name="previous-marker-btn" class="playback-controls__btn" tooltip="Previous marker (Page Up)">
+                            <ui:VisualElement picking-mode="Ignore" class="img"/>
+                        </ui:Button>
+                        <PLUME.UI.Element.ToggleButton name="play-pause-btn" class="playback-controls__btn playback-controls__btn--primary" tooltip="Play (Space)">
+                            <ui:VisualElement picking-mode="Ignore" name="img" class="img"/>
+                        </PLUME.UI.Element.ToggleButton>
+                        <ui:Button name="next-marker-btn" class="playback-controls__btn" tooltip="Next marker (Page Down)">
+                            <ui:VisualElement picking-mode="Ignore" class="img"/>
+                        </ui:Button>
+                    </ui:VisualElement>
+                    <ui:VisualElement name="time-block">
+                        <PLUME.UI.Element.TimeFieldElement name="time-field"
+                                                           tooltip="Time shown: type a time to jump to it, e.g. 1:05.2 (Ctrl+G)"/>
+                        <ui:Label name="duration-label" class="playback-controls__duration" tooltip="Duration of the record"/>
+                    </ui:VisualElement>
+                    <ui:VisualElement picking-mode="Ignore" class="spacer"/>
+                    <ui:Button name="speed-btn" text="1×" class="playback-controls__speed"
+                               tooltip="Playback speed ([ slower, ] faster)"/>
+                </ui:VisualElement>
             </ui:VisualElement>
             <ui:ScrollView horizontal-scroller-visibility="Hidden" vertical-scroller-visibility="Hidden"
                            name="time-scale-scroll-view" style="height: 100%; width: auto; flex-grow: 1;">

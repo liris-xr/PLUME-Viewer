@@ -48,7 +48,7 @@ namespace PLUME.Viewer
 
         private void PickInPreview()
         {
-            var preview = ReplayObjects.FindPreview(HierarchyTree.panel?.visualTree);
+            var preview = ReplayObjects.ActivePreview;
 
             if (ReplayObjects.IsAvailable && preview != null)
                 PreviewPickSession.Start(preview, null, picked => ViewerSelection.Select(picked.Guid));

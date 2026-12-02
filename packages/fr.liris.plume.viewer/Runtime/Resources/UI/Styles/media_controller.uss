@@ -1,122 +1,175 @@
+/* Playback controls, in the timeline header left of the time scale: one row, like the Animation window's toolbar. */
+
 :root {
-    --media-controller-height: 30px;
-    --media-controller-btn-hover-color: rgb(0, 119, 255);
+    --playback-accent: rgb(58, 121, 187);
+    --playback-control-height: 24px;
 }
 
-#media-controller__container #speed-group Label {
-    padding: 0;
-    margin: 0;
-    flex-grow: 0;
-    -unity-text-align: middle-left;
-    min-width: auto;
-}
-
-#media-controller__container .unity-enum-field,
-#media-controller__container .unity-base-popup-field {
-    flex-shrink: 0;
-}
-
-#media-controller__container .unity-enum-field > .unity-base-field__label,
-#media-controller__container .unity-base-popup-field > .unity-base-field__label {
-    padding: 0;
-    margin: 0 5px 0 0;
-    flex-shrink: 0;
-    flex-grow: 0;
-    -unity-text-align: middle-left;
-    min-width: auto;
-}
-
-#media-controller__container .unity-enum-field > .unity-base-field__input,
-#media-controller__container .unity-base-popup-field > .unity-base-field__input {
-    flex-shrink: 0;
-    flex-grow: 0;
-}
-
-#media-controller__container {
-    background-color: var(--unity-theme-border-color-9);
+#playback-controls {
+    flex-direction: row;
+    align-items: center;
     width: 100%;
-
-    flex-direction: row;
-    flex-grow: 0;
-    flex-shrink: 0;
-
-    min-height: var(--media-controller-height);
-    max-height: var(--media-controller-height);
-    height: var(--media-controller-height);
-
-    justify-content: center;
-}
-
-#speed-textfield {
-    width: 50px;
-    min-width: 50px;
-    max-width: 50px;
-    height: 80%;
-    margin: 0;
-}
-
-#speed-textfield #unity-text-input {
-    -unity-text-align: middle-center;
-    justify-content: center;
-}
-
-#floating-container {
-    flex-direction: row;
-    flex-grow: 1;
-    flex-shrink: 1;
-    justify-content: center;
-    align-items: center;
-    background-color: var(--unity-colors-window-background);
-
-    max-width: 300px;
-}
-
-.media-controller__btn-group {
-    flex-direction: row;
-    align-items: center;
-    justify-content: center;
     height: 100%;
+    padding: 0 10px;
 }
 
-.media-controller__btn {
-    height: 80%;
-    width: auto;
-    flex-grow: 0;
+/* Buttons side by side in one frame. */
+.playback-controls__group {
+    flex-direction: row;
     flex-shrink: 0;
+    height: var(--playback-control-height);
+    border-width: 1px;
+    border-radius: 3px;
+    border-color: rgb(32, 32, 32);
+    overflow: hidden;
+}
+
+.playback-controls__btn {
+    width: 28px;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    border-width: 0 1px 0 0;
+    border-radius: 0;
+    border-color: rgb(32, 32, 32);
+    background-color: rgb(78, 78, 78);
     align-items: center;
     justify-content: center;
 }
 
-.media-controller__btn .img {
-    width: 12px;
-    height: 12px;
+#next-marker-btn {
+    border-right-width: 0;
 }
 
-.media-controller__btn:hover:enabled .img {
-    -unity-background-image-tint-color: var(--media-controller-btn-hover-color);
+/* The primary action stands out from its neighbours. */
+.playback-controls__btn--primary {
+    width: 34px;
+    background-color: rgb(96, 96, 96);
 }
 
-.media-controller__btn:hover:enabled {
-    color: var(--media-controller-btn-hover-color);
+.playback-controls__btn:hover:enabled {
+    background-color: rgb(108, 108, 108);
+}
+
+.playback-controls__btn:active:enabled,
+#play-pause-btn.toggle-btn--state2 {
+    background-color: var(--playback-accent);
+}
+
+.playback-controls__btn:disabled {
+    background-color: rgb(62, 62, 62);
+}
+
+.playback-controls__btn:disabled .img {
+    -unity-background-image-tint-color: rgb(110, 110, 110);
+}
+
+/* Keyboard focus, visible on every control. */
+.playback-controls__btn:focus,
+.playback-controls__speed:focus {
+    border-color: var(--playback-accent);
+    border-width: 1px;
+}
+
+.playback-controls__btn .img {
+    width: 16px;
+    height: 16px;
+    -unity-background-image-tint-color: rgb(225, 225, 225);
+}
+
+#go-to-start-btn .img {
+    background-image: resource("UI/Images/Dark/go_to_start");
+}
+
+#previous-marker-btn .img {
+    background-image: resource("UI/Images/Dark/previous_marker");
+}
+
+#next-marker-btn .img {
+    background-image: resource("UI/Images/Dark/next_marker");
 }
 
 #play-pause-btn.toggle-btn--state1 .img {
-    background-image: resource("UI/Images/media-play");
+    background-image: resource("UI/Images/Dark/play");
 }
 
 #play-pause-btn.toggle-btn--state2 .img {
-    background-image: resource("UI/Images/media-pause");
+    background-image: resource("UI/Images/Dark/pause");
 }
 
-#toggle-maximize-preview-btn.toggle-btn--state1 .img {
-    background-image: resource("UI/Images/maximize");
+/* At the end, playing again restarts from the beginning. */
+#play-pause-btn.playback-controls__btn--replay .img {
+    background-image: resource("UI/Images/Dark/replay");
 }
 
-#toggle-maximize-preview-btn.toggle-btn--state2 .img {
-    background-image: resource("UI/Images/minimize");
+/* The time shown, then the duration: where the replay is in the record. */
+#time-block {
+    flex-direction: row;
+    align-items: center;
+    flex-shrink: 1;
+    min-width: 0;
+    margin-left: 10px;
 }
 
-#speed-factor-textfield {
-    max-width: 50px;
+#playback-controls #time-field {
+    width: 92px;
+    flex-grow: 0;
+    flex-shrink: 0;
     margin: 0;
+}
+
+#playback-controls #time-field #unity-text-input {
+    height: var(--playback-control-height);
+    margin: 0;
+    padding: 0 6px;
+    font-size: 13px;
+    color: rgb(228, 228, 228);
+    -unity-text-align: middle-center;
+}
+
+/* A time that cannot be read: kept for correcting, framed in red. */
+#playback-controls .time-field--invalid #unity-text-input {
+    border-color: rgb(205, 75, 70);
+}
+
+.playback-controls__duration {
+    margin: 0 0 0 6px;
+    padding: 0;
+    font-size: 12px;
+    color: rgb(140, 140, 140);
+    -unity-text-align: middle-left;
+}
+
+#playback-controls .spacer {
+    flex-grow: 1;
+}
+
+/* Speed: one button opening the presets. */
+.playback-controls__speed {
+    flex-shrink: 0;
+    min-width: 50px;
+    height: var(--playback-control-height);
+    margin: 0 0 0 10px;
+    padding: 0 18px 0 8px;
+    border-width: 1px;
+    border-radius: 3px;
+    border-color: rgb(32, 32, 32);
+    background-color: rgb(78, 78, 78);
+    background-image: resource("UI/Images/Dark/dropdown-arrow");
+    background-position-x: right 5px;
+    background-size: 8px 8px;
+    background-repeat: no-repeat;
+    -unity-background-image-tint-color: rgb(170, 170, 170);
+    color: rgb(225, 225, 225);
+    -unity-text-align: middle-left;
+}
+
+.playback-controls__speed:hover:enabled {
+    background-color: rgb(108, 108, 108);
+}
+
+/* Not the recorded pace: noticed at a glance. */
+.playback-controls__speed--changed {
+    color: rgb(120, 175, 235);
+    -unity-font-style: bold;
 }

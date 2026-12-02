@@ -31,11 +31,66 @@ namespace PLUME.Viewer.Inspector
         private readonly List<(Label Label, Component Component, ComponentProperty Property)> _values = new();
         private readonly List<Component> _shownComponents = new();
         private GameObject _shownGameObject;
+        private Guid? _lockedObject;
+        private readonly Button _lockButton;
+
+        /// <summary>The GameObject inspected: the selected one, unless locked on another.</summary>
+        public Guid Inspected => _lockedObject ?? ViewerSelection.GameObject;
+
+        public bool IsLocked => _lockedObject.HasValue;
+
+        /// <summary>Raised when the inspector is locked or unlocked, e.g. with its padlock.</summary>
+        public event Action<bool> lockChanged;
+
+        /// <summary>
+        /// Keeps inspecting <paramref name="gameObject"/> whatever is selected, like a locked Unity inspector, until
+        /// unlocked or the object no longer exists at the replayed time.
+        /// </summary>
+        public void Lock(Guid gameObject)
+        {
+            if (gameObject == Guid.Empty || _lockedObject == gameObject)
+                return;
+
+            _lockedObject = gameObject;
+            LockStateChanged();
+        }
+
+        public void Unlock()
+        {
+            if (!IsLocked)
+                return;
+
+            _lockedObject = null;
+            LockStateChanged();
+        }
+
+        private void LockStateChanged()
+        {
+            _lockButton.EnableInClassList("inspector__lock--locked", IsLocked);
+            _lockButton.tooltip = IsLocked ? "Unlock: show the selected object" : "Lock: keep showing this object";
+            Refresh();
+            lockChanged?.Invoke(IsLocked);
+        }
 
         public InspectorPanel()
         {
             styleSheets.Add(Resources.Load<StyleSheet>("UI/Styles/inspector"));
             AddToClassList("inspector");
+
+            // At the top right, like the Unity inspector's.
+            var toolbar = new VisualElement();
+            toolbar.AddToClassList("inspector__toolbar");
+            _lockButton = new Button(() =>
+            {
+                if (IsLocked)
+                    Unlock();
+                else
+                    Lock(Inspected);
+            });
+            _lockButton.AddToClassList("inspector__lock");
+            _lockButton.tooltip = "Lock: keep showing this object";
+            toolbar.Add(_lockButton);
+            Add(toolbar);
 
             _header = new VisualElement();
             _header.AddToClassList("inspector__header");
@@ -67,7 +122,11 @@ namespace PLUME.Viewer.Inspector
             if (panel == null || resolvedStyle.display == DisplayStyle.None)
                 return;
 
-            var guid = ViewerSelection.GameObject;
+            // Locked on an object no longer replayed (destroyed, or not created yet at the replayed time): unlocked.
+            if (IsLocked && ReplayObjects.IsAvailable && ReplayObjects.FindGameObject(_lockedObject.Value) == null)
+                Unlock();
+
+            var guid = Inspected;
             var go = guid != Guid.Empty && ReplayObjects.IsAvailable ? ReplayObjects.FindGameObject(guid) : null;
             var components = go != null ? RecordedComponents(go) : new List<Component>();
 

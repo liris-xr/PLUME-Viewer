@@ -5,9 +5,9 @@ using UnityEngine.UIElements;
 namespace PLUME.Viewer.Pickers
 {
     /// <summary>
-    /// Highlights an object and its children in the preview, drawn over the render and kept up to date while the
-    /// replay or the camera moves: <see cref="Hover"/> outlines and fills the object under the pointer,
-    /// <see cref="Selection"/> only outlines the selected one.
+    /// Highlights an object and its children in a preview, drawn over the render and kept up to date while the
+    /// replay or the camera moves: <see cref="Hover"/> outlines and fills the object under the pointer in the active
+    /// preview, a highlight made with <see cref="ForSelection"/> only outlines the selected one in its preview.
     /// </summary>
     public sealed class PreviewHighlight
     {
@@ -17,8 +17,7 @@ namespace PLUME.Viewer.Pickers
         // Width on screen, in pixels.
         private const float OutlineWidth = 4f;
 
-        public static readonly PreviewHighlight Hover = new(OutlineWidth, fillAlpha: 0.35f);
-        public static readonly PreviewHighlight Selection = new(OutlineWidth, fillAlpha: 0);
+        public static readonly PreviewHighlight Hover = new(OutlineWidth, 0.35f, () => ReplayObjects.PreviewCamera);
 
         private static readonly int OutlineColorProperty = Shader.PropertyToID("_OutlineColor");
         private static readonly int OutlineWidthProperty = Shader.PropertyToID("_OutlineWidth");
@@ -29,15 +28,23 @@ namespace PLUME.Viewer.Pickers
         // Width on screen, in pixels.
         private readonly float _outlineWidth;
         private readonly float _fillAlpha;
+        private readonly Func<Camera> _camera;
         private VisualElement _overlay;
         private RenderTexture _mask;
         private RenderTexture _outline;
         private Func<GameObject> _target;
 
-        private PreviewHighlight(float outlineWidth, float fillAlpha)
+        private PreviewHighlight(float outlineWidth, float fillAlpha, Func<Camera> camera)
         {
             _outlineWidth = outlineWidth;
             _fillAlpha = fillAlpha;
+            _camera = camera;
+        }
+
+        /// <param name="camera">Camera rendering the preview the highlight is shown in.</param>
+        public static PreviewHighlight ForSelection(Func<Camera> camera)
+        {
+            return new PreviewHighlight(OutlineWidth, 0, camera);
         }
 
         /// <param name="preview">Element showing the preview camera's render, stretched to it.</param>
@@ -78,8 +85,8 @@ namespace PLUME.Viewer.Pickers
 
         private void Render()
         {
-            // The preview is gone, e.g. its window closed.
-            if (_overlay.panel == null)
+            // The preview is gone (e.g. its window closed) or hidden (e.g. in another tab).
+            if (_overlay.panel == null || !(_overlay.layout.width > 0))
                 return;
 
             var target = ReplayObjects.IsAvailable ? _target?.Invoke() : null;
@@ -88,7 +95,7 @@ namespace PLUME.Viewer.Pickers
             if (target == null)
                 return;
 
-            var camera = ReplayObjects.PreviewCamera;
+            var camera = _camera();
             var width = Mathf.Max(1, camera.pixelWidth);
             var height = Mathf.Max(1, camera.pixelHeight);
 

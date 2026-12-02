@@ -1,6 +1,10 @@
 ﻿using System;
+using System.Globalization;
+using System.Linq;
+using PLUME.UI.Element;
 using PLUME.Viewer.Pickers;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UIElements;
 
 namespace PLUME.Viewer
@@ -20,17 +24,17 @@ namespace PLUME.Viewer
 
         private bool _loading = true;
         private bool _showedLoadingError;
+        private ViewerDockPanels _panels;
 
-        // Preview aspect ratios offered after the recorded one, as width:height.
-        private static readonly Vector2Int[] AspectPresets =
-        {
-            new(16, 9), new(16, 10), new(4, 3), new(21, 9), new(1, 1), new(9, 16)
-        };
+        // Saved per version of the default layout: a new panel kind must not be missing from an older save.
+        private const string LayoutPrefsKey = "PLUME.Viewer.Layout.2";
 
-        // Height of the preview texture for landscape aspect ratios, width for portrait ones.
-        private const int PreviewResolution = 1080;
+        /// <summary>Playback speeds offered, slowest first.</summary>
+        public static readonly float[] SpeedPresets = { 0.1f, 0.25f, 0.5f, 0.75f, 1, 1.5f, 2, 4 };
 
-        private Vector2Int _previewAspect;
+        // Arrow keys move the time by these, Shift for the longer one.
+        private const ulong ShortTimeStep = 100_000_000;
+        private const ulong LongTimeStep = 1_000_000_000;
 
         private void Awake()
         {
@@ -40,23 +44,10 @@ namespace PLUME.Viewer
 
         private void OnDestroy()
         {
-            ViewerSelection.changed -= OnSelectionChanged;
-
             if (player == null)
                 return;
 
             player.OnFinishLoading -= OnPlayerFinishLoading;
-        }
-
-        // Outlines the selected object in the preview, found by its GUID so that it stays outlined after a jump in
-        // time, which replays it again.
-        private void OnSelectionChanged(Guid gameObject)
-        {
-            if (gameObject == Guid.Empty)
-                PreviewHighlight.Selection.Hide();
-            else
-                PreviewHighlight.Selection.Show(_mainWindowUI.PreviewRender,
-                    () => ReplayObjects.IsAvailable ? ReplayObjects.FindGameObject(gameObject) : null);
         }
 
         // The label is built here rather than declared in the UXML so that reporting a failure never depends on the
@@ -99,119 +90,32 @@ namespace PLUME.Viewer
             }
 
             _mainWindowUI.CloseButton.clicked += Application.Quit;
-            ViewerSelection.changed += OnSelectionChanged;
-            
-            _mainWindowUI.PreviewRenderAspectRatio.RegisterCallback<FocusInEvent>(OnPreviewRenderFocused);
-            _mainWindowUI.PreviewRenderAspectRatio.RegisterCallback<FocusOutEvent>(OnPreviewRenderUnfocused);
 
-            _mainWindowUI.PreviewRender.RegisterCallback<MouseEnterEvent>(OnPreviewRenderMouseEnter);
-            _mainWindowUI.PreviewRender.RegisterCallback<MouseLeaveEvent>(OnPreviewRenderMouseLeave);
+            _panels = new ViewerDockPanels(_mainWindowUI, player);
+            _mainWindowUI.Dock.Initialize(_panels, ViewerDockPanels.DefaultLayout, LayoutPrefsKey);
 
-            _mainWindowUI.PreviewRenderAspectRatio.RegisterCallback<NavigationMoveEvent>(OnPreviewRenderNavigationMove);
-            _mainWindowUI.PreviewRenderAspectRatio.RegisterCallback<KeyDownEvent>(OnPreviewRenderKeyDown);
-            _mainWindowUI.PreviewRender.style.backgroundImage =
-                Background.FromRenderTexture(player.PreviewRenderTexture);
-
-            _mainWindowUI.Timeline.RegisterCallback<KeyDownEvent>(OnPlayPauseKeyDown);
-            _mainWindowUI.PlayPauseButton.RegisterCallback<KeyDownEvent>(OnPlayPauseKeyDown);
+            // Wherever the focus is, e.g. in a preview after clicking it: key events bubble up to the panel's root.
+            _mainWindowUI.ViewerPanel.panel.visualTree.RegisterCallback<KeyDownEvent>(OnPlaybackKeyDown);
 
             _mainWindowUI.PlayPauseButton.toggled += OnTogglePlayPause;
             _mainWindowUI.TimeIndicator.timeChanged += OnTimeIndicatorChanged;
             _mainWindowUI.TimeScale.dragged += OnTimeScaleDragged;
             _mainWindowUI.TimeScale.clicked += OnTimeScaleClicked;
-            _mainWindowUI.StopButton.clicked += OnClickStop;
-            _mainWindowUI.DecreaseSpeedButton.clicked += OnClickDecreaseSpeed;
-            _mainWindowUI.IncreaseSpeedButton.clicked += OnClickIncreaseSpeed;
-            _mainWindowUI.ToggleMaximizePreviewButton.toggled += OnClickToggleMaximizePreview;
-
-            _mainWindowUI.CameraEnumField.SetValueWithoutNotify(player.GetCurrentPreviewCamera().GetCameraType());
-            _mainWindowUI.CameraEnumField.RegisterValueChangedCallback(OnCameraSelectionChanged);
-
-            RefreshResetViewButton();
-            _mainWindowUI.ResetViewButton.clicked += OnClickResetView;
-
-            var aspectChoices = new System.Collections.Generic.List<string> { "Recorded (unknown)" };
-            foreach (var preset in AspectPresets)
-                aspectChoices.Add($"{preset.x}:{preset.y}");
-            _mainWindowUI.AspectDropdown.choices = aspectChoices;
-            _mainWindowUI.AspectDropdown.index = 0;
+            _mainWindowUI.GoToStartButton.clicked += () => player.JumpToTime(0);
+            _mainWindowUI.PreviousMarkerButton.clicked += () => JumpToMarker(PreviousMarkerTime());
+            _mainWindowUI.NextMarkerButton.clicked += () => JumpToMarker(NextMarkerTime());
+            _mainWindowUI.SpeedButton.clicked += ShowSpeedMenu;
         }
 
         private void Update()
         {
-            if (_mainWindowUI.AspectDropdown == null)
+            if (_panels == null)
                 return;
 
-            // The recorded size is known once the main camera is replayed, and changes with the recorded window.
-            var hasRecordedSize = player.GetMainCamera().TryGetRecordedPixelSize(out var recordedSize);
-            var recordedLabel = hasRecordedSize
-                ? $"Recorded ({recordedSize.x}×{recordedSize.y})"
-                : "Recorded (unknown)";
-            var choices = _mainWindowUI.AspectDropdown.choices;
+            var generating = player.GetModuleGenerating() != null;
 
-            if (choices.Count > 0 && choices[0] != recordedLabel)
-            {
-                var index = _mainWindowUI.AspectDropdown.index;
-                choices[0] = recordedLabel;
-                _mainWindowUI.AspectDropdown.choices = choices;
-                if (index == 0)
-                    _mainWindowUI.AspectDropdown.SetValueWithoutNotify(recordedLabel);
-            }
-
-            var selected = _mainWindowUI.AspectDropdown.index;
-            var aspect = selected > 0 && selected <= AspectPresets.Length
-                ? AspectPresets[selected - 1]
-                : hasRecordedSize ? recordedSize : AspectPresets[0];
-
-            if (aspect == _previewAspect)
-                return;
-
-            _previewAspect = aspect;
-            _mainWindowUI.PreviewRenderAspectRatio.SetAspectRatio(aspect.x, aspect.y);
-
-            var ratio = aspect.x / (float)aspect.y;
-            if (ratio >= 1)
-                player.SetPreviewSize(Mathf.RoundToInt(PreviewResolution * ratio), PreviewResolution);
-            else
-                player.SetPreviewSize(PreviewResolution, Mathf.RoundToInt(PreviewResolution / ratio));
-        }
-
-        private void OnClickResetView()
-        {
-            var cam = player.GetCurrentPreviewCamera();
-
-            if (cam != null)
-            {
-                cam.ResetView();
-            }
-        }
-
-        private void RefreshResetViewButton()
-        {
-            _mainWindowUI.ResetViewButton.SetEnabled(player.GetCurrentPreviewCamera().GetCameraType() !=
-                                                     PreviewCameraType.Main);
-        }
-
-        private void OnCameraSelectionChanged(ChangeEvent<Enum> evt)
-        {
-            var cameraType = (PreviewCameraType)evt.newValue;
-
-            switch (cameraType)
-            {
-                case PreviewCameraType.Free:
-                    player.SetCurrentPreviewCamera(player.GetFreeCamera());
-                    break;
-                case PreviewCameraType.TopView:
-                    player.SetCurrentPreviewCamera(player.GetTopViewCamera());
-                    break;
-                case PreviewCameraType.Main:
-                    player.SetCurrentPreviewCamera(player.GetMainCamera());
-                    break;
-                default:
-                    throw new ArgumentOutOfRangeException();
-            }
-
-            RefreshResetViewButton();
+            foreach (var preview in _panels.Previews)
+                preview.Update(generating);
         }
 
         private void OnTimeIndicatorChanged(ChangeEvent<ulong> evt)
@@ -229,107 +133,141 @@ namespace PLUME.Viewer
             player.JumpToTime(Math.Clamp(time, 0, player.Record.Duration));
         }
 
-        private void OnPlayPauseKeyDown(KeyDownEvent evt)
+        // Playback shortcuts, wherever the focus is: not while typing, flying a preview camera (its keys overlap) or
+        // generating. Space plays or pauses; Shift+Space maximizes a panel.
+        private void OnPlaybackKeyDown(KeyDownEvent evt)
         {
-            if (evt.keyCode == KeyCode.Space)
-            {
-                player.TogglePlaying();
-                _mainWindowUI.RefreshPlayPauseButton();
-            }
-        }
+            if (IsInTextField(evt.target) || _mainWindowUI.ViewerPanel.resolvedStyle.display == DisplayStyle.None ||
+                player.GetModuleGenerating() != null || Mouse.current?.rightButton.isPressed == true)
+                return;
 
-        private void OnPreviewRenderKeyDown(KeyDownEvent evt)
-        {
-            if (evt.keyCode == KeyCode.Escape)
-            {
-                _mainWindowUI.PreviewRenderAspectRatio.Blur();
-                _mainWindowUI.Timeline.Focus();
-            }
-        }
+            var plain = evt.modifiers == EventModifiers.None;
+            var shift = evt.modifiers == EventModifiers.Shift;
+            var time = player.GetCurrentPlayTimeInNanoseconds();
 
-        private void OnPreviewRenderNavigationMove(NavigationMoveEvent evt)
-        {
-            // Prevent navigation keys to change focus to another pane (WASD, arrows, joystick, ...)
-#pragma warning disable CS0618 // PreventDefault kept for Unity 2022 compat; StopPropagation semantics differ
-            evt.PreventDefault();
-#pragma warning restore CS0618
-        }
-
-        private void OnPreviewRenderMouseEnter(MouseEnterEvent evt)
-        {
-            if (player.GetTopViewCamera() != null)
+            // By the character typed, for keyboards where brackets need AltGr.
+            if (evt.character is '[' or ']')
             {
-                player.GetTopViewCamera().ZoomDisabled = false;
-            }
-        }
-
-        private void OnPreviewRenderMouseLeave(MouseLeaveEvent evt)
-        {
-            if (player.GetTopViewCamera() != null)
-            {
-                player.GetTopViewCamera().ZoomDisabled = true;
-            }
-        }
-
-        private void OnPreviewRenderFocused(FocusInEvent evt)
-        {
-            if (player.GetFreeCamera() != null)
-            {
-                player.GetFreeCamera().InputDisabled = false;
+                SetPlaySpeed(StepSpeed(player.GetPlaySpeed(), evt.character == ']' ? 1 : -1));
+                evt.StopPropagation();
+                return;
             }
 
-            if (player.GetTopViewCamera() != null)
+            switch (evt.keyCode)
             {
-                player.GetTopViewCamera().InputDisabled = false;
+                // The play button itself is pressed by Space when focused.
+                case KeyCode.Space when plain && evt.target != _mainWindowUI.PlayPauseButton:
+                    OnTogglePlayPause(!player.IsPlaying());
+                    _mainWindowUI.RefreshPlayPauseButton();
+                    break;
+                case KeyCode.Home when plain:
+                    player.JumpToTime(0);
+                    break;
+                case KeyCode.End when plain:
+                    player.JumpToTime(player.Record.Duration);
+                    break;
+                // Lists and trees move their selection with the arrows.
+                case KeyCode.LeftArrow or KeyCode.RightArrow when (plain || shift) && !IsInCollection(evt.target):
+                    var step = shift ? LongTimeStep : ShortTimeStep;
+                    player.JumpToTime(evt.keyCode == KeyCode.RightArrow
+                        ? Math.Min(time + step, player.Record.Duration)
+                        : time - Math.Min(time, step));
+                    break;
+                case KeyCode.PageUp when plain:
+                    JumpToMarker(PreviousMarkerTime());
+                    break;
+                case KeyCode.PageDown when plain:
+                    JumpToMarker(NextMarkerTime());
+                    break;
+                case KeyCode.G when evt.actionKey:
+                    _mainWindowUI.TimeIndicator.FocusAndSelectAll();
+                    break;
+                default:
+                    return;
             }
+
+            evt.StopPropagation();
         }
 
-        private void OnPreviewRenderUnfocused(FocusOutEvent evt)
+        private static bool IsInCollection(IEventHandler target)
         {
-            if (player.GetFreeCamera() != null)
+            for (var element = target as VisualElement; element != null; element = element.parent)
             {
-                player.GetFreeCamera().InputDisabled = true;
+                if (element is BaseVerticalCollectionView)
+                    return true;
             }
 
-            if (player.GetTopViewCamera() != null)
-            {
-                player.GetTopViewCamera().InputDisabled = true;
-                player.GetTopViewCamera().ZoomDisabled = true;
-            }
+            return false;
         }
 
-        private void OnClickToggleMaximizePreview(bool state)
+        /// <summary>The next preset speed, slower (-1) or faster (1), from any speed.</summary>
+        public static float StepSpeed(float speed, int direction)
         {
-            if (state)
-                _mainWindowUI.CollapseSidePanels();
-            else
-                _mainWindowUI.InflateSidePanels();
+            return direction > 0
+                ? SpeedPresets.Where(preset => preset > speed + 1e-4f).DefaultIfEmpty(SpeedPresets[^1]).First()
+                : SpeedPresets.Where(preset => preset < speed - 1e-4f).DefaultIfEmpty(SpeedPresets[0]).Last();
         }
 
-        private void OnClickDecreaseSpeed()
+        private void SetPlaySpeed(float speed)
         {
-            player.SetPlaySpeed(Mathf.Max(0.25f, player.GetPlaySpeed() - 0.25f));
+            player.SetPlaySpeed(speed);
             _mainWindowUI.RefreshSpeed();
         }
 
-        private void OnClickIncreaseSpeed()
+        private void ShowSpeedMenu()
         {
-            player.SetPlaySpeed(Mathf.Min(5, player.GetPlaySpeed() + 0.25f));
-            _mainWindowUI.RefreshSpeed();
+            var menu = new PopupMenu();
+
+            foreach (var preset in SpeedPresets)
+            {
+                menu.AddItem(preset.ToString("0.##", CultureInfo.InvariantCulture) + "×",
+                    Mathf.Approximately(preset, player.GetPlaySpeed()), () => SetPlaySpeed(preset));
+            }
+
+            var bounds = _mainWindowUI.SpeedButton.worldBound;
+            menu.Show(_mainWindowUI.SpeedButton, new Vector2(bounds.xMin, bounds.yMax));
+        }
+
+        private ulong? PreviousMarkerTime()
+        {
+            var time = player.GetCurrentPlayTimeInNanoseconds();
+            return player.Record.Markers.LastOrDefault(marker => marker.Timestamp < time)?.Timestamp;
+        }
+
+        private ulong? NextMarkerTime()
+        {
+            var time = player.GetCurrentPlayTimeInNanoseconds();
+            return player.Record.Markers.FirstOrDefault(marker => marker.Timestamp > time)?.Timestamp;
+        }
+
+        private void JumpToMarker(ulong? time)
+        {
+            if (time.HasValue)
+                player.JumpToTime(time.Value);
+        }
+
+        private static bool IsInTextField(IEventHandler target)
+        {
+            for (var element = target as VisualElement; element != null; element = element.parent)
+            {
+                if (element.ClassListContains(TextField.ussClassName) ||
+                    element.ClassListContains("unity-base-text-field"))
+                    return true;
+            }
+
+            return false;
         }
 
         private void OnTogglePlayPause(bool state)
         {
+            // At the end, playing again starts over.
+            if (state && player.GetCurrentPlayTimeInNanoseconds() >= player.Record.Duration)
+                player.JumpToTime(0);
+
             if (state && !player.IsPlaying())
                 player.StartPlaying();
             else if (!state && player.IsPlaying())
                 player.PausePlaying();
-        }
-
-        private void OnClickStop()
-        {
-            player.StopPlaying();
-            _mainWindowUI.RefreshPlayPauseButton();
         }
 
         private void ShowViewerPanel()
@@ -341,6 +279,7 @@ namespace PLUME.Viewer
             _mainWindowUI.LoadingPanel.style.display = DisplayStyle.None;
 
             _mainWindowUI.RefreshTimelineScale();
+            _mainWindowUI.RefreshDuration();
             _mainWindowUI.RefreshTimelineTimeIndicator();
             _mainWindowUI.RefreshTimelineCursor();
             _mainWindowUI.RefreshPlayPauseButton();
@@ -401,29 +340,21 @@ namespace PLUME.Viewer
                 }
             }
 
-            var isGenerating = player.GetModuleGenerating() != null;
-            _mainWindowUI.PlayPauseButton.SetEnabled(!isGenerating);
-            _mainWindowUI.StopButton.SetEnabled(!isGenerating);
-            _mainWindowUI.DecreaseSpeedButton.SetEnabled(!isGenerating);
-            _mainWindowUI.IncreaseSpeedButton.SetEnabled(!isGenerating);
+            if (_loading)
+                return;
 
-            _mainWindowUI.PreviewRender.Q<Label>("generating-label").style.display =
-                isGenerating ? DisplayStyle.Flex : DisplayStyle.None;
-
-            _mainWindowUI.PreviewRender.Q<Label>("free-camera-instructions").style.display =
-                player.GetCurrentPreviewCamera() is FreeCamera ? DisplayStyle.Flex : DisplayStyle.None;
-            _mainWindowUI.PreviewRender.Q<Label>("top-view-camera-instructions").style.display =
-                player.GetCurrentPreviewCamera() is TopViewCamera ? DisplayStyle.Flex : DisplayStyle.None;
+            // An analysis module replays the record to generate its results: no playing meanwhile.
+            _mainWindowUI.PlaybackControls.SetEnabled(player.GetModuleGenerating() == null);
 
             if (!_mainWindowUI.IsTimeIndicatorFocused())
             {
                 _mainWindowUI.RefreshTimelineTimeIndicator();
             }
 
-            if (player.IsPlaying() != _mainWindowUI.PlayPauseButton.GetState())
-            {
-                _mainWindowUI.RefreshPlayPauseButton();
-            }
+            _mainWindowUI.GoToStartButton.SetEnabled(player.GetCurrentPlayTimeInNanoseconds() > 0);
+            _mainWindowUI.PreviousMarkerButton.SetEnabled(PreviousMarkerTime().HasValue);
+            _mainWindowUI.NextMarkerButton.SetEnabled(NextMarkerTime().HasValue);
+            _mainWindowUI.RefreshPlayPauseButton();
 
             _mainWindowUI.RefreshTimelineCursor();
         }

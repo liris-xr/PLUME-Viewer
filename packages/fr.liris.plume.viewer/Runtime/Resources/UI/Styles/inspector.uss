@@ -105,3 +105,35 @@
     flex-shrink: 1;
     min-width: 0;
 }
+
+.inspector__toolbar {
+    flex-direction: row;
+    justify-content: flex-end;
+    flex-shrink: 0;
+    padding: 3px 4px;
+    border-bottom-width: 1px;
+    border-color: rgb(30, 30, 30);
+}
+
+/* Padlock, like the Unity inspector's: locked, the inspector keeps its object whatever is selected. */
+.inspector__lock {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    padding: 0;
+    border-width: 0;
+    background-color: rgba(0, 0, 0, 0);
+    background-image: resource("UI/Images/Dark/lock_open");
+    background-size: 14px 14px;
+    -unity-background-image-tint-color: rgb(140, 140, 140);
+}
+
+.inspector__lock:hover {
+    background-color: rgba(255, 255, 255, 0.08);
+    -unity-background-image-tint-color: rgb(220, 220, 220);
+}
+
+.inspector__lock--locked {
+    background-image: resource("UI/Images/Dark/lock");
+    -unity-background-image-tint-color: rgb(230, 230, 230);
+}

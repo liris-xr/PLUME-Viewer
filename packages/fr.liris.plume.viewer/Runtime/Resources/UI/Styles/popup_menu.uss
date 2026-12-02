@@ -1,0 +1,64 @@
+/* Like the context menus of the Unity editor. */
+
+.popup-menu__overlay {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+}
+
+.popup-menu {
+    position: absolute;
+    min-width: 160px;
+    padding: 4px 0;
+    background-color: rgb(56, 56, 56);
+    border-width: 1px;
+    border-color: rgb(25, 25, 25);
+    border-radius: 3px;
+}
+
+.popup-menu__item {
+    flex-direction: row;
+    align-items: center;
+    height: 20px;
+    padding: 0 8px 0 4px;
+}
+
+.popup-menu__item:hover:enabled {
+    background-color: rgb(58, 121, 187);
+}
+
+.popup-menu__item:disabled {
+    opacity: 0.4;
+}
+
+.popup-menu__item > Label {
+    flex-grow: 1;
+    padding: 0;
+    margin: 0;
+    color: rgb(220, 220, 220);
+}
+
+.popup-menu__check {
+    width: 16px;
+    height: 16px;
+    margin-right: 2px;
+}
+
+.popup-menu__check--checked {
+    background-image: resource('UI/Images/Dark/d_checkmark');
+}
+
+.popup-menu__arrow {
+    width: 12px;
+    height: 12px;
+    margin-left: 16px;
+    background-image: resource('UI/Images/Dark/arrow-right');
+}
+
+.popup-menu__separator {
+    height: 1px;
+    margin: 4px 0;
+    background-color: rgb(80, 80, 80);
+}

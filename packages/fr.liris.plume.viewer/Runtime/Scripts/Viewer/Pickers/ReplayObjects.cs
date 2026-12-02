@@ -24,11 +24,9 @@ namespace PLUME.Viewer.Pickers
         // Read by windows that may outlive the replay, e.g. when the viewer quits.
         public static ulong CurrentTime => IsAvailable ? Player.GetCurrentPlayTimeInNanoseconds() : 0;
 
-        /// <summary>The element showing the preview camera's render, or null.</summary>
-        public static VisualElement FindPreview(VisualElement panelRoot)
-        {
-            return panelRoot?.Q("preview-container")?.Q("render");
-        }
+        /// <summary>The element showing the render of the active preview (see <see cref="PreviewCamera"/>), or null
+        /// when no preview is open.</summary>
+        public static VisualElement ActivePreview => PreviewPanel.Active?.Render;
 
         /// <summary>
         /// Name at the replayed time of the GameObject of <paramref name="guid"/>, or null when it does not exist then.
