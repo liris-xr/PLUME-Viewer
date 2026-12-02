@@ -1,9 +1,11 @@
 ﻿using System;
 using System.Collections.Concurrent;
+using System.Reflection;
 using Google.Protobuf;
 using Google.Protobuf.Reflection;
 using Google.Protobuf.WellKnownTypes;
 using UnityEngine;
+using Type = System.Type;
 
 namespace PLUME
 {
@@ -20,8 +22,15 @@ namespace PLUME
 
     public static class RawSampleUtils
     {
-        // Unpacked by the loading thread.
+        // Unpacked by the loading threads.
         private static readonly ConcurrentDictionary<string, bool> ReportedUnknownTypes = new();
+
+        // Creates the RawSample of a payload type: built once per type, as reflection for each of the millions of
+        // samples of a record took most of its loading time.
+        private static readonly ConcurrentDictionary<Type, Func<ulong?, IMessage, RawSample>> Factories = new();
+
+        private static readonly MethodInfo CreateMethod =
+            typeof(RawSampleUtils).GetMethod(nameof(Create), BindingFlags.NonPublic | BindingFlags.Static);
 
         public static RawSample UnpackAsRawSample(ulong? timestamp, Any payload, TypeRegistry sampleTypeRegistry)
         {
@@ -36,8 +45,15 @@ namespace PLUME
                 return null;
             }
 
-            var rawSampleType = typeof(RawSample<>).MakeGenericType(unpackedPayload.GetType());
-            return (RawSample)Activator.CreateInstance(rawSampleType, timestamp, unpackedPayload);
+            var create = Factories.GetOrAdd(unpackedPayload.GetType(), type =>
+                (Func<ulong?, IMessage, RawSample>)CreateMethod.MakeGenericMethod(type)
+                    .CreateDelegate(typeof(Func<ulong?, IMessage, RawSample>)));
+            return create(timestamp, unpackedPayload);
+        }
+
+        private static RawSample Create<TP>(ulong? timestamp, IMessage payload) where TP : IMessage
+        {
+            return new RawSample<TP>(timestamp, (TP)payload);
         }
     }
 
