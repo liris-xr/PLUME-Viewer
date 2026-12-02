@@ -27,11 +27,13 @@ namespace PLUME.UI.Element.Docking
             // The empty part of the tab bar moves the window.
             tabs.TabBar.AddManipulator(new DragRect(this, (rect, delta) => new Rect(rect.position + delta, rect.size), tabs.TabBar));
 
+            // Every edge and corner, like a window of the system; the corners last, above the edges where they meet.
             foreach (var (name, left, top, right, bottom) in new[]
                      {
-                         ("right", false, false, true, false), ("bottom", false, false, false, true),
-                         ("left", true, false, false, false), ("bottom-right", false, false, true, true),
-                         ("bottom-left", true, false, false, true)
+                         ("left", true, false, false, false), ("right", false, false, true, false),
+                         ("top", false, true, false, false), ("bottom", false, false, false, true),
+                         ("top-left", true, true, false, false), ("top-right", false, true, true, false),
+                         ("bottom-left", true, false, false, true), ("bottom-right", false, false, true, true)
                      })
             {
                 var handle = new VisualElement();

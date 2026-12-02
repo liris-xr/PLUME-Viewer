@@ -159,35 +159,53 @@
     position: absolute;
 }
 
+/* Edges 5 px wide, corners 10 px square over them. */
 .dock-float__resize--left {
     left: 0;
-    top: 22px;
-    bottom: 6px;
+    top: 0;
+    bottom: 0;
     width: 5px;
     cursor: resource("UI/Images/Dark/cursor_resize_horizontal") 16 16;
 }
 
 .dock-float__resize--right {
     right: 0;
-    top: 22px;
-    bottom: 6px;
+    top: 0;
+    bottom: 0;
     width: 5px;
     cursor: resource("UI/Images/Dark/cursor_resize_horizontal") 16 16;
 }
 
+.dock-float__resize--top {
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 4px;
+    cursor: resource("UI/Images/Dark/cursor_resize_vertical") 16 16;
+}
+
 .dock-float__resize--bottom {
-    left: 6px;
-    right: 6px;
+    left: 0;
+    right: 0;
     bottom: 0;
     height: 5px;
     cursor: resource("UI/Images/Dark/cursor_resize_vertical") 16 16;
 }
 
-.dock-float__resize--bottom-right {
-    right: 0;
-    bottom: 0;
+.dock-float__resize--top-left {
+    left: 0;
+    top: 0;
     width: 10px;
     height: 10px;
+    cursor: resource("UI/Images/Dark/cursor_resize_diagonal") 16 16;
+}
+
+.dock-float__resize--top-right {
+    right: 0;
+    top: 0;
+    width: 10px;
+    height: 10px;
+    cursor: resource("UI/Images/Dark/cursor_resize_diagonal_alt") 16 16;
 }
 
 .dock-float__resize--bottom-left {
@@ -195,4 +213,13 @@
     bottom: 0;
     width: 10px;
     height: 10px;
+    cursor: resource("UI/Images/Dark/cursor_resize_diagonal_alt") 16 16;
+}
+
+.dock-float__resize--bottom-right {
+    right: 0;
+    bottom: 0;
+    width: 10px;
+    height: 10px;
+    cursor: resource("UI/Images/Dark/cursor_resize_diagonal") 16 16;
 }
