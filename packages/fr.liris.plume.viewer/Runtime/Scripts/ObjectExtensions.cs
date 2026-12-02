@@ -1,56 +1,21 @@
 ﻿using System.Collections.Generic;
-using System.Reflection;
 using UnityEngine;
 
 namespace PLUME
 {
     public static class ObjectExtensions
     {
-        private static readonly MethodInfo FindObjectFromInstanceIDMethod =
-            typeof(Object).GetMethod("FindObjectFromInstanceID", BindingFlags.NonPublic | BindingFlags.Static);
-
-        private static readonly Dictionary<int, Object> CachedObjectFromInstanceId = new();
-
-        private static bool _loggedMissingFindObjectFromInstanceID;
-
-        // TODO: this can be moved inside PlayerContext and optimized using a cache updated when a new identifier correspondence is registered
+        /// <summary>The object of an instance id, or null if there is none.</summary>
+        // Through the public API, which the compiler checks on every Unity version, unlike the internal
+        // Object.FindObjectFromInstanceID called by reflection before: Unity 6.3 changed its parameter to an EntityId,
+        // which reflection only reported when replaying.
         public static Object FindObjectFromInstanceID(int instanceId)
         {
-            var found = CachedObjectFromInstanceId.TryGetValue(instanceId, out var obj);
-
-            if (found)
-            {
-                if (obj == null)
-                {
-                    CachedObjectFromInstanceId.Remove(instanceId);
-                }
-                else
-                {
-                    return obj;
-                }
-            }
-
-            // The method is internal, so it can disappear on a Unity upgrade.
-            if (FindObjectFromInstanceIDMethod == null)
-            {
-                if (!_loggedMissingFindObjectFromInstanceID)
-                {
-                    _loggedMissingFindObjectFromInstanceID = true;
-                    Debug.LogError(
-                        "UnityEngine.Object.FindObjectFromInstanceID is not available in Unity " +
-                        Application.unityVersion +
-                        ". Objects that are not tracked by the player context cannot be resolved.");
-                }
-
-                return null;
-            }
-
-            obj = (Object)FindObjectFromInstanceIDMethod.Invoke(null, new object[] { instanceId });
-            CachedObjectFromInstanceId.Add(instanceId, obj);
-
-            //TODO : Manage when obj is null (give safe handle)
-
-            return obj;
+#if UNITY_6000_3_OR_NEWER
+            return Resources.EntityIdToObject(instanceId);
+#else
+            return Resources.InstanceIDToObject(instanceId);
+#endif
         }
 
         public static List<GameObject> GetObjectsInLayer(LayerMask layerMask, bool includeInactive = false)
