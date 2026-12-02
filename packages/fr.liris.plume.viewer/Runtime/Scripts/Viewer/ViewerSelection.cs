@@ -22,9 +22,20 @@ namespace PLUME.Viewer
         /// <summary>Raised with <see cref="GameObject"/> once the selection changed.</summary>
         public static event Action<Guid> changed;
 
+        /// <summary>Raised by <see cref="Reveal"/>, for the panels listing the object to show it.</summary>
+        public static event Action<Guid> revealRequested;
+
         public static bool Contains(Guid gameObject)
         {
             return SelectedObjects.Contains(gameObject);
+        }
+
+        /// <summary>Selects <paramref name="gameObject"/> and shows it, e.g. in the hierarchy, like a click on a
+        /// reference in the Unity editor.</summary>
+        public static void Reveal(Guid gameObject)
+        {
+            Select(gameObject);
+            revealRequested?.Invoke(gameObject);
         }
 
         /// <summary>Selects only <paramref name="gameObject"/>, or nothing for <see cref="Guid.Empty"/>.</summary>

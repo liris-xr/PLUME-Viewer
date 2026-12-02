@@ -24,6 +24,9 @@ namespace PLUME.Viewer
 
         private bool _settingItems;
 
+        // An object to show once replayed, e.g. after a jump to its first appearance.
+        private Guid _pendingReveal;
+
         private void Awake()
         {
             var root = document.rootVisualElement;
@@ -43,6 +46,11 @@ namespace PLUME.Viewer
                         .Select(item => item.data).Where(data => !data.IsScene).Select(data => data.GameObjectGuid));
             };
             ViewerSelection.changed += Reveal;
+            ViewerSelection.revealRequested += gameObject =>
+            {
+                _pendingReveal = gameObject;
+                Reveal(gameObject);
+            };
             HierarchyTree.ClearSelection();
         }
 
@@ -66,6 +74,9 @@ namespace PLUME.Viewer
 
             HierarchyTree.SetSelectionByIdWithoutNotify(SelectedIds());
             _settingItems = false;
+
+            if (_pendingReveal != Guid.Empty)
+                Reveal(_pendingReveal);
         }
 
         private VisualElement MakeItem()
@@ -154,7 +165,12 @@ namespace PLUME.Viewer
             HierarchyTree.SetSelectionByIdWithoutNotify(SelectedIds());
 
             if (shown)
+            {
                 HierarchyTree.ScrollToItemById(id);
+
+                if (gameObjectGuid == _pendingReveal)
+                    _pendingReveal = Guid.Empty;
+            }
         }
 
         // Ctrl+click toggles a row, like in the Unity hierarchy.

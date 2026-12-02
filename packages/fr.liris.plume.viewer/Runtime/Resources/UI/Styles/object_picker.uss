@@ -125,7 +125,7 @@
     -unity-background-image-tint-color: rgb(170, 170, 170);
 }
 
-.object-picker-field__box:hover .object-picker-field__browse {
+.object-picker-field__browse:hover {
     -unity-background-image-tint-color: rgb(255, 255, 255);
 }
 

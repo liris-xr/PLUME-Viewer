@@ -38,11 +38,19 @@ namespace PLUME.Viewer
         private readonly MainWindowUI _ui;
         private readonly Player.Player _player;
         private readonly Dictionary<DockPanel, PreviewPanel> _previews = new();
+        private DockPanel _hierarchy;
 
         public ViewerDockPanels(MainWindowUI ui, Player.Player player)
         {
             _ui = ui;
             _player = player;
+
+            // Brings the hierarchy forward, wherever it is docked, to show a revealed object.
+            ViewerSelection.revealRequested += _ =>
+            {
+                if (_hierarchy?.Tabs != null)
+                    _ui.Dock.Select(_hierarchy);
+            };
         }
 
         /// <summary>
@@ -67,7 +75,7 @@ namespace PLUME.Viewer
         {
             var panel = kind switch
             {
-                Hierarchy => new DockPanel(kind, _ui.HierarchyContainer),
+                Hierarchy => _hierarchy = new DockPanel(kind, _ui.HierarchyContainer),
                 Analysis => new DockPanel(kind, _ui.AnalysisContainer),
                 Markers => new DockPanel(kind, _ui.MarkersContainer),
                 Timeline => new DockPanel(kind, _ui.TimelineContainer),
