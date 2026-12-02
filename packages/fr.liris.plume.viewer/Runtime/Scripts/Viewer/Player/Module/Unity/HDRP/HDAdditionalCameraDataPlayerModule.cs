@@ -1,4 +1,6 @@
 #if HDRP_ENABLED
+using System;
+using System.Collections.Generic;
 using PLUME.Sample;
 using PLUME.Sample.Unity.HDRP;
 using UnityEngine;
@@ -8,6 +10,15 @@ namespace PLUME.Viewer.Player.Module.Unity.HDRP
 {
     public class HDAdditionalCameraDataPlayerModule : PlayerModule
     {
+        // The cameras rendering with recorded frame settings, which already account for their custom rendering
+        // settings: the recorded flag must not turn them off.
+        private readonly HashSet<HDAdditionalCameraData> _withRecordedFrameSettings = new();
+
+        public override void Reset()
+        {
+            _withRecordedFrameSettings.Clear();
+        }
+
         public override void PlaySample(PlayerContext ctx, RawSample rawSample)
         {
             switch (rawSample.Payload)
@@ -26,6 +37,7 @@ namespace PLUME.Viewer.Player.Module.Unity.HDRP
                 {
                     var replayCamData =
                         ctx.GetOrCreateComponentByIdentifier<HDAdditionalCameraData>(camDataUpdate.Component);
+                    CameraPlayerModule.NotifyChanged();
 
                     if (camDataUpdate.HasEnabled)
                         replayCamData.enabled = camDataUpdate.Enabled;
@@ -81,9 +93,16 @@ namespace PLUME.Viewer.Player.Module.Unity.HDRP
                         replayCamData.stopNaNs = camDataUpdate.StopNans;
                     }
 
-                    if (camDataUpdate.HasCustomRenderingSettings)
+                    if (camDataUpdate.HasCustomRenderingSettings &&
+                        !_withRecordedFrameSettings.Contains(replayCamData))
                     {
                         replayCamData.customRenderingSettings = camDataUpdate.CustomRenderingSettings;
+                    }
+
+                    if (camDataUpdate.FrameSettings != null)
+                    {
+                        ApplyFrameSettings(replayCamData, camDataUpdate.FrameSettings);
+                        _withRecordedFrameSettings.Add(replayCamData);
                     }
 
                     if (camDataUpdate.HasXrRendering)
@@ -129,6 +148,28 @@ namespace PLUME.Viewer.Player.Module.Unity.HDRP
                     break;
                 }
             }
+        }
+
+        // Renders the camera with the frame settings it was recorded with, rather than the viewer's defaults: every
+        // field the viewer's HDRP knows is overridden. Fields of other HDRP versions are skipped.
+        private static void ApplyFrameSettings(HDAdditionalCameraData cameraData, HDFrameSettings recorded)
+        {
+            ref var frameSettings = ref cameraData.renderingPathCustomFrameSettings;
+            var overrideMask = cameraData.renderingPathCustomFrameSettingsOverrideMask;
+
+            foreach (FrameSettingsField field in Enum.GetValues(typeof(FrameSettingsField)))
+            {
+                var bit = (int)field;
+                if (bit is < 0 or >= 128)
+                    continue;
+
+                var word = bit < 64 ? recorded.EnabledLow : recorded.EnabledHigh;
+                frameSettings.SetEnabled(field, (word >> (bit % 64) & 1) != 0);
+                overrideMask.mask[(uint)bit] = true;
+            }
+
+            cameraData.renderingPathCustomFrameSettingsOverrideMask = overrideMask;
+            cameraData.customRenderingSettings = true;
         }
     }
 }

@@ -5,6 +5,9 @@ using System.Linq;
 using PLUME.Viewer.Player;
 using PLUME.Viewer.Player.Module.Unity;
 using UnityEngine;
+#if HDRP_ENABLED
+using UnityEngine.Rendering.HighDefinition;
+#endif
 
 namespace PLUME.Viewer
 {
@@ -15,6 +18,11 @@ namespace PLUME.Viewer
         private Camera _camera;
 
         private Camera _followedMainCamera;
+        private int _copiedChanges = -1;
+
+        /// <summary>The other cameras of the preview, rendering with the recorded main camera's frame settings too, so
+        /// that they look like the recorded application.</summary>
+        internal PreviewCamera[] Siblings = Array.Empty<PreviewCamera>();
 
         public void Awake()
         {
@@ -45,13 +53,16 @@ namespace PLUME.Viewer
         {
             var mainCamera = FindRecordedMainCamera();
 
-            if (mainCamera != _followedMainCamera)
+            // Copied again when it changes, e.g. its physical properties or frame settings recorded after it appeared.
+            if (mainCamera != _followedMainCamera || CameraPlayerModule.Changes != _copiedChanges)
             {
+                _copiedChanges = CameraPlayerModule.Changes;
+
                 if (mainCamera != null)
                 {
-                    // Main camera changed, copy all of its properties except the viewer-owned
-                    // output settings (CopyFrom would otherwise clobber them with the recorded
-                    // camera's values, e.g. resetting the preview to Display 1 and its clear flags).
+                    // Copy all of its properties except the viewer-owned output settings (CopyFrom would otherwise
+                    // clobber them with the recorded camera's values, e.g. resetting the preview to Display 1 and its
+                    // clear flags).
                     var prevTargetTexture = _camera.targetTexture;
                     var prevTargetDisplay = _camera.targetDisplay;
                     var prevClearFlags = _camera.clearFlags;
@@ -63,6 +74,9 @@ namespace PLUME.Viewer
                     _camera.backgroundColor = prevBackgroundColor;
                     // The preview's aspect, not one copied from the recorded camera.
                     _camera.ResetAspect();
+#if HDRP_ENABLED
+                    CopyHDCameraData(mainCamera);
+#endif
                 }
 
                 _followedMainCamera = mainCamera;
@@ -150,6 +164,32 @@ namespace PLUME.Viewer
             path.Reverse();
             return path;
         }
+
+#if HDRP_ENABLED
+        // Anti-aliasing, frame settings and the other HDRP settings of the recorded camera: the others of the preview
+        // only take its frame settings, being moved by the user.
+        private void CopyHDCameraData(Camera recordedCamera)
+        {
+            if (!recordedCamera.TryGetComponent<HDAdditionalCameraData>(out var recorded))
+                return;
+
+            recorded.CopyTo(GetHDCameraData(_camera));
+
+            foreach (var sibling in Siblings)
+            {
+                var data = GetHDCameraData(sibling.GetCamera());
+                data.customRenderingSettings = recorded.customRenderingSettings;
+                data.renderingPathCustomFrameSettings = recorded.renderingPathCustomFrameSettings;
+                data.renderingPathCustomFrameSettingsOverrideMask =
+                    recorded.renderingPathCustomFrameSettingsOverrideMask;
+            }
+        }
+
+        private static HDAdditionalCameraData GetHDCameraData(Camera camera) =>
+            camera.TryGetComponent<HDAdditionalCameraData>(out var data)
+                ? data
+                : camera.gameObject.AddComponent<HDAdditionalCameraData>();
+#endif
 
         public override void SetEnabled(bool enabled)
         {
