@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using PLUME.UI.Element;
 using PLUME.Viewer.Pickers;
 using PLUME.Viewer.Player;
@@ -42,6 +43,7 @@ namespace PLUME.Viewer
         private readonly ToggleButton _maximizeButton;
         private readonly Func<bool> _isMaximized;
         private readonly PreviewHighlight _selection;
+        private readonly Action _stateChanged;
         private Vector2Int _aspect;
 
         /// <param name="aspectIndex">Index of the aspect ratio choice: 0 for the recorded one, then the presets.
@@ -66,12 +68,9 @@ namespace PLUME.Viewer
             Rig.SetCurrent(cameraType);
             Render.style.backgroundImage = Background.FromRenderTexture(Rig.Texture);
 
+            _stateChanged = stateChanged;
             _cameraField.Init(cameraType);
-            _cameraField.RegisterValueChangedCallback(evt =>
-            {
-                SetCamera((PreviewCameraType)evt.newValue);
-                stateChanged();
-            });
+            _cameraField.RegisterValueChangedCallback(evt => SetCamera((PreviewCameraType)evt.newValue));
             _resetViewButton.clicked += () => Rig.Current.ResetView();
             _maximizeButton.toggled += _ => toggleMaximize();
 
@@ -83,10 +82,9 @@ namespace PLUME.Viewer
             _aspectField.RegisterValueChangedCallback(_ => stateChanged());
 
             Root.RegisterCallback<PointerEnterEvent>(_ => Activate());
-            _aspectRatio.RegisterCallback<FocusInEvent>(_ => SetInputEnabled(true));
-            _aspectRatio.RegisterCallback<FocusOutEvent>(_ => SetInputEnabled(false));
-            Render.RegisterCallback<MouseEnterEvent>(_ => Rig.TopView.ZoomDisabled = false);
-            Render.RegisterCallback<MouseLeaveEvent>(_ => Rig.TopView.ZoomDisabled = true);
+            Render.RegisterCallback<FocusInEvent>(_ => Activate());
+            Render.AddManipulator(new PreviewNavigation(Rig, SwitchToFreeCamera));
+            Render.AddManipulator(new PreviewSelection(() => Rig.Current.GetCamera()));
             _aspectRatio.RegisterCallback<NavigationMoveEvent>(OnNavigationMove);
             _aspectRatio.RegisterCallback<KeyDownEvent>(evt =>
             {
@@ -163,7 +161,16 @@ namespace PLUME.Viewer
         private void SetCamera(PreviewCameraType type)
         {
             Rig.SetCurrent(type);
+            _cameraField.SetValueWithoutNotify(type);
             RefreshCameraControls();
+            _stateChanged();
+        }
+
+        // The recorded main camera does not move: navigating continues from its view with the free camera.
+        private void SwitchToFreeCamera()
+        {
+            Rig.Free.ResetView();
+            SetCamera(PreviewCameraType.Free);
         }
 
         private void RefreshCameraControls()
@@ -174,19 +181,8 @@ namespace PLUME.Viewer
                 type == PreviewCameraType.Free ? DisplayStyle.Flex : DisplayStyle.None;
             Render.Q<Label>("top-view-camera-instructions").style.display =
                 type == PreviewCameraType.TopView ? DisplayStyle.Flex : DisplayStyle.None;
-        }
-
-        // The cameras move with the keyboard while the preview has the focus.
-        private void SetInputEnabled(bool enabled)
-        {
-            if (enabled)
-                Activate();
-
-            Rig.Free.InputDisabled = !enabled;
-            Rig.TopView.InputDisabled = !enabled;
-
-            if (!enabled)
-                Rig.TopView.ZoomDisabled = true;
+            Render.Q<Label>("main-camera-instructions").style.display =
+                type == PreviewCameraType.Main ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
         private static void OnNavigationMove(NavigationMoveEvent evt)
@@ -241,7 +237,9 @@ namespace PLUME.Viewer
             if (gameObject == Guid.Empty)
                 _selection.Hide();
             else
-                _selection.Show(Render, () => ReplayObjects.IsAvailable ? ReplayObjects.FindGameObject(gameObject) : null);
+                _selection.Show(Render, () => ReplayObjects.IsAvailable
+                ? ViewerSelection.Objects.Select(ReplayObjects.FindGameObject)
+                : Enumerable.Empty<GameObject>());
         }
     }
 }

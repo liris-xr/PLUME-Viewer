@@ -124,6 +124,41 @@ namespace PLUME.Tests
         }
 
         [Test]
+        public void SelectionTogglesAndAddsLikeTheUnityEditor()
+        {
+            Guid a = Guid.NewGuid(), b = Guid.NewGuid();
+            var changes = 0;
+            Action<Guid> onChanged = _ => changes++;
+            ViewerSelection.changed += onChanged;
+
+            try
+            {
+                ViewerSelection.Select(a);
+                ViewerSelection.Select(a);
+                Assert.AreEqual(1, changes, "Selecting the same object again changes nothing.");
+
+                ViewerSelection.Toggle(b);
+                CollectionAssert.AreEqual(new[] { a, b }, ViewerSelection.Objects);
+                Assert.AreEqual(b, ViewerSelection.GameObject, "The object selected last is the active one.");
+
+                ViewerSelection.Add(new[] { a });
+                CollectionAssert.AreEqual(new[] { b, a }, ViewerSelection.Objects);
+
+                ViewerSelection.Toggle(a);
+                CollectionAssert.AreEqual(new[] { b }, ViewerSelection.Objects);
+
+                ViewerSelection.Select(Guid.Empty);
+                Assert.IsEmpty(ViewerSelection.Objects);
+                Assert.AreEqual(Guid.Empty, ViewerSelection.GameObject);
+            }
+            finally
+            {
+                ViewerSelection.changed -= onChanged;
+                ViewerSelection.Select(Guid.Empty);
+            }
+        }
+
+        [Test]
         public void FormatIsShortAndCultureInvariant()
         {
             Assert.AreEqual("(1.5, 0, -2.125)", ComponentProperties.Format(new Vector3(1.5f, 0, -2.125f)));

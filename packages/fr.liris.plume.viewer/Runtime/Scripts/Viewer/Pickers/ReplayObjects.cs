@@ -63,6 +63,29 @@ namespace PLUME.Viewer.Pickers
             Player.GetMainPlayerContext().GetAllComponents().OfType<Renderer>();
 
         /// <summary>
+        /// The recorded GameObjects from the root of the hierarchy of <paramref name="go"/> down to its recorded object
+        /// (see <see cref="Resolve"/>): clicking the same object again selects the next one, deeper, like in the Unity
+        /// scene view. Empty when there is none.
+        /// </summary>
+        public static List<RecordObjectInfo> RecordedPath(GameObject go)
+        {
+            var ctx = Player.GetMainPlayerContext();
+            var catalog = Catalog;
+            var path = new List<RecordObjectInfo>();
+
+            if (go != null && go.GetComponentInParent<LODGroup>() is { } lodGroup)
+                go = lodGroup.gameObject;
+
+            for (var t = go != null ? go.transform : null; t != null; t = t.parent)
+            {
+                if (catalog.TryGet(ctx.GetRecordIdentifier(t.gameObject.GetInstanceID()), out var info))
+                    path.Insert(0, info);
+            }
+
+            return path;
+        }
+
+        /// <summary>
         /// The recorded object of <paramref name="go"/>, or of its closest ancestor accepted by
         /// <paramref name="constraint"/>: clicking a part of an object picks the object. Null when there is none.
         /// </summary>

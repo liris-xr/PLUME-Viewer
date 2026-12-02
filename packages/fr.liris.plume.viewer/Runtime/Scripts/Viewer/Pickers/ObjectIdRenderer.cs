@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.Rendering;
+using Object = UnityEngine.Object;
 
 namespace PLUME.Viewer.Pickers
 {
@@ -24,37 +26,85 @@ namespace PLUME.Viewer.Pickers
         /// <returns>The frontmost renderer at that point, or null.</returns>
         public static Renderer Pick(Camera camera, Vector2 viewportPoint, IEnumerable<Renderer> renderers)
         {
-            var ray = camera.ViewportPointToRay(viewportPoint);
-            var candidates = new List<Renderer>();
+            return PickAll(camera, viewportPoint, renderers, 1).FirstOrDefault();
+        }
 
-            foreach (var r in renderers)
+        /// <returns>The renderers at that point, front to back, at most <paramref name="max"/>: each is found by
+        /// drawing those not found yet.</returns>
+        public static List<Renderer> PickAll(Camera camera, Vector2 viewportPoint, IEnumerable<Renderer> renderers,
+            int max)
+        {
+            var ray = camera.ViewportPointToRay(viewportPoint);
+            var candidates = renderers.Where(r => IsDrawn(r, camera) && r.bounds.IntersectRay(ray)).ToList();
+            var hits = new List<Renderer>();
+            var matrix = ViewportRectMatrix(new Rect(viewportPoint, Vector2.zero), camera.pixelWidth,
+                camera.pixelHeight);
+
+            while (hits.Count < max && candidates.Count > 0)
             {
-                if (IsDrawn(r, camera) && r.bounds.IntersectRay(ray))
-                    candidates.Add(r);
+                var ids = ReadIds(camera, matrix, candidates, 1, 1);
+
+                if (ids.Count == 0)
+                    break;
+
+                var hit = candidates[ids.First()];
+                hits.Add(hit);
+                candidates.Remove(hit);
             }
 
-            if (candidates.Count == 0)
-                return null;
+            return hits;
+        }
 
-            if (_readback == null)
-                _readback = new Texture2D(1, 1, TextureFormat.RGBA32, false, true)
-                    { hideFlags = HideFlags.HideAndDontSave };
+        /// <param name="viewportRect">Rectangle of the viewport of <paramref name="camera"/>, (0, 0) at bottom
+        /// left.</param>
+        /// <returns>The renderers seen in the rectangle, in no particular order.</returns>
+        public static List<Renderer> PickRect(Camera camera, Rect viewportRect, IEnumerable<Renderer> renderers)
+        {
+            var candidates = renderers.Where(r => IsDrawn(r, camera)).ToList();
+            var width = Mathf.Max(1, Mathf.RoundToInt(viewportRect.width * camera.pixelWidth));
+            var height = Mathf.Max(1, Mathf.RoundToInt(viewportRect.height * camera.pixelHeight));
+            var ids = ReadIds(camera, ViewportRectMatrix(viewportRect, camera.pixelWidth, camera.pixelHeight),
+                candidates, width, height);
+            return ids.Select(index => candidates[index]).ToList();
+        }
+
+        // Draws each candidate in a color identifying it, then reads back the indices of those drawn.
+        private static HashSet<int> ReadIds(Camera camera, Matrix4x4 projectionOffset, List<Renderer> candidates,
+            int width, int height)
+        {
+            var ids = new HashSet<int>();
+
+            if (candidates.Count == 0)
+                return ids;
 
             var target = RenderTexture.GetTemporary(
-                new RenderTextureDescriptor(1, 1, RenderTextureFormat.ARGB32, 24) { sRGB = false });
+                new RenderTextureDescriptor(width, height, RenderTextureFormat.ARGB32, 24) { sRGB = false });
+            Draw(target, camera, projectionOffset, candidates, index => EncodeId(index + 1));
 
-            Draw(target, camera, PixelMatrix(viewportPoint, camera.pixelWidth, camera.pixelHeight), candidates,
-                index => EncodeId(index + 1));
+            if (_readback == null || _readback.width != width || _readback.height != height)
+            {
+                if (_readback != null)
+                    Object.Destroy(_readback);
+
+                _readback = new Texture2D(width, height, TextureFormat.RGBA32, false, true)
+                    { hideFlags = HideFlags.HideAndDontSave };
+            }
 
             var previousActive = RenderTexture.active;
             RenderTexture.active = target;
-            _readback.ReadPixels(new Rect(0, 0, 1, 1), 0, 0);
+            _readback.ReadPixels(new Rect(0, 0, width, height), 0, 0);
             RenderTexture.active = previousActive;
             RenderTexture.ReleaseTemporary(target);
 
-            var pixel = _readback.GetPixels32()[0];
-            var id = pixel.r | pixel.g << 8 | pixel.b << 16;
-            return id > 0 && id <= candidates.Count ? candidates[id - 1] : null;
+            foreach (var pixel in _readback.GetPixels32())
+            {
+                var id = pixel.r | pixel.g << 8 | pixel.b << 16;
+
+                if (id > 0 && id <= candidates.Count)
+                    ids.Add(id - 1);
+            }
+
+            return ids;
         }
 
         /// <summary>Draws the silhouette of <paramref name="renderers"/> seen by the camera, in white.</summary>
@@ -113,14 +163,18 @@ namespace PLUME.Viewer.Pickers
                 : r.localToWorldMatrix;
         }
 
-        // Zooms the projection on the pixel at the point, so that it covers the whole 1x1 target.
-        private static Matrix4x4 PixelMatrix(Vector2 viewportPoint, int width, int height)
+        // Zooms the projection on the rectangle, so that it covers the whole target; an empty rectangle is the pixel
+        // at its position.
+        private static Matrix4x4 ViewportRectMatrix(Rect viewportRect, int pixelWidth, int pixelHeight)
         {
+            var size = new Vector2(Mathf.Max(viewportRect.width, 1f / pixelWidth),
+                Mathf.Max(viewportRect.height, 1f / pixelHeight));
+            var center = viewportRect.width > 0 ? viewportRect.center : viewportRect.position;
             var matrix = Matrix4x4.identity;
-            matrix.m00 = width;
-            matrix.m11 = height;
-            matrix.m03 = -width * (viewportPoint.x * 2 - 1);
-            matrix.m13 = -height * (viewportPoint.y * 2 - 1);
+            matrix.m00 = 1 / size.x;
+            matrix.m11 = 1 / size.y;
+            matrix.m03 = -(center.x * 2 - 1) / size.x;
+            matrix.m13 = -(center.y * 2 - 1) / size.y;
             return matrix;
         }
 

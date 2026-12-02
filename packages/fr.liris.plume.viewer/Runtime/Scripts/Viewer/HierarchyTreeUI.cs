@@ -40,7 +40,7 @@ namespace PLUME.Viewer
             {
                 if (!_settingItems)
                     ViewerSelection.Select(HierarchyTree.GetSelectedItems<HierarchyTreeItemData>()
-                        .Select(item => item.data).FirstOrDefault(data => !data.IsScene).GameObjectGuid);
+                        .Select(item => item.data).Where(data => !data.IsScene).Select(data => data.GameObjectGuid));
             };
             ViewerSelection.changed += Reveal;
             HierarchyTree.ClearSelection();
@@ -64,9 +64,7 @@ namespace PLUME.Viewer
             _settingItems = true;
             HierarchyTree.SetRootItems(items);
 
-            if (ViewerSelection.GameObject != Guid.Empty)
-                HierarchyTree.SetSelectionByIdWithoutNotify(new[] { ViewerSelection.GameObject.GetHashCode() });
-
+            HierarchyTree.SetSelectionByIdWithoutNotify(SelectedIds());
             _settingItems = false;
         }
 
@@ -134,28 +132,40 @@ namespace PLUME.Viewer
             ViewerSelection.changed -= Reveal;
         }
 
-        // Selects and scrolls to an object selected elsewhere (e.g. picked in the preview), expanding its ancestors.
+        private IEnumerable<int> SelectedIds()
+        {
+            return ViewerSelection.Objects.Select(guid => guid.GetHashCode());
+        }
+
+        // Selects the objects selected elsewhere (e.g. clicked in the preview), and scrolls to the last one, expanding
+        // its ancestors.
         private void Reveal(Guid gameObjectGuid)
         {
             var id = gameObjectGuid.GetHashCode();
             var controller = HierarchyTree.viewController;
+            var shown = gameObjectGuid != Guid.Empty && controller.GetAllItemIds().Contains(id);
 
-            if (gameObjectGuid == Guid.Empty || !controller.GetAllItemIds().Contains(id))
-                return;
+            if (shown)
+            {
+                for (var parentId = controller.GetParentId(id); parentId != -1; parentId = controller.GetParentId(parentId))
+                    HierarchyTree.ExpandItem(parentId);
+            }
 
-            for (var parentId = controller.GetParentId(id); parentId != -1; parentId = controller.GetParentId(parentId))
-                HierarchyTree.ExpandItem(parentId);
+            HierarchyTree.SetSelectionByIdWithoutNotify(SelectedIds());
 
-            HierarchyTree.SetSelectionByIdWithoutNotify(new[] { id });
-            HierarchyTree.ScrollToItemById(id);
+            if (shown)
+                HierarchyTree.ScrollToItemById(id);
         }
 
+        // Ctrl+click toggles a row, like in the Unity hierarchy.
         private void OnMouseDownEvent(MouseDownEvent evt, int index)
         {
-            if (evt.ctrlKey)
-                HierarchyTree.AddToSelection(index);
-            else
+            if (!evt.actionKey)
                 HierarchyTree.SetSelection(index);
+            else if (HierarchyTree.selectedIndices.Contains(index))
+                HierarchyTree.RemoveFromSelection(index);
+            else
+                HierarchyTree.AddToSelection(index);
         }
 
         private void OnKeyDownEvent(KeyDownEvent evt)
