@@ -46,9 +46,11 @@ namespace PLUME.Viewer.Player.Module.Unity
                 var renderPipeline = ctx.GetOrDefaultAssetByIdentifier<RenderPipelineAsset>(renderPipelineId);
                 if (renderPipeline != null)
                 {
-                    if (qualitySettingsUpdate.RenderPipelineAsset != null &&
-                        QualitySettings.renderPipeline != renderPipeline)
-                        QualitySettings.renderPipeline = renderPipeline;
+                    // The level's own asset as recorded, or none for the record's default one, set by the player,
+                    // to render: a level of the viewer's with an asset would override it.
+                    var levelRenderPipeline = qualitySettingsUpdate.RenderPipelineAsset != null ? renderPipeline : null;
+                    if (QualitySettings.renderPipeline != levelRenderPipeline)
+                        QualitySettings.renderPipeline = levelRenderPipeline;
                 }
                 else if (!_missingRenderPipelineReported)
                 {
