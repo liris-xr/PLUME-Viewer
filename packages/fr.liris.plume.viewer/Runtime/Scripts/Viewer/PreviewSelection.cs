@@ -11,7 +11,7 @@ namespace PLUME.Viewer
     /// Selects objects in a preview like the Unity scene view. A click selects the object under the pointer at the
     /// root of its hierarchy; clicking the same spot again selects the next object down to the part clicked, then the
     /// objects behind it, before starting over. Ctrl+click toggles an object, Shift+click adds it; dragging selects
-    /// the objects seen in a rectangle. The object a click would select is outlined under the pointer.
+    /// the objects seen in a rectangle.
     /// </summary>
     public sealed class PreviewSelection : Manipulator
     {
@@ -24,8 +24,6 @@ namespace PLUME.Viewer
         // Objects behind each other looked for under a click.
         private const int MaxDepth = 8;
 
-        private const long HoverIntervalMs = 50;
-
         private readonly Func<Camera> _camera;
         private int _pointerId = -1;
         private Vector2 _pressPosition;
@@ -34,9 +32,6 @@ namespace PLUME.Viewer
         // Objects a click at the last spot goes through, in order.
         private List<Guid> _cycle = new();
         private Vector2 _lastClick = new(float.NaN, float.NaN);
-
-        private Vector2? _hoverPosition;
-        private IVisualElementScheduledItem _hoverUpdate;
 
         /// <param name="camera">Camera rendering the preview.</param>
         public PreviewSelection(Func<Camera> camera)
@@ -49,9 +44,7 @@ namespace PLUME.Viewer
             target.RegisterCallback<PointerDownEvent>(OnPointerDown);
             target.RegisterCallback<PointerMoveEvent>(OnPointerMove);
             target.RegisterCallback<PointerUpEvent>(OnPointerUp);
-            target.RegisterCallback<PointerLeaveEvent>(OnPointerLeave);
             target.RegisterCallback<PointerCaptureOutEvent>(_ => EndPress());
-            _hoverUpdate = target.schedule.Execute(UpdateHover).Every(HoverIntervalMs);
         }
 
         protected override void UnregisterCallbacksFromTarget()
@@ -59,8 +52,6 @@ namespace PLUME.Viewer
             target.UnregisterCallback<PointerDownEvent>(OnPointerDown);
             target.UnregisterCallback<PointerMoveEvent>(OnPointerMove);
             target.UnregisterCallback<PointerUpEvent>(OnPointerUp);
-            target.UnregisterCallback<PointerLeaveEvent>(OnPointerLeave);
-            _hoverUpdate?.Pause();
         }
 
         private void OnPointerDown(PointerDownEvent evt)
@@ -78,11 +69,7 @@ namespace PLUME.Viewer
         private void OnPointerMove(PointerMoveEvent evt)
         {
             if (_pointerId == -1)
-            {
-                // Hovering, no button pressed: outlined at the next update.
-                _hoverPosition = evt.pressedButtons == 0 ? evt.localPosition : null;
                 return;
-            }
 
             if (_rectangle == null && Vector2.Distance(evt.localPosition, _pressPosition) < DragDistance)
                 return;
@@ -92,7 +79,6 @@ namespace PLUME.Viewer
                 _rectangle = new VisualElement { pickingMode = PickingMode.Ignore };
                 _rectangle.AddToClassList("preview-selection-rectangle");
                 target.Add(_rectangle);
-                PreviewHighlight.Preselection.Hide();
             }
 
             var rect = RectBetween(_pressPosition, evt.localPosition);
@@ -116,12 +102,6 @@ namespace PLUME.Viewer
 
             target.ReleasePointer(_pointerId);
             EndPress();
-        }
-
-        private void OnPointerLeave(PointerLeaveEvent evt)
-        {
-            _hoverPosition = null;
-            PreviewHighlight.Preselection.Hide();
         }
 
         private void EndPress()
@@ -191,22 +171,6 @@ namespace PLUME.Viewer
                 ViewerSelection.Add(objects);
             else
                 ViewerSelection.Select(objects);
-        }
-
-        private void UpdateHover()
-        {
-            if (_hoverPosition is not { } position || _pointerId != -1 || PreviewPickSession.IsActive ||
-                !ReplayObjects.IsAvailable || !ReplayObjects.Catalog.IsBuilt)
-                return;
-
-            _hoverPosition = null;
-            var renderer = ObjectIdRenderer.Pick(_camera(), ToViewport(position), ReplayObjects.Renderers);
-            var info = renderer != null ? ReplayObjects.RecordedPath(renderer.gameObject).FirstOrDefault() : null;
-
-            if (info == null)
-                PreviewHighlight.Preselection.Hide();
-            else
-                PreviewHighlight.Preselection.Show(target, () => ReplayObjects.FindGameObject(info.Guid));
         }
 
         // The render fills the target, y down; the viewport's y is up.

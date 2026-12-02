@@ -21,13 +21,6 @@ namespace PLUME.Viewer.Pickers
 
         public static readonly PreviewHighlight Hover = new(OutlineWidth, 0.35f, () => ReplayObjects.PreviewCamera);
 
-        /// <summary>
-        /// The object a click in the preview would select, faintly: it is often a whole part of the scene, at the root
-        /// of its hierarchy.
-        /// </summary>
-        public static readonly PreviewHighlight Preselection =
-            new(OutlineWidth, 0.08f, () => ReplayObjects.PreviewCamera);
-
         private static readonly int OutlineColorProperty = Shader.PropertyToID("_OutlineColor");
         private static readonly int OutlineWidthProperty = Shader.PropertyToID("_OutlineWidth");
         private static readonly int FillAlphaProperty = Shader.PropertyToID("_FillAlpha");
