@@ -73,8 +73,7 @@ namespace PLUME.UI.Element
 
             for (var i = 0; i < labels.Length; i++)
             {
-                var index = i;
-                var tab = new Button(() => Select(index));
+                var tab = new Tab(this, i);
                 tab.AddToClassList("tabbed-pane__tab");
 
                 if (i < icons.Length && icons[i].Length > 0)
@@ -90,6 +89,25 @@ namespace PLUME.UI.Element
             }
 
             Select(SelectedIndex);
+        }
+
+        // Shows its child when clicked, or hovered by a drag, so that it can be dropped in the child.
+        private sealed class Tab : Button, IDragHoverTarget
+        {
+            private readonly TabbedPaneElement _pane;
+            private readonly int _index;
+
+            public Tab(TabbedPaneElement pane, int index)
+            {
+                _pane = pane;
+                _index = index;
+                clicked += () => _pane.Select(_index);
+            }
+
+            public void DragEnter()
+            {
+                _pane.Select(_index);
+            }
         }
 
         public void Select(int index)
