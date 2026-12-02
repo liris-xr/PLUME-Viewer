@@ -60,95 +60,79 @@ namespace PLUME
             {
                 Profiler.BeginThreadProfiling("PLUME", "RecordLoader.LoadAsync");
 
+                var reader = new SampleReader(_stream, _sampleTypeRegistry);
+
                 while (true)
                 {
                     try
                     {
-                        var packedSample = ReadPackedSample(_stream);
-
                         // A compressed record is a sequence of LZ4 frames, one per keyframe segment: a decoder ends
                         // with its frame, the next frame is decoded by a new one.
-                        if (packedSample == null)
+                        if (!reader.Read())
                         {
                             if (!_compressed || _baseStream.Position >= _baseStream.Length)
                                 break;
 
                             _stream.Dispose();
                             _stream = LZ4Stream.Decode(_baseStream, leaveOpen: true);
+                            reader = new SampleReader(_stream, _sampleTypeRegistry);
                             continue;
-                        }
-
-                        ulong? timestamp = packedSample.HasTimestamp ? packedSample.Timestamp : null;
-                        var payload = packedSample.Payload;
-
-                        // Written again at the start of every keyframe segment.
-                        if (payload.Is(RecordMetadata.Descriptor))
-                        {
-                            record.metadata ??= payload.Unpack<RecordMetadata>();
-                            continue;
-                        }
-
-                        if (payload.Is(GraphicsSettings.Descriptor))
-                        {
-                            record.graphicsSettings ??= payload.Unpack<GraphicsSettings>();
-                            continue;
-                        }
-
-                        if (payload.Is(GameObjectDeclaration.Descriptor))
-                        {
-                            record.Ids.Declare(payload.Unpack<GameObjectDeclaration>());
-                            continue;
-                        }
-
-                        if (payload.Is(ComponentDeclaration.Descriptor))
-                        {
-                            record.Ids.Declare(payload.Unpack<ComponentDeclaration>());
-                            continue;
-                        }
-
-                        if (payload.Is(AssetDeclaration.Descriptor))
-                        {
-                            record.Ids.Declare(payload.Unpack<AssetDeclaration>());
-                            continue;
-                        }
-
-                        var unpackedSample = RawSampleUtils.UnpackAsRawSample(timestamp, payload, _sampleTypeRegistry);
-
-                        switch (unpackedSample)
-                        {
-                            case RawSample<Frame> frame:
-                                // Unpack frame
-                                var frameSample = UnpackFrame(frame);
-                                record.AddFrame(frameSample);
-                                // Resolved by this thread, which declares the ids.
-                                FirstFrameAssets ??= frameSample.Data
-                                    .SelectMany(sample => AssetReferences.In(sample.Payload))
-                                    .Select(record.Ids.GetAssetBundlePath).Where(path => path != null).Distinct()
-                                    .ToList();
-                                break;
-                            case RawSample<Marker> marker:
-                                record.AddMarkerSample(marker);
-                                break;
-                            case RawSample<InputAction> inputAction:
-                                record.AddInputActionSample(inputAction);
-                                break;
-                            case RawSample<StreamSample> streamSample:
-                                record.AddStreamSample(streamSample);
-                                break;
-                            case RawSample<StreamOpen> streamOpen:
-                                record.AddStreamOpenSample(streamOpen);
-                                break;
-                            case RawSample<StreamClose> streamClose:
-                                record.AddStreamCloseSample(streamClose);
-                                break;
-                            case null:
-                                break;
-                            default:
-                                record.AddOtherSample(unpackedSample);
-                                break;
                         }
 
                         Progress = _baseStream.Position / (float)_baseStream.Length;
+
+                        if (reader.Type == Frame.Descriptor)
+                        {
+                            var (frameNumber, isKeyframe) = reader.ReadFrameHeader();
+                            var frame = new FrameSample(reader.Timestamp ?? 0, frameNumber, reader.ParseFrameData(),
+                                isKeyframe);
+                            record.AddFrame(frame);
+                            // Resolved by this thread, which declares the ids.
+                            FirstFrameAssets ??= frame.Data
+                                .SelectMany(sample => AssetReferences.In(sample.Payload))
+                                .Select(record.Ids.GetAssetBundlePath).Where(path => path != null).Distinct()
+                                .ToList();
+                            continue;
+                        }
+
+                        var timestamp = reader.Timestamp;
+                        switch (reader.ParsePayload())
+                        {
+                            // Written again at the start of every keyframe segment.
+                            case RecordMetadata metadata:
+                                record.metadata ??= metadata;
+                                break;
+                            case GraphicsSettings graphicsSettings:
+                                record.graphicsSettings ??= graphicsSettings;
+                                break;
+                            case GameObjectDeclaration declaration:
+                                record.Ids.Declare(declaration);
+                                break;
+                            case ComponentDeclaration declaration:
+                                record.Ids.Declare(declaration);
+                                break;
+                            case AssetDeclaration declaration:
+                                record.Ids.Declare(declaration);
+                                break;
+                            case Marker marker:
+                                record.AddMarkerSample(new RawSample<Marker>(timestamp, marker));
+                                break;
+                            case InputAction inputAction:
+                                record.AddInputActionSample(new RawSample<InputAction>(timestamp, inputAction));
+                                break;
+                            case StreamSample streamSample:
+                                record.AddStreamSample(new RawSample<StreamSample>(timestamp, streamSample));
+                                break;
+                            case StreamOpen streamOpen:
+                                record.AddStreamOpenSample(new RawSample<StreamOpen>(timestamp, streamOpen));
+                                break;
+                            case StreamClose streamClose:
+                                record.AddStreamCloseSample(new RawSample<StreamClose>(timestamp, streamClose));
+                                break;
+                            case { } other:
+                                record.AddOtherSample(RawSampleUtils.Wrap(timestamp, other));
+                                break;
+                        }
                     }
                     catch (Exception e) when (e is IOException or InvalidDataException or InvalidProtocolBufferException)
                     {
@@ -181,57 +165,6 @@ namespace PLUME
                 throw new InvalidDataException("The record has no metadata or no graphics settings.");
 
             return record;
-        }
-
-        /// <summary>
-        /// Reads a length-delimited sample, or returns null at the end of the stream. A sample cut off by the end of the
-        /// stream raises an <see cref="EndOfStreamException"/>.
-        /// </summary>
-        private static PackedSample ReadPackedSample(Stream stream)
-        {
-            var firstByte = stream.ReadByte();
-            if (firstByte < 0)
-                return null;
-
-            // Varint length, 7 bits per byte, least significant group first.
-            var length = 0;
-            var shift = 0;
-            for (var b = firstByte; ; b = stream.ReadByte(), shift += 7)
-            {
-                if (b < 0)
-                    throw new EndOfStreamException("The length of a sample is cut off.");
-                if (shift > 28)
-                    throw new InvalidDataException("The length of a sample is invalid.");
-
-                length |= (b & 0x7F) << shift;
-                if ((b & 0x80) == 0)
-                    break;
-            }
-
-            if (length < 0)
-                throw new InvalidDataException("The length of a sample is invalid.");
-
-            var buffer = new byte[length];
-            var read = 0;
-            while (read < length)
-            {
-                var n = stream.Read(buffer, read, length - read);
-                if (n == 0)
-                    throw new EndOfStreamException($"A sample is cut off after {read} of its {length} bytes.");
-                read += n;
-            }
-
-            return PackedSample.Parser.ParseFrom(buffer);
-        }
-
-        private FrameSample UnpackFrame(ISample<Frame> frame)
-        {
-            // Samples of types this viewer does not know (e.g. from a newer recorder) unpack as null: skipped.
-            var unpackedFrameData = frame.Payload.Data.Select(frameData =>
-                    RawSampleUtils.UnpackAsRawSample(frame.Timestamp, frameData, _sampleTypeRegistry))
-                .Where(sample => sample != null).ToList();
-            return new FrameSample(frame.Timestamp, frame.Payload.FrameNumber, unpackedFrameData,
-                frame.Payload.Keyframe);
         }
 
         private static bool IsLZ4Compressed(Stream fileStream)

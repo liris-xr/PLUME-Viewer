@@ -2,10 +2,6 @@
 using System.Collections.Concurrent;
 using System.Reflection;
 using Google.Protobuf;
-using Google.Protobuf.Reflection;
-using Google.Protobuf.WellKnownTypes;
-using UnityEngine;
-using Type = System.Type;
 
 namespace PLUME
 {
@@ -22,9 +18,6 @@ namespace PLUME
 
     public static class RawSampleUtils
     {
-        // Unpacked by the loading threads.
-        private static readonly ConcurrentDictionary<string, bool> ReportedUnknownTypes = new();
-
         // Creates the RawSample of a payload type: built once per type, as reflection for each of the millions of
         // samples of a record took most of its loading time.
         private static readonly ConcurrentDictionary<Type, Func<ulong?, IMessage, RawSample>> Factories = new();
@@ -32,23 +25,13 @@ namespace PLUME
         private static readonly MethodInfo CreateMethod =
             typeof(RawSampleUtils).GetMethod(nameof(Create), BindingFlags.NonPublic | BindingFlags.Static);
 
-        public static RawSample UnpackAsRawSample(ulong? timestamp, Any payload, TypeRegistry sampleTypeRegistry)
+        /// <summary>The <see cref="RawSample{TP}"/> of the payload's type.</summary>
+        public static RawSample Wrap(ulong? timestamp, IMessage payload)
         {
-            var unpackedPayload = payload.Unpack(sampleTypeRegistry);
-
-            if (unpackedPayload == null)
-            {
-                if (ReportedUnknownTypes.TryAdd(payload.TypeUrl, true))
-                    Debug.LogWarning($"Samples of type '{payload.TypeUrl}' are ignored, the first one at timestamp " +
-                                     $"{(timestamp.HasValue ? timestamp.Value.ToString() : "none")}: the type is " +
-                                     "not in the sample type registry, so these recorded changes are not replayed.");
-                return null;
-            }
-
-            var create = Factories.GetOrAdd(unpackedPayload.GetType(), type =>
+            var create = Factories.GetOrAdd(payload.GetType(), type =>
                 (Func<ulong?, IMessage, RawSample>)CreateMethod.MakeGenericMethod(type)
                     .CreateDelegate(typeof(Func<ulong?, IMessage, RawSample>)));
-            return create(timestamp, unpackedPayload);
+            return create(timestamp, payload);
         }
 
         private static RawSample Create<TP>(ulong? timestamp, IMessage payload) where TP : IMessage
