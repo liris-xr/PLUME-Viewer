@@ -24,7 +24,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
         public ProgressBar GenerationProgressBar { get; private set; }
         public Button CancelButton { get; private set; }
         public ObjectPickerField ObjectField { get; private set; }
-        public TextField MarkersTextField { get; private set; }
+        public MarkerPickerField MarkersField { get; private set; }
         public Toggle TeleportationSegments { get; private set; }
         public TextField TeleportationToleranceTextField { get; private set; }
         public TextField DecimationToleranceTextField { get; private set; }
@@ -40,7 +40,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
             GenerationProgressBar = GeneratingPanel.Q<ProgressBar>("progress-bar");
             CancelButton = GeneratingPanel.Q<Button>("cancel-btn");
             ObjectField = Options.Q<ObjectPickerField>("object-id");
-            MarkersTextField = Options.Q<TextField>("markers");
+            MarkersField = Options.Q<MarkerPickerField>("markers");
             TeleportationSegments = Options.Q<Toggle>("teleportation-segments");
             TeleportationToleranceTextField = Options.Q<TextField>("teleportation-tolerance");
             DecimationToleranceTextField = Options.Q<TextField>("decimation-tolerance");

@@ -12,7 +12,7 @@ namespace PLUME.Viewer.Pickers
         /// <param name="description">What is referenced, e.g. "GameObject" or "Camera".</param>
         public CopyReferenceButton(Guid reference, string description)
         {
-            styleSheets.Add(Resources.Load<StyleSheet>("UI/Styles/object_picker"));
+            styleSheets.Add(Resources.Load<StyleSheet>("UI/Styles/picker"));
             AddToClassList("copy-reference-button");
             tooltip = $"Copy {description} reference";
             clicked += () => GUIUtility.systemCopyBuffer = GuidList.Format(new[] { reference });
