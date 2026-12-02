@@ -130,6 +130,15 @@ namespace PLUME.Viewer.Player
                     _renderPipelineSwitched = true;
                     GraphicsSettings.defaultRenderPipeline = null;
                 }
+                else if (RecordAssetBundle.GetOrDefaultAssetByIdentifier<RenderPipelineAsset>(
+                             renderPipelineAssetIdentifier) is { } recordRenderPipeline &&
+                         recordRenderPipeline != GraphicsSettings.defaultRenderPipeline)
+                {
+                    // E.g. a URP project, whose quality levels usually have no asset of their own.
+                    _viewerRenderPipeline = GraphicsSettings.defaultRenderPipeline;
+                    _renderPipelineSwitched = true;
+                    GraphicsSettings.defaultRenderPipeline = recordRenderPipeline;
+                }
 
                 RegisterRecordDiffusionProfiles();
             };
