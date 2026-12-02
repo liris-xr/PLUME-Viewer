@@ -9,13 +9,21 @@ namespace PLUME.UI.Element.Docking
     internal static class DockLayoutSerializer
     {
         // Bumped when a saved layout can no longer be read as is.
-        private const int Version = 1;
+        private const int Version = 2;
 
         [Serializable]
         private sealed class LayoutData
         {
             public int version;
             public List<NodeData> nodes = new();
+            public List<FloatData> floats = new();
+        }
+
+        [Serializable]
+        private sealed class FloatData
+        {
+            public Rect rect;
+            public int tabs;
         }
 
         // JsonUtility does not serialize trees, so nodes are a list in which a split refers to its children by index;
@@ -41,26 +49,42 @@ namespace PLUME.UI.Element.Docking
             public bool locked;
         }
 
-        public static string Write(DockNode root)
+        public static string Write(DockNode root, IEnumerable<DockFloat> floats)
         {
             var layout = new LayoutData { version = Version };
             Add(layout.nodes, root);
+
+            foreach (var floating in floats)
+                layout.floats.Add(new FloatData { rect = floating.Rect, tabs = Add(layout.nodes, floating.Tabs) });
+
             return JsonUtility.ToJson(layout);
         }
 
-        /// <returns>The layout, or null when there is none or it is of another version.</returns>
-        public static DockNode Read(string json, IDockPanelFactory factory)
+        /// <returns>The docked layout and the floating windows; a null root when there is no layout, or one of
+        /// another version.</returns>
+        public static (DockNode root, List<DockFloat> floats) Read(string json, IDockPanelFactory factory)
         {
+            var floats = new List<DockFloat>();
+
             if (string.IsNullOrEmpty(json))
-                return null;
+                return (null, floats);
 
             var layout = JsonUtility.FromJson<LayoutData>(json);
 
             if (layout == null || layout.version != Version || layout.nodes.Count == 0)
-                return null;
+                return (null, floats);
 
             var opened = new HashSet<string>();
-            return Prune(Read(layout.nodes, 0, factory, opened), true);
+            var root = Prune(Read(layout.nodes, 0, factory, opened), true);
+
+            foreach (var floatData in layout.floats)
+            {
+                // A window left without panels (e.g. of a removed kind) is not restored.
+                if (Read(layout.nodes, floatData.tabs, factory, opened) is DockTabs { Panels: { Count: > 0 } } tabs)
+                    floats.Add(new DockFloat(tabs, floatData.rect));
+            }
+
+            return (root, floats);
         }
 
         private static int Add(List<NodeData> nodes, DockNode node)

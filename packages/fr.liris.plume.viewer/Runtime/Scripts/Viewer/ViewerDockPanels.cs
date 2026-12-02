@@ -103,13 +103,17 @@ namespace PLUME.Viewer
             if (Guid.TryParse(state, out var locked))
                 inspector.Lock(locked);
 
+            // Locked from its padlock or from its tab's menu.
             panel.lockChanged += isLocked =>
             {
                 if (isLocked)
                     inspector.Lock(inspector.Inspected);
                 else
                     inspector.Unlock();
-
+            };
+            inspector.lockChanged += isLocked =>
+            {
+                panel.Locked = isLocked;
                 _ui.Dock.RequestSave();
             };
             panel.SaveState = () => inspector.IsLocked ? inspector.Inspected.ToString("N") : null;

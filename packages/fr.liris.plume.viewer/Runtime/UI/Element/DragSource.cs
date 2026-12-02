@@ -12,6 +12,12 @@ namespace PLUME.UI.Element
         void Accept(object payload);
     }
 
+    /// <summary>Drop target told when a drag stops hovering it, e.g. to hide where the drop would go.</summary>
+    public interface IDropFeedback
+    {
+        void DragExit();
+    }
+
     /// <summary>Element reacting to a drag hovering it, e.g. a tab showing its content, like in the Unity editor.
     /// </summary>
     public interface IDragHoverTarget
@@ -38,6 +44,7 @@ namespace PLUME.UI.Element
 
         private readonly Func<object> _payload;
         private readonly Func<object, string> _text;
+        private readonly Action<VisualElement> _styleGhost;
 
         private int _pointerId = -1;
         private Vector3 _pressPosition;
@@ -49,10 +56,12 @@ namespace PLUME.UI.Element
 
         /// <param name="payload">What is dragged, read when the drag starts; null to not drag.</param>
         /// <param name="text">Shown next to the pointer while dragging.</param>
-        public DragSource(Func<object> payload, Func<object, string> text)
+        /// <param name="styleGhost">Styles the label following the pointer, e.g. like a tab; plain by default.</param>
+        public DragSource(Func<object> payload, Func<object, string> text, Action<VisualElement> styleGhost = null)
         {
             _payload = payload;
             _text = text;
+            _styleGhost = styleGhost;
             activators.Add(new ManipulatorActivationFilter { button = MouseButton.LeftMouse });
         }
 
@@ -130,6 +139,7 @@ namespace PLUME.UI.Element
 
                 target.CapturePointer(_pointerId);
                 _ghost = MakeGhost(_text(_dragged));
+                _styleGhost?.Invoke(_ghost);
                 target.panel.visualTree.Add(_ghost);
             }
 
@@ -204,15 +214,24 @@ namespace PLUME.UI.Element
             _hoveredHoverTarget = hoverTarget;
         }
 
-        private static VisualElement FindTarget(VisualElement picked)
+        // The closest target accepting the payload, or the closest refusing it: e.g. a tab dragged over a picker field
+        // goes to the group of tabs around it.
+        private VisualElement FindTarget(VisualElement picked)
         {
+            VisualElement refusing = null;
+
             for (var element = picked; element != null; element = element.parent)
             {
-                if (element is IDropTarget)
+                if (element is not IDropTarget dropTarget)
+                    continue;
+
+                if (dropTarget.CanAccept(_dragged))
                     return element;
+
+                refusing ??= element;
             }
 
-            return null;
+            return refusing;
         }
 
         private void Hover(VisualElement element)
@@ -221,6 +240,9 @@ namespace PLUME.UI.Element
             {
                 _hovered.RemoveFromClassList(AcceptedUssClassName);
                 _hovered.RemoveFromClassList(RefusedUssClassName);
+
+                if (_hovered != element && _hovered is IDropFeedback feedback)
+                    feedback.DragExit();
             }
 
             _hovered = element;

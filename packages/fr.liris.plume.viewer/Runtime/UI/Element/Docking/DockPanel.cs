@@ -112,6 +112,21 @@ namespace PLUME.UI.Element.Docking
         public DockNode Second { get; internal set; }
     }
 
+    /// <summary>A group of tabs in a window of its own, over the docked ones, like an undocked editor window.</summary>
+    public sealed class DockFloat
+    {
+        public DockFloat(DockTabs tabs, Rect rect)
+        {
+            Tabs = tabs;
+            Rect = rect;
+        }
+
+        public DockTabs Tabs { get; }
+
+        /// <summary>Position and size in the dock area.</summary>
+        public Rect Rect { get; internal set; }
+    }
+
     /// <summary>Panels shown one at a time, chosen with their tabs.</summary>
     public sealed class DockTabs : DockNode
     {

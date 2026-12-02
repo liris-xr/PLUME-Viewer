@@ -6,27 +6,73 @@ using UnityEngine.UIElements;
 
 namespace PLUME.UI.Element.Docking
 {
-    /// <summary>Where a dragged tab goes in a group: among its tabs, or beside it, splitting it.</summary>
+    /// <summary>Where a dragged tab goes, like in the Unity editor.</summary>
     public enum DockZone
     {
-        Center,
+        /// <summary>Among the tabs of a group.</summary>
+        Tabs,
+
+        /// <summary>Beside a group, splitting it.</summary>
         Left,
         Right,
         Top,
-        Bottom
+        Bottom,
+
+        /// <summary>Along a whole edge of the dock area.</summary>
+        AreaLeft,
+        AreaRight,
+        AreaTop,
+        AreaBottom,
+
+        /// <summary>In a floating window.</summary>
+        Float
+    }
+
+    /// <summary>Where a dragged tab would go, and the area it would take there.</summary>
+    internal readonly struct DockDrop
+    {
+        public readonly DockZone Zone;
+        public readonly DockTabs Target;
+        public readonly int Index;
+
+        /// <summary>Area the panel would take, in panel space; for <see cref="DockZone.Tabs"/>, a line where the tab
+        /// goes among the tabs.</summary>
+        public readonly Rect Preview;
+
+        public DockDrop(DockZone zone, DockTabs target, int index, Rect preview)
+        {
+            Zone = zone;
+            Target = target;
+            Index = index;
+            Preview = preview;
+        }
     }
 
     /// <summary>
-    /// Panels laid out in groups of tabs and splits, like the windows of the Unity editor: tabs are dragged to
-    /// another group or beside one, panels are added and closed from the tabs' menu (right click), a group is
-    /// maximized with Shift+Space, and the layout is saved between sessions.
+    /// Panels laid out like the windows of the Unity editor: in groups of tabs split side by side, and in floating
+    /// windows. A tab dragged onto a tab bar goes among its tabs, near the edges of a group splits it, near the edges of
+    /// the area docks along them, and anywhere else floats; the area it would take is shown meanwhile. Panels are added
+    /// and closed from the tabs' menu (right click), a group is maximized with a double click on a tab or Shift+Space,
+    /// and the layout is saved between sessions.
     /// </summary>
     public class DockArea : VisualElement
     {
         private const string StyleSheetPath = "UI/Styles/dock";
 
+        // Distance from an edge of the area, in pixels, within which a tab docks along it (tab bars excepted).
+        private const float AreaEdgeDistance = 12;
+
+        // Part of the width or height of a group, near an edge, where a tab splits it.
+        private const float GroupEdgeRatio = 0.25f;
+
+        private static readonly Vector2 FloatSize = new(420, 320);
+
         public DockNode Root { get; private set; }
 
+        public IReadOnlyList<DockFloat> Floats => _floats;
+
+        private readonly List<DockFloat> _floats = new();
+        private readonly VisualElement _preview;
         private IDockPanelFactory _factory;
         private Func<IDockPanelFactory, DockNode> _defaultLayout;
         private string _prefsKey;
@@ -39,6 +85,9 @@ namespace PLUME.UI.Element.Docking
             styleSheets.Add(Resources.Load<StyleSheet>(StyleSheetPath));
             AddToClassList("dock-area");
             RegisterCallback<KeyDownEvent>(OnKeyDown);
+
+            _preview = new VisualElement { pickingMode = PickingMode.Ignore };
+            _preview.AddToClassList("dock-area__preview");
         }
 
         /// <summary>Lays out the panels as saved, or as <paramref name="defaultLayout"/> without a valid save.</summary>
@@ -50,7 +99,7 @@ namespace PLUME.UI.Element.Docking
             _defaultLayout = defaultLayout;
             _prefsKey = prefsKey;
 
-            DockNode saved = null;
+            (DockNode root, List<DockFloat> floats) saved = (null, null);
 
             try
             {
@@ -61,11 +110,15 @@ namespace PLUME.UI.Element.Docking
                 Debug.LogWarning($"Ignoring the saved layout, which cannot be read: {e.Message}");
             }
 
-            Root = saved ?? defaultLayout(factory);
+            Root = saved.root ?? defaultLayout(factory);
+
+            if (saved.root != null)
+                _floats.AddRange(saved.floats);
+
             Rebuild();
         }
 
-        public IEnumerable<DockPanel> Panels => AllTabs(Root).SelectMany(tabs => tabs.Panels);
+        public IEnumerable<DockPanel> Panels => AllTabs().SelectMany(tabs => tabs.Panels);
 
         public void ResetLayout()
         {
@@ -73,6 +126,7 @@ namespace PLUME.UI.Element.Docking
                 _factory.Release(panel);
 
             _maximized = null;
+            _floats.Clear();
             Root = _defaultLayout(_factory);
             Changed();
         }
@@ -103,41 +157,12 @@ namespace PLUME.UI.Element.Docking
             ScheduleSave();
         }
 
-        /// <param name="index">Index among the tabs of <paramref name="target"/>, for <see cref="DockZone.Center"/>.
-        /// </param>
-        public void Move(DockPanel panel, DockTabs target, DockZone zone, int index)
-        {
-            var source = panel.Tabs;
-
-            if (zone == DockZone.Center)
-            {
-                // Moving a tab to the right of itself: its index once taken out is one less.
-                if (source == target && index > source.Panels.IndexOf(panel))
-                    index--;
-
-                source.Remove(panel);
-                target.Add(panel, index);
-            }
-            else
-            {
-                source.Remove(panel);
-                var vertical = zone is DockZone.Top or DockZone.Bottom;
-                var before = zone is DockZone.Left or DockZone.Top;
-                var added = new DockTabs(panel);
-                var size = SizeOf(target, vertical) / 2;
-                Replace(target, before
-                    ? new DockSplit(vertical, 0, size, added, target)
-                    : new DockSplit(vertical, 1, size, target, added));
-            }
-
-            if (source != target)
-                RemoveIfEmpty(source);
-
-            Changed();
-        }
-
         public void ToggleMaximize(DockTabs tabs)
         {
+            // A floating window is as large as the user makes it.
+            if (IsFloating(tabs))
+                return;
+
             _maximized = _maximized == tabs ? null : tabs;
             Rebuild();
         }
@@ -145,6 +170,157 @@ namespace PLUME.UI.Element.Docking
         public bool IsMaximized(DockTabs tabs)
         {
             return _maximized == tabs;
+        }
+
+        /// <summary>Saves the layout soon, e.g. once the state of a panel (<see cref="DockPanel.SaveState"/>)
+        /// changed.</summary>
+        public void RequestSave()
+        {
+            ScheduleSave();
+        }
+
+        internal bool IsFloating(DockTabs tabs)
+        {
+            return _floats.Any(f => f.Tabs == tabs);
+        }
+
+        /// <summary>Where <paramref name="panel"/> would go if dropped at <paramref name="position"/> over
+        /// <paramref name="view"/>, in panel space.</summary>
+        internal DockDrop DropAt(DockTabsView view, DockPanel panel, Vector2 position)
+        {
+            var area = worldBound;
+            var floating = IsFloating(view.Tabs);
+            var alone = panel.Tabs == view.Tabs && view.Tabs.Panels.Count == 1;
+
+            // Among the tabs, before the first one whose middle is right of the pointer.
+            var tabBar = view.TabBar.worldBound;
+
+            if (tabBar.Contains(position))
+            {
+                var tabs = view.TabWorldBounds().ToList();
+                var index = tabs.Count(tab => tab.center.x < position.x);
+                var x = index < tabs.Count ? tabs[index].xMin : tabs.Count > 0 ? tabs[^1].xMax : tabBar.xMin;
+                return new DockDrop(DockZone.Tabs, view.Tabs, index, new Rect(x - 1, tabBar.yMin, 3, tabBar.height));
+            }
+
+            // Along an edge of the whole area, when docked groups show.
+            if (_maximized == null && !floating)
+            {
+                var size = new Vector2(Mathf.Clamp(area.width / 4, 180, 380), Mathf.Clamp(area.height / 4, 150, 320));
+
+                if (position.x - area.xMin < AreaEdgeDistance)
+                    return new DockDrop(DockZone.AreaLeft, null, 0,
+                        new Rect(area.xMin, area.yMin, size.x, area.height));
+                if (area.xMax - position.x < AreaEdgeDistance)
+                    return new DockDrop(DockZone.AreaRight, null, 0,
+                        new Rect(area.xMax - size.x, area.yMin, size.x, area.height));
+                if (position.y - area.yMin < AreaEdgeDistance)
+                    return new DockDrop(DockZone.AreaTop, null, 0,
+                        new Rect(area.xMin, area.yMin, area.width, size.y));
+                if (area.yMax - position.y < AreaEdgeDistance)
+                    return new DockDrop(DockZone.AreaBottom, null, 0,
+                        new Rect(area.xMin, area.yMax - size.y, area.width, size.y));
+            }
+
+            var content = view.Content.worldBound;
+            var u = (position.x - content.xMin) / content.width;
+            var v = (position.y - content.yMin) / content.height;
+            var nearest = Mathf.Min(Mathf.Min(u, 1 - u), Mathf.Min(v, 1 - v));
+
+            // Beside the group, which takes half of it; not for a group split by its only tab, nor a floating one.
+            if (nearest < GroupEdgeRatio && !alone && !floating)
+            {
+                var c = content;
+
+                if (nearest == u)
+                    return new DockDrop(DockZone.Left, view.Tabs, 0, new Rect(c.x, c.y, c.width / 2, c.height));
+                if (nearest == 1 - u)
+                    return new DockDrop(DockZone.Right, view.Tabs, 0,
+                        new Rect(c.center.x, c.y, c.width / 2, c.height));
+                if (nearest == v)
+                    return new DockDrop(DockZone.Top, view.Tabs, 0, new Rect(c.x, c.y, c.width, c.height / 2));
+                return new DockDrop(DockZone.Bottom, view.Tabs, 0,
+                    new Rect(c.x, c.center.y, c.width, c.height / 2));
+            }
+
+            return new DockDrop(DockZone.Float, null, 0, FloatRect(position));
+        }
+
+        internal void ShowPreview(DockDrop drop)
+        {
+            var rect = this.WorldToLocal(drop.Preview);
+            _preview.style.left = rect.x;
+            _preview.style.top = rect.y;
+            _preview.style.width = rect.width;
+            _preview.style.height = rect.height;
+            _preview.EnableInClassList("dock-area__preview--line", drop.Zone == DockZone.Tabs);
+            _preview.style.display = DisplayStyle.Flex;
+            _preview.BringToFront();
+        }
+
+        internal void HidePreview()
+        {
+            _preview.style.display = DisplayStyle.None;
+        }
+
+        internal void Drop(DockPanel panel, DockDrop drop)
+        {
+            var source = panel.Tabs;
+
+            if (drop.Zone == DockZone.Tabs)
+            {
+                var index = drop.Index;
+
+                // Moving a tab to the right of itself: its index once taken out is one less.
+                if (source == drop.Target && index > source.Panels.IndexOf(panel))
+                    index--;
+
+                source.Remove(panel);
+                drop.Target.Add(panel, index);
+                RemoveIfEmpty(source);
+                Changed();
+                return;
+            }
+
+            source.Remove(panel);
+            var added = new DockTabs(panel);
+
+            switch (drop.Zone)
+            {
+                case DockZone.Float:
+                    RemoveIfEmpty(source);
+                    _floats.Add(new DockFloat(added, this.WorldToLocal(drop.Preview)));
+                    break;
+                case DockZone.AreaLeft or DockZone.AreaRight or DockZone.AreaTop or DockZone.AreaBottom:
+                {
+                    RemoveIfEmpty(source);
+                    var vertical = drop.Zone is DockZone.AreaTop or DockZone.AreaBottom;
+                    var size = vertical ? drop.Preview.height : drop.Preview.width;
+
+                    // An empty area is all for the panel.
+                    if (Root is DockTabs { Panels: { Count: 0 } })
+                        Root = added;
+                    else if (drop.Zone is DockZone.AreaLeft or DockZone.AreaTop)
+                        Root = new DockSplit(vertical, 0, size, added, Root);
+                    else
+                        Root = new DockSplit(vertical, 1, size, Root, added);
+                    break;
+                }
+                default:
+                {
+                    var vertical = drop.Zone is DockZone.Top or DockZone.Bottom;
+                    var size = vertical ? drop.Preview.height : drop.Preview.width;
+                    Replace(drop.Target, drop.Zone is DockZone.Left or DockZone.Top
+                        ? new DockSplit(vertical, 0, size, added, drop.Target)
+                        : new DockSplit(vertical, 1, size, drop.Target, added));
+
+                    if (source != drop.Target)
+                        RemoveIfEmpty(source);
+                    break;
+                }
+            }
+
+            Changed();
         }
 
         internal void ShowMenu(DockPanel panel, DockTabs tabs, Vector2 position)
@@ -164,7 +340,10 @@ namespace PLUME.UI.Element.Docking
             }
 
             menu.AddSeparator();
-            menu.AddItem("Maximize", IsMaximized(tabs), () => ToggleMaximize(tabs));
+
+            if (!IsFloating(tabs))
+                menu.AddItem("Maximize", IsMaximized(tabs), () => ToggleMaximize(tabs));
+
             menu.AddItem("Reset Layout", false, ResetLayout);
             menu.Show(this, position);
         }
@@ -174,17 +353,20 @@ namespace PLUME.UI.Element.Docking
             _hovered = tabs;
         }
 
-        /// <summary>Saves the layout soon, e.g. once the state of a panel (<see cref="DockPanel.SaveState"/>)
-        /// changed.</summary>
-        public void RequestSave()
+        // Moved or resized by dragging, which needs no rebuild.
+        internal void LayoutChanged()
         {
             ScheduleSave();
         }
 
-        // A split's size is changed by dragging, which needs no rebuild.
-        internal void SizeChanged()
+        private Rect FloatRect(Vector2 position)
         {
-            ScheduleSave();
+            // Under the pointer as if held by its tab, kept inside the area.
+            var area = worldBound;
+            var size = new Vector2(Mathf.Min(FloatSize.x, area.width), Mathf.Min(FloatSize.y, area.height));
+            var x = Mathf.Clamp(position.x - 40, area.xMin, area.xMax - size.x);
+            var y = Mathf.Clamp(position.y - 10, area.yMin, area.yMax - size.y);
+            return new Rect(x, y, size.x, size.y);
         }
 
         private bool CanAdd(string kind)
@@ -195,7 +377,7 @@ namespace PLUME.UI.Element.Docking
 
         private void Changed()
         {
-            if (_maximized != null && !AllTabs(Root).Contains(_maximized))
+            if (_maximized != null && !AllNodes(Root).Contains(_maximized))
                 _maximized = null;
 
             Rebuild();
@@ -207,7 +389,7 @@ namespace PLUME.UI.Element.Docking
             _save?.Pause();
             _save = schedule.Execute(() =>
             {
-                PlayerPrefs.SetString(_prefsKey, DockLayoutSerializer.Write(Root));
+                PlayerPrefs.SetString(_prefsKey, DockLayoutSerializer.Write(Root, _floats));
                 PlayerPrefs.Save();
             }).StartingIn(500);
         }
@@ -216,6 +398,15 @@ namespace PLUME.UI.Element.Docking
         {
             Clear();
             Add(Build(_maximized ?? Root));
+
+            if (_maximized == null)
+            {
+                foreach (var floating in _floats)
+                    Add(new DockFloatView(this, floating));
+            }
+
+            Add(_preview);
+            HidePreview();
         }
 
         private VisualElement Build(DockNode node)
@@ -239,24 +430,24 @@ namespace PLUME.UI.Element.Docking
                 if (size > 0 && !Mathf.Approximately(size, split.FixedSize))
                 {
                     split.FixedSize = size;
-                    SizeChanged();
+                    LayoutChanged();
                 }
             });
 
             return view;
         }
 
-        private float SizeOf(DockNode node, bool vertical)
-        {
-            var view = this.Query<DockTabsView>().Where(v => v.Tabs == node).First();
-            var size = view == null ? 0 : vertical ? view.layout.height : view.layout.width;
-            return size > 0 ? size : 200;
-        }
-
         private void RemoveIfEmpty(DockTabs tabs)
         {
-            // The last group stays, empty, for panels to be added to it from its menu.
-            if (tabs.Panels.Count > 0 || tabs == Root)
+            if (tabs.Panels.Count > 0)
+                return;
+
+            // A floating window closes with its last tab.
+            if (_floats.RemoveAll(f => f.Tabs == tabs) > 0)
+                return;
+
+            // The last docked group stays, empty, for panels to be added to it from its menu.
+            if (tabs == Root)
                 return;
 
             var parent = ParentOf(tabs);
@@ -284,6 +475,11 @@ namespace PLUME.UI.Element.Docking
             return AllNodes(Root).OfType<DockSplit>().First(split => split.First == node || split.Second == node);
         }
 
+        private IEnumerable<DockTabs> AllTabs()
+        {
+            return AllNodes(Root).OfType<DockTabs>().Concat(_floats.Select(f => f.Tabs));
+        }
+
         private static IEnumerable<DockNode> AllNodes(DockNode node)
         {
             yield return node;
@@ -293,11 +489,6 @@ namespace PLUME.UI.Element.Docking
 
             foreach (var child in AllNodes(split.First).Concat(AllNodes(split.Second)))
                 yield return child;
-        }
-
-        private static IEnumerable<DockTabs> AllTabs(DockNode node)
-        {
-            return AllNodes(node).OfType<DockTabs>();
         }
 
         private void OnKeyDown(KeyDownEvent evt)
