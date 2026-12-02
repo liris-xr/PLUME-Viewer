@@ -83,11 +83,8 @@ namespace PLUME.Viewer.Pickers
         {
             var componentFields = new Dictionary<MessageDescriptor, FieldDescriptor>();
 
-            foreach (var frame in record.Frames)
-            {
-                foreach (var sample in frame.Data)
-                    AddSample(sample.Timestamp, sample.Payload, componentFields);
-            }
+            foreach (var sample in record.ObjectSamples)
+                AddSample(sample.Timestamp, sample.Payload, componentFields);
 
             foreach (var sample in record.OtherSamples)
                 AddSample(sample.Timestamp, sample.Payload, componentFields);

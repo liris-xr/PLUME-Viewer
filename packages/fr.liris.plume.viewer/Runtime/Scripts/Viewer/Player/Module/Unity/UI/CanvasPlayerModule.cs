@@ -197,13 +197,10 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
                 return record == null ? -1 : _unusedLayer;
 
             var usedLayers = 0u;
-            foreach (var frame in record.Frames)
+            foreach (var sample in record.ObjectSamples)
             {
-                foreach (var sample in frame.Data)
-                {
-                    if (sample.Payload is GameObjectUpdate { HasLayer: true } gameObjectUpdate)
-                        usedLayers |= 1u << gameObjectUpdate.Layer;
-                }
+                if (sample.Payload is GameObjectUpdate { HasLayer: true } gameObjectUpdate)
+                    usedLayers |= 1u << gameObjectUpdate.Layer;
             }
 
             _unusedLayerRecord = record;

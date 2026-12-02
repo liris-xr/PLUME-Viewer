@@ -56,9 +56,8 @@ namespace PLUME.Viewer.Analysis.Interaction
                     $"{nameof(parameters.EndTime)} should be less or equal {nameof(parameters.StartTime)}.");
             }
 
-            var frameSamples = record.Frames.GetInTimeRange(parameters.StartTime, parameters.EndTime);
-            var interactionSamples = frameSamples.SelectMany(frameSample => frameSample.Data)
-                .Where(s => s.Payload is XRITKInteraction).Select(s => s.Payload).Cast<XRITKInteraction>();
+            var interactionSamples = record.ObjectSamples.GetInTimeRange(parameters.StartTime, parameters.EndTime)
+                .Select(sample => sample.Payload).OfType<XRITKInteraction>();
             
             foreach (var interaction in interactionSamples)
             {
