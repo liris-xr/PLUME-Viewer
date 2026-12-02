@@ -79,6 +79,9 @@ namespace PLUME.Viewer
                 Reveal(_pendingReveal);
         }
 
+        // Id of the row a Shift+click selects from.
+        private int _rangeAnchorId = -1;
+
         private VisualElement MakeItem()
         {
             // Grown to the whole row, so that clicking beside the name selects it too.
@@ -173,9 +176,22 @@ namespace PLUME.Viewer
             }
         }
 
-        // Ctrl+click toggles a row, like in the Unity hierarchy.
+        // Like in the Unity hierarchy: Ctrl+click toggles a row, Shift+click selects the rows from the last one clicked
+        // without Shift, Ctrl+Shift+click adds them.
         private void OnMouseDownEvent(MouseDownEvent evt, int index)
         {
+            // By id: expanding or collapsing rows above it moves its index.
+            var anchorIndex = HierarchyTree.viewController.GetIndexForId(_rangeAnchorId);
+
+            if (evt.shiftKey && anchorIndex >= 0)
+            {
+                var range = Enumerable.Range(Mathf.Min(anchorIndex, index), Mathf.Abs(index - anchorIndex) + 1);
+                HierarchyTree.SetSelection(evt.actionKey ? HierarchyTree.selectedIndices.Union(range) : range);
+                return;
+            }
+
+            _rangeAnchorId = HierarchyTree.GetIdForIndex(index);
+
             if (!evt.actionKey)
                 HierarchyTree.SetSelection(index);
             else if (HierarchyTree.selectedIndices.Contains(index))
