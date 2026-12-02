@@ -110,6 +110,29 @@ namespace PLUME
             }
         }
 
+        /// <summary>The time ranges of the decoded frames, one per segment with decoded frames.</summary>
+        public List<(ulong Start, ulong End)> DecodedRanges()
+        {
+            var ranges = new List<(ulong, ulong)>();
+            lock (_lock)
+            {
+                foreach (var segment in _segments)
+                {
+                    if (segment.DecodedCount == 0)
+                        continue;
+
+                    // A decoded segment is played until the next one starts.
+                    var next = segment.Index + 1 < _segments.Count ? _segments[segment.Index + 1] : null;
+                    var end = segment.IsDecoded && next?.Frames.Count > 0
+                        ? next.Frames[0].Timestamp
+                        : segment.Frames[segment.DecodedCount - 1].Timestamp;
+                    ranges.Add((segment.Frames[0].Timestamp, end));
+                }
+            }
+
+            return ranges;
+        }
+
         public void Dispose()
         {
             lock (_lock)
