@@ -43,6 +43,8 @@ namespace PLUME.Viewer.Player
         public RecordAssetBundle RecordAssetBundle { get; private set; }
         public bool IsRecordAssetBundleLoaded => RecordAssetBundle != null;
 
+        private float _assetsLoadingProgress;
+
         private PlayerContext _mainPlayerContext;
         private bool _isPlaying;
 
@@ -182,19 +184,20 @@ namespace PLUME.Viewer.Player
 
                 _recordLoader = new RecordLoader(recordPath, typeRegistryProvider.GetTypeRegistry());
 
-                var recordLoadTask = _recordLoader.LoadAsync().ContinueWith(record =>
-                {
-                    if (lifetime.IsCancellationRequested)
-                        return;
+                // Set once its first frame's assets are loaded too: the record is replayed as soon as it is set.
+                Record record = null;
+                var recordLoadTask = _recordLoader.LoadAsync().ContinueWith(loaded => { record = loaded; });
 
-                    Record = record;
-                });
+                // Once the bundle is loaded: a bundle failing to load fails the loading as before.
+                var assetsLoadTask = assetBundleLoadTask.ContinueWith(() => PreloadFirstFrameAssetsAsync(lifetime));
 
                 stage = "reading the record and its asset bundle";
-                await UniTask.WhenAll(recordLoadTask, assetBundleLoadTask).AttachExternalCancellation(lifetime);
+                await UniTask.WhenAll(recordLoadTask, assetsLoadTask).AttachExternalCancellation(lifetime);
 
                 if (lifetime.IsCancellationRequested)
                     return;
+
+                Record = record;
 
                 // Once both are loaded: the context resolves the record's ids to the bundle's assets.
                 _mainPlayerContext = PlayerContext.CreatePlayerContext(Record, RecordAssetBundle);
@@ -549,6 +552,26 @@ namespace PLUME.Viewer.Player
         public float GetRecordAssetBundleLoadingProgress()
         {
             return _bundleLoader.GetLoadingProgress();
+        }
+
+        /// <summary>The fraction of the first frame's assets loaded, see <see cref="PreloadFirstFrameAssetsAsync"/>.
+        /// </summary>
+        public float GetAssetsLoadingProgress()
+        {
+            return _assetsLoadingProgress;
+        }
+
+        // The first frame's assets, loaded in the background while the rest of the record is decoded: replaying them
+        // would load them on the main thread, freezing the viewer (e.g. tens of seconds for a scene exported as a
+        // single FBX). The assets of later frames are still loaded when they are played.
+        private async UniTask PreloadFirstFrameAssetsAsync(CancellationToken lifetime)
+        {
+            await UniTask.WaitUntil(() => _recordLoader.FirstFrameAssets != null ||
+                                          _recordLoader.Status == RecordLoader.LoadingStatus.Done,
+                cancellationToken: lifetime);
+
+            await RecordAssetBundle.PreloadAsync(_recordLoader.FirstFrameAssets ?? Array.Empty<string>(),
+                progress => _assetsLoadingProgress = progress, lifetime);
         }
 
         public void SetPlaySpeed(float playSpeed)

@@ -1,5 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
+using Cysharp.Threading.Tasks;
 using PLUME.Viewer.Player;
 using UnityEngine;
 using UnityEngine.Rendering.HighDefinition;
@@ -39,6 +42,11 @@ namespace PLUME
         // Loading an asset searches the bundle every time, and a record references the same assets in many samples.
         // Unresolved assets are cached too.
         private readonly System.Collections.Generic.Dictionary<(string, Type), Object> _assetsByPath = new();
+
+        // Loading a sub-asset loads every sub-asset of its file: without this cache, a model of N meshes is loaded N
+        // times (minutes for a scene exported as a single FBX).
+        private readonly System.Collections.Generic.Dictionary<(string, Type),
+            System.Collections.Generic.Dictionary<string, Object>> _subAssetsByName = new();
 
         public RecordAssetBundle(AssetBundle assetBundle,
             DiffusionProfileHashManifest diffusionProfileHashManifest = null)
@@ -156,8 +164,53 @@ namespace PLUME
 
         private Object LoadCustomAsset(Type assetType, string assetPath, string assetName)
         {
-            var assets = _assetBundle.LoadAssetWithSubAssets(assetPath, assetType);
-            return assets.FirstOrDefault(asset => asset.name == assetName);
+            if (!_subAssetsByName.TryGetValue((assetPath, assetType), out var subAssets))
+            {
+                subAssets = ByName(_assetBundle.LoadAssetWithSubAssets(assetPath, assetType));
+                _subAssetsByName[(assetPath, assetType)] = subAssets;
+            }
+
+            return subAssets.TryGetValue(assetName, out var subAsset) ? subAsset : null;
+        }
+
+        // The first of the sub-assets sharing a name, as before.
+        private static Dictionary<string, Object> ByName(Object[] assets)
+        {
+            var byName = new Dictionary<string, Object>();
+            foreach (var asset in assets)
+                byName.TryAdd(asset.name, asset);
+            return byName;
+        }
+
+        /// <summary>
+        /// Loads the files of assets in the background, so that replaying them does not load them on the main thread:
+        /// e.g. tens of seconds for a scene exported as a single FBX of thousands of meshes.
+        /// </summary>
+        /// <param name="progress">Called with the fraction of the files loaded.</param>
+        public async UniTask PreloadAsync(IEnumerable<string> assetBundlePaths, Action<float> progress,
+            CancellationToken cancellationToken)
+        {
+            var files = new HashSet<(string, Type)>();
+            foreach (var assetBundlePath in assetBundlePaths)
+            {
+                // Builtin assets are not in the bundle.
+                var parts = assetBundlePath.Split(":", 4);
+                if (parts.Length == 4 && parts[0] == "Custom" && Type.GetType(parts[1]) is { } type)
+                    files.Add((parts[2], type));
+            }
+
+            files.ExceptWith(_subAssetsByName.Keys);
+
+            var loaded = 0;
+            foreach (var file in files)
+            {
+                var request = _assetBundle.LoadAssetWithSubAssetsAsync(file.Item1, file.Item2);
+                await request.WithCancellation(cancellationToken);
+                _subAssetsByName.TryAdd(file, ByName(request.allAssets));
+                progress(++loaded / (float)files.Count);
+            }
+
+            progress(1);
         }
 
         private static Object LoadBuiltinAsset(Type assetType, string assetPath, string assetName)

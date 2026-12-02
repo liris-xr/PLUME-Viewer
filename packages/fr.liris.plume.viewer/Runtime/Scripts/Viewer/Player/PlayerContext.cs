@@ -50,7 +50,7 @@ namespace PLUME.Viewer.Player
         private readonly Dictionary<int, Transform> _transformsByInstanceId = new();
         private readonly Dictionary<int, Component> _componentByInstanceId = new();
 
-        // Instance ids that FindObjectFromInstanceID could not resolve, so the reflective call is attempted only once.
+        // Instance ids that FindObjectFromInstanceID could not resolve, so the lookup is attempted only once.
         private readonly HashSet<int> _unresolvableComponentInstanceIds = new();
 
         private readonly Dictionary<int, Scene> _scenesByRuntimeId = new();

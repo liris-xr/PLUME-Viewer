@@ -30,6 +30,10 @@ namespace PLUME
 
         public LoadingStatus Status { get; private set; }
 
+        /// <summary>The bundle paths of the assets of the record's first frame, once it is decoded, before the rest of
+        /// the record.</summary>
+        public IReadOnlyList<string> FirstFrameAssets { get; private set; }
+
         private readonly TypeRegistry _sampleTypeRegistry;
 
         public RecordLoader(string recordPath, TypeRegistry sampleTypeRegistry)
@@ -116,6 +120,11 @@ namespace PLUME
                                 // Unpack frame
                                 var frameSample = UnpackFrame(frame);
                                 record.AddFrame(frameSample);
+                                // Resolved by this thread, which declares the ids.
+                                FirstFrameAssets ??= frameSample.Data
+                                    .SelectMany(sample => AssetReferences.In(sample.Payload))
+                                    .Select(record.Ids.GetAssetBundlePath).Where(path => path != null).Distinct()
+                                    .ToList();
                                 break;
                             case RawSample<Marker> marker:
                                 record.AddMarkerSample(marker);
