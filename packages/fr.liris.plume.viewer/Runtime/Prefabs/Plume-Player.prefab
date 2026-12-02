@@ -593,6 +593,7 @@ GameObject:
   - component: {fileID: 2212083007568512951}
   - component: {fileID: 9129862104527479467}
   - component: {fileID: 8697856971881622567}
+  - component: {fileID: 2967533025773909703}
   m_Layer: 0
   m_Name: CameraGUI
   m_TagString: Untagged
@@ -654,7 +655,7 @@ Camera:
   m_Depth: 0
   m_CullingMask:
     serializedVersion: 2
-    m_Bits: 0
+    m_Bits: 4294967295
   m_RenderingPath: -1
   m_TargetTexture: {fileID: 0}
   m_TargetDisplay: 0
@@ -807,7 +808,7 @@ MonoBehaviour:
   invertFaceCulling: 0
   probeLayerMask:
     serializedVersion: 2
-    m_Bits: 0
+    m_Bits: 4294967295
   hasPersistentHistory: 0
   screenSizeOverride: {x: 0, y: 0, z: 0, w: 0}
   screenCoordScaleBias: {x: 0, y: 0, z: 0, w: 0}
@@ -1189,6 +1190,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3853190475704171646}
   - component: {fileID: 3853190475704171640}
+  - component: {fileID: 4723976692811688143}
   - component: {fileID: 5720294478372019317}
   - component: {fileID: 2099607272900361961}
   - component: {fileID: 6442382887328853452}
@@ -1265,6 +1267,19 @@ Camera:
   m_OcclusionCulling: 1
   m_StereoConvergence: 10
   m_StereoSeparation: 0.022
+--- !u!114 &4723976692811688143
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3853190475704171645}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 96963f0b71940a64d8fd2e91d985d81c, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  zoomFactor: 0.1
 --- !u!114 &5720294478372019317
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -3369,7 +3384,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   player: {fileID: 1041767726375591474}
-  refreshIntervalSeconds: 0.25
+  refreshInterval: 1
 --- !u!1 &7682777821827282733
 GameObject:
   m_ObjectHideFlags: 0
@@ -4092,3 +4107,15 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 0768c01362a510343b513a38d9b7c360, type: 3}
   m_Name:
   m_EditorClassIdentifier:
+--- !u!114 &2967533025773909703
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2212083007568512938}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b67a2b0e53ea4536851628becb10df7b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: PLUME.Viewer::PLUME.Viewer.UICamera
