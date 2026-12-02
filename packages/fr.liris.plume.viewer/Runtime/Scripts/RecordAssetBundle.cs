@@ -41,6 +41,11 @@ namespace PLUME
         // Unresolved assets are cached too.
         private readonly System.Collections.Generic.Dictionary<(string, Type), Object> _assetsByPath = new();
 
+        // Loading a sub-asset loads every sub-asset of its file: without this cache, a model of N meshes is loaded N
+        // times (minutes for a scene exported as a single FBX).
+        private readonly System.Collections.Generic.Dictionary<(string, Type),
+            System.Collections.Generic.Dictionary<string, Object>> _subAssetsByName = new();
+
         public RecordAssetBundle(AssetBundle assetBundle,
             DiffusionProfileHashManifest diffusionProfileHashManifest = null)
         {
@@ -163,8 +168,19 @@ namespace PLUME
 
         private Object LoadCustomAsset(Type assetType, string assetPath, string assetName)
         {
-            var assets = _assetBundle.LoadAssetWithSubAssets(assetPath, assetType);
-            return assets.FirstOrDefault(asset => asset.name == assetName);
+            if (!_subAssetsByName.TryGetValue((assetPath, assetType), out var subAssets))
+            {
+                subAssets = new System.Collections.Generic.Dictionary<string, Object>();
+
+                // The first of the sub-assets sharing a name, as before.
+                foreach (var asset in _assetBundle.LoadAssetWithSubAssets(assetPath, assetType))
+                    if (!subAssets.ContainsKey(asset.name))
+                        subAssets[asset.name] = asset;
+
+                _subAssetsByName[(assetPath, assetType)] = subAssets;
+            }
+
+            return subAssets.TryGetValue(assetName, out var subAsset) ? subAsset : null;
         }
 
         private static Object LoadBuiltinAsset(Type assetType, string assetPath, string assetName)
