@@ -30,8 +30,9 @@ namespace PLUME
 
         public LoadingStatus Status { get; private set; }
 
-        /// <summary>The record's first frame once decoded, before the rest of the record.</summary>
-        public FrameSample FirstFrame { get; private set; }
+        /// <summary>The bundle paths of the assets of the record's first frame, once it is decoded, before the rest of
+        /// the record.</summary>
+        public IReadOnlyList<string> FirstFrameAssets { get; private set; }
 
         private readonly TypeRegistry _sampleTypeRegistry;
 
@@ -93,6 +94,24 @@ namespace PLUME
                             continue;
                         }
 
+                        if (payload.Is(GameObjectDeclaration.Descriptor))
+                        {
+                            record.Ids.Declare(payload.Unpack<GameObjectDeclaration>());
+                            continue;
+                        }
+
+                        if (payload.Is(ComponentDeclaration.Descriptor))
+                        {
+                            record.Ids.Declare(payload.Unpack<ComponentDeclaration>());
+                            continue;
+                        }
+
+                        if (payload.Is(AssetDeclaration.Descriptor))
+                        {
+                            record.Ids.Declare(payload.Unpack<AssetDeclaration>());
+                            continue;
+                        }
+
                         var unpackedSample = RawSampleUtils.UnpackAsRawSample(timestamp, payload, _sampleTypeRegistry);
 
                         switch (unpackedSample)
@@ -101,7 +120,11 @@ namespace PLUME
                                 // Unpack frame
                                 var frameSample = UnpackFrame(frame);
                                 record.AddFrame(frameSample);
-                                FirstFrame ??= frameSample;
+                                // Resolved by this thread, which declares the ids.
+                                FirstFrameAssets ??= frameSample.Data
+                                    .SelectMany(sample => AssetReferences.In(sample.Payload))
+                                    .Select(record.Ids.GetAssetBundlePath).Where(path => path != null).Distinct()
+                                    .ToList();
                                 break;
                             case RawSample<Marker> marker:
                                 record.AddMarkerSample(marker);

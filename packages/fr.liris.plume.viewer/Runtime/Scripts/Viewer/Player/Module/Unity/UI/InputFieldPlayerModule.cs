@@ -13,7 +13,7 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
     /// </summary>
     public class InputFieldPlayerModule : PlayerModule
     {
-        private readonly Dictionary<string, InputFieldCaretGraphic> _carets = new();
+        private readonly Dictionary<uint, InputFieldCaretGraphic> _carets = new();
 
         // The carets are destroyed with the replayed texts they are children of.
         public override void Reset()
@@ -27,7 +27,7 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
             {
                 case InputFieldDestroy inputFieldDestroy:
                 {
-                    if (_carets.Remove(inputFieldDestroy.Component.Guid, out var caret) && caret != null)
+                    if (_carets.Remove(inputFieldDestroy.Component.Id, out var caret) && caret != null)
                         Destroy(caret.gameObject);
                     break;
                 }
@@ -76,7 +76,7 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
         // The text component is only sent when it changes.
         private InputFieldCaretGraphic GetOrCreateCaret(PlayerContext ctx, InputFieldUpdate update)
         {
-            _carets.TryGetValue(update.Component.Guid, out var caret);
+            _carets.TryGetValue(update.Component.Id, out var caret);
 
             var text = update.TextComponent == null
                 ? caret == null ? null : caret.text
@@ -89,7 +89,7 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
             {
                 var go = new GameObject("Input Field Caret", typeof(RectTransform));
                 caret = go.AddComponent<InputFieldCaretGraphic>();
-                _carets[update.Component.Guid] = caret;
+                _carets[update.Component.Id] = caret;
             }
 
             caret.text = text;

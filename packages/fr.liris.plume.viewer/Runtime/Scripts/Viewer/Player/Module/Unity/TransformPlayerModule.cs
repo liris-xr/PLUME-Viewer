@@ -16,7 +16,7 @@ namespace PLUME.Viewer.Player.Module.Unity
                 }
                 case TransformDestroy transformDestroy:
                 {
-                    ctx.TryDestroyGameObjectByIdentifier(transformDestroy.Component.GameObject);
+                    ctx.TryDestroyGameObjectByIdentifier(ctx.Ids.GetGameObject(transformDestroy.Component));
                     break;
                 }
                 case TransformUpdate transformUpdate:

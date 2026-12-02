@@ -20,7 +20,7 @@ namespace PLUME.Viewer.Player.Module.Unity
                 }
                 case RectTransformDestroy rectTransformDestroy:
                 {
-                    ctx.TryDestroyGameObjectByIdentifier(rectTransformDestroy.Component.GameObject);
+                    ctx.TryDestroyGameObjectByIdentifier(ctx.Ids.GetGameObject(rectTransformDestroy.Component));
                     break;
                 }
                 case RectTransformUpdate rectTransformUpdate:

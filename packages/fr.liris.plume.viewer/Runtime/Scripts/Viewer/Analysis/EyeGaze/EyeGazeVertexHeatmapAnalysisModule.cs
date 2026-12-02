@@ -116,7 +116,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 maxValueBuffer.SetData(new[] { 0u });
 
                 projectionKernel = projectionShader.FindKernel("project_eye_gaze_to_vertices");
-                _generationContext = PlayerContext.CreatePlayerContext(assets);
+                _generationContext = PlayerContext.CreatePlayerContext(record, assets);
                 _playerModules ??= player.CreatePlayerModules();
             }
             catch (Exception e)

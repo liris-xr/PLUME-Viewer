@@ -53,7 +53,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
             IsGenerating = true;
             player.SetModuleGenerating(this);
 
-            _generationContext = PlayerContext.CreatePlayerContext(recordAssetBundle);
+            _generationContext = PlayerContext.CreatePlayerContext(record, recordAssetBundle);
             _playerModules ??= player.CreatePlayerModules();
 
             // Skip frames before the start time

@@ -2,7 +2,6 @@
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
-using System.Linq;
 using System.Threading;
 using PLUME.Viewer.Analysis;
 using UnityEditor;
@@ -122,20 +121,21 @@ namespace PLUME.Viewer.Player
 
             OnFinishLoading += () =>
             {
-                var renderPipelineAssetIdentifier = Record.graphicsSettings.DefaultRenderPipelineAsset;
+                var renderPipelineAssetPath =
+                    Record.Ids.GetAssetBundlePath(Record.graphicsSettings.DefaultRenderPipelineAsset);
 
                 // A record without a default render pipeline asset was made with the built-in pipeline (or with a
                 // pipeline assigned per quality level only, replayed by the quality settings). A scriptable pipeline
                 // record whose asset is not in the bundle (e.g. only the quality level's asset was exported) keeps
                 // the viewer's pipeline: switching to the built-in one would render all its materials magenta.
-                if (string.IsNullOrEmpty(renderPipelineAssetIdentifier?.AssetBundlePath))
+                if (string.IsNullOrEmpty(renderPipelineAssetPath))
                 {
                     _viewerRenderPipeline = GraphicsSettings.defaultRenderPipeline;
                     _renderPipelineSwitched = true;
                     GraphicsSettings.defaultRenderPipeline = null;
                 }
-                else if (RecordAssetBundle.GetOrDefaultAssetByIdentifier<RenderPipelineAsset>(
-                             renderPipelineAssetIdentifier) is { } recordRenderPipeline &&
+                else if (RecordAssetBundle.GetOrDefaultAsset<RenderPipelineAsset>(
+                             renderPipelineAssetPath) is { } recordRenderPipeline &&
                          recordRenderPipeline != GraphicsSettings.defaultRenderPipeline)
                 {
                     // E.g. a URP project, whose quality levels usually have no asset of their own.
@@ -180,10 +180,6 @@ namespace PLUME.Viewer.Player
                         return;
 
                     RecordAssetBundle = recordAssetBundle;
-                    _mainPlayerContext = PlayerContext.CreatePlayerContext(recordAssetBundle);
-                    // Forwarded rather than subscribed directly: subscribing would copy the delegate as it stands at
-                    // load time, so later subscribers would never be called and unsubscribing would not take effect.
-                    _mainPlayerContext.updatedHierarchy += evt => mainContextUpdatedHierarchy?.Invoke(evt);
                 });
 
                 _recordLoader = new RecordLoader(recordPath, typeRegistryProvider.GetTypeRegistry());
@@ -202,6 +198,12 @@ namespace PLUME.Viewer.Player
                     return;
 
                 Record = record;
+
+                // Once both are loaded: the context resolves the record's ids to the bundle's assets.
+                _mainPlayerContext = PlayerContext.CreatePlayerContext(Record, RecordAssetBundle);
+                // Forwarded rather than subscribed directly: subscribing would copy the delegate as it stands at
+                // load time, so later subscribers would never be called and unsubscribing would not take effect.
+                _mainPlayerContext.updatedHierarchy += evt => mainContextUpdatedHierarchy?.Invoke(evt);
 
                 stage = "applying the record's graphics settings";
                 OnFinishLoading();
@@ -564,21 +566,12 @@ namespace PLUME.Viewer.Player
         // single FBX). The assets of later frames are still loaded when they are played.
         private async UniTask PreloadFirstFrameAssetsAsync(CancellationToken lifetime)
         {
-            await UniTask.WaitUntil(() => _recordLoader.FirstFrame != null ||
+            await UniTask.WaitUntil(() => _recordLoader.FirstFrameAssets != null ||
                                           _recordLoader.Status == RecordLoader.LoadingStatus.Done,
                 cancellationToken: lifetime);
 
-            var firstFrame = _recordLoader.FirstFrame;
-            if (firstFrame == null)
-            {
-                _assetsLoadingProgress = 1;
-                return;
-            }
-
-            var assets = await UniTask.RunOnThreadPool(
-                () => firstFrame.Data.SelectMany(sample => AssetReferences.In(sample.Payload)).ToList(),
-                cancellationToken: lifetime);
-            await RecordAssetBundle.PreloadAsync(assets, progress => _assetsLoadingProgress = progress, lifetime);
+            await RecordAssetBundle.PreloadAsync(_recordLoader.FirstFrameAssets ?? Array.Empty<string>(),
+                progress => _assetsLoadingProgress = progress, lifetime);
         }
 
         public void SetPlaySpeed(float playSpeed)
