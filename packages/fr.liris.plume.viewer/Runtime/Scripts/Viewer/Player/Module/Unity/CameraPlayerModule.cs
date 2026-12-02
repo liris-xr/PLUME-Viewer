@@ -25,6 +25,11 @@ namespace PLUME.Viewer.Player.Module.Unity
 
         public static bool WasEnabled(Camera camera) => RecordedEnabled.TryGetValue(camera, out var enabled) && enabled;
 
+        /// <summary>Incremented when a replayed camera changes, e.g. for the preview to copy it again.</summary>
+        public static int Changes { get; private set; }
+
+        internal static void NotifyChanged() => Changes++;
+
         // The replayed cameras are destroyed with their scenes.
         public override void Reset()
         {
@@ -56,6 +61,8 @@ namespace PLUME.Viewer.Player.Module.Unity
                     if (cam == null)
                         break;
 
+                    NotifyChanged();
+
                     if (cameraUpdate.HasEnabled)
                         RecordedEnabled[cam] = cameraUpdate.Enabled;
 
@@ -71,6 +78,22 @@ namespace PLUME.Viewer.Player.Module.Unity
 
                     if (cameraUpdate.HasFarClipPlane)
                         cam.farClipPlane = cameraUpdate.FarClipPlane;
+
+                    // Before the field of view: a physical camera derives it from its focal length and sensor.
+                    if (cameraUpdate.HasUsePhysicalProperties)
+                        cam.usePhysicalProperties = cameraUpdate.UsePhysicalProperties;
+
+                    if (cameraUpdate.SensorSize != null)
+                        cam.sensorSize = cameraUpdate.SensorSize.ToEngineType();
+
+                    if (cameraUpdate.LensShift != null)
+                        cam.lensShift = cameraUpdate.LensShift.ToEngineType();
+
+                    if (cameraUpdate.HasGateFit)
+                        cam.gateFit = cameraUpdate.GateFit.ToEngineType();
+
+                    if (cameraUpdate.HasFocalLength)
+                        cam.focalLength = cameraUpdate.FocalLength;
 
                     if (cameraUpdate.HasFieldOfView)
                         cam.fieldOfView = cameraUpdate.FieldOfView;
@@ -144,21 +167,6 @@ namespace PLUME.Viewer.Player.Module.Unity
                     //
                     // if (cameraUpdate.HasClearStencilAfterLightingPass)
                     //     cam.clearStencilAfterLightingPass = cameraUpdate.ClearStencilAfterLightingPass;
-                    //
-                    // if (cameraUpdate.HasUsePhysicalProperties)
-                    //     cam.usePhysicalProperties = cameraUpdate.UsePhysicalProperties;
-                    //
-                    // if (cameraUpdate.SensorSize != null)
-                    //     cam.sensorSize = cameraUpdate.SensorSize.ToEngineType();
-                    //
-                    // if (cameraUpdate.LensShift != null)
-                    //     cam.lensShift = cameraUpdate.LensShift.ToEngineType();
-                    //
-                    // if (cameraUpdate.HasFocalLength)
-                    //     cam.focalLength = cameraUpdate.FocalLength;
-                    //
-                    // if (cameraUpdate.HasGateFit)
-                    //     cam.gateFit = cameraUpdate.GateFit.ToEngineType();
                     //
                     // if (cameraUpdate.Rect != null)
                     //     cam.rect = cameraUpdate.Rect.ToEngineType();

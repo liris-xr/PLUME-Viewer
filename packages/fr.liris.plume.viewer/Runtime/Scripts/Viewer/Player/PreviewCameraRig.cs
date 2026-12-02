@@ -34,6 +34,8 @@ namespace PLUME.Viewer.Player
 
             foreach (var camera in Cameras)
                 camera.PreviewRenderTexture = Texture;
+
+            main.Siblings = new PreviewCamera[] { free, topView };
         }
 
         private PreviewCamera[] Cameras => new PreviewCamera[] { Free, TopView, Main };
