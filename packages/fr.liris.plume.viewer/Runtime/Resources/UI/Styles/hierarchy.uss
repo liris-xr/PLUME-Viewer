@@ -11,3 +11,21 @@
     background-repeat: no-repeat;
     -unity-background-image-tint-color: rgb(200, 200, 200);
 }
+
+/* The search, and the eyedropper picking an object in the preview. */
+.hierarchy__toolbar {
+    flex-direction: row;
+    align-items: center;
+    flex-shrink: 0;
+}
+
+.hierarchy__pick {
+    flex-shrink: 0;
+    width: 20px;
+    height: 18px;
+    margin: 2px 2px 2px 0;
+    padding: 0;
+    background-image: resource("UI/Images/Dark/eyedropper");
+    background-size: 14px 14px;
+    -unity-background-image-tint-color: rgb(200, 200, 200);
+}

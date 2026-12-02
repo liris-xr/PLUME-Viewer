@@ -36,14 +36,6 @@ namespace PLUME.Viewer.Inspector
             styleSheets.Add(Resources.Load<StyleSheet>("UI/Styles/inspector"));
             AddToClassList("inspector");
 
-            var toolbar = new VisualElement();
-            toolbar.AddToClassList("inspector__toolbar");
-            var pickButton = new Button(PickInPreview)
-                { text = "Pick in preview", tooltip = "Select an object by clicking it in the preview" };
-            pickButton.AddToClassList("inspector__pick");
-            toolbar.Add(pickButton);
-            Add(toolbar);
-
             _header = new VisualElement();
             _header.AddToClassList("inspector__header");
             Add(_header);
@@ -61,14 +53,6 @@ namespace PLUME.Viewer.Inspector
             RegisterCallback<DetachFromPanelEvent>(_ => ViewerSelection.changed -= OnSelectionChanged);
             schedule.Execute(Refresh).Every(RefreshIntervalMs);
             Refresh();
-        }
-
-        private void PickInPreview()
-        {
-            var preview = ReplayObjects.FindPreview(panel?.visualTree);
-
-            if (ReplayObjects.IsAvailable && preview != null)
-                PreviewPickSession.Start(preview, null, picked => ViewerSelection.Select(picked.Guid));
         }
 
         private void OnSelectionChanged(Guid _)

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using PLUME.Viewer.Pickers;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -27,7 +28,8 @@ namespace PLUME.Viewer
             var root = document.rootVisualElement;
             HierarchyTree = root.Q("viewer").Q<TreeView>("hierarchy-tree");
             SearchField = root.Q("viewer").Q<TextField>("hierarchy-search");
-            HierarchyTree.styleSheets.Add(Resources.Load<StyleSheet>("UI/Styles/hierarchy"));
+            root.Q("viewer").Q<Button>("hierarchy-pick").clicked += PickInPreview;
+            HierarchyTree.parent.styleSheets.Add(Resources.Load<StyleSheet>("UI/Styles/hierarchy"));
 
             HierarchyTree.makeItem = MakeItem;
             HierarchyTree.bindItem = BindItem;
@@ -41,6 +43,14 @@ namespace PLUME.Viewer
             };
             ViewerSelection.changed += Reveal;
             HierarchyTree.ClearSelection();
+        }
+
+        private void PickInPreview()
+        {
+            var preview = ReplayObjects.FindPreview(HierarchyTree.panel?.visualTree);
+
+            if (ReplayObjects.IsAvailable && preview != null)
+                PreviewPickSession.Start(preview, null, picked => ViewerSelection.Select(picked.Guid));
         }
 
         /// <summary>

@@ -1,7 +1,10 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements" xmlns:uie="UnityEditor.UIElements" editor-extension-mode="False">
     <Style src="project://database/Packages/fr.liris.plume.viewer/Runtime/Resources/UI/Styles/global.uss?fileID=7433441132597879392&amp;guid=ab73a4b1d27dd8b4f9ec2a5bd75e9cbf&amp;type=3#global" />
     <ui:VisualElement style="flex-grow: 1;">
-        <PLUME.UI.Element.SearchFieldElement name="hierarchy-search" placeholder="Search · t:Light · tag:Player" style="margin: 2px;" />
+        <ui:VisualElement class="hierarchy__toolbar">
+            <PLUME.UI.Element.SearchFieldElement name="hierarchy-search" placeholder="Search · t:Light · tag:Player" style="margin: 2px; flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0;" />
+            <ui:Button name="hierarchy-pick" class="hierarchy__pick" tooltip="Pick in the preview: select an object by clicking it" />
+        </ui:VisualElement>
         <ui:TreeView name="hierarchy-tree" selection-type="Multiple" show-alternating-row-backgrounds="ContentOnly" show-border="true" usage-hints="-1" picking-mode="Ignore" />
     </ui:VisualElement>
 </ui:UXML>
