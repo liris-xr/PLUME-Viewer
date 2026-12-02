@@ -262,21 +262,37 @@ namespace PLUME.Viewer.Pickers
             evt.StopPropagation();
         }
 
-        /// <summary>A dragged <see cref="RecordEntity"/> the field can reference, like a pick.</summary>
+        /// <summary>A dragged <see cref="RecordEntity"/>, or list of them, of which the field can reference one, like
+        /// a pick.</summary>
         public bool CanAccept(object payload)
         {
-            if (!enabledInHierarchy || payload is not RecordEntity entity)
-                return false;
-
-            // A field of GameObjects takes the GameObject of a component, whatever the component.
-            var checkedEntity = Reference == ObjectReference.GameObject ? new RecordEntity(entity.GameObject) : entity;
-            return (Constraint == null || Constraint.Accepts(checkedEntity)) && ToReference(entity) != null;
+            return enabledInHierarchy && AcceptedReferences(payload).Any();
         }
 
+        /// <summary>References the dragged entities it can: all of them for a field of several references, the first
+        /// one otherwise.</summary>
         public void Accept(object payload)
         {
-            if (ToReference((RecordEntity)payload) is { } reference)
-                SetReferences(Multiple ? _references.Append(reference) : new[] { reference });
+            var references = AcceptedReferences(payload).ToList();
+
+            if (references.Count > 0)
+                SetReferences(Multiple ? _references.Concat(references) : references.Take(1));
+        }
+
+        private IEnumerable<Guid> AcceptedReferences(object payload)
+        {
+            var entities = payload switch
+            {
+                RecordEntity entity => new[] { entity },
+                IReadOnlyList<RecordEntity> list => list,
+                _ => Array.Empty<RecordEntity>()
+            };
+
+            // A field of GameObjects takes the GameObject of a component, whatever the component.
+            return entities
+                .Where(entity => Constraint == null || Constraint.Accepts(
+                    Reference == ObjectReference.GameObject ? new RecordEntity(entity.GameObject) : entity))
+                .Select(ToReference).Where(reference => reference != null).Select(reference => reference.Value);
         }
 
         // Through value, which notifies the change like any field.

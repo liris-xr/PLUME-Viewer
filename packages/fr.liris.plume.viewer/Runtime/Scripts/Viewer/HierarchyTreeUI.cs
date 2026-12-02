@@ -82,6 +82,9 @@ namespace PLUME.Viewer
         // Id of the row a Shift+click selects from.
         private int _rangeAnchorId = -1;
 
+        // Row pressed among others selected: selected alone on release, unless the selection was dragged.
+        private int _pressedSelectedIndex = -1;
+
         private VisualElement MakeItem()
         {
             // Grown to the whole row, so that clicking beside the name selects it too.
@@ -90,9 +93,21 @@ namespace PLUME.Viewer
             // Temporary fix for tree view selection not working reliably. Registered once per pooled row, which
             // carries the index it is bound to.
             label.RegisterCallback<MouseDownEvent>(evt => OnMouseDownEvent(evt, (int)label.userData));
+            label.RegisterCallback<MouseUpEvent>(_ => OnMouseUpEvent((int)label.userData));
             // Into picker fields, e.g. of the analysis modules.
-            label.AddManipulator(new DragSource(() => DraggedEntity((int)label.userData), _ => label.text));
+            label.AddManipulator(new DragSource(() => DraggedEntities((int)label.userData),
+                payload => payload is IReadOnlyList<RecordEntity> entities ? $"{entities.Count} objects" : label.text));
             return label;
+        }
+
+        // Like in the Unity hierarchy: a selected row drags the whole selection, any other row only itself. Several
+        // objects are dragged as a list of them.
+        private object DraggedEntities(int index)
+        {
+            _pressedSelectedIndex = -1;
+            var indices = HierarchyTree.selectedIndices.Contains(index) ? HierarchyTree.selectedIndices : new[] { index };
+            var entities = indices.Select(DraggedEntity).Where(entity => entity != null).ToList();
+            return entities.Count > 1 ? entities : entities.FirstOrDefault();
         }
 
         private RecordEntity DraggedEntity(int index)
@@ -192,12 +207,24 @@ namespace PLUME.Viewer
 
             _rangeAnchorId = HierarchyTree.GetIdForIndex(index);
 
-            if (!evt.actionKey)
+            // Kept until released, for the selection to be dragged.
+            if (!evt.actionKey && HierarchyTree.selectedIndices.Contains(index) &&
+                HierarchyTree.selectedIndices.Count() > 1)
+                _pressedSelectedIndex = index;
+            else if (!evt.actionKey)
                 HierarchyTree.SetSelection(index);
             else if (HierarchyTree.selectedIndices.Contains(index))
                 HierarchyTree.RemoveFromSelection(index);
             else
                 HierarchyTree.AddToSelection(index);
+        }
+
+        private void OnMouseUpEvent(int index)
+        {
+            if (_pressedSelectedIndex == index)
+                HierarchyTree.SetSelection(index);
+
+            _pressedSelectedIndex = -1;
         }
 
         private void OnKeyDownEvent(KeyDownEvent evt)
