@@ -1,6 +1,10 @@
 ﻿using System;
+using System.Globalization;
+using System.Linq;
+using PLUME.UI.Element;
 using PLUME.Viewer.Pickers;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UIElements;
 
 namespace PLUME.Viewer
@@ -24,6 +28,13 @@ namespace PLUME.Viewer
 
         // Saved per version of the default layout: a new panel kind must not be missing from an older save.
         private const string LayoutPrefsKey = "PLUME.Viewer.Layout.2";
+
+        /// <summary>Playback speeds offered, slowest first.</summary>
+        public static readonly float[] SpeedPresets = { 0.1f, 0.25f, 0.5f, 0.75f, 1, 1.5f, 2, 4 };
+
+        // Arrow keys move the time by these, Shift for the longer one.
+        private const ulong ShortTimeStep = 100_000_000;
+        private const ulong LongTimeStep = 1_000_000_000;
 
         private void Awake()
         {
@@ -84,16 +95,16 @@ namespace PLUME.Viewer
             _mainWindowUI.Dock.Initialize(_panels, ViewerDockPanels.DefaultLayout, LayoutPrefsKey);
 
             // Wherever the focus is, e.g. in a preview after clicking it: key events bubble up to the panel's root.
-            _mainWindowUI.ViewerPanel.panel.visualTree.RegisterCallback<KeyDownEvent>(OnPlayPauseKeyDown);
+            _mainWindowUI.ViewerPanel.panel.visualTree.RegisterCallback<KeyDownEvent>(OnPlaybackKeyDown);
 
             _mainWindowUI.PlayPauseButton.toggled += OnTogglePlayPause;
             _mainWindowUI.TimeIndicator.timeChanged += OnTimeIndicatorChanged;
             _mainWindowUI.TimeScale.dragged += OnTimeScaleDragged;
             _mainWindowUI.TimeScale.clicked += OnTimeScaleClicked;
-            _mainWindowUI.GoToStartButton.clicked += OnClickStop;
-            _mainWindowUI.GoToEndButton.clicked += () => player.JumpToTime(player.Record.Duration);
-            _mainWindowUI.DecreaseSpeedButton.clicked += OnClickDecreaseSpeed;
-            _mainWindowUI.IncreaseSpeedButton.clicked += OnClickIncreaseSpeed;
+            _mainWindowUI.GoToStartButton.clicked += () => player.JumpToTime(0);
+            _mainWindowUI.PreviousMarkerButton.clicked += () => JumpToMarker(PreviousMarkerTime());
+            _mainWindowUI.NextMarkerButton.clicked += () => JumpToMarker(NextMarkerTime());
+            _mainWindowUI.SpeedButton.clicked += ShowSpeedMenu;
         }
 
         private void Update()
@@ -122,18 +133,117 @@ namespace PLUME.Viewer
             player.JumpToTime(Math.Clamp(time, 0, player.Record.Duration));
         }
 
-        // Space plays or pauses, unless typed in a text field; Shift+Space maximizes a panel.
-        private void OnPlayPauseKeyDown(KeyDownEvent evt)
+        // Playback shortcuts, wherever the focus is: not while typing, flying a preview camera (its keys overlap) or
+        // generating. Space plays or pauses; Shift+Space maximizes a panel.
+        private void OnPlaybackKeyDown(KeyDownEvent evt)
         {
-            // The play button itself is pressed by Space when focused.
-            if (evt.keyCode != KeyCode.Space || evt.modifiers != EventModifiers.None || IsInTextField(evt.target) ||
-                evt.target == _mainWindowUI.PlayPauseButton ||
-                _mainWindowUI.ViewerPanel.resolvedStyle.display == DisplayStyle.None)
+            if (IsInTextField(evt.target) || _mainWindowUI.ViewerPanel.resolvedStyle.display == DisplayStyle.None ||
+                player.GetModuleGenerating() != null || Mouse.current?.rightButton.isPressed == true)
                 return;
 
-            player.TogglePlaying();
-            _mainWindowUI.RefreshPlayPauseButton();
+            var plain = evt.modifiers == EventModifiers.None;
+            var shift = evt.modifiers == EventModifiers.Shift;
+            var time = player.GetCurrentPlayTimeInNanoseconds();
+
+            // By the character typed, for keyboards where brackets need AltGr.
+            if (evt.character is '[' or ']')
+            {
+                SetPlaySpeed(StepSpeed(player.GetPlaySpeed(), evt.character == ']' ? 1 : -1));
+                evt.StopPropagation();
+                return;
+            }
+
+            switch (evt.keyCode)
+            {
+                // The play button itself is pressed by Space when focused.
+                case KeyCode.Space when plain && evt.target != _mainWindowUI.PlayPauseButton:
+                    OnTogglePlayPause(!player.IsPlaying());
+                    _mainWindowUI.RefreshPlayPauseButton();
+                    break;
+                case KeyCode.Home when plain:
+                    player.JumpToTime(0);
+                    break;
+                case KeyCode.End when plain:
+                    player.JumpToTime(player.Record.Duration);
+                    break;
+                // Lists and trees move their selection with the arrows.
+                case KeyCode.LeftArrow or KeyCode.RightArrow when (plain || shift) && !IsInCollection(evt.target):
+                    var step = shift ? LongTimeStep : ShortTimeStep;
+                    player.JumpToTime(evt.keyCode == KeyCode.RightArrow
+                        ? Math.Min(time + step, player.Record.Duration)
+                        : time - Math.Min(time, step));
+                    break;
+                case KeyCode.PageUp when plain:
+                    JumpToMarker(PreviousMarkerTime());
+                    break;
+                case KeyCode.PageDown when plain:
+                    JumpToMarker(NextMarkerTime());
+                    break;
+                case KeyCode.G when evt.actionKey:
+                    _mainWindowUI.TimeIndicator.FocusAndSelectAll();
+                    break;
+                default:
+                    return;
+            }
+
             evt.StopPropagation();
+        }
+
+        private static bool IsInCollection(IEventHandler target)
+        {
+            for (var element = target as VisualElement; element != null; element = element.parent)
+            {
+                if (element is BaseVerticalCollectionView)
+                    return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>The next preset speed, slower (-1) or faster (1), from any speed.</summary>
+        public static float StepSpeed(float speed, int direction)
+        {
+            return direction > 0
+                ? SpeedPresets.Where(preset => preset > speed + 1e-4f).DefaultIfEmpty(SpeedPresets[^1]).First()
+                : SpeedPresets.Where(preset => preset < speed - 1e-4f).DefaultIfEmpty(SpeedPresets[0]).Last();
+        }
+
+        private void SetPlaySpeed(float speed)
+        {
+            player.SetPlaySpeed(speed);
+            _mainWindowUI.RefreshSpeed();
+        }
+
+        private void ShowSpeedMenu()
+        {
+            var menu = new PopupMenu();
+
+            foreach (var preset in SpeedPresets)
+            {
+                menu.AddItem(preset.ToString("0.##", CultureInfo.InvariantCulture) + "×",
+                    Mathf.Approximately(preset, player.GetPlaySpeed()), () => SetPlaySpeed(preset));
+            }
+
+            var bounds = _mainWindowUI.SpeedButton.worldBound;
+            menu.Show(_mainWindowUI.SpeedButton, new Vector2(bounds.xMin, bounds.yMax));
+        }
+
+        private ulong? PreviousMarkerTime()
+        {
+            var time = player.GetCurrentPlayTimeInNanoseconds();
+            return player.Record.Markers.LastOrDefault(marker => marker.Timestamp < time)?.Timestamp;
+        }
+
+        private ulong? NextMarkerTime()
+        {
+            var time = player.GetCurrentPlayTimeInNanoseconds();
+            return player.Record.Markers.FirstOrDefault(marker => marker.Timestamp > time)?.Timestamp;
+        }
+
+        private void JumpToMarker(ulong? time)
+        {
+            if (time.HasValue)
+                player.JumpToTime(time.Value);
         }
 
         private static bool IsInTextField(IEventHandler target)
@@ -148,30 +258,16 @@ namespace PLUME.Viewer
             return false;
         }
 
-        private void OnClickDecreaseSpeed()
-        {
-            player.SetPlaySpeed(Mathf.Max(0.25f, player.GetPlaySpeed() - 0.25f));
-            _mainWindowUI.RefreshSpeed();
-        }
-
-        private void OnClickIncreaseSpeed()
-        {
-            player.SetPlaySpeed(Mathf.Min(5, player.GetPlaySpeed() + 0.25f));
-            _mainWindowUI.RefreshSpeed();
-        }
-
         private void OnTogglePlayPause(bool state)
         {
+            // At the end, playing again starts over.
+            if (state && player.GetCurrentPlayTimeInNanoseconds() >= player.Record.Duration)
+                player.JumpToTime(0);
+
             if (state && !player.IsPlaying())
                 player.StartPlaying();
             else if (!state && player.IsPlaying())
                 player.PausePlaying();
-        }
-
-        private void OnClickStop()
-        {
-            player.StopPlaying();
-            _mainWindowUI.RefreshPlayPauseButton();
         }
 
         private void ShowViewerPanel()
@@ -183,6 +279,7 @@ namespace PLUME.Viewer
             _mainWindowUI.LoadingPanel.style.display = DisplayStyle.None;
 
             _mainWindowUI.RefreshTimelineScale();
+            _mainWindowUI.RefreshDuration();
             _mainWindowUI.RefreshTimelineTimeIndicator();
             _mainWindowUI.RefreshTimelineCursor();
             _mainWindowUI.RefreshPlayPauseButton();
@@ -243,22 +340,21 @@ namespace PLUME.Viewer
                 }
             }
 
-            var isGenerating = player.GetModuleGenerating() != null;
-            _mainWindowUI.PlayPauseButton.SetEnabled(!isGenerating);
-            _mainWindowUI.GoToStartButton.SetEnabled(!isGenerating);
-            _mainWindowUI.GoToEndButton.SetEnabled(!isGenerating);
-            _mainWindowUI.DecreaseSpeedButton.SetEnabled(!isGenerating);
-            _mainWindowUI.IncreaseSpeedButton.SetEnabled(!isGenerating);
+            if (_loading)
+                return;
+
+            // An analysis module replays the record to generate its results: no playing meanwhile.
+            _mainWindowUI.PlaybackControls.SetEnabled(player.GetModuleGenerating() == null);
 
             if (!_mainWindowUI.IsTimeIndicatorFocused())
             {
                 _mainWindowUI.RefreshTimelineTimeIndicator();
             }
 
-            if (player.IsPlaying() != _mainWindowUI.PlayPauseButton.GetState())
-            {
-                _mainWindowUI.RefreshPlayPauseButton();
-            }
+            _mainWindowUI.GoToStartButton.SetEnabled(player.GetCurrentPlayTimeInNanoseconds() > 0);
+            _mainWindowUI.PreviousMarkerButton.SetEnabled(PreviousMarkerTime().HasValue);
+            _mainWindowUI.NextMarkerButton.SetEnabled(NextMarkerTime().HasValue);
+            _mainWindowUI.RefreshPlayPauseButton();
 
             _mainWindowUI.RefreshTimelineCursor();
         }

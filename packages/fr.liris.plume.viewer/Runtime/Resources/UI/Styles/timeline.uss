@@ -29,22 +29,6 @@
     width: 100%;
 }
 
-#time-info-panel {
-    flex-grow: 1;
-    flex-shrink: 1;
-    min-width: 300px;
-    max-width: 400px;
-}
-
-#time-field {
-    align-self: center;
-    width: 80%;
-}
-
-#time-field #unity-text-input {
-    padding: 10px;
-}
-
 #tracks-placeholder #unity-content-container {
     height: 100%;
 }

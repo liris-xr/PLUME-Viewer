@@ -34,14 +34,13 @@ namespace PLUME.Viewer
         public TimeScaleElement TimeScale { get; private set; }
 
         // Playback controls, in the timeline's header.
+        public VisualElement PlaybackControls { get; private set; }
         public ToggleButton PlayPauseButton { get; private set; }
-        /// <summary>Stops playing and goes back to the start.</summary>
         public Button GoToStartButton { get; private set; }
-        public Button GoToEndButton { get; private set; }
-
-        public Button DecreaseSpeedButton { get; private set; }
-        public Button IncreaseSpeedButton { get; private set; }
-        public TextField SpeedTextField { get; private set; }
+        public Button PreviousMarkerButton { get; private set; }
+        public Button NextMarkerButton { get; private set; }
+        public Label DurationLabel { get; private set; }
+        public Button SpeedButton { get; private set; }
 
         public VisualElement HierarchyContainer { get; private set; }
         public VisualElement AnalysisContainer { get; private set; }
@@ -69,12 +68,13 @@ namespace PLUME.Viewer
             TimeScale = Timeline.Q<TimeScaleElement>();
             TimelineContainer = ViewerPanel.Q("timeline-container");
 
+            PlaybackControls = Timeline.Q("playback-controls");
             PlayPauseButton = Timeline.Q<ToggleButton>("play-pause-btn");
             GoToStartButton = Timeline.Q<Button>("go-to-start-btn");
-            GoToEndButton = Timeline.Q<Button>("go-to-end-btn");
-            DecreaseSpeedButton = Timeline.Q<Button>("decrease-speed-btn");
-            IncreaseSpeedButton = Timeline.Q<Button>("increase-speed-btn");
-            SpeedTextField = Timeline.Q<TextField>("speed-textfield");
+            PreviousMarkerButton = Timeline.Q<Button>("previous-marker-btn");
+            NextMarkerButton = Timeline.Q<Button>("next-marker-btn");
+            DurationLabel = Timeline.Q<Label>("duration-label");
+            SpeedButton = Timeline.Q<Button>("speed-btn");
 
             HierarchyContainer = ViewerPanel.Q("hierarchy");
             AnalysisContainer = ViewerPanel.Q("analysis-container");
@@ -293,6 +293,13 @@ namespace PLUME.Viewer
             Timeline.TimeDivisionWidth = 100;
         }
 
+        public void RefreshDuration()
+        {
+            var duration = player.Record.Duration;
+            TimeIndicator.Duration = duration;
+            DurationLabel.text = "/ " + TimeFieldElement.Format(duration, duration >= 3_600_000_000_000);
+        }
+
         public void RefreshTimelineTimeIndicator()
         {
             TimeIndicator.SetTimeWithoutNotify(player.GetCurrentPlayTimeInNanoseconds());
@@ -310,12 +317,18 @@ namespace PLUME.Viewer
 
         public void RefreshPlayPauseButton()
         {
-            PlayPauseButton.SetStateWithoutNotify(player.IsPlaying());
+            var playing = player.IsPlaying();
+            var atEnd = !playing && player.GetCurrentPlayTimeInNanoseconds() >= player.Record.Duration;
+            PlayPauseButton.SetStateWithoutNotify(playing);
+            PlayPauseButton.EnableInClassList("playback-controls__btn--replay", atEnd);
+            PlayPauseButton.tooltip = playing ? "Pause (Space)" : atEnd ? "Play from the start (Space)" : "Play (Space)";
         }
 
         public void RefreshSpeed()
         {
-            SpeedTextField.value = player.GetPlaySpeed().ToString("x#.###", CultureInfo.InvariantCulture);
+            var speed = player.GetPlaySpeed();
+            SpeedButton.text = speed.ToString("0.##", CultureInfo.InvariantCulture) + "×";
+            SpeedButton.EnableInClassList("playback-controls__speed--changed", !Mathf.Approximately(speed, 1));
         }
     }
 }
