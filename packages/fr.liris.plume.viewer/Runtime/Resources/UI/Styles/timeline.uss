@@ -41,3 +41,30 @@
 .timeline-scroller Label {
     display: none;
 }
+/* The range shown, like a scrollbar whose ends resize it: the slider grabs an end only within its thumb. */
+.timeline-scroller .unity-min-max-slider__dragger {
+    height: 12px;
+    margin-top: 2px;
+    -unity-background-image-tint-color: rgb(150, 150, 150);
+}
+
+.timeline-scroller .unity-min-max-slider__min-thumb,
+.timeline-scroller .unity-min-max-slider__max-thumb {
+    width: 8px;
+    height: 100%;
+    top: 0;
+    border-radius: 3px;
+}
+
+.timeline-scroller .unity-min-max-slider__min-thumb {
+    left: 0;
+}
+
+.timeline-scroller .unity-min-max-slider__max-thumb {
+    right: 0;
+}
+
+.timeline-scroller .unity-min-max-slider__min-thumb:hover,
+.timeline-scroller .unity-min-max-slider__max-thumb:hover {
+    background-color: rgba(255, 255, 255, 0.25);
+}

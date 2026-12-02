@@ -67,6 +67,9 @@ namespace PLUME.UI.Element
 
         private const ulong MinimumVisibleDuration = 1_000_000_000u; // in ns
 
+        // Factor of the time range shown per wheel step.
+        private const float ZoomPerWheelStep = 1.25f;
+
         // Time range shown, in nanoseconds.
         private double _visibleStart;
         private double _visibleEnd;
@@ -110,6 +113,28 @@ namespace PLUME.UI.Element
 
             UpdateTimelineScroller();
             RegisterCallback<GeometryChangedEvent>(OnGeometryChanged);
+            // Before the track list, which scrolls with the wheel otherwise.
+            RegisterCallback<WheelEvent>(OnWheel, TrickleDown.TrickleDown);
+        }
+
+        // Ctrl+wheel zooms in or out around the time under the pointer.
+        private void OnWheel(WheelEvent evt)
+        {
+            if (!evt.actionKey || _duration == 0)
+                return;
+
+            var viewport = _timeScaleScrollView.contentViewport.worldBound;
+            var anchor = Mathf.Clamp01((evt.mousePosition.x - viewport.xMin) / viewport.width);
+            var min = _timelineScroller.minValue;
+            var max = _timelineScroller.maxValue;
+            var pivot = min + anchor * (max - min);
+
+            // Down is positive, zooming out.
+            var range = Mathf.Clamp((max - min) * Mathf.Pow(ZoomPerWheelStep, Mathf.Sign(evt.delta.y)),
+                MinimumVisibleDuration / (float)_duration, 1);
+            var newMin = Mathf.Clamp(pivot - anchor * range, 0, 1 - range);
+            _timelineScroller.value = new Vector2(newMin, newMin + range);
+            evt.StopPropagation();
         }
 
         public void ShowTimePeriod(ulong from, ulong to)
