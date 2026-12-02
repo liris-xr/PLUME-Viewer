@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using PLUME.UI.Element;
 using UnityEngine;
 using UnityEngine.Scripting;
 using UnityEngine.UIElements;
@@ -21,9 +22,9 @@ namespace PLUME.Viewer.Pickers
     /// Field referencing recorded objects, shown by name. They are chosen in a searchable list of the record's objects,
     /// by clicking them in the preview, or pasted (Ctrl+V) from copied references. A single reference shows inline,
     /// like an object field; several in a list, like an array in the Unity inspector. Its value is the GUIDs of the
-    /// references, separated by commas.
+    /// references, separated by commas. Objects can also be dropped on it, e.g. dragged from the hierarchy.
     /// </summary>
-    public class ObjectPickerField : BaseField<string>
+    public class ObjectPickerField : BaseField<string>, IDropTarget
     {
         [Preserve]
         public new class UxmlFactory : UxmlFactory<ObjectPickerField, UxmlTraits>
@@ -248,6 +249,23 @@ namespace PLUME.Viewer.Pickers
                 SetReferences(Multiple ? _references.Concat(pasted) : pasted.Take(1));
 
             evt.StopPropagation();
+        }
+
+        /// <summary>A dragged <see cref="RecordEntity"/> the field can reference, like a pick.</summary>
+        public bool CanAccept(object payload)
+        {
+            if (!enabledInHierarchy || payload is not RecordEntity entity)
+                return false;
+
+            // A field of GameObjects takes the GameObject of a component, whatever the component.
+            var checkedEntity = Reference == ObjectReference.GameObject ? new RecordEntity(entity.GameObject) : entity;
+            return (Constraint == null || Constraint.Accepts(checkedEntity)) && ToReference(entity) != null;
+        }
+
+        public void Accept(object payload)
+        {
+            if (ToReference((RecordEntity)payload) is { } reference)
+                SetReferences(Multiple ? _references.Append(reference) : new[] { reference });
         }
 
         // Through value, which notifies the change like any field.

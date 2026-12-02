@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using PLUME.UI.Element;
 using PLUME.Viewer.Pickers;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -77,7 +78,19 @@ namespace PLUME.Viewer
             // Temporary fix for tree view selection not working reliably. Registered once per pooled row, which
             // carries the index it is bound to.
             label.RegisterCallback<MouseDownEvent>(evt => OnMouseDownEvent(evt, (int)label.userData));
+            // Into picker fields, e.g. of the analysis modules.
+            label.AddManipulator(new DragSource(() => DraggedEntity((int)label.userData), _ => label.text));
             return label;
+        }
+
+        private RecordEntity DraggedEntity(int index)
+        {
+            var item = HierarchyTree.GetItemDataForIndex<HierarchyTreeItemData>(index);
+
+            return !item.IsScene && ReplayObjects.IsAvailable &&
+                   ReplayObjects.Catalog.TryGet(item.GameObjectGuid, out var info)
+                ? new RecordEntity(info)
+                : null;
         }
 
         private void BindItem(VisualElement element, int index)

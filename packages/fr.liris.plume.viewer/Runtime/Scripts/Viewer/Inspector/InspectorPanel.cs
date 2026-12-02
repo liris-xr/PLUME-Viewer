@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using PLUME.UI.Element;
 using PLUME.Viewer.Pickers;
 using UnityEngine;
 using UnityEngine.Scripting;
@@ -115,6 +116,7 @@ namespace PLUME.Viewer.Inspector
                 title.Add(new Toggle { name = "active", focusable = false, tooltip = "Active" });
                 title.Add(new Label { name = "name" });
                 title.Add(new CopyReferenceButton(guid, "GameObject"));
+                title.AddManipulator(new DragSource(() => DraggedEntity(guid), _ => _shownGameObject.name));
                 _header.Add(title);
                 _header.Add(new Label { name = "path" });
                 _header.Add(new Label { name = "details" });
@@ -139,6 +141,8 @@ namespace PLUME.Viewer.Inspector
             // Between the foldout arrow and the name, like the Unity inspector.
             toggle.Q(className: Toggle.inputUssClassName).Insert(1, MakeIcon(Icons.ForComponent(type.Name)));
             toggle.Add(new CopyReferenceButton(reference, type.Name));
+            // The component itself, when its GameObject has several that a field could take.
+            toggle.AddManipulator(new DragSource(() => DraggedEntity(reference), _ => type.Name));
 
             foreach (var property in ComponentProperties.For(type))
             {
@@ -153,6 +157,11 @@ namespace PLUME.Viewer.Inspector
             }
 
             return section;
+        }
+
+        private static RecordEntity DraggedEntity(Guid guid)
+        {
+            return ReplayObjects.IsAvailable && ReplayObjects.Catalog.TryGetEntity(guid, out var entity) ? entity : null;
         }
 
         private static VisualElement MakeIcon(string path)

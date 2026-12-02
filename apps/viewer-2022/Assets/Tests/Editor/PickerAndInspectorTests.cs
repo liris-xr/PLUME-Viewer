@@ -96,6 +96,34 @@ namespace PLUME.Tests
         }
 
         [Test]
+        public void PickerFieldAcceptsDroppedObjectsItCanReference()
+        {
+            var withCamera = new RecordObjectInfo(Guid.NewGuid());
+            var camera = new RecordComponentInfo(Guid.NewGuid(), "Camera", withCamera);
+            var light = new RecordComponentInfo(Guid.NewGuid(), "Light", withCamera);
+            withCamera.ComponentList.Add(camera);
+            withCamera.ComponentList.Add(light);
+            var withoutCamera = new RecordObjectInfo(Guid.NewGuid());
+
+            var gameObjects = new ObjectPickerField { RequiredComponents = new[] { "Camera" } };
+            Assert.IsTrue(gameObjects.CanAccept(new RecordEntity(withCamera)));
+            // A component stands for its GameObject, which has a camera.
+            Assert.IsTrue(gameObjects.CanAccept(new RecordEntity(light)));
+            Assert.IsFalse(gameObjects.CanAccept(new RecordEntity(withoutCamera)));
+            Assert.IsFalse(gameObjects.CanAccept("not an object"));
+            gameObjects.Accept(new RecordEntity(light));
+            CollectionAssert.AreEqual(new[] { withCamera.Guid }, gameObjects.References);
+
+            var cameras = new ObjectPickerField
+                { RequiredComponents = new[] { "Camera" }, Reference = ObjectReference.Component, Multiple = true };
+            Assert.IsFalse(cameras.CanAccept(new RecordEntity(light)));
+            // A GameObject gives its component of the required type, once.
+            cameras.Accept(new RecordEntity(withCamera));
+            cameras.Accept(new RecordEntity(camera));
+            CollectionAssert.AreEqual(new[] { camera.Guid }, cameras.References);
+        }
+
+        [Test]
         public void FormatIsShortAndCultureInvariant()
         {
             Assert.AreEqual("(1.5, 0, -2.125)", ComponentProperties.Format(new Vector3(1.5f, 0, -2.125f)));
