@@ -111,7 +111,10 @@ namespace PLUME.Viewer.Player
             ctx._componentByInstanceId.Clear();
             ctx._unresolvableComponentInstanceIds.Clear();
             ctx.ReleaseCachedRootGameObjects();
-            ctx.UnloadScenes();
+
+            foreach (var scene in ctx._scenesByRuntimeId.Values)
+                UnloadScene(scene);
+
             Contexts.Remove(ctx);
 
             ActivateViewerScene();
@@ -131,25 +134,22 @@ namespace PLUME.Viewer.Player
         public static void Destroy(PlayerContext ctx, PlayerModule[] playerModules)
         {
             foreach (var playerModule in playerModules)
-                playerModule.Reset();
+                playerModule.ResetReplay();
 
             Destroy(ctx);
         }
 
         // Unloading completes over the next frames, while the replay goes on (e.g. rebuilt in new scenes after a jump
         // back in time): the objects are deactivated now so that they are never rendered, or found, meanwhile.
-        private void UnloadScenes()
+        private static void UnloadScene(Scene scene)
         {
-            foreach (var scene in _scenesByRuntimeId.Values)
-            {
-                if (!scene.isLoaded)
-                    continue;
+            if (!scene.isLoaded)
+                return;
 
-                foreach (var root in scene.GetRootGameObjects())
-                    root.SetActive(false);
+            foreach (var root in scene.GetRootGameObjects())
+                root.SetActive(false);
 
-                SceneManager.UnloadSceneAsync(scene);
-            }
+            SceneManager.UnloadSceneAsync(scene);
         }
 
         public static void Activate(PlayerContext playerContext)
@@ -244,13 +244,7 @@ namespace PLUME.Viewer.Player
                 if (_keyframeScenes.Contains(runtimeId))
                     continue;
 
-                if (scene.isLoaded)
-                {
-                    foreach (var root in scene.GetRootGameObjects())
-                        root.SetActive(false);
-                    SceneManager.UnloadSceneAsync(scene);
-                }
-
+                UnloadScene(scene);
                 _scenesByRuntimeId.Remove(runtimeId);
                 _sceneIdentifiers.Remove(scene);
             }
@@ -654,61 +648,28 @@ namespace PLUME.Viewer.Player
 
         public GameObject GetOrCreateGameObjectByIdentifier(GameObjectIdentifier id)
         {
-            var gameObjectGuid = Ids.GetGuid(id);
-            var transformGuid = Ids.GetTransformGuid(id);
-
-            if (transformGuid == Guid.Empty)
-                return null;
-
-            var replayGoInstanceId = GetReplayInstanceId(gameObjectGuid);
-            var replayTransformInstanceId = GetReplayInstanceId(transformGuid);
-
-            if (replayGoInstanceId.HasValue)
-            {
-                var go = _gameObjectsByInstanceId.GetValueOrDefault(replayGoInstanceId.Value);
-
-                if (go != null)
-                {
-                    if (!replayTransformInstanceId.HasValue)
-                    {
-                        _transformsByInstanceId[go.transform.GetInstanceID()] = go.transform;
-                        TryAddIdentifierCorrespondence(transformGuid, go.transform.GetInstanceID());
-                    }
-
-                    return go;
-                }
-            }
-
-            if (replayTransformInstanceId.HasValue)
-            {
-                var t = _transformsByInstanceId.GetValueOrDefault(replayTransformInstanceId.Value);
-
-                if (t != null)
-                {
-                    var go = t.gameObject;
-                    _gameObjectsByInstanceId[go.GetInstanceID()] = go;
-                    TryAddIdentifierCorrespondence(gameObjectGuid, go.GetInstanceID());
-                    return go;
-                }
-            }
-            
-            ActivateRecordedActiveScene();
-
-            var newGameObject = new GameObject();
-            var newTransform = newGameObject.transform;
-            _gameObjectsByInstanceId[newGameObject.GetInstanceID()] = newGameObject;
-            _transformsByInstanceId[newTransform.GetInstanceID()] = newTransform;
-            TryAddIdentifierCorrespondence(gameObjectGuid, newGameObject.GetInstanceID());
-            TryAddIdentifierCorrespondence(transformGuid, newTransform.GetInstanceID());
-            updatedHierarchy?.Invoke(new HierarchyCreateGameObjectEvent(id));
-            return newGameObject;
+            var t = GetOrCreateTransform(id, Ids.GetGuid(id), Ids.GetTransformGuid(id), false);
+            return t == null ? null : t.gameObject;
         }
 
         public Transform GetOrCreateTransformByIdentifier(ComponentIdentifier id)
         {
-            var transformGuid = Ids.GetGuid(id);
-            var gameObjectGuid = Ids.GetGuid(Ids.GetGameObject(id));
+            return GetOrCreateTransform(Ids.GetGameObject(id), Ids.GetGuid(Ids.GetGameObject(id)), Ids.GetGuid(id),
+                false);
+        }
 
+        public RectTransform GetOrCreateRectTransformByIdentifier(ComponentIdentifier id)
+        {
+            return (RectTransform)GetOrCreateTransform(Ids.GetGameObject(id), Ids.GetGuid(Ids.GetGameObject(id)),
+                Ids.GetGuid(id), true);
+        }
+
+        // A GameObject and its Transform are recorded with identifiers of their own, either of which a sample may refer
+        // to first: the one not replayed yet is mapped to the object of the other, or both are created. Null without
+        // a Transform identifier.
+        private Transform GetOrCreateTransform(GameObjectIdentifier gameObjectId, Guid gameObjectGuid,
+            Guid transformGuid, bool rect)
+        {
             if (transformGuid == Guid.Empty)
                 return null;
 
@@ -719,7 +680,8 @@ namespace PLUME.Viewer.Player
             {
                 var t = _transformsByInstanceId.GetValueOrDefault(replayTransformInstanceId.Value);
 
-                if (t != null)
+                // Asked as a RectTransform, a Transform is replaced by one below.
+                if (t != null && (!rect || t is RectTransform))
                 {
                     if (!replayGameObjectInstanceId.HasValue)
                     {
@@ -737,7 +699,7 @@ namespace PLUME.Viewer.Player
 
                 if (go != null)
                 {
-                    var t = go.transform;
+                    var t = rect ? WithRectTransform(go) : go.transform;
                     _transformsByInstanceId[t.GetInstanceID()] = t;
                     TryAddIdentifierCorrespondence(transformGuid, t.GetInstanceID());
                     return t;
@@ -747,75 +709,29 @@ namespace PLUME.Viewer.Player
             ActivateRecordedActiveScene();
 
             var newGameObject = new GameObject();
-            var newTransform = newGameObject.transform;
+            var newTransform = rect ? newGameObject.AddComponent<RectTransform>() : newGameObject.transform;
             _gameObjectsByInstanceId[newGameObject.GetInstanceID()] = newGameObject;
             _transformsByInstanceId[newTransform.GetInstanceID()] = newTransform;
             TryAddIdentifierCorrespondence(transformGuid, newTransform.GetInstanceID());
             TryAddIdentifierCorrespondence(gameObjectGuid, newGameObject.GetInstanceID());
-            updatedHierarchy?.Invoke(new HierarchyCreateGameObjectEvent(Ids.GetGameObject(id)));
+            updatedHierarchy?.Invoke(new HierarchyCreateGameObjectEvent(gameObjectId));
             return newTransform;
         }
 
-        public RectTransform GetOrCreateRectTransformByIdentifier(ComponentIdentifier id)
+        // Its Transform replaced by a RectTransform with the same local position, rotation and scale.
+        private static RectTransform WithRectTransform(GameObject go)
         {
-            var transformGuid = Ids.GetGuid(id);
-            var gameObjectGuid = Ids.GetGuid(Ids.GetGameObject(id));
+            if (go.transform is RectTransform rectTransform)
+                return rectTransform;
 
-            if (transformGuid == Guid.Empty)
-                return null;
-
-            var replayTransformInstanceId = GetReplayInstanceId(transformGuid);
-            var replayGameObjectInstanceId = GetReplayInstanceId(gameObjectGuid);
-
-            if (replayTransformInstanceId.HasValue)
-            {
-                var t = _transformsByInstanceId.GetValueOrDefault(replayTransformInstanceId.Value) as RectTransform;
-
-                if (t != null)
-                {
-                    if (!replayGameObjectInstanceId.HasValue)
-                    {
-                        _gameObjectsByInstanceId[t.gameObject.GetInstanceID()] = t.gameObject;
-                        TryAddIdentifierCorrespondence(gameObjectGuid, t.gameObject.GetInstanceID());
-                    }
-
-                    return t;
-                }
-            }
-
-            if (replayGameObjectInstanceId.HasValue)
-            {
-                var go = _gameObjectsByInstanceId.GetValueOrDefault(replayGameObjectInstanceId.Value);
-
-                if (go != null)
-                {
-                    if (go.transform is not RectTransform rectTransform)
-                    {
-                        var prevLocalPosition = go.transform.localPosition;
-                        var prevLocalRotation = go.transform.localRotation;
-                        var prevLocalScale = go.transform.localScale;
-                        rectTransform = go.AddComponent<RectTransform>();
-                        rectTransform.localPosition = prevLocalPosition;
-                        rectTransform.localRotation = prevLocalRotation;
-                        rectTransform.localScale = prevLocalScale;
-                    }
-
-                    _transformsByInstanceId[rectTransform.GetInstanceID()] = rectTransform;
-                    TryAddIdentifierCorrespondence(transformGuid, rectTransform.GetInstanceID());
-                    return rectTransform;
-                }
-            }
-
-            ActivateRecordedActiveScene();
-
-            var newGameObject = new GameObject();
-            var newTransform = newGameObject.AddComponent<RectTransform>();
-            _gameObjectsByInstanceId[newGameObject.GetInstanceID()] = newGameObject;
-            _transformsByInstanceId[newTransform.GetInstanceID()] = newTransform;
-            TryAddIdentifierCorrespondence(transformGuid, newTransform.GetInstanceID());
-            TryAddIdentifierCorrespondence(gameObjectGuid, newGameObject.GetInstanceID());
-            updatedHierarchy?.Invoke(new HierarchyCreateGameObjectEvent(Ids.GetGameObject(id)));
-            return newTransform;
+            var prevLocalPosition = go.transform.localPosition;
+            var prevLocalRotation = go.transform.localRotation;
+            var prevLocalScale = go.transform.localScale;
+            rectTransform = go.AddComponent<RectTransform>();
+            rectTransform.localPosition = prevLocalPosition;
+            rectTransform.localRotation = prevLocalRotation;
+            rectTransform.localScale = prevLocalScale;
+            return rectTransform;
         }
 
         public T GetOrDefaultAssetByIdentifier<T>(AssetIdentifier id) where T : Object

@@ -14,7 +14,7 @@ namespace PLUME.Viewer.Player.Module.Unity.HDRP
         // settings: the recorded flag must not turn them off.
         private readonly HashSet<HDAdditionalCameraData> _withRecordedFrameSettings = new();
 
-        public override void Reset()
+        public override void ResetReplay()
         {
             _withRecordedFrameSettings.Clear();
         }

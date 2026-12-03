@@ -132,7 +132,7 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
             }
         }
 
-        public override void Reset()
+        public override void ResetReplay()
         {
             _recordedCanvases.Clear();
             _recordedLayers.Clear();

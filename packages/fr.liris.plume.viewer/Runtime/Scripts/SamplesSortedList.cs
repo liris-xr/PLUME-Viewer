@@ -18,6 +18,23 @@ namespace PLUME
         public IReadOnlySamplesSortedList<T> Where(Predicate<T> predicate);
     }
 
+    public static class SamplesSortedListExtensions
+    {
+        /// <summary>The time of the last sample before <paramref name="time"/>, null if none.</summary>
+        public static ulong? TimeBefore<T>(this IReadOnlySamplesSortedList<T> samples, ulong time) where T : ISample
+        {
+            var index = samples.FirstIndexBeforeTimestamp(time);
+            return index >= 0 ? samples[index].Timestamp : null;
+        }
+
+        /// <summary>The time of the first sample after <paramref name="time"/>, null if none.</summary>
+        public static ulong? TimeAfter<T>(this IReadOnlySamplesSortedList<T> samples, ulong time) where T : ISample
+        {
+            var index = time < ulong.MaxValue ? samples.FirstIndexAfterTimestamp(time + 1) : -1;
+            return index >= 0 ? samples[index].Timestamp : null;
+        }
+    }
+
     public class SamplesSortedListSlice<T> : IReadOnlySamplesSortedList<T> where T : ISample
     {
         private readonly SamplesSortedList<T> _samples;

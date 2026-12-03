@@ -31,8 +31,6 @@ namespace PLUME.Viewer.Analysis.Trajectory
 
         // Its own: the modules keep state that the main replay must not share.
         private PlayerModule[] _playerModules;
-        public bool IsGenerating { get; private set; }
-        public float GenerationProgress { get; private set; }
 
         public IEnumerator GenerateTrajectory(Record record, RecordAssetBundle recordAssetBundle,
             TrajectoryAnalysisModuleParameters parameters, Action<TrajectoryAnalysisModuleResult> finishCallback)
@@ -276,7 +274,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
             }
         }
 
-        public void HideAllResults()
+        public override void HideResults()
         {
             foreach (var result in GetResults())
             {

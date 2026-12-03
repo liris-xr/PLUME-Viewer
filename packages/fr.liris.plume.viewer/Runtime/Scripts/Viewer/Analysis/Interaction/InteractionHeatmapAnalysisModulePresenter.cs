@@ -1,23 +1,20 @@
 using System;
 using System.Linq;
 using PLUME.Viewer.Pickers;
-using UnityEngine;
 
 namespace PLUME.Viewer.Analysis.Interaction
 {
-    public class InteractionHeatmapAnalysisModulePresenter : MonoBehaviour
+    public class InteractionHeatmapAnalysisModulePresenter : AnalysisModuleWithResultsPresenter<
+        InteractionHeatmapAnalysisModule, InteractionHeatmapAnalysisResult, InteractionHeatmapAnalysisModuleUI>
     {
-        public Player.Player player;
-        
         public string defaultInteractorsIds = "";
         public string defaultInteractablesIds = "";
         public InteractionType defaultInteractionType = InteractionType.Hover;
 
-        public InteractionHeatmapAnalysisModule module;
-        public InteractionHeatmapAnalysisModuleUI ui;
-
-        public void Start()
+        protected override void Start()
         {
+            base.Start();
+
             ui.GenerateButton.clicked += OnClickGenerate;
             ui.InteractorsField.Hint = ObjectHints.Guids(defaultInteractorsIds);
             ui.InteractablesField.Hint = ObjectHints.Guids(defaultInteractablesIds);
@@ -25,41 +22,6 @@ namespace PLUME.Viewer.Analysis.Interaction
 
             ui.clickedDeleteResult += OnClickDeleteResult;
             ui.toggledResultVisibility += OnToggleResultVisibility;
-
-            ui.RefreshTimeRangeLimits();
-            ui.TimeRange.Reset();
-
-            player.onVisibleHeatmapModuleChanged += OnVisibleHeatmapModuleChanged;
-            player.onGeneratingModuleChanged += OnGeneratingModuleChanged;
-        }
-
-        private void OnDestroy()
-        {
-            if (player == null)
-                return;
-
-            player.onVisibleHeatmapModuleChanged -= OnVisibleHeatmapModuleChanged;
-            player.onGeneratingModuleChanged -= OnGeneratingModuleChanged;
-        }
-
-        // TODO: remove, quick and dirty fix to prevent heatmap results to be visible while another type of heatmap is being shown
-        private void OnVisibleHeatmapModuleChanged(AnalysisModule visibleModule)
-        {
-            if (visibleModule != null && visibleModule != module)
-            {
-                module.SetVisibleResult(null);
-                ui.RefreshResults();
-            }
-        }
-
-        // TODO: remove, quick and dirty fix to prevent heatmap results to be visible while another type of heatmap is being shown
-        private void OnGeneratingModuleChanged(AnalysisModule generatingModule)
-        {
-            if (generatingModule != null && generatingModule != module)
-            {
-                module.SetVisibleResult(null);
-                ui.RefreshResults();
-            }
         }
 
         private void OnClickGenerate()
@@ -102,13 +64,6 @@ namespace PLUME.Viewer.Analysis.Interaction
             });
 
             module.GenerateHeatmap(player.Record, generationParameters, onFinishCallback);
-        }
-
-        public void FixedUpdate()
-        {
-            // TODO: remove, quick and dirty fix to prevent heatmap results to be visible while another type of heatmap is being generated
-            var otherModuleGenerating = player.GetModuleGenerating() != null && player.GetModuleGenerating() != module;
-            ui.GenerateButton.SetEnabled(!otherModuleGenerating);
         }
 
         private void OnClickDeleteResult(InteractionHeatmapAnalysisResult result)

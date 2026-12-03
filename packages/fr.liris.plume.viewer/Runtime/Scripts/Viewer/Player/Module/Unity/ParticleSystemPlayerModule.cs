@@ -108,7 +108,7 @@ namespace PLUME.Viewer.Player.Module.Unity
             _destroyed.Clear();
         }
 
-        public override void Reset()
+        public override void ResetReplay()
         {
             _simulations.Clear();
         }

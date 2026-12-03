@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using PLUME.Sample.Unity;
 using PLUME.Sample.Unity.XRITK;
 using PLUME.Viewer.Player;
 using UnityEngine;
@@ -111,46 +110,6 @@ namespace PLUME.Viewer.Analysis.Interaction
             }
         }
 
-        private void RestoreRecordMaterials(PlayerContext ctx)
-        {
-            var gameObjects = ctx.GetAllGameObjects();
-
-            foreach (var go in gameObjects)
-            {
-                if (go.TryGetComponent<Graphic>(out var graphic))
-                {
-                    graphic.enabled = true;
-                }
-
-                if (!go.TryGetComponent<Renderer>(out var goRenderer))
-                    continue;
-                goRenderer.SetSharedMaterials(new List<Material>());
-            }
-
-            var frames = player.Record.FramesToReplayUntil(player.GetCurrentPlayTimeInNanoseconds());
-            foreach (var frame in frames)
-            {
-                foreach (var sample in frame.Data)
-                {
-                    if (sample.Payload is TerrainUpdate)
-                    {
-                        foreach (var playerModule in player.PlayerModules)
-                        {
-                            playerModule.PlaySample(ctx, sample);
-                        }
-                    }
-
-                    if (sample.Payload is RendererUpdate)
-                    {
-                        foreach (var playerModule in player.PlayerModules)
-                        {
-                            playerModule.PlaySample(ctx, sample);
-                        }
-                    }
-                }
-            }
-        }
-
         private void ApplyHeatmapMaterials(PlayerContext ctx)
         {
             // Every renderer is reset before the interacted objects paint theirs and their children's: in a single pass,
@@ -246,6 +205,11 @@ namespace PLUME.Viewer.Analysis.Interaction
             }
         }
 
+        public override void HideResults()
+        {
+            SetVisibleResult(null);
+        }
+
         public void SetVisibleResult(InteractionHeatmapAnalysisResult result)
         {
             var prevVisibleResult = _visibleResult;
@@ -254,7 +218,7 @@ namespace PLUME.Viewer.Analysis.Interaction
 
             if (result == null && prevVisibleResult != null)
             {
-                RestoreRecordMaterials(player.GetMainPlayerContext());
+                HeatmapMaterials.RestoreRecordMaterials(player.GetMainPlayerContext(), player);
             }
         }
 

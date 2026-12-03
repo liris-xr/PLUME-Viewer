@@ -2,14 +2,12 @@ using System;
 using System.Linq;
 using PLUME.Viewer.Pickers;
 using UnityEngine;
-using UnityEngine.UIElements;
 
 namespace PLUME.Viewer.Analysis.EyeGaze
 {
-    public class EyeGazeVertexHeatmapAnalysisModulePresenter : MonoBehaviour
+    public class EyeGazeVertexHeatmapAnalysisModulePresenter : AnalysisModuleWithResultsPresenter<
+        EyeGazeVertexHeatmapAnalysisModule, EyeGazeVertexHeatmapResult, EyeGazeVertexHeatmapAnalysisModuleUI>
     {
-        public Player.Player player;
-
         public string defaultXrCameraId = "";
         public string defaultProjectionReceiversIds = "";
         public string defaultGazePositionBindingPath = "<EyeGaze>/pose/position";
@@ -18,13 +16,12 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         public float defaultFovealVisionOpticalAxisAngle = 2.5f;
         public float defaultNSigmas = 4f;
 
-        public EyeGazeVertexHeatmapAnalysisModule module;
-        public EyeGazeVertexHeatmapAnalysisModuleUI ui;
-
         private Coroutine _generationCoroutine;
 
-        public void Start()
+        protected override void Start()
         {
+            base.Start();
+
             ui.GenerateButton.clicked += OnClickGenerate;
             ui.CancelButton.clicked += OnClickCancel;
             ui.XrCameraField.Hint = ObjectHints.FirstOf(ObjectHints.Guids(defaultXrCameraId), ObjectHints.Tagged("MainCamera"));
@@ -37,39 +34,6 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
             ui.clickedDeleteResult += OnClickDeleteResult;
             ui.toggledResultVisibility += OnToggleResultVisibility;
-
-            ui.RefreshTimeRangeLimits();
-            ui.TimeRange.Reset();
-
-            player.onVisibleHeatmapModuleChanged += OnVisibleHeatmapModuleChanged;
-            player.onGeneratingModuleChanged += OnGeneratingModuleChanged;
-        }
-
-        private void OnDestroy()
-        {
-            if (player == null)
-                return;
-
-            player.onVisibleHeatmapModuleChanged -= OnVisibleHeatmapModuleChanged;
-            player.onGeneratingModuleChanged -= OnGeneratingModuleChanged;
-        }
-
-        private void OnVisibleHeatmapModuleChanged(AnalysisModule visibleModule)
-        {
-            if (visibleModule != null && visibleModule != module)
-            {
-                module.SetVisibleResult(null);
-                ui.RefreshResults();
-            }
-        }
-
-        private void OnGeneratingModuleChanged(AnalysisModule generatingModule)
-        {
-            if (generatingModule != null && generatingModule != module)
-            {
-                module.SetVisibleResult(null);
-                ui.RefreshResults();
-            }
         }
 
         private void OnClickGenerate()
@@ -113,21 +77,6 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             module.CancelGenerate();
             module.SetVisibleResult(null);
             ui.RefreshResults();
-        }
-
-        public void FixedUpdate()
-        {
-            var otherModuleGenerating =
-                player.GetModuleGenerating() != null && player.GetModuleGenerating() != module;
-
-            ui.GenerateButton.style.display = module.IsGenerating ? DisplayStyle.None : DisplayStyle.Flex;
-            ui.GenerateButton.SetEnabled(!module.IsGenerating && !otherModuleGenerating);
-
-            ui.GeneratingPanel.style.display = module.IsGenerating ? DisplayStyle.Flex : DisplayStyle.None;
-            ui.CancelButton.SetEnabled(module.IsGenerating);
-
-            if (module.IsGenerating)
-                ui.GenerationProgressBar.value = module.GenerationProgress;
         }
 
         private void OnClickDeleteResult(EyeGazeVertexHeatmapResult result)

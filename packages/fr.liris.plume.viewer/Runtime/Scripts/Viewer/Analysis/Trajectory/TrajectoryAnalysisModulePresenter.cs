@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using PLUME.Viewer.Pickers;
@@ -10,8 +9,6 @@ namespace PLUME.Viewer.Analysis.Trajectory
     public class TrajectoryAnalysisModulePresenter : AnalysisModuleWithResultsPresenter<
         TrajectoryAnalysisModule, TrajectoryAnalysisModuleResult, TrajectoryAnalysisModuleUI>
     {
-        public Player.Player player;
-
         public string defaultObjectId = "";
         /// <summary>Marker labels shown by default, separated by commas.</summary>
         public string defaultMarkers = "";
@@ -22,8 +19,10 @@ namespace PLUME.Viewer.Analysis.Trajectory
         
         private Coroutine _generationCoroutine;
 
-        public void Start()
+        protected override void Start()
         {
+            base.Start();
+
             ui.GenerateButton.clicked += OnClickGenerate;
             ui.CancelButton.clicked += OnClickCancel;
             ui.ObjectField.Hint = ObjectHints.FirstOf(ObjectHints.Guids(defaultObjectId), ObjectHints.Tagged("MainCamera"));
@@ -35,34 +34,20 @@ namespace PLUME.Viewer.Analysis.Trajectory
 
             ui.clickedDeleteResult += OnClickDeleteResult;
             ui.toggledResultVisibility += OnToggleResultVisibility;
-
-            ui.RefreshTimeRangeLimits();
-            ui.TimeRange.Reset();
-
-            player.onGeneratingModuleChanged += OnGeneratingModuleChanged;
         }
 
-        private void OnDestroy()
+        // The trajectories do not change the materials of the replay, unlike the heatmaps.
+        protected override void OnVisibleHeatmapModuleChanged(AnalysisModule visibleModule)
         {
-            if (player == null)
-                return;
-
-            player.onGeneratingModuleChanged -= OnGeneratingModuleChanged;
         }
 
-        // TODO: remove, quick and dirty fix to prevent heatmap results to be visible while another type of heatmap is being shown
-        private void OnGeneratingModuleChanged(AnalysisModule generatingModule)
+        // Hidden during any generation, this module's too.
+        protected override void OnGeneratingModuleChanged(AnalysisModule generatingModule)
         {
             if (generatingModule == null)
                 return;
 
-            var visibleResults = new List<TrajectoryAnalysisModuleResult>(module.GetVisibleResults());
-
-            foreach (var result in visibleResults)
-            {
-                module.SetResultVisibility(result, false);
-            }
-
+            module.HideResults();
             ui.RefreshResults();
         }
 
@@ -84,13 +69,8 @@ namespace PLUME.Viewer.Analysis.Trajectory
             var startTime = ui.TimeRange.StartTime;
             var endTime = ui.TimeRange.EndTime;
 
-            ui.GenerateButton.text = "Generating...";
-            ui.GenerateButton.SetEnabled(false);
-
             var onFinishCallback = new Action<TrajectoryAnalysisModuleResult>(result =>
             {
-                ui.GenerateButton.text = "Generate";
-                ui.GenerateButton.SetEnabled(true);
                 module.AddResult(result);
                 module.SetResultVisibility(result, true);
                 ui.RefreshResults();
@@ -110,24 +90,12 @@ namespace PLUME.Viewer.Analysis.Trajectory
                 parameters, onFinishCallback));
         }
 
-        public void FixedUpdate()
-        {
-            // TODO: remove, quick and dirty fix to prevent heatmap results to be visible while another type of heatmap is being generated
-            var otherModuleGenerating = player.GetModuleGenerating() != null && player.GetModuleGenerating() != module;
-            ui.GenerateButton.SetEnabled(!otherModuleGenerating);
-
-            if (module.IsGenerating)
-            {
-                ui.GenerationProgressBar.value = module.GenerationProgress;
-            }
-        }
-
         private void OnClickCancel()
         {
             if (_generationCoroutine == null) return;
             StopCoroutine(_generationCoroutine);
             module.CancelGenerate();
-            module.HideAllResults();
+            module.HideResults();
             ui.RefreshResults();
         }
 
