@@ -107,11 +107,6 @@ namespace PLUME.Viewer.Player
             };
         }
 
-        public bool IsLoaded()
-        {
-            return _loadingStatus == LoadingStatus.Done;
-        }
-
         public enum LoadingStatus
         {
             NotLoading,

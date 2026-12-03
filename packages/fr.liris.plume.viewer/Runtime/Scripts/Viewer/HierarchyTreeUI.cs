@@ -11,7 +11,6 @@ namespace PLUME.Viewer
     // TODO: decouple from the UI document
     public class HierarchyTreeUI : MonoBehaviour
     {
-        public Player.Player player;
         public UIDocument document;
 
         public TreeView HierarchyTree { get; private set; }
