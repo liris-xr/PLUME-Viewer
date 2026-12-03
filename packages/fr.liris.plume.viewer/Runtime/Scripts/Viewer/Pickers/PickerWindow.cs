@@ -345,8 +345,18 @@ namespace PLUME.Viewer.Pickers
         // Presence changes with the replayed time, shown in both scopes; the items, once complete.
         private void RefilterIfChanged()
         {
-            if (_request.IsReady() != _filteredReady || HasScope && _request.CurrentTime() != _filteredTime)
+            var timeChanged = HasScope && _request.CurrentTime() != _filteredTime;
+
+            if (_request.IsReady() != _filteredReady || timeChanged && _presentOnly)
+            {
                 Refilter();
+            }
+            else if (timeChanged)
+            {
+                // Over the whole record, the items shown stay the same: only those dimmed for not existing now change.
+                _filteredTime = _request.CurrentTime();
+                _list.RefreshItems();
+            }
         }
 
         private void Refilter()

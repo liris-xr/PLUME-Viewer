@@ -33,6 +33,10 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         private string _cachedPositionBindingPath;
         private string _cachedRotationBindingPath;
 
+        // Parsed again only when the identifier changes.
+        private string _parsedXrCameraId;
+        private Guid _xrCameraGuid;
+
         private void Awake()
         {
             var offsetGo = new GameObject("EyeGazePreview_Offset");
@@ -111,13 +115,19 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 return;
             }
 
-            if (!Guid.TryParse(xrCameraId, out var cameraGuid))
+            if (xrCameraId != _parsedXrCameraId)
+            {
+                _parsedXrCameraId = xrCameraId;
+                _xrCameraGuid = Guid.TryParse(xrCameraId, out var parsed) ? parsed : Guid.Empty;
+            }
+
+            if (_xrCameraGuid == Guid.Empty)
             {
                 coneGo.SetActive(false);
                 return;
             }
 
-            var replayCameraId = ctx.GetReplayInstanceId(cameraGuid);
+            var replayCameraId = ctx.GetReplayInstanceId(_xrCameraGuid);
             if (!replayCameraId.HasValue)
             {
                 coneGo.SetActive(false);

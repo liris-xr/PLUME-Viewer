@@ -60,6 +60,9 @@ namespace PLUME.Viewer
         /// <summary>Hidden parent of the contents of closed panels of a single instance, e.g. the hierarchy.</summary>
         public VisualElement PanelStore { get; private set; }
 
+        // Record.DecodedChanges the timeline shows the decoded ranges of.
+        private int _decodedChanges = -1;
+
         private void Awake()
         {
             var root = document.rootVisualElement;
@@ -330,6 +333,13 @@ namespace PLUME.Viewer
 
         public void RefreshDecodedRanges()
         {
+            // Listed again only once the decoding changed them.
+            var changes = player.Record.DecodedChanges;
+
+            if (changes == _decodedChanges)
+                return;
+
+            _decodedChanges = changes;
             Timeline.SetDecodedRanges(player.Record.DecodedRanges());
         }
 

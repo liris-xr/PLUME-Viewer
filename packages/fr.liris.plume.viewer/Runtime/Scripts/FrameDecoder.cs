@@ -53,6 +53,7 @@ namespace PLUME
         private Thread _thread;
         private int _needed;
         private bool _disposed;
+        private int _decodedChanges;
 
         public FrameDecoder(string path, bool compressed, TypeRegistry registry)
         {
@@ -132,6 +133,9 @@ namespace PLUME
             }
         }
 
+        /// <summary>Incremented when frames are decoded or evicted.</summary>
+        public int DecodedChanges => Volatile.Read(ref _decodedChanges);
+
         /// <summary>The time ranges of the decoded frames, one per segment with decoded frames.</summary>
         public List<(ulong Start, ulong End)> DecodedRanges()
         {
@@ -181,6 +185,7 @@ namespace PLUME
                 other.DecodedCount = 0;
             }
 
+            _decodedChanges++;
             Monitor.PulseAll(_lock);
         }
 
@@ -226,6 +231,7 @@ namespace PLUME
                         for (var index = segment.DecodedCount; index < data.Length; index++)
                             data[index] = new List<RawSample>();
                         segment.DecodedCount = data.Length;
+                        _decodedChanges++;
                         Monitor.PulseAll(_lock);
                     }
                 }
@@ -258,6 +264,7 @@ namespace PLUME
 
                     data[frameIndex++] = frameData;
                     segment.DecodedCount = frameIndex;
+                    _decodedChanges++;
                     Monitor.PulseAll(_lock);
 
                     if (NextToDecode() != segment)

@@ -21,6 +21,11 @@ namespace PLUME.Viewer.Pickers
         private static Material _material;
         private static Texture2D _readback;
 
+        // Reused by every draw, on the main thread.
+        private static readonly CommandBuffer CommandBuffer = new() { name = "PLUME object ids" };
+        private static readonly List<Renderer> Drawn = new();
+        private static readonly List<Material> Materials = new();
+
         /// <param name="viewportPoint">Point in the viewport of <paramref name="camera"/>, (0, 0) at bottom
         /// left.</param>
         /// <returns>The frontmost renderer at that point, or null.</returns>
@@ -110,15 +115,15 @@ namespace PLUME.Viewer.Pickers
         /// <summary>Draws the silhouette of <paramref name="renderers"/> seen by the camera, in white.</summary>
         public static void DrawSilhouette(RenderTexture target, Camera camera, IEnumerable<Renderer> renderers)
         {
-            var drawn = new List<Renderer>();
+            Drawn.Clear();
 
             foreach (var r in renderers)
             {
                 if (IsDrawn(r, camera))
-                    drawn.Add(r);
+                    Drawn.Add(r);
             }
 
-            Draw(target, camera, Matrix4x4.identity, drawn, _ => Vector4.one);
+            Draw(target, camera, Matrix4x4.identity, Drawn, _ => Vector4.one);
         }
 
         // Only what the camera can render: an object it does not show must not be picked.
@@ -135,7 +140,8 @@ namespace PLUME.Viewer.Pickers
                 _material = new Material(Resources.Load<Shader>("Shaders/ObjectId"))
                     { hideFlags = HideFlags.HideAndDontSave };
 
-            using var cmd = new CommandBuffer { name = "PLUME object ids" };
+            var cmd = CommandBuffer;
+            cmd.Clear();
             cmd.SetRenderTarget(target);
             cmd.ClearRenderTarget(true, true, Color.clear);
             cmd.SetGlobalMatrix(ViewProjectionProperty,
@@ -148,7 +154,9 @@ namespace PLUME.Viewer.Pickers
                 cmd.SetGlobalMatrix(ObjectToWorldProperty, DrawMatrix(renderers[i]));
 
                 // One submesh per material, as the renderer draws them.
-                for (var subMesh = 0; subMesh < Mathf.Max(1, renderers[i].sharedMaterials.Length); subMesh++)
+                renderers[i].GetSharedMaterials(Materials);
+                var subMeshCount = Mathf.Max(1, Materials.Count);
+                for (var subMesh = 0; subMesh < subMeshCount; subMesh++)
                     cmd.DrawRenderer(renderers[i], _material, subMesh, 0);
             }
 

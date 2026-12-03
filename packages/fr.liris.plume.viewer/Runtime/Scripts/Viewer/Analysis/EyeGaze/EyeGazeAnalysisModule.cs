@@ -83,6 +83,14 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         // Sampler result hashes of meshes the sampler rejected during the current generation.
         private readonly HashSet<int> _unsampleableMeshes = new();
         private readonly HashSet<int> _skippedSkinnedReceivers = new();
+
+        // Reused for every frame of a generation, and every LateUpdate.
+        private readonly List<int> _receiverIds = new();
+        private readonly HashSet<int> _receiverIdSet = new();
+        private readonly HashSet<GameObject> _receivers = new();
+        private readonly List<Renderer> _renderers = new();
+        private readonly List<(Renderer Renderer, bool Enabled)> _rendererStates = new();
+        private readonly List<Material> _materials = new();
         
         private void Awake()
         {
@@ -251,7 +259,8 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                     _generationContext.PlayFrame(_playerModules, frame);
 
                     var replayCameraId = _generationContext.GetReplayInstanceId(parameters.XrCameraIdentifier);
-                    var replayProjectionReceiversIds = new List<int>();
+                    _receiverIds.Clear();
+                    _receiverIdSet.Clear();
 
                     foreach (var receiversIdentifier in parameters.ReceiversIdentifiers)
                     {
@@ -260,8 +269,8 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
                         receiversNeverResolved.Remove(receiversIdentifier);
 
-                        if (!replayProjectionReceiversIds.Contains(replayId.Value))
-                            replayProjectionReceiversIds.Add(replayId.Value);
+                        if (_receiverIdSet.Add(replayId.Value))
+                            _receiverIds.Add(replayId.Value);
 
                         if (!parameters.IncludeReceiversChildren) continue;
 
@@ -275,11 +284,12 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                             continue;
                         }
 
-                        foreach (var goInstanceId in go.GetComponentsInChildren<Renderer>()
-                                     .Select(r => r.gameObject.GetInstanceID()))
+                        go.GetComponentsInChildren(_renderers);
+                        foreach (var childRenderer in _renderers)
                         {
-                            if (!replayProjectionReceiversIds.Contains(goInstanceId))
-                                replayProjectionReceiversIds.Add(goInstanceId);
+                            var goInstanceId = childRenderer.gameObject.GetInstanceID();
+                            if (_receiverIdSet.Add(goInstanceId))
+                                _receiverIds.Add(goInstanceId);
                         }
                     }
 
@@ -287,13 +297,13 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                     {
                         cameraNeverFound = false;
                     
-                        if (replayProjectionReceiversIds.Count > 0)
+                        if (_receiverIds.Count > 0)
                         {
                             var xrCamera = _generationContext.FindGameObjectByInstanceId(replayCameraId.Value);
 
                             if (xrCamera != null)
                             {
-                                var projectionReceiversGameObjects = replayProjectionReceiversIds
+                                var projectionReceiversGameObjects = _receiverIds
                                     .Select(replayId => _generationContext.FindGameObjectByInstanceId(replayId))
                                     .Where(t => t != null)
                                     .Select(t => t.gameObject)
@@ -494,7 +504,9 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                     throw new ArgumentOutOfRangeException(nameof(coordinateSystem), coordinateSystem, null);
             }
 
-            var wasRendererEnabled = new Dictionary<Renderer, bool>();
+            _receivers.Clear();
+            _receivers.UnionWith(projectionReceiversGameObjects);
+            _rendererStates.Clear();
 
             // Render object depth with an extra channel containing their instance ID
             ApplySegmentedObjectsDepthMaterials(projectionReceiversGameObjects);
@@ -502,17 +514,14 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             foreach (var go in ctx.GetAllGameObjects())
             {
                 if (!go.TryGetComponent<Renderer>(out var goRenderer)) continue;
-                wasRendererEnabled.Add(goRenderer, goRenderer.enabled);
-                goRenderer.enabled = goRenderer.enabled && projectionReceiversGameObjects.Contains(go);
+                _rendererStates.Add((goRenderer, goRenderer.enabled));
+                goRenderer.enabled = goRenderer.enabled && _receivers.Contains(go);
             }
 
             _projectionCamera.Render();
 
-            foreach (var go in ctx.GetAllGameObjects())
-            {
-                if (!go.TryGetComponent<Renderer>(out var goRenderer)) continue;
-                goRenderer.enabled = wasRendererEnabled[goRenderer];
-            }
+            foreach (var (goRenderer, wasEnabled) in _rendererStates)
+                goRenderer.enabled = wasEnabled;
 
             var planes = GeometryUtility.CalculateFrustumPlanes(_projectionCamera);
             projectionShader.SetMatrix("view_mtx", _projectionCamera.worldToCameraMatrix);
@@ -784,9 +793,11 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                     continue;
                 }
 
-                var nSharedMaterials = goRenderer.sharedMaterials.Length;
-                goRenderer.sharedMaterials =
-                    Enumerable.Repeat(_segmentedObjectDepthMaterial, nSharedMaterials).ToArray();
+                goRenderer.GetSharedMaterials(_materials);
+                var nSharedMaterials = _materials.Count;
+                for (var materialIdx = 0; materialIdx < nSharedMaterials; ++materialIdx)
+                    _materials[materialIdx] = _segmentedObjectDepthMaterial;
+                goRenderer.SetSharedMaterials(_materials);
                 var propertyBlock = GetOrCreateSegmentedObjectsDepthPropertyBlock(go);
                 goRenderer.SetPropertyBlock(propertyBlock);
                 // Per-material blocks (set by the heatmap display) take precedence over the renderer one.
@@ -822,71 +833,69 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                     terrain.detailObjectDensity = 0;
                     terrain.materialTemplate = _defaultHeatmapMaterial;
                 }
-                
+
                 if (go.TryGetComponent<Graphic>(out var graphic))
                 {
                     graphic.enabled = false;
                 }
-                
+
                 if (!go.TryGetComponent<Renderer>(out var goRenderer))
                 {
                     continue;
                 }
 
-                var nSharedMaterials = goRenderer.sharedMaterials.Length;
-                goRenderer.sharedMaterials = Enumerable.Repeat(_defaultHeatmapMaterial, nSharedMaterials).ToArray();
+                goRenderer.GetSharedMaterials(_materials);
+                var nSharedMaterials = _materials.Count;
                 goRenderer.SetPropertyBlock(null);
                 for (var materialIdx = 0; materialIdx < nSharedMaterials; ++materialIdx)
                     goRenderer.SetPropertyBlock(null, materialIdx);
 
-                Mesh mesh = null;
-
-                if (go.TryGetComponent<MeshFilter>(out var meshFilter))
-                {
-                    mesh = meshFilter.sharedMesh;
-                }
-                else if (go.TryGetComponent<SkinnedMeshRenderer>(out var skinnedMeshRenderer))
-                {
-                    mesh = skinnedMeshRenderer.sharedMesh;
-                }
-
-                if (mesh == null || mesh.vertexCount == 0)
-                    continue;
-
-                var gameObjectIdentifier = ctx.GetRecordIdentifier(go.GetInstanceID());
-                var meshRecordIdentifier = ctx.GetRecordIdentifier(mesh.GetInstanceID());
-
-                if (gameObjectIdentifier == Guid.Empty)
-                    continue;
-                if (meshRecordIdentifier == Guid.Empty)
-                    continue;
-
-                var meshSamplerResultHash = HashCode.Combine(gameObjectIdentifier, meshRecordIdentifier);
-
-                var hasMeshSamplerResult =
-                    _visibleResult.SamplerResults.TryGetValue(meshSamplerResultHash, out var meshSamplerResult);
-
-                if (!hasMeshSamplerResult)
-                    continue;
-
-                var propertyBlocks = GetOrCreateMeshSamplerResultPropertyBlocks(meshSamplerResult, mesh);
+                var propertyBlocks = FindMeshSamplerResultPropertyBlocks(ctx, go);
 
                 // One block per material: each submesh is drawn separately and needs its own triangle offset.
                 // Materials beyond the submesh count draw the last submesh again, as Unity does. Submeshes that were
                 // not sampled (not triangles) keep the default heatmap material.
-                var materialBlocks = Enumerable.Range(0, nSharedMaterials)
-                    .Select(materialIdx => propertyBlocks[Mathf.Min(materialIdx, propertyBlocks.Length - 1)])
-                    .ToArray();
-                goRenderer.sharedMaterials = materialBlocks
-                    .Select(block => block != null ? _sampleHeatmapMaterial : _defaultHeatmapMaterial)
-                    .ToArray();
-
                 for (var materialIdx = 0; materialIdx < nSharedMaterials; ++materialIdx)
                 {
-                    if (materialBlocks[materialIdx] != null)
-                        goRenderer.SetPropertyBlock(materialBlocks[materialIdx], materialIdx);
+                    var block = propertyBlocks?[Mathf.Min(materialIdx, propertyBlocks.Length - 1)];
+                    _materials[materialIdx] = block != null ? _sampleHeatmapMaterial : _defaultHeatmapMaterial;
+
+                    if (block != null)
+                        goRenderer.SetPropertyBlock(block, materialIdx);
                 }
+
+                goRenderer.SetSharedMaterials(_materials);
             }
+        }
+
+        // The blocks of the visible result for the mesh of the GameObject, null if it has none.
+        private MaterialPropertyBlock[] FindMeshSamplerResultPropertyBlocks(PlayerContext ctx, GameObject go)
+        {
+            Mesh mesh = null;
+
+            if (go.TryGetComponent<MeshFilter>(out var meshFilter))
+            {
+                mesh = meshFilter.sharedMesh;
+            }
+            else if (go.TryGetComponent<SkinnedMeshRenderer>(out var skinnedMeshRenderer))
+            {
+                mesh = skinnedMeshRenderer.sharedMesh;
+            }
+
+            if (mesh == null || mesh.vertexCount == 0)
+                return null;
+
+            var gameObjectIdentifier = ctx.GetRecordIdentifier(go.GetInstanceID());
+            var meshRecordIdentifier = ctx.GetRecordIdentifier(mesh.GetInstanceID());
+
+            if (gameObjectIdentifier == Guid.Empty || meshRecordIdentifier == Guid.Empty)
+                return null;
+
+            var meshSamplerResultHash = HashCode.Combine(gameObjectIdentifier, meshRecordIdentifier);
+
+            return _visibleResult.SamplerResults.TryGetValue(meshSamplerResultHash, out var meshSamplerResult)
+                ? GetOrCreateMeshSamplerResultPropertyBlocks(meshSamplerResult, mesh)
+                : null;
         }
 
         private MaterialPropertyBlock[] GetOrCreateMeshSamplerResultPropertyBlocks(MeshSamplerResult meshSamplerResult,

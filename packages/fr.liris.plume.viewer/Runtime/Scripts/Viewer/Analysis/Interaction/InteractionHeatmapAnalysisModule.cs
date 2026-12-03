@@ -31,6 +31,11 @@ namespace PLUME.Viewer.Analysis.Interaction
 
         private readonly Dictionary<int, MaterialPropertyBlock> _cachedInteractionsPropertyBlocks = new();
 
+        // Reused every LateUpdate.
+        private readonly List<(GameObject GameObject, int Count)> _interacted = new();
+        private readonly List<Renderer> _renderers = new();
+        private readonly List<Material> _materials = new();
+
         private void Awake()
         {
             _defaultHeatmapMaterial = new Material(defaultHeatmapShader);
@@ -150,7 +155,7 @@ namespace PLUME.Viewer.Analysis.Interaction
         {
             // Every renderer is reset before the interacted objects paint theirs and their children's: in a single pass,
             // a child met after its parent would reset what the parent painted.
-            var interacted = new List<(GameObject GameObject, int Count)>();
+            _interacted.Clear();
 
             foreach (var go in ctx.GetAllGameObjects())
             {
@@ -169,8 +174,7 @@ namespace PLUME.Viewer.Analysis.Interaction
 
                 if (go.TryGetComponent<Renderer>(out var goRenderer))
                 {
-                    var nSharedMaterials = goRenderer.sharedMaterials.Length;
-                    goRenderer.sharedMaterials = Enumerable.Repeat(_defaultHeatmapMaterial, nSharedMaterials).ToArray();
+                    SetAllSharedMaterials(goRenderer, _defaultHeatmapMaterial);
                     goRenderer.SetPropertyBlock(null);
                 }
 
@@ -179,26 +183,34 @@ namespace PLUME.Viewer.Analysis.Interaction
                 if (gameObjectGuid != Guid.Empty &&
                     _visibleResult.Interactions.TryGetValue(gameObjectGuid, out var interactionsCount) &&
                     interactionsCount > 0)
-                    interacted.Add((go, interactionsCount));
+                    _interacted.Add((go, interactionsCount));
             }
 
             // Parents first: an interacted object inside another one shows its own count.
-            interacted.Sort((a, b) => Depth(a.GameObject.transform).CompareTo(Depth(b.GameObject.transform)));
+            _interacted.Sort((a, b) => Depth(a.GameObject.transform).CompareTo(Depth(b.GameObject.transform)));
 
-            foreach (var (go, interactionsCount) in interacted)
+            foreach (var (go, interactionsCount) in _interacted)
             {
-                foreach (var r in go.GetComponentsInChildren<Renderer>())
+                go.GetComponentsInChildren(_renderers);
+
+                foreach (var r in _renderers)
                 {
                     var propertyBlock = GetOrCreateInteractionsPropertyBlock(r);
                     propertyBlock.SetInt(InteractionCount, interactionsCount);
                     propertyBlock.SetInt(MaxInteractionCount, _visibleResult.MaxInteractionCount);
 
-                    var nRendererSharedMaterials = r.sharedMaterials.Length;
-                    r.sharedMaterials = Enumerable.Repeat(_interactionHeatmapMaterial, nRendererSharedMaterials)
-                        .ToArray();
+                    SetAllSharedMaterials(r, _interactionHeatmapMaterial);
                     r.SetPropertyBlock(propertyBlock);
                 }
             }
+        }
+
+        private void SetAllSharedMaterials(Renderer r, Material material)
+        {
+            r.GetSharedMaterials(_materials);
+            for (var materialIdx = 0; materialIdx < _materials.Count; ++materialIdx)
+                _materials[materialIdx] = material;
+            r.SetSharedMaterials(_materials);
         }
 
         private static int Depth(Transform t)

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -35,6 +34,10 @@ namespace PLUME.Viewer.Pickers
         private RenderTexture _mask;
         private RenderTexture _outline;
         private Func<IEnumerable<GameObject>> _targets;
+
+        // Reused by every render.
+        private readonly List<Renderer> _renderers = new();
+        private static readonly List<Renderer> ChildRenderers = new();
 
         private PreviewHighlight(float outlineWidth, float fillAlpha, Func<Camera> camera)
         {
@@ -97,12 +100,23 @@ namespace PLUME.Viewer.Pickers
             if (_overlay.panel == null || !(_overlay.layout.width > 0))
                 return;
 
-            var renderers = ReplayObjects.IsAvailable && _targets != null
-                ? _targets().Where(go => go != null).SelectMany(go => go.GetComponentsInChildren<Renderer>()).ToList()
-                : new List<Renderer>();
-            _overlay.style.display = renderers.Count > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+            _renderers.Clear();
 
-            if (renderers.Count == 0)
+            if (ReplayObjects.IsAvailable && _targets != null)
+            {
+                foreach (var go in _targets())
+                {
+                    if (go == null)
+                        continue;
+
+                    go.GetComponentsInChildren(ChildRenderers);
+                    _renderers.AddRange(ChildRenderers);
+                }
+            }
+
+            _overlay.style.display = _renderers.Count > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+
+            if (_renderers.Count == 0)
                 return;
 
             var camera = _camera();
@@ -122,7 +136,7 @@ namespace PLUME.Viewer.Pickers
                 _outlineMaterial = new Material(Resources.Load<Shader>("Shaders/Outline"))
                     { hideFlags = HideFlags.HideAndDontSave };
 
-            ObjectIdRenderer.DrawSilhouette(_mask, camera, renderers);
+            ObjectIdRenderer.DrawSilhouette(_mask, camera, _renderers);
 
             // The same width on screen, whatever the resolution of the render shown in the preview.
             var shownWidth = _overlay.layout.width > 0 ? _overlay.layout.width : width;

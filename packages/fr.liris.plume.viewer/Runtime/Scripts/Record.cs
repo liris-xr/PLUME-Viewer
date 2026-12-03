@@ -161,6 +161,9 @@ namespace PLUME
         /// <summary>The time ranges whose frames are decoded.</summary>
         public IReadOnlyList<(ulong Start, ulong End)> DecodedRanges() => _decoder.DecodedRanges();
 
+        /// <summary>Changes when <see cref="DecodedRanges"/> may have changed.</summary>
+        public int DecodedChanges => _decoder.DecodedChanges;
+
         /// <summary>
         /// The time of the last keyframe at or before <paramref name="time"/>, which creates every object again: a
         /// replay of the time can start from it. 0 without such a keyframe.

@@ -30,6 +30,12 @@ namespace PLUME.Viewer.Inspector
         // Value labels of the shown components, updated in place while the structure stays the same.
         private readonly List<(Label Label, Component Component, ComponentProperty Property)> _values = new();
         private readonly List<Component> _shownComponents = new();
+        // Reused by every refresh.
+        private readonly List<Component> _currentComponents = new();
+        private Toggle _activeToggle;
+        private Label _nameLabel;
+        private Label _pathLabel;
+        private Label _detailsLabel;
         private GameObject _shownGameObject;
         private Guid? _lockedObject;
         private readonly Button _lockButton;
@@ -128,10 +134,13 @@ namespace PLUME.Viewer.Inspector
 
             var guid = Inspected;
             var go = guid != Guid.Empty && ReplayObjects.IsAvailable ? ReplayObjects.FindGameObject(guid) : null;
-            var components = go != null ? RecordedComponents(go) : new List<Component>();
+            _currentComponents.Clear();
 
-            if (go != _shownGameObject || !components.SequenceEqual(_shownComponents))
-                Rebuild(guid, go, components);
+            if (go != null)
+                CollectRecordedComponents(go, _currentComponents);
+
+            if (go != _shownGameObject || !_currentComponents.SequenceEqual(_shownComponents))
+                Rebuild(guid, go, _currentComponents);
 
             if (go != null)
                 RefreshHeader(guid, go);
@@ -172,21 +181,21 @@ namespace PLUME.Viewer.Inspector
                 var title = new VisualElement();
                 title.AddToClassList("inspector__title");
                 title.Add(MakeIcon(Icons.GameObject));
-                title.Add(new Toggle { name = "active", focusable = false, tooltip = "Active" });
-                title.Add(new Label { name = "name" });
+                title.Add(_activeToggle = new Toggle { name = "active", focusable = false, tooltip = "Active" });
+                title.Add(_nameLabel = new Label { name = "name" });
                 title.Add(new CopyReferenceButton(guid, "GameObject"));
                 title.AddManipulator(new DragSource(() => DraggedEntity(guid), _ => _shownGameObject.name));
                 _header.Add(title);
-                _header.Add(new Label { name = "path" });
-                _header.Add(new Label { name = "details" });
-                _header.Q<Toggle>("active").SetEnabled(false);
+                _header.Add(_pathLabel = new Label { name = "path" });
+                _header.Add(_detailsLabel = new Label { name = "details" });
+                _activeToggle.SetEnabled(false);
             }
 
-            _header.Q<Toggle>("active").SetValueWithoutNotify(go.activeSelf);
-            _header.Q<Label>("name").text = go.name;
-            _header.Q<Label>("path").text = GetPath(go.transform);
+            _activeToggle.SetValueWithoutNotify(go.activeSelf);
+            _nameLabel.text = go.name;
+            _pathLabel.text = GetPath(go.transform);
             // The recorded layer number: the viewer's own layer names say nothing of the recorded application.
-            _header.Q<Label>("details").text = $"Tag {ReplayTag(go)}   ·   Layer {go.layer}";
+            _detailsLabel.text = $"Tag {ReplayTag(go)}   ·   Layer {go.layer}";
         }
 
         private VisualElement MakeComponentSection(Component component)
@@ -230,12 +239,12 @@ namespace PLUME.Viewer.Inspector
             return icon;
         }
 
-        private static List<Component> RecordedComponents(GameObject go)
+        private static void CollectRecordedComponents(GameObject go, List<Component> components)
         {
+            go.GetComponents(components);
             // The viewer adds components of its own (e.g. proxies), which the record does not have.
-            return go.GetComponents<Component>()
-                .Where(component => component != null && ReplayObjects.GetRecordIdentifier(component) != Guid.Empty)
-                .ToList();
+            components.RemoveAll(component =>
+                component == null || ReplayObjects.GetRecordIdentifier(component) == Guid.Empty);
         }
 
         private static string ReadValue(Component component, ComponentProperty property)
