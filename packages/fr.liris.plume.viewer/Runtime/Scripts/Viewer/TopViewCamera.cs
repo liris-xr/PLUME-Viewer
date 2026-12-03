@@ -33,14 +33,13 @@ namespace PLUME.Viewer
         private InputAction _speedAction;
         private InputAction _yMoveAction;
 
+        private InputActionMap _inputs;
+
         private void Awake()
         {
             _camera = GetComponent<Camera>();
-        }
 
-        private void OnEnable()
-        {
-            var map = new InputActionMap("Top View Camera");
+            var map = _inputs = new InputActionMap("Top View Camera");
             _moveAction = map.AddAction("move");
             _speedAction = map.AddAction("speed");
             _yMoveAction = map.AddAction("yMove");
@@ -62,8 +61,21 @@ namespace PLUME.Viewer
                 .With("Down", "<Keyboard>/pageDown")
                 .With("Up", "<Keyboard>/e")
                 .With("Down", "<Keyboard>/q");
+        }
 
-            map.Enable();
+        private void OnEnable()
+        {
+            _inputs.Enable();
+        }
+
+        private void OnDisable()
+        {
+            _inputs.Disable();
+        }
+
+        private void OnDestroy()
+        {
+            _inputs.Dispose();
         }
 
         private void Update()

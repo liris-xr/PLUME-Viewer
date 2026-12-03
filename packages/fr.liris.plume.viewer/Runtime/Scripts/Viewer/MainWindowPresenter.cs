@@ -50,6 +50,8 @@ namespace PLUME.Viewer
 
         private void OnDestroy()
         {
+            _panels?.Dispose();
+
             if (player == null)
                 return;
 

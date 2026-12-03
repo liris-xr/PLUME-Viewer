@@ -11,7 +11,7 @@ namespace PLUME.Viewer
     /// The panels of the main window. The hierarchy, analysis, markers and timeline exist once, their
     /// contents moved between the dock area and a hidden store; inspectors and previews are created on demand.
     /// </summary>
-    internal sealed class ViewerDockPanels : IDockPanelFactory
+    internal sealed class ViewerDockPanels : IDockPanelFactory, IDisposable
     {
         public const string Hierarchy = "Hierarchy";
         public const string Inspector = "Inspector";
@@ -45,12 +45,19 @@ namespace PLUME.Viewer
             _ui = ui;
             _player = player;
 
-            // Brings the hierarchy forward, wherever it is docked, to show a revealed object.
-            ViewerSelection.revealRequested += _ =>
-            {
-                if (_hierarchy?.Tabs != null)
-                    _ui.Dock.Select(_hierarchy);
-            };
+            ViewerSelection.revealRequested += OnRevealRequested;
+        }
+
+        public void Dispose()
+        {
+            ViewerSelection.revealRequested -= OnRevealRequested;
+        }
+
+        // Brings the hierarchy forward, wherever it is docked, to show a revealed object.
+        private void OnRevealRequested(Guid _)
+        {
+            if (_hierarchy?.Tabs != null)
+                _ui.Dock.Select(_hierarchy);
         }
 
         /// <summary>

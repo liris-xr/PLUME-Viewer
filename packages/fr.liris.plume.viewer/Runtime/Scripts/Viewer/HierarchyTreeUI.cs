@@ -46,12 +46,14 @@ namespace PLUME.Viewer
                         .Select(item => item.data).Where(data => !data.IsScene).Select(data => data.GameObjectGuid));
             };
             ViewerSelection.changed += Reveal;
-            ViewerSelection.revealRequested += gameObject =>
-            {
-                _pendingReveal = gameObject;
-                Reveal(gameObject);
-            };
+            ViewerSelection.revealRequested += OnRevealRequested;
             HierarchyTree.ClearSelection();
+        }
+
+        private void OnRevealRequested(Guid gameObject)
+        {
+            _pendingReveal = gameObject;
+            Reveal(gameObject);
         }
 
         private void PickInPreview()
@@ -159,6 +161,7 @@ namespace PLUME.Viewer
         private void OnDestroy()
         {
             ViewerSelection.changed -= Reveal;
+            ViewerSelection.revealRequested -= OnRevealRequested;
         }
 
         private IEnumerable<int> SelectedIds()
