@@ -42,6 +42,9 @@ namespace PLUME
         private static readonly uint KeyframeTag =
             WireFormat.MakeTag(Frame.KeyframeFieldNumber, WireFormat.WireType.Varint);
 
+        private static readonly uint SnapshotTag =
+            WireFormat.MakeTag(Frame.SnapshotFieldNumber, WireFormat.WireType.Varint);
+
         // Shared by the readers of every thread, so that each unknown type is reported once.
         private static readonly ConcurrentDictionary<string, bool> ReportedUnknownTypes = new();
 
@@ -106,11 +109,12 @@ namespace PLUME
         /// <summary>The sample's payload, null if its type is not in the registry.</summary>
         public IMessage ParsePayload() => Parse(Type, _payloadStart, _payloadEnd);
 
-        /// <summary>The frame number and keyframe flag of the frame sample read, without reading its data.</summary>
-        public (int FrameNumber, bool IsKeyframe) ReadFrameHeader()
+        /// <summary>The frame number and keyframe flags of the frame sample read, without reading its data.</summary>
+        public (int FrameNumber, bool IsKeyframe, bool IsSnapshot) ReadFrameHeader()
         {
             var frameNumber = 0;
             var isKeyframe = false;
+            var isSnapshot = false;
 
             var sample = Sample;
             var position = _payloadStart;
@@ -121,11 +125,13 @@ namespace PLUME
                     frameNumber = (int)ReadVarint(sample, ref position);
                 else if (tag == KeyframeTag)
                     isKeyframe = ReadVarint(sample, ref position) != 0;
+                else if (tag == SnapshotTag)
+                    isSnapshot = ReadVarint(sample, ref position) != 0;
                 else
                     Skip(sample, tag, ref position);
             }
 
-            return (frameNumber, isKeyframe);
+            return (frameNumber, isKeyframe, isSnapshot);
         }
 
         /// <summary>

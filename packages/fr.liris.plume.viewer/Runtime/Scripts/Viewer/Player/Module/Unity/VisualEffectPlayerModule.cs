@@ -98,8 +98,15 @@ namespace PLUME.Viewer.Player.Module.Unity
             _destroyed.Clear();
         }
 
+        // Restarted, for a replay going on from a keyframe to simulate them again from it.
         public override void Reset()
         {
+            foreach (var effect in _paused.Keys)
+            {
+                if (effect != null)
+                    effect.Reinit();
+            }
+
             _paused.Clear();
         }
 

@@ -114,8 +114,8 @@ namespace PLUME
 
                     if (reader.Type == Frame.Descriptor)
                     {
-                        var (frameNumber, isKeyframe) = reader.ReadFrameHeader();
-                        record.AddFrame(segment.AddFrame(reader.Timestamp ?? 0, frameNumber, isKeyframe));
+                        var (frameNumber, isKeyframe, isSnapshot) = reader.ReadFrameHeader();
+                        record.AddFrame(segment.AddFrame(reader.Timestamp ?? 0, frameNumber, isKeyframe, isSnapshot));
                         record.AddObjectSamples(reader.ParseFrameData(Record.IsObjectSample));
                         // Resolved by this thread, which declares the ids.
                         FirstFrameAssets ??= reader.ParseFrameData()

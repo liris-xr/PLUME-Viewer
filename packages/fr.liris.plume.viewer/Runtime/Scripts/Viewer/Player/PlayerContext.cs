@@ -55,6 +55,15 @@ namespace PLUME.Viewer.Player
 
         private readonly Dictionary<int, Scene> _scenesByRuntimeId = new();
 
+        // Whether a frame was played since the context was reset: a snapshot is only played as the first one.
+        private bool _framePlayed;
+
+        // While the keyframe a replay starts from over the replayed objects is played: the objects and scenes it holds,
+        // and keeps.
+        private bool _replayingFromKeyframe;
+        private HashSet<Guid> _keyframeObjects;
+        private HashSet<int> _keyframeScenes;
+
         // Identifiers the replay scenes were recorded with: their Unity names are made unique.
         private readonly Dictionary<Scene, SceneIdentifier> _sceneIdentifiers = new();
 
@@ -251,6 +260,63 @@ namespace PLUME.Viewer.Player
             _invertIdMap.Clear();
             _reportedPlaybackFailures.Clear();
             _pendingSiblingIndices.Clear();
+            _framePlayed = false;
+            _replayingFromKeyframe = false;
+        }
+
+        /// <summary>
+        /// Replays from a keyframe over the objects replayed so far, rather than destroying them to create them again:
+        /// the next frame played, the keyframe, updates those it holds, and the others are destroyed. The player
+        /// modules are reset beforehand.
+        /// </summary>
+        public void ReplayFromKeyframe()
+        {
+            _runtimeAssets.Clear();
+            _pendingSiblingIndices.Clear();
+            _framePlayed = false;
+            _replayingFromKeyframe = true;
+        }
+
+        // Destroys the objects and scenes the keyframe just played does not hold.
+        private void DestroyObjectsNotInKeyframe()
+        {
+            foreach (var (guid, instanceId) in _idMap.ToList())
+            {
+                if (_keyframeObjects.Contains(guid))
+                    continue;
+
+                if (_gameObjectsByInstanceId.TryGetValue(instanceId, out var go) && go != null)
+                {
+                    ForgetGameObjectHierarchy(go);
+                    Object.DestroyImmediate(go);
+                }
+                else if (_componentByInstanceId.TryGetValue(instanceId, out var component))
+                {
+                    _componentByInstanceId.Remove(instanceId);
+                    if (component != null)
+                        Object.DestroyImmediate(component);
+                }
+
+                RemoveIdentifierCorrespondence(guid);
+            }
+
+            foreach (var (runtimeId, scene) in _scenesByRuntimeId.ToList())
+            {
+                if (_keyframeScenes.Contains(runtimeId))
+                    continue;
+
+                if (scene.isLoaded)
+                {
+                    foreach (var root in scene.GetRootGameObjects())
+                        root.SetActive(false);
+                    SceneManager.UnloadSceneAsync(scene);
+                }
+
+                _scenesByRuntimeId.Remove(runtimeId);
+                _sceneIdentifiers.Remove(scene);
+            }
+
+            updatedHierarchy?.Invoke(new HierarchyForceRebuild());
         }
 
         public void PlayFrames(PlayerModule[] playerModules, IEnumerable<FrameSample> frames)
@@ -273,8 +339,17 @@ namespace PLUME.Viewer.Player
                 Activate(this);
             }
 
+            if (frame.IsSnapshot && _framePlayed)
+                return;
+
             FrameDeltaTimes = Array.Empty<float>();
             FrameUnscaledDeltaTimes = Array.Empty<float>();
+
+            if (_replayingFromKeyframe)
+            {
+                _keyframeObjects = new HashSet<Guid>();
+                _keyframeScenes = new HashSet<int>();
+            }
 
             // In file order: the recorder writes the destroys, then the creates, the updates and the events.
             foreach (var sample in frame.Data)
@@ -300,6 +375,16 @@ namespace PLUME.Viewer.Player
                 t.SetSiblingIndex(index);
 
             _pendingSiblingIndices.Clear();
+
+            if (_replayingFromKeyframe)
+            {
+                DestroyObjectsNotInKeyframe();
+                _keyframeObjects = null;
+                _keyframeScenes = null;
+                _replayingFromKeyframe = false;
+            }
+
+            _framePlayed = true;
 
             foreach (var playerModule in playerModules)
             {
@@ -465,6 +550,8 @@ namespace PLUME.Viewer.Player
         {
             if (sceneId.RuntimeId == 0)
                 return default;
+
+            _keyframeScenes?.Add(sceneId.RuntimeId);
 
             if (_scenesByRuntimeId.TryGetValue(sceneId.RuntimeId, out var scene))
                 return scene;
@@ -940,6 +1027,7 @@ namespace PLUME.Viewer.Player
 
         public int? GetReplayInstanceId(Guid recordIdentifier)
         {
+            _keyframeObjects?.Add(recordIdentifier);
             return _idMap.TryGetValue(recordIdentifier, out var replayInstanceId) ? replayInstanceId : null;
         }
 
@@ -980,6 +1068,7 @@ namespace PLUME.Viewer.Player
             if (recordIdentifier == Guid.Empty)
                 return false;
 
+            _keyframeObjects?.Add(recordIdentifier);
             return _idMap.TryAdd(recordIdentifier, replayInstanceId) &&
                    _invertIdMap.TryAdd(replayInstanceId, recordIdentifier);
         }
