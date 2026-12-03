@@ -34,7 +34,9 @@ namespace PLUME
 
         private readonly Dictionary<string, uint> _gameObjectIds = new();
         private readonly Dictionary<string, uint> _componentIds = new();
-        private readonly Dictionary<string, uint> _assetIds = new();
+
+        // By GUID and path: the sub-assets of a file (e.g. the meshes of a model) share its GUID.
+        private readonly Dictionary<(string, string), uint> _assetIds = new();
 
         // Every declaration, written again at the start of each keyframe segment, and those to write before the sample
         // being converted.
@@ -230,7 +232,7 @@ namespace PLUME
 
         private uint GameObjectId(string guid, ByteString transformGuid)
         {
-            if (TryAssignId(_gameObjectIds, guid, out var id))
+            if (TryAssignId(_gameObjectIds, guid, guid, out var id))
             {
                 var transform = transformGuid.ToStringUtf8();
                 Declare(new GameObjectDeclaration
@@ -242,7 +244,7 @@ namespace PLUME
 
         private uint ComponentId(string guid, ByteString gameObject)
         {
-            if (TryAssignId(_componentIds, guid, out var id))
+            if (TryAssignId(_componentIds, guid, guid, out var id))
             {
                 var (gameObjectGuid, transformGuid) = ReadLegacyIdentifier(gameObject);
                 // Declared before the component.
@@ -256,20 +258,21 @@ namespace PLUME
 
         private uint AssetId(string guid, ByteString assetBundlePath)
         {
-            if (TryAssignId(_assetIds, guid, out var id))
-                Declare(new AssetDeclaration { Id = id, Guid = guid, AssetBundlePath = assetBundlePath.ToStringUtf8() });
+            var path = assetBundlePath.ToStringUtf8();
+            if (TryAssignId(_assetIds, (guid, path), guid, out var id))
+                Declare(new AssetDeclaration { Id = id, Guid = guid, AssetBundlePath = path });
 
             return id;
         }
 
-        // The id of the GUID, and whether it is new, to declare: 0, never declared, for no object (empty or zero GUID).
-        private static bool TryAssignId(Dictionary<string, uint> ids, string guid, out uint id)
+        // The id of the key, and whether it is new, to declare: 0, never declared, for no object (empty or zero GUID).
+        private static bool TryAssignId<TKey>(Dictionary<TKey, uint> ids, TKey key, string guid, out uint id)
         {
-            if (ids.TryGetValue(guid, out id))
+            if (ids.TryGetValue(key, out id))
                 return false;
 
             id = IsGuid(guid) ? (uint)ids.Count + 1 : 0;
-            ids[guid] = id;
+            ids[key] = id;
             return id != 0;
         }
 

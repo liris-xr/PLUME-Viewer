@@ -17,8 +17,12 @@ namespace PLUME.Tests
     {
         private static readonly TypeRegistry Registry = TypeRegistry.FromMessages(Frame.Descriptor,
             RecordMetadata.Descriptor, GraphicsSettings.Descriptor, GameObjectUpdate.Descriptor,
-            TransformUpdate.Descriptor, GameObjectDeclaration.Descriptor, ComponentDeclaration.Descriptor,
-            AssetDeclaration.Descriptor);
+            TransformUpdate.Descriptor, MeshFilterUpdate.Descriptor, GameObjectDeclaration.Descriptor,
+            ComponentDeclaration.Descriptor, AssetDeclaration.Descriptor);
+
+        // Two meshes of one model: sub-assets of a file, which share its GUID.
+        private static readonly Guid Model = Guid.NewGuid();
+        private static readonly string[] Meshes = { "Custom:Mesh:Assets/model.fbx:a", "Custom:Mesh:Assets/model.fbx:b" };
 
         private static readonly Guid GameObject = Guid.NewGuid();
         private static readonly Guid Transform = Guid.NewGuid();
@@ -69,6 +73,14 @@ namespace PLUME.Tests
                 frame.Data.Add(Any.Pack(new GameObjectUpdate { Id = LegacyGameObject(), Name = "object" }));
                 frame.Data.Add(Any.Pack(new TransformUpdate
                     { Component = LegacyComponent(Transform), ParentTransform = LegacyComponent(Guid.Empty) }));
+                foreach (var mesh in Meshes)
+                {
+                    frame.Data.Add(Any.Pack(new MeshFilterUpdate
+                    {
+                        Component = LegacyComponent(Transform),
+                        Mesh = Legacy(AssetIdentifier.Parser, Model.ToString(), ByteString.CopyFromUtf8(mesh))
+                    }));
+                }
                 new PackedSample { Timestamp = timestamp, Payload = Any.Pack(frame) }.WriteDelimitedTo(stream);
             }
         }
@@ -99,6 +111,9 @@ namespace PLUME.Tests
                 Assert.AreEqual(Transform, ids.GetGuid(transform.Component));
                 Assert.AreEqual(GameObject, ids.GetGuid(ids.GetGameObject(transform.Component)));
                 Assert.AreEqual(0, transform.ParentTransform.Id);
+
+                CollectionAssert.AreEqual(Meshes, frame.Data.Skip(2)
+                    .Select(data => ids.GetAssetBundlePath(((MeshFilterUpdate)data.Payload).Mesh)));
             }
         }
 
