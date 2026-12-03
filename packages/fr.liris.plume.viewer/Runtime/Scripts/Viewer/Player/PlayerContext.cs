@@ -280,7 +280,11 @@ namespace PLUME.Viewer.Player
         // Destroys the objects and scenes the keyframe just played does not hold.
         private void DestroyObjectsNotInKeyframe()
         {
-            foreach (var (guid, instanceId) in _idMap.ToList())
+            // Objects only: the assets loaded stay, a keyframe holding only the objects using them.
+            var objects = _idMap.Where(entry => _gameObjectsByInstanceId.ContainsKey(entry.Value) ||
+                                                _transformsByInstanceId.ContainsKey(entry.Value) ||
+                                                _componentByInstanceId.ContainsKey(entry.Value)).ToList();
+            foreach (var (guid, instanceId) in objects)
             {
                 if (_keyframeObjects.Contains(guid))
                     continue;
