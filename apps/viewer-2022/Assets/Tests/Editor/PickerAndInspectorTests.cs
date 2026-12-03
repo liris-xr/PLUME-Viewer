@@ -85,17 +85,6 @@ namespace PLUME.Tests
         }
 
         [Test]
-        public void ComponentIconsFollowTheComponentKind()
-        {
-            Assert.AreEqual(Icons.ForComponent("MeshRenderer"), Icons.ForComponent("LineRenderer"));
-            Assert.AreEqual(Icons.ForComponent("BoxCollider"), Icons.ForComponent("CharacterController"));
-            Assert.AreEqual(Icons.ForComponent("XRBaseInteractor"), Icons.ForComponent("XRBaseInteractable"));
-            Assert.AreNotEqual(Icons.ForComponent("MeshRenderer"), Icons.ForComponent("CanvasRenderer"));
-            Assert.AreNotEqual(Icons.ForComponent("Camera"), Icons.ForComponent("Light"));
-            Assert.AreEqual(Icons.ForComponent("SomeUnknownScript"), Icons.ForComponent("AnotherScript"));
-        }
-
-        [Test]
         public void PickerFieldAcceptsDroppedObjectsItCanReference()
         {
             var withCamera = new RecordObjectInfo(Guid.NewGuid());

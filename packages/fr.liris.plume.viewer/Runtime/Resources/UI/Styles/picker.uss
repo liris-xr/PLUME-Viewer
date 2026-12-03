@@ -61,9 +61,8 @@
 .picker-field__entry-icon {
     width: 16px;
     height: 16px;
-    margin-right: 4px;
+    margin-right: 6px;
     flex-shrink: 0;
-    -unity-background-image-tint-color: rgb(200, 200, 200);
 }
 
 .picker-field__entry-name {
@@ -408,11 +407,10 @@
 }
 
 .picker-window__cell--icon {
-    padding-left: 26px;
+    padding-left: 28px;
     background-size: 16px 16px;
     background-position-x: left 6px;
     background-repeat: no-repeat;
-    -unity-background-image-tint-color: rgb(200, 200, 200);
 }
 
 .picker-window__cell.picker-window__cell--absent {

@@ -5,11 +5,10 @@
     -unity-text-align: middle-left;
     padding-top: 0;
     padding-bottom: 0;
-    padding-left: 20px;
+    padding-left: 22px;
     background-size: 16px 16px;
     background-position-x: left 0;
     background-repeat: no-repeat;
-    -unity-background-image-tint-color: rgb(200, 200, 200);
 }
 
 /* The search, and the eyedropper picking an object in the preview. */
