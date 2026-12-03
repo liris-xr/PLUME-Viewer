@@ -9,21 +9,22 @@ namespace PLUME.Viewer.Player.Module.Unity
     {
         // Size of each camera's output in the recorded application. Not applied to the replayed cameras, which render
         // for the viewer: the preview reproduces it (see MainCamera).
-        private static readonly Dictionary<Camera, Vector2Int> RecordedPixelSizes = new();
+        private readonly Dictionary<Camera, Vector2Int> _recordedPixelSizes = new();
 
         // Whether each replayed camera was enabled in the recorded application, enabled for records without it. The
         // replayed cameras themselves never render: they only place the preview, and rendering them would draw the
         // scene once more, unseen, sharing HDRP's reflection and shadow atlases with the preview.
-        private static readonly Dictionary<Camera, bool> RecordedEnabled = new();
+        private readonly Dictionary<Camera, bool> _recordedEnabled = new();
 
-        public static IReadOnlyCollection<Camera> ReplayedCameras => RecordedEnabled.Keys;
+        /// <summary>The cameras this module replays: the replays of the analyses have modules of their own.</summary>
+        public IReadOnlyCollection<Camera> ReplayedCameras => _recordedEnabled.Keys;
 
-        public static bool TryGetRecordedPixelSize(Camera camera, out Vector2Int size)
+        public bool TryGetRecordedPixelSize(Camera camera, out Vector2Int size)
         {
-            return RecordedPixelSizes.TryGetValue(camera, out size);
+            return _recordedPixelSizes.TryGetValue(camera, out size);
         }
 
-        public static bool WasEnabled(Camera camera) => RecordedEnabled.TryGetValue(camera, out var enabled) && enabled;
+        public bool WasEnabled(Camera camera) => _recordedEnabled.TryGetValue(camera, out var enabled) && enabled;
 
         /// <summary>Incremented when a replayed camera changes, e.g. for the preview to copy it again.</summary>
         public static int Changes { get; private set; }
@@ -33,14 +34,14 @@ namespace PLUME.Viewer.Player.Module.Unity
         // The replayed cameras are destroyed with their scenes.
         public override void Reset()
         {
-            RecordedPixelSizes.Clear();
-            RecordedEnabled.Clear();
+            _recordedPixelSizes.Clear();
+            _recordedEnabled.Clear();
         }
 
-        private static Camera GetOrCreateCamera(PlayerContext ctx, ComponentIdentifier id)
+        private Camera GetOrCreateCamera(PlayerContext ctx, ComponentIdentifier id)
         {
             var cam = ctx.GetOrCreateComponentByIdentifier<Camera>(id);
-            if (cam != null && RecordedEnabled.TryAdd(cam, true))
+            if (cam != null && _recordedEnabled.TryAdd(cam, true))
                 cam.enabled = false;
             return cam;
         }
@@ -64,12 +65,12 @@ namespace PLUME.Viewer.Player.Module.Unity
                     NotifyChanged();
 
                     if (cameraUpdate.HasEnabled)
-                        RecordedEnabled[cam] = cameraUpdate.Enabled;
+                        _recordedEnabled[cam] = cameraUpdate.Enabled;
 
                     if (cameraUpdate.PixelRect != null)
                     {
                         var pixelRect = cameraUpdate.PixelRect.ToEngineType();
-                        RecordedPixelSizes[cam] = new Vector2Int(Mathf.RoundToInt(pixelRect.width),
+                        _recordedPixelSizes[cam] = new Vector2Int(Mathf.RoundToInt(pixelRect.width),
                             Mathf.RoundToInt(pixelRect.height));
                     }
 

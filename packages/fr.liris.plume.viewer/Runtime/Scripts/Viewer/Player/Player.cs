@@ -696,6 +696,18 @@ namespace PLUME.Viewer.Player
             return mainCamera;
         }
 
+        /// <summary>The main replay's module of type <typeparamref name="T"/>, or null.</summary>
+        public T GetPlayerModule<T>() where T : PlayerModule
+        {
+            foreach (var playerModule in PlayerModules)
+            {
+                if (playerModule is T module)
+                    return module;
+            }
+
+            return null;
+        }
+
         public void SetModuleGenerating(AnalysisModule module)
         {
             _generatingModule = module;
