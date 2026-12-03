@@ -148,8 +148,8 @@ namespace PLUME.Viewer.Player
                     _renderPipelineSwitched = true;
                     GraphicsSettings.defaultRenderPipeline = null;
                 }
-                else if (RecordAssetBundle.GetOrDefaultAsset<RenderPipelineAsset>(
-                             renderPipelineAssetPath) is { } recordRenderPipeline &&
+                else if (RecordRenderPipelines.Renderable(RecordAssetBundle.GetOrDefaultAsset<RenderPipelineAsset>(
+                             renderPipelineAssetPath)) is { } recordRenderPipeline &&
                          recordRenderPipeline != GraphicsSettings.defaultRenderPipeline)
                 {
                     // E.g. a URP project, whose quality levels usually have no asset of their own.

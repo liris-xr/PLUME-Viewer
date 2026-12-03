@@ -44,7 +44,8 @@ namespace PLUME.Viewer.Player.Module.Unity
                 if (string.IsNullOrEmpty(renderPipelinePath))
                     return;
 
-                var renderPipeline = ctx.GetOrDefaultAssetByIdentifier<RenderPipelineAsset>(renderPipelineId);
+                var renderPipeline = RecordRenderPipelines.Renderable(
+                    ctx.GetOrDefaultAssetByIdentifier<RenderPipelineAsset>(renderPipelineId));
                 if (renderPipeline != null)
                 {
                     // The level's own asset as recorded, or none for the record's default one, set by the player,
