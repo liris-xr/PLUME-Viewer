@@ -33,7 +33,7 @@ namespace PLUME.Viewer
         };
 
         /// <summary>The previews open, updated every frame by the main window.</summary>
-        public IReadOnlyList<PreviewPanel> Previews => _previews.Values.ToList();
+        public IReadOnlyCollection<PreviewPanel> Previews => _previews.Values;
 
         private readonly MainWindowUI _ui;
         private readonly Player.Player _player;

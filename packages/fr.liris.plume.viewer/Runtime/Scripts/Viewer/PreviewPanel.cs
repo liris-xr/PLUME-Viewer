@@ -49,10 +49,14 @@ namespace PLUME.Viewer
         private readonly ToggleButton _maximizeButton;
         private readonly VisualElement _bufferingIndicator;
         private readonly VisualElement _bufferingSpinner;
+        private readonly Label _generatingLabel;
         private const float SpinnerDegreesPerSecond = 360;
         private readonly Func<bool> _isMaximized;
         private readonly PreviewHighlight _selection;
         private Vector2Int _aspect;
+
+        // The recorded size the aspect choices name, null while unknown.
+        private Vector2Int? _labelledRecordedSize;
 
         // Whether the free camera was placed in this preview: it starts from the main camera's view, then stays where
         // it was left.
@@ -77,6 +81,7 @@ namespace PLUME.Viewer
             _maximizeButton = Root.Q<ToggleButton>("toggle-maximize-preview-btn");
             _bufferingIndicator = Render.Q("buffering-indicator");
             _bufferingSpinner = _bufferingIndicator.Q("buffering-spinner");
+            _generatingLabel = Render.Q<Label>("generating-label");
 
             Rig = player.AcquirePreviewRig();
             Rig.SetCurrent(PreviewCameraType.Main);
@@ -143,7 +148,7 @@ namespace PLUME.Viewer
                 return;
 
             _maximizeButton.SetStateWithoutNotify(_isMaximized());
-            Render.Q<Label>("generating-label").style.display = generating ? DisplayStyle.Flex : DisplayStyle.None;
+            _generatingLabel.style.display = generating ? DisplayStyle.Flex : DisplayStyle.None;
             _bufferingIndicator.style.display = buffering ? DisplayStyle.Flex : DisplayStyle.None;
             if (buffering)
                 _bufferingSpinner.style.rotate = new Rotate(new Angle(Time.unscaledTime * SpinnerDegreesPerSecond % 360));
@@ -212,13 +217,15 @@ namespace PLUME.Viewer
         private void UpdateAspect()
         {
             var hasRecordedSize = _player.GetMainCamera().TryGetRecordedPixelSize(out var recordedSize);
-            var recordedLabel = hasRecordedSize
-                ? $"Recorded ({recordedSize.x}×{recordedSize.y})"
-                : "Recorded (unknown)";
-            var choices = _aspectField.choices;
+            Vector2Int? labelledSize = hasRecordedSize ? recordedSize : null;
 
-            if (choices[0] != recordedLabel)
+            if (labelledSize != _labelledRecordedSize)
             {
+                _labelledRecordedSize = labelledSize;
+                var recordedLabel = hasRecordedSize
+                    ? $"Recorded ({recordedSize.x}×{recordedSize.y})"
+                    : "Recorded (unknown)";
+                var choices = _aspectField.choices;
                 var index = _aspectField.index;
                 choices[0] = recordedLabel;
                 _aspectField.choices = choices;

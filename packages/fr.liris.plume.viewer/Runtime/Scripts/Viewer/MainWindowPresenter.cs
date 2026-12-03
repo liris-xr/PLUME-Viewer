@@ -30,6 +30,7 @@ namespace PLUME.Viewer
         private float? _bufferingSince;
         private bool _showedLoadingError;
         private ViewerDockPanels _panels;
+        private ProgressBar _progressBar;
 
         // Saved per version of the default layout: a new panel kind must not be missing from an older save.
         private const string LayoutPrefsKey = "PLUME.Viewer.Layout.2";
@@ -259,14 +260,16 @@ namespace PLUME.Viewer
 
         private ulong? PreviousMarkerTime()
         {
-            var time = player.GetCurrentPlayTimeInNanoseconds();
-            return player.Record.Markers.LastOrDefault(marker => marker.Timestamp < time)?.Timestamp;
+            var markers = player.Record.Markers;
+            var index = markers.FirstIndexBeforeTimestamp(player.GetCurrentPlayTimeInNanoseconds());
+            return index >= 0 ? markers[index].Timestamp : null;
         }
 
         private ulong? NextMarkerTime()
         {
-            var time = player.GetCurrentPlayTimeInNanoseconds();
-            return player.Record.Markers.FirstOrDefault(marker => marker.Timestamp > time)?.Timestamp;
+            var markers = player.Record.Markers;
+            var index = markers.FirstIndexAfterTimestamp(player.GetCurrentPlayTimeInNanoseconds() + 1);
+            return index >= 0 ? markers[index].Timestamp : null;
         }
 
         private void JumpToMarker(ulong? time)
@@ -354,25 +357,25 @@ namespace PLUME.Viewer
                         ShowConversionDialog(request.ConvertedPath);
                     }
 
+                    _progressBar ??= _mainWindowUI.LoadingPanel.Q<ProgressBar>("progress-bar");
+
                     if (player.ConversionProgress is { } conversion)
                     {
-                        _mainWindowUI.LoadingPanel.Q<ProgressBar>("progress-bar").value = conversion;
-                        _mainWindowUI.LoadingPanel.Q<ProgressBar>("progress-bar").title =
-                            $"Converting the record to the current format... {conversion:P}";
+                        _progressBar.value = conversion;
+                        _progressBar.title = $"Converting the record to the current format... {conversion:P}";
                     }
                     else if (!player.IsRecordAssetBundleLoaded)
                     {
-                        _mainWindowUI.LoadingPanel.Q<ProgressBar>("progress-bar").value =
-                            player.GetRecordAssetBundleLoadingProgress();
-                        _mainWindowUI.LoadingPanel.Q<ProgressBar>("progress-bar").title = "Loading asset bundle...";
+                        _progressBar.value = player.GetRecordAssetBundleLoadingProgress();
+                        _progressBar.title = "Loading asset bundle...";
                     }
                     else if (!player.IsRecordLoaded)
                     {
                         // Its first frame's assets are loaded meanwhile, and after if they take longer.
                         var decoding = player.GetRecordLoadingProgress() < 1;
                         var progress = decoding ? player.GetRecordLoadingProgress() : player.GetAssetsLoadingProgress();
-                        _mainWindowUI.LoadingPanel.Q<ProgressBar>("progress-bar").value = progress;
-                        _mainWindowUI.LoadingPanel.Q<ProgressBar>("progress-bar").title = decoding
+                        _progressBar.value = progress;
+                        _progressBar.title = decoding
                             ? $"Loading record... {progress:P}"
                             : $"Loading assets... {progress:P}";
                     }
