@@ -873,7 +873,7 @@ namespace PLUME.Viewer.Player
             if (_runtimeAssets.TryGetValue(Ids.GetGuid(id), out var runtimeAsset))
                 return runtimeAsset as T;
 
-            return _recordAssetBundle.GetOrDefaultAsset<T>(Ids.GetAssetBundlePath(id));
+            return _recordAssetBundle.GetOrDefaultAsset<T>(Ids.GetAssetBundlePath(id), Ids.GetAssetAddress(id));
         }
 
         /// <summary>An asset of the bundle the record does not declare, e.g. exported along with it.</summary>
