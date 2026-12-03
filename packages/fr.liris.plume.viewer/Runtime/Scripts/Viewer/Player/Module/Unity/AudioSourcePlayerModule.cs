@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using PLUME.Sample.Unity;
 using UnityEngine;
 using UnityEngine.Audio;
@@ -10,6 +11,8 @@ namespace PLUME.Viewer.Player.Module.Unity
     /// </summary>
     public class AudioSourcePlayerModule : PlayerModule
     {
+        private readonly HashSet<AudioSource> _sources = new();
+
         public override void PlaySample(PlayerContext ctx, RawSample rawSample)
         {
             switch (rawSample.Payload)
@@ -18,7 +21,11 @@ namespace PLUME.Viewer.Player.Module.Unity
                 {
                     var source = ctx.GetOrCreateComponentByIdentifier<AudioSource>(audioSourceCreate.Component);
                     if (source != null)
+                    {
                         source.playOnAwake = false;
+                        _sources.Add(source);
+                    }
+
                     break;
                 }
                 case AudioSourceDestroy audioSourceDestroy:
@@ -41,6 +48,18 @@ namespace PLUME.Viewer.Player.Module.Unity
                     break;
                 }
             }
+        }
+
+        // Stopped, for a replay going on from a keyframe to start them again at their recorded position.
+        public override void Reset()
+        {
+            foreach (var source in _sources)
+            {
+                if (source != null)
+                    source.Stop();
+            }
+
+            _sources.Clear();
         }
 
         private static bool IsHeard(PlayerContext ctx)

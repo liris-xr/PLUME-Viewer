@@ -37,9 +37,9 @@ namespace PLUME
 
             public bool IsDecoded => DecodedCount == Frames.Count;
 
-            public FrameSample AddFrame(ulong timestamp, int frameNumber, bool isKeyframe)
+            public FrameSample AddFrame(ulong timestamp, int frameNumber, bool isKeyframe, bool isSnapshot)
             {
-                var frame = new FrameSample(timestamp, frameNumber, isKeyframe, this, Frames.Count);
+                var frame = new FrameSample(timestamp, frameNumber, isKeyframe, isSnapshot, this, Frames.Count);
                 Frames.Add(frame);
                 return frame;
             }

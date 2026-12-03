@@ -567,8 +567,18 @@ namespace PLUME.Viewer.Player
 
             _pendingSeekTime = null;
             if (replayFromKeyframe)
-                ResetReplay(keyframeTime);
+                ReplayFromKeyframe(keyframeTime);
             PlayUntil(time);
+        }
+
+        // Over the objects replayed so far: those the keyframe does not hold are destroyed once it is played.
+        private void ReplayFromKeyframe(ulong keyframeTime)
+        {
+            foreach (var playerModule in PlayerModules) playerModule.Reset();
+            _mainPlayerContext.ReplayFromKeyframe();
+
+            _currentTimeNanoseconds = keyframeTime;
+            _nothingPlayed = true;
         }
 
         private void ResetReplay(ulong time)

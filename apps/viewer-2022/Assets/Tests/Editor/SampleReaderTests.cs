@@ -51,7 +51,7 @@ namespace PLUME.Tests
             var reader = ReaderOf(new PackedSample { Timestamp = 7, Payload = Any.Pack(frame) });
 
             Assert.IsTrue(reader.Read());
-            Assert.AreEqual((3, true), reader.ReadFrameHeader());
+            Assert.AreEqual((3, true, false), reader.ReadFrameHeader());
 
             var data = reader.ParseFrameData();
             Assert.AreEqual(1, data.Count);
