@@ -96,6 +96,24 @@ namespace PLUME.Tests
             Assert.AreEqual("10", LabelOf(record.Frames[0]));
         }
 
+        // E.g. an asset's data a keyframe refers to, in an earlier segment.
+        [Test]
+        public void ReadsAFrameOnItsOwnWithoutDecodingItsSegment()
+        {
+            using var record = LoadRecord(new ulong[] { 10, 20 }, new ulong[] { 30 }, new ulong[] { 40 });
+
+            var watch = Stopwatch.StartNew();
+            while (!record.AreFramesDecoded(40, 40))
+            {
+                Assert.Less(watch.ElapsedMilliseconds, 5000);
+                Thread.Sleep(1);
+            }
+
+            Assert.AreEqual("20", ((Marker)record.FrameDataAt(20)[0].Payload).Label);
+            Assert.IsEmpty(record.FrameDataAt(25));
+            Assert.IsFalse(record.DecodedRanges().Any(range => range.Start == 10));
+        }
+
         [Test]
         public void ReplaysATruncatedRecordUpToWhereItIsCut()
         {

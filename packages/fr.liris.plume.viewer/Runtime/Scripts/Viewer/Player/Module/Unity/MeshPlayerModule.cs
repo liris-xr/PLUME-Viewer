@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using PLUME.Sample.Unity;
+using Unity.Collections;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -58,7 +59,7 @@ namespace PLUME.Viewer.Player.Module.Unity
             _created.Clear();
         }
 
-        private static void ApplyUpdate(Mesh mesh, MeshUpdate update)
+        internal static void ApplyUpdate(Mesh mesh, MeshUpdate update)
         {
             var vertexCount = update.Vertices.Count / 3;
 
@@ -106,10 +107,58 @@ namespace PLUME.Viewer.Player.Module.Unity
                 mesh.SetIndices(indices, (MeshTopology)subMesh.Topology, i, false);
             }
 
+            if (update.BonesPerVertex.Count > 0)
+            {
+                var bonesPerVertex = new byte[update.BonesPerVertex.Count];
+                for (var i = 0; i < bonesPerVertex.Length; i++)
+                    bonesPerVertex[i] = (byte)update.BonesPerVertex[i];
+
+                var weights = new BoneWeight1[update.BoneWeights.Count];
+                for (var i = 0; i < weights.Length; i++)
+                    weights[i] = new BoneWeight1 { boneIndex = (int)update.BoneIndices[i], weight = update.BoneWeights[i] };
+
+                using var nativeBonesPerVertex = new NativeArray<byte>(bonesPerVertex, Allocator.Temp);
+                using var nativeWeights = new NativeArray<BoneWeight1>(weights, Allocator.Temp);
+                mesh.SetBoneWeights(nativeBonesPerVertex, nativeWeights);
+            }
+
+            var bindPoses = new Matrix4x4[update.BindPoses.Count / 16];
+            for (var i = 0; i < bindPoses.Length; i++)
+            {
+                for (var j = 0; j < 16; j++)
+                    bindPoses[i][j] = update.BindPoses[16 * i + j];
+            }
+
+            mesh.bindposes = bindPoses;
+
+            mesh.ClearBlendShapes();
+            foreach (var shape in update.BlendShapes)
+            {
+                foreach (var frame in shape.Frames)
+                {
+                    mesh.AddBlendShapeFrame(shape.Name, frame.Weight,
+                        ToDeltas(frame.Indices, frame.DeltaVertices, vertexCount) ?? new Vector3[vertexCount],
+                        ToDeltas(frame.Indices, frame.DeltaNormals, vertexCount),
+                        ToDeltas(frame.Indices, frame.DeltaTangents, vertexCount));
+                }
+            }
+
             if (update.Bounds != null)
                 mesh.bounds = update.Bounds.ToEngineType();
             else
                 mesh.RecalculateBounds();
+        }
+
+        // The deltas of every vertex, from those of the vertices moved: null if none.
+        private static Vector3[] ToDeltas(IList<uint> indices, IList<float> values, int vertexCount)
+        {
+            if (values.Count == 0)
+                return null;
+
+            var deltas = new Vector3[vertexCount];
+            for (var i = 0; i < indices.Count; i++)
+                deltas[indices[i]] = new Vector3(values[3 * i], values[3 * i + 1], values[3 * i + 2]);
+            return deltas;
         }
 
         private static Vector3[] ToVectors3(IList<float> values)

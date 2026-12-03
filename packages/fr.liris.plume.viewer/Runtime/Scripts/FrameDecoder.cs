@@ -94,6 +94,28 @@ namespace PLUME
             }
         }
 
+        /// <summary>
+        /// The data of the frame, read on its own if its segment is not decoded, without decoding it for playback: e.g.
+        /// an asset's data a keyframe refers to, in an earlier segment.
+        /// </summary>
+        public List<RawSample> ReadData(FrameSample frame)
+        {
+            lock (_lock)
+            {
+                if (frame.Segment.DecodedCount > frame.Index)
+                    return frame.Segment.Data[frame.Index];
+            }
+
+            var frameIndex = 0;
+            foreach (var reader in ReadFrames(frame.Segment))
+            {
+                if (frameIndex++ == frame.Index)
+                    return reader.ParseFrameData();
+            }
+
+            throw new InvalidDataException("A segment of the record has fewer frames than when it was loaded.");
+        }
+
         /// <summary>Whether the frames from first to last are decoded, requesting their decoding if not.</summary>
         public bool AreDecoded(FrameSample first, FrameSample last)
         {
@@ -217,18 +239,11 @@ namespace PLUME
             lock (_lock)
                 decodedCount = segment.DecodedCount;
 
-            using var file = new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.Read);
-            file.Position = segment.Offset;
-            using var stream = _compressed ? LZ4Stream.Decode(file, leaveOpen: true) : (Stream)file;
-            var reader = new SampleReader(stream, _registry);
-
             var frameIndex = 0;
-            while (frameIndex < data.Length)
+            foreach (var reader in ReadFrames(segment))
             {
-                if (!reader.Read())
-                    throw new InvalidDataException("A segment of the record has fewer frames than when it was loaded.");
-                if (reader.Type != Frame.Descriptor)
-                    continue;
+                if (frameIndex == data.Length)
+                    return;
                 if (frameIndex < decodedCount)
                 {
                     frameIndex++;
@@ -248,6 +263,24 @@ namespace PLUME
                     if (NextToDecode() != segment)
                         return;
                 }
+            }
+
+            if (frameIndex < data.Length)
+                throw new InvalidDataException("A segment of the record has fewer frames than when it was loaded.");
+        }
+
+        // The reader at each frame of the segment, read from the file.
+        private IEnumerable<SampleReader> ReadFrames(Segment segment)
+        {
+            using var file = new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            file.Position = segment.Offset;
+            using var stream = _compressed ? LZ4Stream.Decode(file, leaveOpen: true) : (Stream)file;
+            var reader = new SampleReader(stream, _registry);
+
+            while (reader.Read())
+            {
+                if (reader.Type == Frame.Descriptor)
+                    yield return reader;
             }
         }
     }

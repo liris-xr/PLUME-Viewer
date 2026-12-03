@@ -151,6 +151,13 @@ namespace PLUME
             return frames.Count == 0 || _decoder.AreDecoded(frames[0], frames[frames.Count - 1]);
         }
 
+        /// <summary>The data of the frame at exactly the time, read on its own if not decoded: none without one.</summary>
+        internal IReadOnlyList<RawSample> FrameDataAt(ulong time)
+        {
+            var frames = Frames.GetInTimeRange(time, time);
+            return frames.Count == 0 ? Array.Empty<RawSample>() : _decoder.ReadData(frames[0]);
+        }
+
         /// <summary>The time ranges whose frames are decoded.</summary>
         public IReadOnlyList<(ulong Start, ulong End)> DecodedRanges() => _decoder.DecodedRanges();
 

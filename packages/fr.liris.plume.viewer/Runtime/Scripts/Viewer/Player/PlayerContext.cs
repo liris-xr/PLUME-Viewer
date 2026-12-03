@@ -26,6 +26,7 @@ namespace PLUME.Viewer.Player
 
         private readonly Guid _contextGuid = Guid.NewGuid();
 
+        private readonly Record _record;
         private readonly RecordAssetBundle _recordAssetBundle;
         private bool _active;
 
@@ -86,6 +87,7 @@ namespace PLUME.Viewer.Player
         private PlayerContext(Record record, RecordAssetBundle recordAssetBundle)
         {
             Ids = record.Ids;
+            _record = record;
             _recordAssetBundle = recordAssetBundle;
         }
 
@@ -364,7 +366,10 @@ namespace PLUME.Viewer.Player
                     FrameUnscaledDeltaTimes = timeUpdate.UnscaledDeltaTimes;
                 }
 
-                PlaySample(playerModules, sample);
+                if (sample.Payload is AssetDataReference reference)
+                    PlayAssetData(playerModules, reference);
+                else
+                    PlaySample(playerModules, sample);
             }
 
             // Only moved transforms record their index, a position among the final siblings, some of which can be
@@ -425,6 +430,16 @@ namespace PLUME.Viewer.Player
                     PlaySample(playerModules, samples[sampleIdx++]);
                 else
                     PlayFrame(playerModules, frames[frameIdx++]);
+            }
+        }
+
+        // The data a keyframe refers to rather than repeating it: the samples about the asset in the frame holding it.
+        private void PlayAssetData(PlayerModule[] playerModules, AssetDataReference reference)
+        {
+            foreach (var sample in _record.FrameDataAt(reference.Time))
+            {
+                if (AssetReferences.Subject(sample.Payload)?.Id == reference.Asset.Id)
+                    PlaySample(playerModules, sample);
             }
         }
 
