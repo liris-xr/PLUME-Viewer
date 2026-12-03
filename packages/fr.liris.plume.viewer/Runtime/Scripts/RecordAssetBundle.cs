@@ -120,16 +120,25 @@ namespace PLUME
             }
         }
 
-        public T GetOrDefaultAsset<T>(string assetBundlePath) where T : Object
+        /// <param name="address">
+        /// The asset's address in the bundle, if known: it loads just that asset, even among sub-assets of its file
+        /// sharing its type and name. The bundle path is the fallback, e.g. for bundles built before addresses.
+        /// </param>
+        public T GetOrDefaultAsset<T>(string assetBundlePath, string address = null) where T : Object
         {
             // Null whenever the record has no asset, e.g. left the corresponding message field unset.
             if (string.IsNullOrEmpty(assetBundlePath))
                 return null;
 
-            if (!_assetsByPath.TryGetValue((assetBundlePath, typeof(T)), out var asset))
+            var key = (address ?? assetBundlePath, typeof(T));
+            if (!_assetsByPath.TryGetValue(key, out var asset))
             {
-                asset = LoadAsset<T>(assetBundlePath);
-                _assetsByPath[(assetBundlePath, typeof(T))] = asset;
+                // Built-in assets are not in the bundle.
+                if (address != null && assetBundlePath.StartsWith("Custom:", StringComparison.Ordinal))
+                    asset = _assetBundle.LoadAsset<T>(address);
+                if (asset == null)
+                    asset = LoadAsset<T>(assetBundlePath);
+                _assetsByPath[key] = asset;
             }
 
             return asset as T;

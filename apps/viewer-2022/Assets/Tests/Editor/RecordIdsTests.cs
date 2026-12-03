@@ -53,6 +53,18 @@ namespace PLUME.Tests
             Assert.IsNull(ids.GetAssetBundlePath(null));
         }
 
+        // The bundle address of a sub-asset: its file's GUID, in Unity's format, and its local file id.
+        [Test]
+        public void AssetAddressIsItsFileGuidAndLocalFileId()
+        {
+            var ids = CreateIds();
+            ids.Declare(new AssetDeclaration
+                { Id = 2, Guid = "C2093D1E5E3753D469A09F7A59D056DA", AssetBundlePath = "Custom:T:p:n", LocalFileId = -42 });
+
+            Assert.AreEqual("c2093d1e5e3753d469a09f7a59d056da/-42", ids.GetAssetAddress(new AssetIdentifier { Id = 2 }));
+            Assert.IsNull(ids.GetAssetAddress(new AssetIdentifier { Id = 1 }), "Unknown in older records.");
+        }
+
         [Test]
         public void UndeclaredIdThrows()
         {

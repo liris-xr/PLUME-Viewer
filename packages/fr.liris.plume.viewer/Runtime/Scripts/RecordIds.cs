@@ -12,7 +12,7 @@ namespace PLUME
     {
         private readonly Dictionary<uint, (Guid Guid, Guid TransformGuid)> _gameObjects = new();
         private readonly Dictionary<uint, (Guid Guid, GameObjectIdentifier GameObject)> _components = new();
-        private readonly Dictionary<uint, (Guid Guid, string AssetBundlePath)> _assets = new();
+        private readonly Dictionary<uint, (Guid Guid, string AssetBundlePath, long LocalFileId)> _assets = new();
 
         // A declaration is repeated, identical, at the start of every keyframe segment.
         internal void Declare(GameObjectDeclaration declaration)
@@ -30,7 +30,8 @@ namespace PLUME
         internal void Declare(AssetDeclaration declaration)
         {
             if (!_assets.ContainsKey(declaration.Id))
-                _assets[declaration.Id] = (Guid.Parse(declaration.Guid), declaration.AssetBundlePath);
+                _assets[declaration.Id] =
+                    (Guid.Parse(declaration.Guid), declaration.AssetBundlePath, declaration.LocalFileId);
         }
 
         public Guid GetGuid(GameObjectIdentifier id) => Resolve(_gameObjects, id?.Id ?? 0, "game object").Guid;
@@ -48,6 +49,16 @@ namespace PLUME
 
         /// <summary>The asset's path in the record's asset bundle, null for no asset.</summary>
         public string GetAssetBundlePath(AssetIdentifier id) => Resolve(_assets, id?.Id ?? 0, "asset").AssetBundlePath;
+
+        /// <summary>
+        /// The asset's address in the bundle, "&lt;file GUID&gt;/&lt;local file id&gt;", which tells it apart from
+        /// the other sub-assets of its file: null if unknown (older records) or for no asset.
+        /// </summary>
+        public string GetAssetAddress(AssetIdentifier id)
+        {
+            var (guid, _, localFileId) = Resolve(_assets, id?.Id ?? 0, "asset");
+            return localFileId == 0 ? null : $"{guid:N}/{localFileId}";
+        }
 
         private static T Resolve<T>(Dictionary<uint, T> declarations, uint id, string kind)
         {
