@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using PLUME.UI.Element;
 using PLUME.Viewer.Pickers;
@@ -23,6 +24,7 @@ namespace PLUME.Viewer
         private MainWindowUI _mainWindowUI;
 
         private bool _loading = true;
+        private bool _conversionAsked;
 
         // Seconds the replay waits for frames before the previews show it.
         private const float BufferingIndicatorDelay = 1;
@@ -72,6 +74,22 @@ namespace PLUME.Viewer
             _mainWindowUI.LoadingPanel.Add(errorLabel);
         }
 
+        private void ShowConversionDialog(string convertedPath)
+        {
+            _mainWindowUI.ConversionDialogText.text =
+                "This record was made by an earlier version of the PLUME Recorder. To replay it, the viewer converts " +
+                $"it to the current format, into a new file next to it:\n<b>{Path.GetFileName(convertedPath)}</b>\n\n" +
+                "The original record is kept unchanged. Converting a large record can take a few minutes.";
+            _mainWindowUI.ConversionDialog.style.display = DisplayStyle.Flex;
+            _mainWindowUI.ConvertButton.Focus();
+        }
+
+        private void AnswerConversionRequest(bool convert)
+        {
+            _mainWindowUI.ConversionDialog.style.display = DisplayStyle.None;
+            player.AnswerConversionRequest(convert);
+        }
+
         private void OnPlayerFinishLoading()
         {
             if (!playOnFinishLoading)
@@ -94,6 +112,8 @@ namespace PLUME.Viewer
             }
 
             _mainWindowUI.CloseButton.clicked += Application.Quit;
+            _mainWindowUI.ConvertButton.clicked += () => AnswerConversionRequest(true);
+            _mainWindowUI.CancelConversionButton.clicked += () => AnswerConversionRequest(false);
 
             _panels = new ViewerDockPanels(_mainWindowUI, player);
             _mainWindowUI.Dock.Initialize(_panels, ViewerDockPanels.DefaultLayout, LayoutPrefsKey);
@@ -327,7 +347,19 @@ namespace PLUME.Viewer
                     _mainWindowUI.ViewerPanel.style.display = DisplayStyle.None;
                     _mainWindowUI.LoadingPanel.style.display = DisplayStyle.Flex;
 
-                    if (!player.IsRecordAssetBundleLoaded)
+                    if (player.ConversionRequest is { } request && !_conversionAsked)
+                    {
+                        _conversionAsked = true;
+                        ShowConversionDialog(request.ConvertedPath);
+                    }
+
+                    if (player.ConversionProgress is { } conversion)
+                    {
+                        _mainWindowUI.LoadingPanel.Q<ProgressBar>("progress-bar").value = conversion;
+                        _mainWindowUI.LoadingPanel.Q<ProgressBar>("progress-bar").title =
+                            $"Converting the record to the current format... {conversion:P}";
+                    }
+                    else if (!player.IsRecordAssetBundleLoaded)
                     {
                         _mainWindowUI.LoadingPanel.Q<ProgressBar>("progress-bar").value =
                             player.GetRecordAssetBundleLoadingProgress();

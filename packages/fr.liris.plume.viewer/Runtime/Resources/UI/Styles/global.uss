@@ -89,3 +89,61 @@
     background-image: resource('Images/close');
     -unity-background-image-tint-color: rgb(72, 72, 72);
 }
+
+/* A modal dialog over its panel. */
+.dialog-overlay {
+    display: none;
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    align-items: center;
+    justify-content: center;
+    background-color: rgba(0, 0, 0, 0.55);
+}
+
+.dialog {
+    width: 480px;
+    max-width: 90%;
+    padding: 16px;
+    border-width: 1px;
+    border-radius: 6px;
+    border-color: rgb(25, 25, 25);
+    background-color: rgb(48, 48, 48);
+}
+
+.dialog__title {
+    margin: 0 0 8px 0;
+    padding: 0;
+    font-size: 15px;
+    -unity-font-style: bold;
+}
+
+.dialog__text {
+    margin: 0;
+    padding: 0;
+    white-space: normal;
+    color: rgb(210, 210, 210);
+}
+
+.dialog__buttons {
+    flex-direction: row;
+    justify-content: flex-end;
+    margin-top: 16px;
+}
+
+.dialog__buttons > Button {
+    min-width: 80px;
+    margin: 0 0 0 6px;
+    padding: 3px 10px;
+}
+
+.dialog__btn--primary {
+    background-color: rgb(44, 93, 135);
+    color: rgb(255, 255, 255);
+}
+
+.dialog__btn--primary:hover {
+    background-color: rgb(54, 110, 158);
+}
