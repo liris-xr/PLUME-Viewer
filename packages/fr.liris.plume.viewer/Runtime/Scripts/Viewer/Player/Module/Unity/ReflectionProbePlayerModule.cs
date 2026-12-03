@@ -89,8 +89,9 @@ namespace PLUME.Viewer.Player.Module.Unity
 
                     if (reflectionProbeUpdateEnabled.Bounds != null)
                     {
-                        replayProbe.center = reflectionProbeUpdateEnabled.Bounds.ToEngineType().center;
-                        replayProbe.size = reflectionProbeUpdateEnabled.Bounds.ToEngineType().size;
+                        var bounds = reflectionProbeUpdateEnabled.Bounds.ToEngineType();
+                        replayProbe.center = bounds.center;
+                        replayProbe.size = bounds.size;
                     }
 
                     if (reflectionProbeUpdateEnabled.HasResolution)

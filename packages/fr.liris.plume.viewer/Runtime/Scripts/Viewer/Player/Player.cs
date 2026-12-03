@@ -604,7 +604,7 @@ namespace PLUME.Viewer.Player
 
         public float GetRecordAssetBundleLoadingProgress()
         {
-            return _bundleLoader.GetLoadingProgress();
+            return _bundleLoader?.GetLoadingProgress() ?? 0;
         }
 
         /// <summary>The fraction of the first frame's assets loaded, see <see cref="PreloadFirstFrameAssetsAsync"/>.
@@ -629,14 +629,7 @@ namespace PLUME.Viewer.Player
 
         public void SetPlaySpeed(float playSpeed)
         {
-            if (playSpeed < 0)
-            {
-                _playSpeed = 0;
-            }
-            else
-            {
-                _playSpeed = playSpeed;
-            }
+            _playSpeed = Mathf.Max(0, playSpeed);
         }
 
         public float GetPlaySpeed()
