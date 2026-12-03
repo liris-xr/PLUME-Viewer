@@ -26,6 +26,9 @@ namespace PLUME.Viewer.Player.Module.XRITK
                 {
                     var interactor =
                         ctx.GetOrCreateComponentByIdentifier<XRBaseInteractor>(xrBaseInteractorUpdate.Component);
+                    if (interactor == null)
+                        break;
+
                     interactor.enabled = xrBaseInteractorUpdate.Enabled;
                     break;
                 }

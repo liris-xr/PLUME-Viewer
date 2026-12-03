@@ -23,6 +23,8 @@ namespace PLUME.Viewer.Player.Module.Unity
                 case MeshFilterUpdate meshFilterUpdate:
                 {
                     var meshFilter = ctx.GetOrCreateComponentByIdentifier<MeshFilter>(meshFilterUpdate.Component);
+                    if (meshFilter == null)
+                        break;
 
                     if (meshFilterUpdate.Mesh != null)
                     {

@@ -24,6 +24,8 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
                 case ImageUpdate imageUpdate:
                 {
                     var img = ctx.GetOrCreateComponentByIdentifier<Image>(imageUpdate.Component);
+                    if (img == null)
+                        break;
 
                     if (imageUpdate.HasType)
                     {

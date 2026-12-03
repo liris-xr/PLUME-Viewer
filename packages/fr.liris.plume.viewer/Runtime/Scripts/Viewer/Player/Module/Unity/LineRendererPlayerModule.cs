@@ -39,6 +39,8 @@ namespace PLUME.Viewer.Player.Module.Unity
                 case LineRendererUpdate lineRendererUpdate:
                 {
                     var lineRenderer = ctx.GetOrCreateComponentByIdentifier<LineRenderer>(lineRendererUpdate.Component);
+                    if (lineRenderer == null)
+                        break;
 
                     if (lineRendererUpdate.HasLoop)
                         lineRenderer.loop = lineRendererUpdate.Loop;

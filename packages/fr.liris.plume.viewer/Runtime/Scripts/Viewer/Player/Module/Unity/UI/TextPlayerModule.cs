@@ -24,6 +24,8 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
                 case TextUpdate textUpdate:
                 {
                     var text = ctx.GetOrCreateComponentByIdentifier<Text>(textUpdate.Component);
+                    if (text == null)
+                        break;
 
                     if (textUpdate.Color != null)
                     {

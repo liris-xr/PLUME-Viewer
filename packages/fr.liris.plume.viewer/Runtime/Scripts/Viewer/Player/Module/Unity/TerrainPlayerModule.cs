@@ -23,6 +23,8 @@ namespace PLUME.Viewer.Player.Module.Unity
                 case TerrainUpdate terrainUpdate:
                 {
                     var terrain = ctx.GetOrCreateComponentByIdentifier<Terrain>(terrainUpdate.Component);
+                    if (terrain == null)
+                        break;
 
                     if (terrainUpdate.HasEnabled)
                     {

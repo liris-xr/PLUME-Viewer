@@ -24,6 +24,8 @@ namespace PLUME.Viewer.Player.Module.Unity
                 {
                     var replayProbe =
                         ctx.GetOrCreateComponentByIdentifier<ReflectionProbe>(reflectionProbeUpdateEnabled.Component);
+                    if (replayProbe == null)
+                        break;
 
                     if (reflectionProbeUpdateEnabled.HasEnabled)
                     {

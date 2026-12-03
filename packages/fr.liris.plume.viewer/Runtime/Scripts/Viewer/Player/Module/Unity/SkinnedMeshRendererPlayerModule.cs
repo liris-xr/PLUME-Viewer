@@ -25,6 +25,8 @@ namespace PLUME.Viewer.Player.Module.Unity
                 {
                     var skinnedMeshRenderer =
                         ctx.GetOrCreateComponentByIdentifier<SkinnedMeshRenderer>(skinnedMeshRendererUpdate.Component);
+                    if (skinnedMeshRenderer == null)
+                        break;
 
                     if (skinnedMeshRendererUpdate.RootBone != null)
                     {
@@ -54,6 +56,8 @@ namespace PLUME.Viewer.Player.Module.Unity
                     var skinnedMeshRenderer =
                         ctx.GetOrCreateComponentByIdentifier<SkinnedMeshRenderer>(
                             skinnedMeshRendererBlendShapeUpdate.Component);
+                    if (skinnedMeshRenderer == null)
+                        break;
 
                     var sharedMesh = skinnedMeshRenderer.sharedMesh;
 
