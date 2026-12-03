@@ -56,8 +56,6 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
         public MeshSampler meshSampler;
 
-        public bool IsGenerating { get; private set; }
-        public float GenerationProgress { get; private set; }
 
         private PlayerContext _generationContext;
 
@@ -1064,6 +1062,11 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
                 SetVisibleResult(null);
             }
+        }
+
+        public override void HideResults()
+        {
+            SetVisibleResult(null);
         }
 
         public void SetVisibleResult(EyeGazeAnalysisResult result)

@@ -1,4 +1,6 @@
-﻿using UnityEngine;
+﻿using System;
+using PLUME.UI.Element;
+using UnityEngine;
 using UnityEngine.UIElements;
 
 namespace PLUME.Viewer.Analysis
@@ -50,6 +52,24 @@ namespace PLUME.Viewer.Analysis
     public abstract class AnalysisModuleWithResultsUI<TU, TV> : AnalysisModuleUI<TU>
         where TU : AnalysisModuleWithResults<TV> where TV : AnalysisModuleResult
     {
+        public Player.Player player;
+
+        /// <summary>Entry of the results list, with an index, a delete button and a show button.</summary>
+        public VisualTreeAsset resultEntryTemplate;
+
+        public Action<TV> clickedDeleteResult;
+        public Action<TV, bool> toggledResultVisibility;
+
+        public Button GenerateButton { get; private set; }
+
+        /// <summary>Shown instead of the generate button while generating, null for modules generating at once.
+        /// </summary>
+        public VisualElement GeneratingPanel { get; private set; }
+
+        public Button CancelButton { get; private set; }
+        public ProgressBar GenerationProgressBar { get; private set; }
+        public TimeRangeElement TimeRange { get; private set; }
+
         protected VisualElement Results;
         protected Label ResultsEmptyLabel;
         protected Foldout ResultsFoldout;
@@ -62,6 +82,12 @@ namespace PLUME.Viewer.Analysis
             ResultsFoldout.style.display = DisplayStyle.Flex;
             ResultsEmptyLabel = Container.Q<Label>("no-results-label");
             ResultsEmptyLabel.style.display = DisplayStyle.Flex;
+
+            GenerateButton = Options.Q<Button>("generate-btn");
+            GeneratingPanel = Options.Q("generating");
+            CancelButton = GeneratingPanel?.Q<Button>("cancel-btn");
+            GenerationProgressBar = GeneratingPanel?.Q<ProgressBar>("progress-bar");
+            TimeRange = Options.Q<TimeRangeElement>("time-range");
         }
 
         protected new void Start()
@@ -70,6 +96,44 @@ namespace PLUME.Viewer.Analysis
             RefreshResults();
         }
 
-        public abstract void RefreshResults();
+        public void RefreshTimeRangeLimits()
+        {
+            TimeRange.LowLimit = 0u;
+            TimeRange.HighLimit = player.Record.Duration;
+        }
+
+        public void RefreshResults()
+        {
+            var hasResults = module.GetResultsCount() > 0;
+            ResultsEmptyLabel.style.display = hasResults ? DisplayStyle.None : DisplayStyle.Flex;
+            ResultsFoldout.style.display = hasResults ? DisplayStyle.Flex : DisplayStyle.None;
+
+            Results.Clear();
+
+            var resultIdx = 0;
+            foreach (var result in module.GetResults())
+            {
+                var resultEntry = resultEntryTemplate.Instantiate();
+                resultEntry.Q<Label>("result-index").text = $"#{++resultIdx}";
+                resultEntry.Q<Button>("delete-btn").clicked += () => clickedDeleteResult?.Invoke(result);
+
+                var showButton = resultEntry.Q<ToggleButton>("show-btn");
+                showButton.SetStateWithoutNotify(IsShown(result));
+                showButton.toggled += state => toggledResultVisibility?.Invoke(result, state);
+
+                BindResultEntry(resultEntry, result);
+                Results.Add(resultEntry);
+            }
+        }
+
+        protected abstract bool IsShown(TV result);
+
+        /// <summary>Shows the parameters of the result in its entry, and binds the buttons of its own.</summary>
+        protected abstract void BindResultEntry(VisualElement resultEntry, TV result);
+
+        protected static string FormatTime(ulong nanoseconds)
+        {
+            return TimeSpan.FromMilliseconds(nanoseconds / 1_000_000.0).ToString(@"hh\:mm\:ss\.fff");
+        }
     }
 }

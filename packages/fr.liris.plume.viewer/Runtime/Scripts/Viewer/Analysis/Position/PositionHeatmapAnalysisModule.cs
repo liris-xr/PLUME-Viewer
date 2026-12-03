@@ -58,8 +58,6 @@ namespace PLUME.Viewer.Analysis.Position
 
         // Its own: the modules keep state that the main replay must not share.
         private PlayerModule[] _playerModules;
-        public bool IsGenerating { get; private set; }
-        public float GenerationProgress { get; private set; }
 
         private Camera _projectionCamera;
 
@@ -946,6 +944,11 @@ namespace PLUME.Viewer.Analysis.Position
                 w.Close();
                 Debug.Log("PLY file exported to " + Path.GetFullPath(filePath));
             }
+        }
+
+        public override void HideResults()
+        {
+            SetVisibleResult(null);
         }
 
         public void SetVisibleResult(PositionHeatmapAnalysisResult result)

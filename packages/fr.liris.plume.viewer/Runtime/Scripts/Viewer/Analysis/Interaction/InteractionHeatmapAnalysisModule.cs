@@ -246,6 +246,11 @@ namespace PLUME.Viewer.Analysis.Interaction
             }
         }
 
+        public override void HideResults()
+        {
+            SetVisibleResult(null);
+        }
+
         public void SetVisibleResult(InteractionHeatmapAnalysisResult result)
         {
             var prevVisibleResult = _visibleResult;

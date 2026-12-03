@@ -39,8 +39,6 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
         public Player.Player player;
 
-        public bool IsGenerating { get; private set; }
-        public float GenerationProgress { get; private set; }
 
         private PlayerContext _generationContext;
 
@@ -641,6 +639,11 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                     }
                 }
             }
+        }
+
+        public override void HideResults()
+        {
+            SetVisibleResult(null);
         }
 
         public void SetVisibleResult(EyeGazeVertexHeatmapResult result)
