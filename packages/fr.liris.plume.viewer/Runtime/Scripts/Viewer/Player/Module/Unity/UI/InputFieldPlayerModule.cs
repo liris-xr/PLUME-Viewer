@@ -16,7 +16,7 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
         private readonly Dictionary<uint, InputFieldCaretGraphic> _carets = new();
 
         // The carets are destroyed with the replayed texts they are children of.
-        public override void Reset()
+        public override void ResetReplay()
         {
             _carets.Clear();
         }

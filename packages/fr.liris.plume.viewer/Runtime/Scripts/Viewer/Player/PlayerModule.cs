@@ -12,7 +12,9 @@ namespace PLUME.Viewer.Player
         {
         }
 
-        public virtual void Reset()
+        /// <summary>Forgets what the module replayed, e.g. before replaying from a keyframe. Not named Reset: Unity
+        /// calls a Reset method of a component when it is added in the editor.</summary>
+        public virtual void ResetReplay()
         {
         }
     }

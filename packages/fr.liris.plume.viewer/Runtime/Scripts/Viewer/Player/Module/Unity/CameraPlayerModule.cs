@@ -32,7 +32,7 @@ namespace PLUME.Viewer.Player.Module.Unity
         internal static void NotifyChanged() => Changes++;
 
         // The replayed cameras are destroyed with their scenes.
-        public override void Reset()
+        public override void ResetReplay()
         {
             _recordedPixelSizes.Clear();
             _recordedEnabled.Clear();

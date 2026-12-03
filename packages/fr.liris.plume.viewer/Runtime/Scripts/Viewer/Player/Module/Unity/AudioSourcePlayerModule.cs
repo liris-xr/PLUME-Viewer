@@ -51,7 +51,7 @@ namespace PLUME.Viewer.Player.Module.Unity
         }
 
         // Stopped, for a replay going on from a keyframe to start them again at their recorded position.
-        public override void Reset()
+        public override void ResetReplay()
         {
             foreach (var source in _sources)
             {

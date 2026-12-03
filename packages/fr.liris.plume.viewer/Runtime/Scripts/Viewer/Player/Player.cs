@@ -559,7 +559,7 @@ namespace PLUME.Viewer.Player
         // Over the objects replayed so far: those the keyframe does not hold are destroyed once it is played.
         private void ReplayFromKeyframe(ulong keyframeTime)
         {
-            foreach (var playerModule in PlayerModules) playerModule.Reset();
+            foreach (var playerModule in PlayerModules) playerModule.ResetReplay();
             _mainPlayerContext.ReplayFromKeyframe();
 
             _currentTimeNanoseconds = keyframeTime;

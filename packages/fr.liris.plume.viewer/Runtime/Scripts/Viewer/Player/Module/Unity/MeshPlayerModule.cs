@@ -52,7 +52,7 @@ namespace PLUME.Viewer.Player.Module.Unity
             }
         }
 
-        public override void Reset()
+        public override void ResetReplay()
         {
             foreach (var mesh in _created)
                 Destroy(mesh);

@@ -131,7 +131,7 @@ namespace PLUME.Viewer.Player
         public static void Destroy(PlayerContext ctx, PlayerModule[] playerModules)
         {
             foreach (var playerModule in playerModules)
-                playerModule.Reset();
+                playerModule.ResetReplay();
 
             Destroy(ctx);
         }

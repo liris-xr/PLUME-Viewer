@@ -97,7 +97,7 @@ namespace PLUME.Viewer.Player.Module.Unity
             }
         }
 
-        public override void Reset()
+        public override void ResetReplay()
         {
             foreach (var profile in _created)
                 DestroyProfile(profile);
