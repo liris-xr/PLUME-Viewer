@@ -24,6 +24,10 @@ namespace PLUME.Viewer.Player
         // Sibling indices of the frame being played, applied once it is.
         private readonly List<(Transform Transform, int Index)> _pendingSiblingIndices = new();
 
+        // The samples about each asset in the frames the asset data references of the frame being played point to:
+        // each frame is read and scanned once, however many references point to it.
+        private readonly Dictionary<ulong, Dictionary<uint, List<RawSample>>> _assetDataByTime = new();
+
         private readonly Record _record;
         private readonly RecordAssetBundle _recordAssetBundle;
         private bool _active;
@@ -301,6 +305,8 @@ namespace PLUME.Viewer.Player
                     PlaySample(playerModules, sample);
             }
 
+            _assetDataByTime.Clear();
+
             // Only moved transforms record their index, a position among the final siblings, some of which can be
             // created or parented after it in the frame (e.g. every object of a keyframe). Once the frame is played,
             // the moved ones go after their siblings, which keep their order, then to their index in increasing order.
@@ -365,11 +371,26 @@ namespace PLUME.Viewer.Player
         // The data a keyframe refers to rather than repeating it: the samples about the asset in the frame holding it.
         private void PlayAssetData(PlayerModule[] playerModules, AssetDataReference reference)
         {
-            foreach (var sample in _record.FrameDataAt(reference.Time))
+            if (!_assetDataByTime.TryGetValue(reference.Time, out var samplesByAsset))
             {
-                if (AssetReferences.Subject(sample.Payload)?.Id == reference.Asset.Id)
-                    PlaySample(playerModules, sample);
+                _assetDataByTime[reference.Time] = samplesByAsset = new Dictionary<uint, List<RawSample>>();
+
+                foreach (var sample in _record.FrameDataAt(reference.Time))
+                {
+                    if (AssetReferences.Subject(sample.Payload) is not { } asset)
+                        continue;
+
+                    if (!samplesByAsset.TryGetValue(asset.Id, out var samples))
+                        samplesByAsset[asset.Id] = samples = new List<RawSample>();
+                    samples.Add(sample);
+                }
             }
+
+            if (!samplesByAsset.TryGetValue(reference.Asset.Id, out var assetSamples))
+                return;
+
+            foreach (var sample in assetSamples)
+                PlaySample(playerModules, sample);
         }
 
         /// <summary>
@@ -903,7 +924,7 @@ namespace PLUME.Viewer.Player
                 SceneManager.SetActiveScene(scene);
         }
         
-        public bool TryDestroyGameObjectByIdentifier(GameObjectIdentifier id)
+        public void TryDestroyGameObjectByIdentifier(GameObjectIdentifier id)
         {
             var gameObjectGuid = Ids.GetGuid(id);
             var transformGuid = Ids.GetTransformGuid(id);
@@ -920,7 +941,7 @@ namespace PLUME.Viewer.Player
             else if (transformReplayInstanceId.HasValue)
             {
                 var t = _transformsByInstanceId.GetValueOrDefault(transformReplayInstanceId.Value);
-                if (t == null) return true;
+                if (t == null) return;
                 go = t.gameObject;
             }
 
@@ -935,37 +956,25 @@ namespace PLUME.Viewer.Player
 
             RemoveIdentifierCorrespondence(gameObjectGuid);
             RemoveIdentifierCorrespondence(transformGuid);
-            return true;
         }
 
-        public bool TryDestroyComponentByIdentifier(ComponentIdentifier identifier)
+        // Entries of components destroyed otherwise are left: a lookup finding one null resolves it again.
+        public void TryDestroyComponentByIdentifier(ComponentIdentifier identifier)
         {
             var guid = Ids.GetGuid(identifier);
             var componentReplayInstanceId = GetReplayInstanceId(guid);
 
-            if (componentReplayInstanceId.HasValue)
+            if (!componentReplayInstanceId.HasValue)
+                return;
+
+            var component = _componentByInstanceId.GetValueOrDefault(componentReplayInstanceId.Value);
+
+            RemoveIdentifierCorrespondence(guid);
+            if (component != null)
             {
-                var component = _componentByInstanceId.GetValueOrDefault(componentReplayInstanceId.Value);
-
-                RemoveIdentifierCorrespondence(guid);
-                if (component != null)
-                {
-                    _componentByInstanceId.Remove(component.GetInstanceID());
-                    Object.DestroyImmediate(component);
-                }
-
-                return true;
+                _componentByInstanceId.Remove(component.GetInstanceID());
+                Object.DestroyImmediate(component);
             }
-
-            // Make sure to create a new list to avoid concurrent modification
-            var componentsEntriesToRemove = _componentByInstanceId.Where(pair => pair.Value == null).ToList();
-
-            foreach (var entry in componentsEntriesToRemove)
-            {
-                _componentByInstanceId.Remove(entry.Key);
-            }
-
-            return false;
         }
 
         public Guid GetRecordIdentifier(int replayInstanceId)
