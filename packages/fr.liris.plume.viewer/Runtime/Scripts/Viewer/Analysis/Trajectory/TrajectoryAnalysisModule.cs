@@ -291,10 +291,15 @@ namespace PLUME.Viewer.Analysis.Trajectory
 
         public void FixedUpdate()
         {
+            var camera = player.GetCurrentPreviewCamera().GetCamera();
+
+            if (camera == _lastPlayerCamera)
+                return;
+
+            _lastPlayerCamera = camera;
+
             foreach (var trajectory in _trajectories)
-            {
-                trajectory.UpdateMarkersCamera(player.GetCurrentPreviewCamera().GetCamera());
-            }
+                trajectory.UpdateMarkersCamera(camera);
         }
 
         public override void AddResult(TrajectoryAnalysisModuleResult result)
@@ -308,6 +313,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
             trajectory.rotationAxesPrefab = rotationAxesPrefab;
             trajectory.markerLabelPrefab = markerLabelPrefab;
             trajectory.result = result;
+            trajectory.UpdateMarkersCamera(_lastPlayerCamera);
             trajectoryGameObject.transform.parent = gameObject.transform;
             _trajectories.Add(trajectory);
         }

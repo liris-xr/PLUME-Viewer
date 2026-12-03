@@ -17,6 +17,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
         public float lineWidth = 0.02f;
 
         private readonly List<MarkerBillboardFX> _billboards = new();
+        private Camera _markersCamera;
 
         private void Start()
         {
@@ -54,7 +55,9 @@ namespace PLUME.Viewer.Analysis.Trajectory
                     var label = marker.GetComponentInChildren<TextMeshProUGUI>();
                     label.text = point.Marker.Label;
                     marker.transform.position = point.Position;
-                    _billboards.Add(marker.GetComponent<MarkerBillboardFX>());
+                    var billboard = marker.GetComponent<MarkerBillboardFX>();
+                    billboard.camera = _markersCamera;
+                    _billboards.Add(billboard);
                 }
             }
         }
@@ -155,8 +158,11 @@ namespace PLUME.Viewer.Analysis.Trajectory
             }
         }
 
+        /// <summary>The camera the markers face, also those created afterwards.</summary>
         public void UpdateMarkersCamera(Camera cam)
         {
+            _markersCamera = cam;
+
             foreach (var billboard in _billboards)
             {
                 billboard.camera = cam;
