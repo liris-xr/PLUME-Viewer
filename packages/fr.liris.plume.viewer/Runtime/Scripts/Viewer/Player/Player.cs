@@ -4,13 +4,16 @@ using System.Globalization;
 using System.IO;
 using System.Threading;
 using PLUME.Viewer.Analysis;
-using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.HighDefinition;
 using Application = UnityEngine.Application;
-using System.Windows.Forms;
 using Cysharp.Threading.Tasks;
+#if UNITY_EDITOR
+using UnityEditor;
+#elif UNITY_STANDALONE_WIN
+using System.Windows.Forms;
+#endif
 
 namespace PLUME.Viewer.Player
 {
@@ -330,8 +333,9 @@ namespace PLUME.Viewer.Player
                 }
             }
 
-            // Lets scripts and tests open a record without the file dialog, e.g. in the editor.
-            var environmentPath = Environment.GetEnvironmentVariable("PLUME_RECORD_PATH");
+            // Lets scripts and tests open a record without the file dialog, e.g. in the editor. Not in release builds,
+            // which would otherwise open whatever record a parent process names.
+            var environmentPath = Debug.isDebugBuild ? Environment.GetEnvironmentVariable("PLUME_RECORD_PATH") : null;
 
             if (!string.IsNullOrEmpty(environmentPath) && File.Exists(environmentPath))
             {
@@ -339,68 +343,56 @@ namespace PLUME.Viewer.Player
                 return environmentPath;
             }
 
-#if UNITY_EDITOR
-            var filePath = EditorUtility.OpenFilePanel("Open record file", Application.dataPath, "plm");
+            var filePath = AskForFile("Open record file", "plm");
 
-            if (!string.IsNullOrEmpty(filePath))
-            {
+            if (filePath != null)
                 return filePath;
-            }
-#elif UNITY_STANDALONE_WIN
-            using (var fd = new OpenFileDialog())
-            {
-                fd.Title = "Open record file";
-                fd.Filter = "plm files (*.plm)|*.plm";
-                fd.FilterIndex = 0;
-
-                if (fd.ShowDialog() == System.Windows.Forms.DialogResult.OK)
-                {
-                    //Get the path of specified file
-                    return fd.FileName;
-                }
-            }
-#endif
 
             Application.Quit(127);
             throw new FileNotFoundException("Failed to open record file.");
         }
 
-        private static string GetBundlePath(string recordFilePath = null)
+        private static string GetBundlePath(string recordFilePath)
         {
-            if (recordFilePath != null)
+            // Try to find the asset bundle file from the same directory as the record file
+            var recordDirectory = Path.GetDirectoryName(recordFilePath);
+
+            if (recordDirectory == null)
             {
-                // Try to find the asset bundle file from the same directory as the record file
-                var recordDirectory = Path.GetDirectoryName(recordFilePath);
-
-                if (recordDirectory == null)
-                {
-                    Application.Quit(127);
-                    throw new DirectoryNotFoundException("Failed to find the directory of the record file.");
-                }
-
-                var path = Path.Combine(recordDirectory, "plume_bundle.zip");
-
-                if (File.Exists(path))
-                {
-                    return path;
-                }
+                Application.Quit(127);
+                throw new DirectoryNotFoundException("Failed to find the directory of the record file.");
             }
 
-            using (var fd = new OpenFileDialog())
-            {
-                fd.Title = "Open asset bundle file";
-                fd.Filter = "asset bundle (*.zip)|*.zip";
-                fd.FilterIndex = 0;
+            var path = Path.Combine(recordDirectory, "plume_bundle.zip");
 
-                if (fd.ShowDialog() == System.Windows.Forms.DialogResult.OK)
-                {
-                    //Get the path of specified file
-                    return fd.FileName;
-                }
-            }
+            if (File.Exists(path))
+                return path;
+
+            path = AskForFile("Open asset bundle file", "zip");
+
+            if (path != null)
+                return path;
 
             Application.Quit(127);
             throw new FileNotFoundException("Failed to open bundle file.");
+        }
+
+        /// <summary>The file the user picks, or null when none is picked or the platform has no file dialog.</summary>
+        private static string AskForFile(string title, string extension)
+        {
+#if UNITY_EDITOR
+            var path = EditorUtility.OpenFilePanel(title, Application.dataPath, extension);
+            return string.IsNullOrEmpty(path) ? null : path;
+#elif UNITY_STANDALONE_WIN
+            using var fd = new OpenFileDialog
+            {
+                Title = title,
+                Filter = $"{extension} files (*.{extension})|*.{extension}"
+            };
+            return fd.ShowDialog() == DialogResult.OK ? fd.FileName : null;
+#else
+            return null;
+#endif
         }
 
         /// <summary>Cameras for a new preview: the scene's while no other preview uses them, clones otherwise.
