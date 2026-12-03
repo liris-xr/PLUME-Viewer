@@ -80,6 +80,7 @@ namespace PLUME.Viewer.Pickers
             var catalog = Catalog;
             var path = new List<RecordObjectInfo>();
 
+            // A level of detail stands for the object of its LOD group.
             if (go != null && go.GetComponentInParent<LODGroup>() is { } lodGroup)
                 go = lodGroup.gameObject;
 
@@ -98,18 +99,12 @@ namespace PLUME.Viewer.Pickers
         /// </summary>
         public static RecordObjectInfo Resolve(GameObject go, ObjectConstraint constraint)
         {
-            var ctx = Player.GetMainPlayerContext();
-            var catalog = Catalog;
+            var path = RecordedPath(go);
 
-            // A level of detail stands for the object of its LOD group.
-            if (go != null && go.GetComponentInParent<LODGroup>() is { } lodGroup)
-                go = lodGroup.gameObject;
-
-            for (var t = go != null ? go.transform : null; t != null; t = t.parent)
+            for (var i = path.Count - 1; i >= 0; i--)
             {
-                if (catalog.TryGet(ctx.GetRecordIdentifier(t.gameObject.GetInstanceID()), out var info) &&
-                    (constraint == null || constraint.Accepts(info)))
-                    return info;
+                if (constraint == null || constraint.Accepts(path[i]))
+                    return path[i];
             }
 
             return null;
