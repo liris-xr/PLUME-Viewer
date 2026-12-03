@@ -36,9 +36,17 @@ namespace PLUME.Viewer
         public bool TryGetRecordedPixelSize(out Vector2Int size)
         {
             size = default;
-            return _followedMainCamera != null &&
-                   CameraPlayerModule.TryGetRecordedPixelSize(_followedMainCamera, out size) &&
+            var cameraModule = GetMainCameraModule();
+            return _followedMainCamera != null && cameraModule != null &&
+                   cameraModule.TryGetRecordedPixelSize(_followedMainCamera, out size) &&
                    size.x > 0 && size.y > 0;
+        }
+
+        // The main replay's: the replays of the analyses have camera modules of their own.
+        private static CameraPlayerModule GetMainCameraModule()
+        {
+            var player = Player.Player.Instance;
+            return player == null ? null : player.GetPlayerModule<CameraPlayerModule>();
         }
 
         public override Camera GetCamera()
@@ -104,8 +112,9 @@ namespace PLUME.Viewer
         {
             var player = Player.Player.Instance;
             var ctx = player == null ? null : player.GetMainPlayerContext();
+            var cameraModule = GetMainCameraModule();
 
-            if (ctx == null)
+            if (ctx == null || cameraModule == null)
                 return null;
 
             var activeScene = ctx.GetRecordedActiveScene();
@@ -113,9 +122,9 @@ namespace PLUME.Viewer
             Camera inActiveScene = null;
             Camera inOtherScene = null;
 
-            foreach (var candidate in CameraPlayerModule.ReplayedCameras)
+            foreach (var candidate in cameraModule.ReplayedCameras)
             {
-                if (candidate == null || !CameraPlayerModule.WasEnabled(candidate) ||
+                if (candidate == null || !cameraModule.WasEnabled(candidate) ||
                     !candidate.gameObject.activeInHierarchy || !candidate.CompareTag("MainCamera"))
                     continue;
 

@@ -29,6 +29,8 @@ namespace PLUME.Viewer.Player.Module.Unity.HDRP
                 {
                     var replayLightData =
                         ctx.GetOrCreateComponentByIdentifier<HDAdditionalLightData>(lightDataUpdate.Component);
+                    if (replayLightData == null)
+                        break;
 
                     if (lightDataUpdate.HasEnabled)
                         replayLightData.enabled = lightDataUpdate.Enabled;

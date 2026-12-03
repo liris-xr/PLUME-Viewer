@@ -37,6 +37,9 @@ namespace PLUME.Viewer.Player.Module.Unity.HDRP
                 {
                     var replayCamData =
                         ctx.GetOrCreateComponentByIdentifier<HDAdditionalCameraData>(camDataUpdate.Component);
+                    if (replayCamData == null)
+                        break;
+
                     CameraPlayerModule.NotifyChanged();
 
                     if (camDataUpdate.HasEnabled)

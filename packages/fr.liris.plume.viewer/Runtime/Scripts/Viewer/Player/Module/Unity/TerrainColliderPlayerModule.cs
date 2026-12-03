@@ -29,6 +29,8 @@ namespace PLUME.Viewer.Player.Module.Unity
                 {
                     var terrainCollider =
                         ctx.GetOrCreateComponentByIdentifier<TerrainCollider>(terrainColliderUpdate.Component);
+                    if (terrainCollider == null)
+                        break;
 
                     if (terrainColliderUpdate.HasEnabled)
                     {

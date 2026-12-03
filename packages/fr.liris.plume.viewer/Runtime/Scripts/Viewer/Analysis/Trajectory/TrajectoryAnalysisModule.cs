@@ -316,13 +316,14 @@ namespace PLUME.Viewer.Analysis.Trajectory
         {
             base.RemoveResult(result);
 
-            foreach (var trajectory in _trajectories)
+            _trajectories.RemoveAll(trajectory =>
             {
-                if (trajectory.result == result)
-                {
-                    Destroy(trajectory.gameObject);
-                }
-            }
+                if (trajectory.result != result)
+                    return false;
+
+                Destroy(trajectory.gameObject);
+                return true;
+            });
 
             if (_visibleTrajectories.Contains(result))
             {

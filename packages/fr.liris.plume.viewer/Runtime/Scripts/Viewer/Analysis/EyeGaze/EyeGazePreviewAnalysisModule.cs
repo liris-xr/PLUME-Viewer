@@ -78,6 +78,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 !Mathf.Approximately(nearOffset, _builtNearOffset) ||
                 !Mathf.Approximately(coneLength, _builtConeLength))
             {
+                Destroy(_coneMeshFilter.sharedMesh);
                 _coneMeshFilter.mesh = CreateConeMesh(halfAngleDeg, coneLength, nearOffset);
                 _builtHalfAngleDeg = halfAngleDeg;
                 _builtNearOffset = nearOffset;

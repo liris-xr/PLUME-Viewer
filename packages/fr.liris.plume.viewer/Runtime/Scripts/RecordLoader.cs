@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Threading;
 using Cysharp.Threading.Tasks;
 using Google.Protobuf;
 using Google.Protobuf.Reflection;
@@ -13,7 +12,6 @@ using PLUME.Sample.LSL;
 using PLUME.Sample.Unity;
 using PLUME.Sample.Unity.Settings;
 using UnityEngine;
-using UnityEngine.Profiling;
 
 namespace PLUME
 {
@@ -50,26 +48,19 @@ namespace PLUME
             Status = LoadingStatus.Loading;
             Progress = 0;
 
-            Record record = null;
-            var loadingThread = new Thread(() =>
+            Record record;
+
+            // Awaited rather than polled: an exception thrown while reading reaches the caller with its cause.
+            try
             {
-                Profiler.BeginThreadProfiling("PLUME", "RecordLoader.LoadAsync");
-                record = Load();
-                Profiler.EndThreadProfiling();
-            })
+                record = await UniTask.RunOnThreadPool(() => Load());
+            }
+            finally
             {
-                Name = "RecordLoader.LoadAsync"
-            };
-
-            loadingThread.Start();
-
-            // Wait until thread finishes loading the record.
-            await UniTask.WaitUntil(() => !loadingThread.IsAlive);
-
-            Status = LoadingStatus.Done;
-            Progress = 1;
-
-            _file.Close();
+                Status = LoadingStatus.Done;
+                Progress = 1;
+                _file.Close();
+            }
 
             if (record.metadata == null || record.graphicsSettings == null)
             {

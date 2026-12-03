@@ -23,6 +23,8 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
                 case CanvasScalerUpdate canvasScalerUpdate:
                 {
                     var cs = ctx.GetOrCreateComponentByIdentifier<CanvasScaler>(canvasScalerUpdate.Component);
+                    if (cs == null)
+                        break;
 
                     if (canvasScalerUpdate.HasEnabled)
                         cs.enabled = canvasScalerUpdate.Enabled;

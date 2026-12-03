@@ -148,10 +148,11 @@ namespace PLUME.Viewer.Analysis.Interaction
 
         private void ApplyHeatmapMaterials(PlayerContext ctx)
         {
-            var gameObjects = ctx.GetAllGameObjects();
+            // Every renderer is reset before the interacted objects paint theirs and their children's: in a single pass,
+            // a child met after its parent would reset what the parent painted.
+            var interacted = new List<(GameObject GameObject, int Count)>();
 
-            // For GameObjects with interactions, apply the custom heatmap material to its render and its children
-            foreach (var go in gameObjects)
+            foreach (var go in ctx.GetAllGameObjects())
             {
                 if (go.TryGetComponent<Terrain>(out var terrain))
                 {
@@ -166,28 +167,27 @@ namespace PLUME.Viewer.Analysis.Interaction
                     graphic.enabled = false;
                 }
 
-                if (!go.TryGetComponent<Renderer>(out var goRenderer))
-                    continue;
-
-                var nSharedMaterials = goRenderer.sharedMaterials.Length;
-                goRenderer.sharedMaterials = Enumerable.Repeat(_defaultHeatmapMaterial, nSharedMaterials).ToArray();
-                goRenderer.SetPropertyBlock(null);
+                if (go.TryGetComponent<Renderer>(out var goRenderer))
+                {
+                    var nSharedMaterials = goRenderer.sharedMaterials.Length;
+                    goRenderer.sharedMaterials = Enumerable.Repeat(_defaultHeatmapMaterial, nSharedMaterials).ToArray();
+                    goRenderer.SetPropertyBlock(null);
+                }
 
                 var gameObjectGuid = ctx.GetRecordIdentifier(go.GetInstanceID());
 
-                if (gameObjectGuid == Guid.Empty)
-                    continue;
+                if (gameObjectGuid != Guid.Empty &&
+                    _visibleResult.Interactions.TryGetValue(gameObjectGuid, out var interactionsCount) &&
+                    interactionsCount > 0)
+                    interacted.Add((go, interactionsCount));
+            }
 
-                var renderers = new List<Renderer>();
-                renderers.Add(goRenderer);
-                renderers.AddRange(go.GetComponentsInChildren<Renderer>());
+            // Parents first: an interacted object inside another one shows its own count.
+            interacted.Sort((a, b) => Depth(a.GameObject.transform).CompareTo(Depth(b.GameObject.transform)));
 
-                if (_visibleResult == null ||
-                    !_visibleResult.Interactions.TryGetValue(gameObjectGuid, out var interactionsCount) ||
-                    interactionsCount == 0)
-                    continue;
-
-                foreach (var r in renderers)
+            foreach (var (go, interactionsCount) in interacted)
+            {
+                foreach (var r in go.GetComponentsInChildren<Renderer>())
                 {
                     var propertyBlock = GetOrCreateInteractionsPropertyBlock(r);
                     propertyBlock.SetInt(InteractionCount, interactionsCount);
@@ -199,6 +199,16 @@ namespace PLUME.Viewer.Analysis.Interaction
                     r.SetPropertyBlock(propertyBlock);
                 }
             }
+        }
+
+        private static int Depth(Transform t)
+        {
+            var depth = 0;
+
+            for (var parent = t.parent; parent != null; parent = parent.parent)
+                depth++;
+
+            return depth;
         }
 
         private MaterialPropertyBlock GetOrCreateInteractionsPropertyBlock(Renderer r)

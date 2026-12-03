@@ -132,8 +132,8 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             IsGenerating = true;
             player.SetModuleGenerating(this);
 
-            ComputeBuffer samplesMinValueBuffer;
-            ComputeBuffer samplesMaxValueBuffer;
+            ComputeBuffer samplesMinValueBuffer = null;
+            ComputeBuffer samplesMaxValueBuffer = null;
             int projectionKernel;
 
             try
@@ -153,8 +153,9 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 Debug.LogError("[EyeGaze] Setup failed, generation aborted. Could not allocate the value buffers, find " +
                                $"the 'project_std_normal_distribution' kernel in '{projectionShader?.name}', or " +
                                $"create the playback context.\n{e}");
-                IsGenerating = false;
-                if (player.GetModuleGenerating() == this) player.SetModuleGenerating(null);
+                CancelGenerate();
+                samplesMinValueBuffer?.Release();
+                samplesMaxValueBuffer?.Release();
                 yield break;
             }
 

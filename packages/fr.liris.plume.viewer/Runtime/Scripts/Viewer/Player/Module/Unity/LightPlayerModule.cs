@@ -25,6 +25,8 @@ namespace PLUME.Viewer.Player.Module.Unity
                 case LightUpdate lightUpdate:
                 {
                     var replayLight = ctx.GetOrCreateComponentByIdentifier<Light>(lightUpdate.Component);
+                    if (replayLight == null)
+                        break;
 
                     if (lightUpdate.HasEnabled)
                     {

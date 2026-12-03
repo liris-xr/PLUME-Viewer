@@ -46,19 +46,32 @@ namespace PLUME.Viewer
 
         private Vector3 Pivot => transform.position + transform.forward * _pivotDistance;
 
+        private InputActionMap _inputs;
+
         private void Awake()
         {
             _camera = GetComponent<Camera>();
+            RegisterInputs();
         }
 
         private void OnEnable()
         {
-            RegisterInputs();
+            _inputs.Enable();
+        }
+
+        private void OnDisable()
+        {
+            _inputs.Disable();
+        }
+
+        private void OnDestroy()
+        {
+            _inputs.Dispose();
         }
 
         private void RegisterInputs()
         {
-            var map = new InputActionMap("Free Camera");
+            var map = _inputs = new InputActionMap("Free Camera");
             _moveAction = map.AddAction("move");
             _speedAction = map.AddAction("speed");
             _yMoveAction = map.AddAction("yMove");
@@ -80,8 +93,6 @@ namespace PLUME.Viewer
                 .With("Down", "<Keyboard>/pageDown")
                 .With("Up", "<Keyboard>/e")
                 .With("Down", "<Keyboard>/q");
-
-            map.Enable();
         }
 
         private void Update()
