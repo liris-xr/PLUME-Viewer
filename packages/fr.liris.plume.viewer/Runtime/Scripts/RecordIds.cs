@@ -14,7 +14,7 @@ namespace PLUME
         private readonly Dictionary<uint, (Guid Guid, GameObjectIdentifier GameObject)> _components = new();
         private readonly Dictionary<uint, (Guid Guid, string AssetBundlePath, long LocalFileId)> _assets = new();
 
-        // A declaration is repeated, identical, at the start of every keyframe segment.
+        // Records before declarations were written once repeat them, identical, at the start of every keyframe segment.
         internal void Declare(GameObjectDeclaration declaration)
         {
             if (!_gameObjects.ContainsKey(declaration.Id))
