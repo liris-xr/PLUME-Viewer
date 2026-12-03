@@ -136,35 +136,37 @@ namespace PLUME.Viewer.Player
 
             PlayerModules = FindObjectsByType<PlayerModule>(FindObjectsSortMode.None);
 
-            OnFinishLoading += () =>
-            {
-                var renderPipelineAssetPath =
-                    Record.Ids.GetAssetBundlePath(Record.graphicsSettings.DefaultRenderPipelineAsset);
-
-                // A record without a default render pipeline asset was made with the built-in pipeline (or with a
-                // pipeline assigned per quality level only, replayed by the quality settings). A scriptable pipeline
-                // record whose asset is not in the bundle (e.g. only the quality level's asset was exported) keeps
-                // the viewer's pipeline: switching to the built-in one would render all its materials magenta.
-                if (string.IsNullOrEmpty(renderPipelineAssetPath))
-                {
-                    _viewerRenderPipeline = GraphicsSettings.defaultRenderPipeline;
-                    _renderPipelineSwitched = true;
-                    GraphicsSettings.defaultRenderPipeline = null;
-                }
-                else if (RecordRenderPipelines.Renderable(RecordAssetBundle.GetOrDefaultAsset<RenderPipelineAsset>(
-                             renderPipelineAssetPath)) is { } recordRenderPipeline &&
-                         recordRenderPipeline != GraphicsSettings.defaultRenderPipeline)
-                {
-                    // E.g. a URP project, whose quality levels usually have no asset of their own.
-                    _viewerRenderPipeline = GraphicsSettings.defaultRenderPipeline;
-                    _renderPipelineSwitched = true;
-                    GraphicsSettings.defaultRenderPipeline = recordRenderPipeline;
-                }
-
-                RegisterRecordDiffusionProfiles();
-            };
-
             Load().Forget();
+        }
+
+        // Called before OnFinishLoading is raised, rather than subscribed to it: its handlers may start the replay,
+        // which must find the record's pipeline whatever the order they subscribed in.
+        private void ApplyRecordGraphicsSettings()
+        {
+            var renderPipelineAssetPath =
+                Record.Ids.GetAssetBundlePath(Record.graphicsSettings.DefaultRenderPipelineAsset);
+
+            // A record without a default render pipeline asset was made with the built-in pipeline (or with a
+            // pipeline assigned per quality level only, replayed by the quality settings). A scriptable pipeline
+            // record whose asset is not in the bundle (e.g. only the quality level's asset was exported) keeps
+            // the viewer's pipeline: switching to the built-in one would render all its materials magenta.
+            if (string.IsNullOrEmpty(renderPipelineAssetPath))
+            {
+                _viewerRenderPipeline = GraphicsSettings.defaultRenderPipeline;
+                _renderPipelineSwitched = true;
+                GraphicsSettings.defaultRenderPipeline = null;
+            }
+            else if (RecordRenderPipelines.Renderable(RecordAssetBundle.GetOrDefaultAsset<RenderPipelineAsset>(
+                         renderPipelineAssetPath)) is { } recordRenderPipeline &&
+                     recordRenderPipeline != GraphicsSettings.defaultRenderPipeline)
+            {
+                // E.g. a URP project, whose quality levels usually have no asset of their own.
+                _viewerRenderPipeline = GraphicsSettings.defaultRenderPipeline;
+                _renderPipelineSwitched = true;
+                GraphicsSettings.defaultRenderPipeline = recordRenderPipeline;
+            }
+
+            RegisterRecordDiffusionProfiles();
         }
 
         /// <summary>
@@ -226,6 +228,7 @@ namespace PLUME.Viewer.Player
                 _mainPlayerContext.updatedHierarchy += evt => mainContextUpdatedHierarchy?.Invoke(evt);
 
                 stage = "applying the record's graphics settings";
+                ApplyRecordGraphicsSettings();
                 OnFinishLoading();
             }
             catch (OperationCanceledException)
