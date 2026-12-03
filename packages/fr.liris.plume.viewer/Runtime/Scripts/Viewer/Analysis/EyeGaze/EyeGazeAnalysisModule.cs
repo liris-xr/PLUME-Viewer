@@ -21,8 +21,8 @@ namespace PLUME.Viewer.Analysis.EyeGaze
     {
         /**
          * Angle in degrees between the optical axis of the eye and the fovea boundary (5° in total when considering both sides).
-         * The fovea is a small region in the retina where visual acuity is the highest. We make 2.5° corresponds to 4sigma of
-         * the
+         * The fovea is a small region in the retina where visual acuity is the highest. 2.5° is made to correspond to
+         * nSigmas standard deviations of the projected normal distribution.
          */
         public float fovealVisionOpticalAxisAngle = 2.5f;
 

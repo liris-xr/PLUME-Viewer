@@ -6,7 +6,6 @@ using Vector2 = PLUME.Sample.Common.Vector2;
 
 namespace PLUME.Viewer.Player.Module.Unity
 {
-    // TODO: Fix this module, it looks like when the parent is not updated yet applying the values results sizeDelta
     public class RectTransformPlayerModule : PlayerModule
     {
         public override void PlaySample(PlayerContext ctx, RawSample rawSample)

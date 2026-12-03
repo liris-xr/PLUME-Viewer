@@ -24,8 +24,6 @@ namespace PLUME.Viewer.Player
         // Sibling indices of the frame being played, applied once it is.
         private readonly List<(Transform Transform, int Index)> _pendingSiblingIndices = new();
 
-        private readonly Guid _contextGuid = Guid.NewGuid();
-
         private readonly Record _record;
         private readonly RecordAssetBundle _recordAssetBundle;
         private bool _active;
@@ -96,23 +94,6 @@ namespace PLUME.Viewer.Player
             var ctx = new PlayerContext(record, assets);
             Contexts.Add(ctx);
             return ctx;
-        }
-
-        public static void DestroyAll()
-        {
-            foreach (var context in Contexts)
-            {
-                context._gameObjectsByInstanceId.Clear();
-                context._gameObjectsTagByInstanceId.Clear();
-                context._transformsByInstanceId.Clear();
-                context._componentByInstanceId.Clear();
-                context._unresolvableComponentInstanceIds.Clear();
-                context.ReleaseCachedRootGameObjects();
-                context.UnloadScenes();
-            }
-
-            Contexts.Clear();
-            ActivateViewerScene();
         }
 
         public static void Destroy(PlayerContext ctx)
@@ -198,26 +179,6 @@ namespace PLUME.Viewer.Player
             return null;
         }
 
-        public Object FindObjectByInstanceId(int instanceId)
-        {
-            if (_gameObjectsByInstanceId.TryGetValue(instanceId, out var gameObject))
-            {
-                return gameObject;
-            }
-
-            if (_transformsByInstanceId.TryGetValue(instanceId, out var transform))
-            {
-                return transform;
-            }
-
-            if (_componentByInstanceId.TryGetValue(instanceId, out var component))
-            {
-                return component;
-            }
-
-            return ObjectExtensions.FindObjectFromInstanceID(instanceId);
-        }
-
         public GameObject FindGameObjectByInstanceId(int instanceId)
         {
             return _gameObjectsByInstanceId.GetValueOrDefault(instanceId);
@@ -232,38 +193,6 @@ namespace PLUME.Viewer.Player
         public Transform FindTransformOf(int instanceId)
         {
             return FindTransformByInstanceId(instanceId) ?? FindGameObjectByInstanceId(instanceId)?.transform;
-        }
-
-        public void Reset()
-        {
-            UnloadScenes();
-
-            // Objects whose recorded scene is unknown stay where they were created, outside the unloaded scenes.
-            foreach (var go in _gameObjectsByInstanceId.Values)
-            {
-                if (go != null && go.transform.parent == null && !ContainsScene(go.scene))
-                    Object.DestroyImmediate(go);
-            }
-
-            _scenesByRuntimeId.Clear();
-            _sceneIdentifiers.Clear();
-            _recordedActiveSceneRuntimeId = 0;
-
-            updatedHierarchy?.Invoke(new HierarchyForceRebuild());
-
-            _gameObjectsByInstanceId.Clear();
-            _gameObjectsTagByInstanceId.Clear();
-            _transformsByInstanceId.Clear();
-            _componentByInstanceId.Clear();
-            _runtimeAssets.Clear();
-            _unresolvableComponentInstanceIds.Clear();
-            ReleaseCachedRootGameObjects();
-            _idMap.Clear();
-            _invertIdMap.Clear();
-            _reportedPlaybackFailures.Clear();
-            _pendingSiblingIndices.Clear();
-            _framePlayed = false;
-            _replayingFromKeyframe = false;
         }
 
         /// <summary>

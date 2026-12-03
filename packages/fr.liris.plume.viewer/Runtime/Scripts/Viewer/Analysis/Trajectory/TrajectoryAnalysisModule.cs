@@ -27,7 +27,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
 
         private Camera _lastPlayerCamera;
 
-        public PlayerContext _generationContext;
+        private PlayerContext _generationContext;
 
         // Its own: the modules keep state that the main replay must not share.
         private PlayerModule[] _playerModules;

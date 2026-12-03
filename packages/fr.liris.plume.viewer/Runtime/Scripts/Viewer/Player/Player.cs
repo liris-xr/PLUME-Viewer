@@ -19,7 +19,7 @@ namespace PLUME.Viewer.Player
 {
     // TODO: decouple the player from the record loading process
     [DisallowMultipleComponent]
-    public class Player : MonoBehaviour, IDisposable
+    public class Player : MonoBehaviour
     {
         public static Player Instance { get; private set; }
 
@@ -528,13 +528,6 @@ namespace PLUME.Viewer.Player
             return true;
         }
 
-        public void StopPlaying()
-        {
-            PausePlaying();
-            _pendingSeekTime = null;
-            ResetReplay(0);
-        }
-
         /// <summary>Moves the replay to <paramref name="time"/> before the next frame is played.</summary>
         public void JumpToTime(ulong time)
         {
@@ -570,15 +563,6 @@ namespace PLUME.Viewer.Player
             _mainPlayerContext.ReplayFromKeyframe();
 
             _currentTimeNanoseconds = keyframeTime;
-            _nothingPlayed = true;
-        }
-
-        private void ResetReplay(ulong time)
-        {
-            foreach (var playerModule in PlayerModules) playerModule.Reset();
-            _mainPlayerContext.Reset();
-
-            _currentTimeNanoseconds = time;
             _nothingPlayed = true;
         }
 
@@ -620,7 +604,7 @@ namespace PLUME.Viewer.Player
 
         public float GetRecordAssetBundleLoadingProgress()
         {
-            return _bundleLoader.GetLoadingProgress();
+            return _bundleLoader?.GetLoadingProgress() ?? 0;
         }
 
         /// <summary>The fraction of the first frame's assets loaded, see <see cref="PreloadFirstFrameAssetsAsync"/>.
@@ -645,14 +629,7 @@ namespace PLUME.Viewer.Player
 
         public void SetPlaySpeed(float playSpeed)
         {
-            if (playSpeed < 0)
-            {
-                _playSpeed = 0;
-            }
-            else
-            {
-                _playSpeed = playSpeed;
-            }
+            _playSpeed = Mathf.Max(0, playSpeed);
         }
 
         public float GetPlaySpeed()
@@ -720,11 +697,6 @@ namespace PLUME.Viewer.Player
         public AnalysisModule GetVisibleHeatmapModule()
         {
             return _visibleHeatmapModule;
-        }
-
-        public void Dispose()
-        {
-            _recordLoader?.Dispose();
         }
     }
 }

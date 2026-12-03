@@ -10,7 +10,7 @@ namespace PLUME.Viewer.Analysis
         public AnalysisModulesListUI modulesListUI;
 
         /// <summary>
-        /// Visual element that will wrap a module inside inside a foldout element with a title.
+        /// Visual element that will wrap a module inside a foldout element with a title.
         /// </summary>
         public VisualTreeAsset containerTemplate;
 

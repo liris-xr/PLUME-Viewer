@@ -114,9 +114,9 @@ namespace PLUME.Viewer.Player.Module.Unity.HDRP
                     }
 
                     // FocusDistance / Iso / ShutterSpeed / Aperture are physical camera properties that live on
-                    // UnityEngine.Camera itself (HDAdditionalLightData.physicalParameters is obsolete since
-                    // HDRP migrated these to Camera, see HDAdditionalCameraData.cs), not on HDAdditionalCameraData.
-                    // HDAdditionalCameraData is always co-located with a Camera on the same GameObject.
+                    // UnityEngine.Camera itself (HDAdditionalCameraData.physicalParameters is obsolete since
+                    // HDRP migrated these to Camera), not on HDAdditionalCameraData. Its Camera is added if not
+                    // replayed yet.
                     if (camDataUpdate.HasFocusDistance || camDataUpdate.HasIso ||
                         camDataUpdate.HasShutterSpeed || camDataUpdate.HasAperture)
                     {

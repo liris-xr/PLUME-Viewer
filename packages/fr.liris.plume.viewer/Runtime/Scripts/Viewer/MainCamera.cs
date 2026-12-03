@@ -1,7 +1,5 @@
-﻿#define USE_INPUT_SYSTEM
-using System;
+﻿using System;
 using System.Collections.Generic;
-using System.Linq;
 using PLUME.Viewer.Player;
 using PLUME.Viewer.Player.Module.Unity;
 using UnityEngine;

@@ -11,11 +11,9 @@ using UnityEngine;
 using UnityEngine.UIElements;
 using Color = UnityEngine.Color;
 using Random = UnityEngine.Random;
-using Vector2 = UnityEngine.Vector2;
 
 namespace PLUME.Viewer
 {
-    // TODO: split into more small classes
     [RequireComponent(typeof(UIDocument))]
     public class MainWindowUI : MonoBehaviour
     {

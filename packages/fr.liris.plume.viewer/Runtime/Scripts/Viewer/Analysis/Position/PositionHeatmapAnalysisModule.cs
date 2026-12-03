@@ -54,7 +54,7 @@ namespace PLUME.Viewer.Analysis.Position
 
         public MeshSampler meshSampler;
 
-        public PlayerContext _generationContext;
+        private PlayerContext _generationContext;
 
         // Its own: the modules keep state that the main replay must not share.
         private PlayerModule[] _playerModules;
@@ -561,9 +561,6 @@ namespace PLUME.Viewer.Analysis.Position
             // Two GameObjects might have the same sharedMesh. We add the gameObjectIdentifier as a discriminator.
             var meshSamplerResultHash = HashCode.Combine(gameObjectIdentifier, meshIdentifier);
 
-            if (mesh == null || mesh.vertexBufferCount == 0)
-                return null;
-
             if (meshSamplerResults.TryGetValue(meshSamplerResultHash, out var result))
                 return result;
 
@@ -939,8 +936,6 @@ namespace PLUME.Viewer.Analysis.Position
 
                 w.Close();
                 Debug.Log("PLY file exported to " + Path.GetFullPath(filePath));
-
-                resultIdx++;
             }
         }
 
