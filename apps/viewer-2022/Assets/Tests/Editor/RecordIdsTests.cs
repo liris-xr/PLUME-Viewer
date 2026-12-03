@@ -16,7 +16,7 @@ namespace PLUME.Tests
         {
             var ids = new RecordIds();
 
-            // Declarations are repeated at the start of every keyframe segment.
+            // Older records repeat declarations at the start of every keyframe segment.
             for (var segment = 0; segment < 2; segment++)
             {
                 ids.Declare(new GameObjectDeclaration { Id = 1, Guid = GameObjectGuid, TransformGuid = TransformGuid });
