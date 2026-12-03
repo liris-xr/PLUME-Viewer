@@ -622,7 +622,8 @@ namespace PLUME.Viewer.Player
 
         public float GetRecordLoadingProgress()
         {
-            return _recordLoader.Progress;
+            // None before the record is opened, e.g. while it is converted.
+            return _recordLoader?.Progress ?? 0;
         }
 
         public float GetRecordAssetBundleLoadingProgress()
