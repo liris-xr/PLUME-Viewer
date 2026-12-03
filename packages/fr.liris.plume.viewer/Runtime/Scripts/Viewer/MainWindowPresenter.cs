@@ -124,9 +124,9 @@ namespace PLUME.Viewer
             _mainWindowUI.ViewerPanel.panel.visualTree.RegisterCallback<KeyDownEvent>(OnPlaybackKeyDown);
 
             _mainWindowUI.PlayPauseButton.toggled += OnTogglePlayPause;
-            _mainWindowUI.TimeIndicator.timeChanged += OnTimeIndicatorChanged;
-            _mainWindowUI.TimeScale.dragged += OnTimeScaleDragged;
-            _mainWindowUI.TimeScale.clicked += OnTimeScaleClicked;
+            _mainWindowUI.TimeIndicator.timeChanged += evt => JumpToClamped(evt.newValue);
+            _mainWindowUI.TimeScale.dragged += JumpToClamped;
+            _mainWindowUI.TimeScale.clicked += JumpToClamped;
             _mainWindowUI.GoToStartButton.clicked += () => player.JumpToTime(0);
             _mainWindowUI.PreviousMarkerButton.clicked += () => JumpToMarker(PreviousMarkerTime());
             _mainWindowUI.NextMarkerButton.clicked += () => JumpToMarker(NextMarkerTime());
@@ -148,17 +148,7 @@ namespace PLUME.Viewer
                 preview.Update(generating, buffering);
         }
 
-        private void OnTimeIndicatorChanged(ChangeEvent<ulong> evt)
-        {
-            player.JumpToTime(Math.Clamp(evt.newValue, 0, player.Record.Duration));
-        }
-
-        private void OnTimeScaleDragged(ulong time)
-        {
-            player.JumpToTime(Math.Clamp(time, 0, player.Record.Duration));
-        }
-
-        private void OnTimeScaleClicked(ulong time)
+        private void JumpToClamped(ulong time)
         {
             player.JumpToTime(Math.Clamp(time, 0, player.Record.Duration));
         }
@@ -260,16 +250,12 @@ namespace PLUME.Viewer
 
         private ulong? PreviousMarkerTime()
         {
-            var markers = player.Record.Markers;
-            var index = markers.FirstIndexBeforeTimestamp(player.GetCurrentPlayTimeInNanoseconds());
-            return index >= 0 ? markers[index].Timestamp : null;
+            return player.Record.Markers.TimeBefore(player.GetCurrentPlayTimeInNanoseconds());
         }
 
         private ulong? NextMarkerTime()
         {
-            var markers = player.Record.Markers;
-            var index = markers.FirstIndexAfterTimestamp(player.GetCurrentPlayTimeInNanoseconds() + 1);
-            return index >= 0 ? markers[index].Timestamp : null;
+            return player.Record.Markers.TimeAfter(player.GetCurrentPlayTimeInNanoseconds());
         }
 
         private void JumpToMarker(ulong? time)

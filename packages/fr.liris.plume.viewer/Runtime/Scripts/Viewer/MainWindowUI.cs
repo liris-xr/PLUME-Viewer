@@ -63,6 +63,17 @@ namespace PLUME.Viewer
         // Record.DecodedChanges the timeline shows the decoded ranges of.
         private int _decodedChanges = -1;
 
+        // Toggles of the marker labels listed, which the show all and hide all buttons set.
+        private readonly List<Toggle> _markerToggles = new();
+
+        // The markers of a label, and how the timeline shows them.
+        private sealed class MarkerGroup
+        {
+            public Color Color;
+            public readonly SamplesSortedList<RawSample<Marker>> Samples = new();
+            public readonly List<TimelineMarkerElement> Elements = new();
+        }
+
         private void Awake()
         {
             var root = document.rootVisualElement;
@@ -94,6 +105,8 @@ namespace PLUME.Viewer
             AnalysisContainer = ViewerPanel.Q("analysis-container");
             MarkersContainer = ViewerPanel.Q("markers");
             MarkersListView = MarkersContainer.Q<ListView>("markers-list");
+            MarkersContainer.Q<Button>("show-all").clicked += () => SetMarkersShown(true);
+            MarkersContainer.Q<Button>("hide-all").clicked += () => SetMarkersShown(false);
 
             PanelStore = ViewerPanel.Q("panel-store");
             Dock = new DockArea();
@@ -111,61 +124,44 @@ namespace PLUME.Viewer
 
             Timeline.ClearMarkers();
             MarkersListView.Clear();
+            _markerToggles.Clear();
 
-            var markerColors = new Dictionary<string, Color>();
-
-            var groupedMarkerTimelineElements = new Dictionary<string, List<TimelineMarkerElement>>();
-            var groupedMarkerSamples = new Dictionary<string, List<RawSample<Marker>>>();
+            var groups = new Dictionary<string, MarkerGroup>();
 
             foreach (var s in player.Record.Markers)
             {
-                var marker = s.Payload;
+                var label = s.Payload.Label;
 
-                if (!markerColors.TryGetValue(marker.Label, out var markerColor))
+                if (!groups.TryGetValue(label, out var group))
                 {
-                    Random.InitState(marker.Label.GetHashCode());
-                    markerColor = Random.ColorHSV(0f, 1f, 1f, 1f, 0.5f, 1f);
-                    markerColors.Add(marker.Label, markerColor);
+                    Random.InitState(label.GetHashCode());
+                    groups.Add(label, group = new MarkerGroup { Color = Random.ColorHSV(0f, 1f, 1f, 1f, 0.5f, 1f) });
                 }
 
                 var markerElement = new TimelineMarkerElement();
-                markerElement.SetColor(markerColor);
+                markerElement.SetColor(group.Color);
                 markerElement.SetTime(s.Timestamp);
                 Timeline.AddMarker(markerElement);
 
-                if (groupedMarkerSamples.ContainsKey(marker.Label))
-                {
-                    groupedMarkerTimelineElements[marker.Label].Add(markerElement);
-                    groupedMarkerSamples[marker.Label].Add(s);
-                }
-                else
-                {
-                    groupedMarkerTimelineElements.Add(marker.Label, new List<TimelineMarkerElement> { markerElement });
-                    groupedMarkerSamples.Add(marker.Label, new List<RawSample<Marker>> { s });
-                }
+                group.Samples.Add(s);
+                group.Elements.Add(markerElement);
             }
 
-            foreach (var (markerLabel, markerSamples) in groupedMarkerSamples.OrderBy(pair => pair.Key))
+            foreach (var (markerLabel, group) in groups.OrderBy(pair => pair.Key))
             {
                 var entry = markerEntryUxml.Instantiate().Q("markers-list-entry");
 
-                var showAllBtn = MarkersContainer.Q<Button>("show-all");
-                var hideAllBtn = MarkersContainer.Q<Button>("hide-all");
-
                 var prevBtn = entry.Q("marker-snap").Q<Button>("prev");
                 var nextBtn = entry.Q("marker-snap").Q<Button>("next");
+                var toggle = entry.Q<Toggle>("marker-toggle");
 
-                entry.Q("marker-color").style.backgroundColor = markerColors[markerLabel];
+                entry.Q("marker-color").style.backgroundColor = group.Color;
                 entry.Q<Label>("marker-label").text = markerLabel;
 
-                showAllBtn.clicked += () => { entry.Q<Toggle>("marker-toggle").value = true; };
-
-                hideAllBtn.clicked += () => { entry.Q<Toggle>("marker-toggle").value = false; };
-
-                entry.Q<Toggle>("marker-toggle").value = true;
-                entry.Q<Toggle>("marker-toggle").RegisterValueChangedCallback(evt =>
+                toggle.value = true;
+                toggle.RegisterValueChangedCallback(evt =>
                 {
-                    foreach (var timelineMarkerElement in groupedMarkerTimelineElements[markerLabel])
+                    foreach (var timelineMarkerElement in group.Elements)
                     {
                         timelineMarkerElement.style.display = evt.newValue ? DisplayStyle.Flex : DisplayStyle.None;
                     }
@@ -173,28 +169,26 @@ namespace PLUME.Viewer
                     prevBtn.SetEnabled(evt.newValue);
                     nextBtn.SetEnabled(evt.newValue);
                 });
-                prevBtn.clicked += () =>
-                {
-                    // TODO: move this into the MainWindowPresenter
-                    var t = player.GetCurrentPlayTimeInNanoseconds();
+                _markerToggles.Add(toggle);
 
-                    var snapMarker = markerSamples.OrderBy(s => s.Timestamp).LastOrDefault(s => s.Timestamp < t);
-                    if (snapMarker != null)
-                    {
-                        player.JumpToTime(snapMarker.Timestamp);
-                    }
-                };
+                prevBtn.clicked += () =>
+                    JumpToMarker(group.Samples.TimeBefore(player.GetCurrentPlayTimeInNanoseconds()));
                 nextBtn.clicked += () =>
-                {
-                    var t = player.GetCurrentPlayTimeInNanoseconds();
-                    var snapMarker = markerSamples.OrderBy(s => s.Timestamp).FirstOrDefault(s => s.Timestamp > t);
-                    if (snapMarker != null)
-                    {
-                        player.JumpToTime(snapMarker.Timestamp);
-                    }
-                };
+                    JumpToMarker(group.Samples.TimeAfter(player.GetCurrentPlayTimeInNanoseconds()));
                 MarkersListView.Q<ScrollView>().Add(entry);
             }
+        }
+
+        private void SetMarkersShown(bool shown)
+        {
+            foreach (var toggle in _markerToggles)
+                toggle.value = shown;
+        }
+
+        private void JumpToMarker(ulong? time)
+        {
+            if (time.HasValue)
+                player.JumpToTime(time.Value);
         }
 
         public void RefreshPhysiologicalTracks()

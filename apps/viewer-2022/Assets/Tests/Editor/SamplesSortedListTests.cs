@@ -61,5 +61,21 @@ namespace PLUME.Tests
             Assert.AreEqual(-1, slice.FirstIndexAfterTimestamp(35));
             Assert.AreEqual(-1, slice.FirstIndexAfterTimestamp(100));
         }
+
+        [Test]
+        public void TimeBeforeAndAfterSkipTheGivenTime()
+        {
+            var list = CreateList(0, 10, 10, 20);
+
+            Assert.IsNull(list.TimeBefore(0));
+            Assert.AreEqual(0UL, list.TimeBefore(10));
+            Assert.AreEqual(10UL, list.TimeBefore(15));
+            Assert.AreEqual(20UL, list.TimeBefore(100));
+            Assert.AreEqual(10UL, list.TimeAfter(0));
+            Assert.AreEqual(20UL, list.TimeAfter(10));
+            Assert.IsNull(list.TimeAfter(20));
+            Assert.IsNull(list.TimeAfter(ulong.MaxValue));
+            Assert.IsNull(CreateList().TimeBefore(10));
+        }
     }
 }
