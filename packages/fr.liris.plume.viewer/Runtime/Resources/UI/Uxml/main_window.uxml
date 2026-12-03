@@ -23,6 +23,16 @@
                 </PLUME.UI.Element.AspectRatioContainerElement>
                 <ui:ProgressBar value="0" title="Loading asset bundle..." name="progress-bar" high-value="1" style="flex-grow: 0; min-width: 200px; max-width: 500px; width: 500px; flex-shrink: 1; margin-top: 30px; margin-left: 0; margin-right: 0; margin-bottom: 0;" />
             </ui:VisualElement>
+            <ui:VisualElement name="conversion-dialog" class="dialog-overlay">
+                <ui:VisualElement class="dialog">
+                    <ui:Label text="Older record format" class="dialog__title" />
+                    <ui:Label name="conversion-dialog-text" class="dialog__text" />
+                    <ui:VisualElement class="dialog__buttons">
+                        <ui:Button name="cancel-conversion-btn" text="Cancel" />
+                        <ui:Button name="convert-btn" text="Convert" class="dialog__btn--primary" />
+                    </ui:VisualElement>
+                </ui:VisualElement>
+            </ui:VisualElement>
         </ui:VisualElement>
         <ui:VisualElement name="viewer" style="flex-grow: 1; background-color: rgba(0, 0, 0, 0); display: flex;">
             <ui:VisualElement name="navbar" picking-mode="Ignore" style="flex-grow: 0; flex-direction: row;">

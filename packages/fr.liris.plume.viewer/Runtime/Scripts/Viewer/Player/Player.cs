@@ -65,6 +65,17 @@ namespace PLUME.Viewer.Player
         /// <summary>Message of the failure that aborted loading, or null while loading is still viable.</summary>
         public string LoadingError { get; private set; }
 
+        /// <summary>
+        /// The record being opened, in the format before record-scoped ids, and the path of its converted copy, while
+        /// the user is asked whether to convert it: see <see cref="AnswerConversionRequest"/>.
+        /// </summary>
+        public (string RecordPath, string ConvertedPath)? ConversionRequest { get; private set; }
+
+        /// <summary>The progress of the record's conversion, null when it is not converted.</summary>
+        public float? ConversionProgress { get; private set; }
+
+        private UniTaskCompletionSource<bool> _conversionAnswer;
+
         public event Action OnFinishLoading = delegate { };
 
         public FreeCamera freeCamera;
@@ -185,6 +196,9 @@ namespace PLUME.Viewer.Player
                     RecordAssetBundle = recordAssetBundle;
                 });
 
+                stage = "converting the record to the current format";
+                recordPath = await ConvertIfLegacyAsync(recordPath, lifetime);
+
                 _recordLoader = new RecordLoader(recordPath, typeRegistryProvider.GetTypeRegistry());
 
                 // Set once its first frame's assets are loaded too: the record is replayed as soon as it is set.
@@ -224,6 +238,42 @@ namespace PLUME.Viewer.Player
                                $"{e.GetType().Name}: {e.Message}\n{e}");
                 LoadingError = $"{e.Message}\n\nFailed while {stage}.\nRecord: {recordPath}\nBundle: {bundlePath}";
             }
+        }
+
+        /// <summary>Converts the record or not, as asked by <see cref="ConversionRequest"/>.</summary>
+        public void AnswerConversionRequest(bool convert)
+        {
+            _conversionAnswer?.TrySetResult(convert);
+        }
+
+        // A record in the format before record-scoped ids is replayed from a converted copy, made once if the user
+        // accepts: the original record is left as it is.
+        private async UniTask<string> ConvertIfLegacyAsync(string recordPath, CancellationToken lifetime)
+        {
+            var registry = typeRegistryProvider.GetTypeRegistry();
+            var legacy = await UniTask.RunOnThreadPool(() => LegacyRecordConverter.IsLegacy(recordPath, registry),
+                cancellationToken: lifetime);
+            if (!legacy)
+                return recordPath;
+
+            var convertedPath = LegacyRecordConverter.ConvertedPath(recordPath);
+            if (File.Exists(convertedPath))
+                return convertedPath;
+
+            _conversionAnswer = new UniTaskCompletionSource<bool>();
+            ConversionRequest = (recordPath, convertedPath);
+            var accepted = await _conversionAnswer.Task.AttachExternalCancellation(lifetime);
+            ConversionRequest = null;
+
+            if (!accepted)
+                throw new InvalidDataException("The record is in a format older than this viewer's, and was not " +
+                                               "converted.");
+
+            ConversionProgress = 0;
+            await UniTask.RunOnThreadPool(() => LegacyRecordConverter.Convert(recordPath, convertedPath, registry,
+                progress => ConversionProgress = progress, lifetime), cancellationToken: lifetime);
+            ConversionProgress = null;
+            return convertedPath;
         }
 
         /// <summary>

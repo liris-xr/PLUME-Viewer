@@ -27,6 +27,14 @@ namespace PLUME.Viewer
 
         public VisualElement ViewerPanel { get; private set; }
 
+        public VisualElement ConversionDialog { get; private set; }
+
+        public Label ConversionDialogText { get; private set; }
+
+        public Button ConvertButton { get; private set; }
+
+        public Button CancelConversionButton { get; private set; }
+
         public Button CloseButton { get; private set; }
         
         public TimelineElement Timeline { get; private set; }
@@ -60,6 +68,11 @@ namespace PLUME.Viewer
 
             LoadingPanel = root.Q("loading-panel");
             ViewerPanel = root.Q("viewer");
+
+            ConversionDialog = LoadingPanel.Q("conversion-dialog");
+            ConversionDialogText = ConversionDialog.Q<Label>("conversion-dialog-text");
+            ConvertButton = ConversionDialog.Q<Button>("convert-btn");
+            CancelConversionButton = ConversionDialog.Q<Button>("cancel-conversion-btn");
 
             CloseButton = ViewerPanel.Q<Button>("close-btn");
 

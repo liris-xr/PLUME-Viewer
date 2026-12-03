@@ -178,7 +178,7 @@ namespace PLUME
             return record;
         }
 
-        private static bool IsLZ4Compressed(Stream fileStream)
+        internal static bool IsLZ4Compressed(Stream fileStream)
         {
             // Read magic number
             var magicNumber = new byte[4];
