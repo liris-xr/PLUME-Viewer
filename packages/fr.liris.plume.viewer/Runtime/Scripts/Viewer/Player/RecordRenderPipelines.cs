@@ -79,6 +79,9 @@ namespace PLUME.Viewer.Player
             renderable.currentPlatformRenderPipelineSettings = settings;
             return renderable;
 #else
+            // HDRP 14 builds keep every runtime resource and turn ray tracing off themselves when its resources are
+            // missing; the shaders they strip for the features the viewer's HDRP asset lacks are kept by enabling those
+            // features in it (volumetric clouds, water).
             return asset;
 #endif
         }
