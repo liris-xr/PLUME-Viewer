@@ -10,7 +10,6 @@ using UnityEngine.UIElements;
 
 namespace PLUME.Viewer
 {
-    // TODO: refactor by splitting into multiple classes
     [RequireComponent(typeof(MainWindowUI))]
     public class MainWindowPresenter : MonoBehaviour
     {
@@ -318,7 +317,7 @@ namespace PLUME.Viewer
             _mainWindowUI.RefreshMarkers();
             _mainWindowUI.RefreshPhysiologicalTracks();
 
-            // By default, show 30s of the record in the timeline
+            // By default, show the first minute of the record in the timeline
             _mainWindowUI.Timeline.ShowTimePeriod(0, 60_000_000_000);
             _mainWindowUI.Timeline.Focus();
 
