@@ -42,10 +42,12 @@ namespace PLUME.Viewer.Player.Module.Unity
                     var materials = rendererUpdate.Materials;
                     r.sharedMaterials = materials.Ids.Select(ctx.GetOrDefaultAssetByIdentifier<Material>).ToArray();
 
-                    for (var materialIdx = 0; materialIdx < r.sharedMaterials.Length; ++materialIdx)
+                    // The getter copies the array.
+                    var sharedMaterials = r.sharedMaterials;
+                    for (var materialIdx = 0; materialIdx < sharedMaterials.Length; ++materialIdx)
                     {
                         ctx.TryAddAssetIdentifierCorrespondence(materials.Ids[materialIdx],
-                            r.sharedMaterials[materialIdx]);
+                            sharedMaterials[materialIdx]);
                     }
                 }
 

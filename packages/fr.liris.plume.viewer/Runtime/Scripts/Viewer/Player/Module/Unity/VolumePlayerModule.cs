@@ -17,6 +17,11 @@ namespace PLUME.Viewer.Player.Module.Unity
     {
         private readonly HashSet<VolumeProfile> _created = new();
 
+        // Looked up once per type rather than for every replayed parameter: the fields of a parameter by component type
+        // and name (null when not found), and the value type and property of a parameter type.
+        private static readonly Dictionary<(Type, string), FieldInfo[]> FieldPaths = new();
+        private static readonly Dictionary<Type, (Type ValueType, PropertyInfo Value)> ParameterValues = new();
+
         public override void PlaySample(PlayerContext ctx, RawSample rawSample)
         {
             switch (rawSample.Payload)
@@ -133,11 +138,17 @@ namespace PLUME.Viewer.Player.Module.Unity
             parameter.overrideState = recorded.OverrideState;
 
             // Every parameter derives from VolumeParameter<T>, whose value is set as a T.
-            var type = parameter.GetType();
-            while (!type.IsGenericType || type.GetGenericTypeDefinition() != typeof(VolumeParameter<>))
-                type = type.BaseType!;
+            if (!ParameterValues.TryGetValue(parameter.GetType(), out var access))
+            {
+                var type = parameter.GetType();
+                while (!type.IsGenericType || type.GetGenericTypeDefinition() != typeof(VolumeParameter<>))
+                    type = type.BaseType!;
 
-            var valueType = type.GetGenericArguments()[0];
+                ParameterValues[parameter.GetType()] =
+                    access = (type.GetGenericArguments()[0], type.GetProperty("value"));
+            }
+
+            var valueType = access.ValueType;
             var value = ToValue(ctx, recorded, valueType);
 
             // A null object is a reference set to none.
@@ -146,7 +157,7 @@ namespace PLUME.Viewer.Player.Module.Unity
                 : valueType.IsInstanceOfType(value);
 
             if (assignable)
-                type.GetProperty("value")!.SetValue(parameter, value);
+                access.Value!.SetValue(parameter, value);
         }
 
         // A field path (nested fields joined with '.'), or the index of the parameter when the recorder had no name.
@@ -155,15 +166,37 @@ namespace PLUME.Viewer.Player.Module.Unity
             if (int.TryParse(name, out var index))
                 return index >= 0 && index < component.parameters.Count ? component.parameters[index] : null;
 
+            var key = (component.GetType(), name);
+            if (!FieldPaths.TryGetValue(key, out var path))
+                FieldPaths[key] = path = FindFieldPath(component.GetType(), name);
+
+            if (path == null)
+                return null;
+
             object target = component;
-            foreach (var fieldName in name.Split('.'))
-            {
-                var field = target?.GetType().GetField(fieldName,
-                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-                target = field?.GetValue(target);
-            }
+            foreach (var field in path)
+                target = target == null ? null : field.GetValue(target);
 
             return target as VolumeParameter;
+        }
+
+        // By the declared types of the fields, which are those of the parameters and of the objects holding them.
+        private static FieldInfo[] FindFieldPath(Type componentType, string name)
+        {
+            var fieldNames = name.Split('.');
+            var path = new FieldInfo[fieldNames.Length];
+            var type = componentType;
+
+            for (var i = 0; i < fieldNames.Length; i++)
+            {
+                path[i] = type.GetField(fieldNames[i],
+                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                if (path[i] == null)
+                    return null;
+                type = path[i].FieldType;
+            }
+
+            return path;
         }
 
         private static object ToValue(PlayerContext ctx, RecordedVolumeParameter recorded, Type valueType)
