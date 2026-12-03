@@ -24,6 +24,9 @@ namespace PLUME.Viewer.Player.Module.Unity
                 case VolumeCreate volumeCreate:
                     ctx.GetOrCreateComponentByIdentifier<Volume>(volumeCreate.Component);
                     break;
+                case VolumeDestroy volumeDestroy:
+                    ctx.TryDestroyComponentByIdentifier(volumeDestroy.Component);
+                    break;
                 case VolumeUpdate volumeUpdate:
                 {
                     var volume = ctx.GetOrCreateComponentByIdentifier<Volume>(volumeUpdate.Component);
