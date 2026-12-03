@@ -14,12 +14,12 @@
     align-items: center;
 }
 
+/* Component and object icons carry their own colors: not tinted. */
 .inspector__icon {
     width: 16px;
     height: 16px;
-    margin-right: 4px;
+    margin-right: 6px;
     flex-shrink: 0;
-    -unity-background-image-tint-color: rgb(210, 210, 210);
 }
 
 .inspector__title > Toggle {
