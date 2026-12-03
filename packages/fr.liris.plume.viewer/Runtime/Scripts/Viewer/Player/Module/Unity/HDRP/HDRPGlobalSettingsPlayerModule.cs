@@ -10,16 +10,16 @@ namespace PLUME.Viewer.Player.Module.Unity.HDRP
     /// <summary>
     /// Replays the record's default volume profile, which gives the sky, exposure and other volume defaults of every
     /// scene. Without it (not recorded, not in the bundle), the viewer's own defaults are used.
+    /// <para>
+    /// It is applied by a global volume just above HDRP's default profile (at the lowest priority), overridden by the
+    /// scenes' volumes as the default profile is, rather than replacing the default profile: in a player build, the
+    /// default profile also defines the volume component types the volume stacks are built with, so that replacing it
+    /// leaves them mismatched. The viewer's own default profile lists every HDRP component type.
+    /// </para>
     /// </summary>
     public class HDRPGlobalSettingsPlayerModule : PlayerModule
     {
-#if UNITY_6000_0_OR_NEWER
-        private VolumeProfile _recordProfile;
-        private VolumeProfile _viewerProfile;
-        private bool _profileReplaced;
-#else
         private Volume _defaultVolume;
-#endif
 
         private readonly HashSet<string> _missingProfiles = new();
 
@@ -40,18 +40,6 @@ namespace PLUME.Viewer.Player.Module.Unity.HDRP
                 return;
             }
 
-#if UNITY_6000_0_OR_NEWER
-            if (!_profileReplaced)
-            {
-                _viewerProfile = VolumeManager.instance.globalDefaultProfile;
-                _profileReplaced = true;
-            }
-
-            _recordProfile = profile;
-            VolumeManager.instance.SetGlobalDefaultProfile(profile);
-#else
-            // HDRP 14 (Unity 2022) has no public default profile: a global volume just above HDRP's own default volume
-            // (at the lowest priority) acts as one, overridden by the scenes' volumes as the default profile is.
             if (_defaultVolume == null)
             {
                 var go = new GameObject("Record Default Volume Profile");
@@ -62,44 +50,7 @@ namespace PLUME.Viewer.Player.Module.Unity.HDRP
             }
 
             _defaultVolume.sharedProfile = profile;
-#endif
         }
-
-#if UNITY_6000_0_OR_NEWER
-        // Recreating the render pipeline (e.g. switched for a heatmap) resets the default profile to the viewer's.
-        private void OnEnable()
-        {
-            RenderPipelineManager.activeRenderPipelineCreated += ReapplyRecordProfile;
-        }
-
-        private void OnDisable()
-        {
-            RenderPipelineManager.activeRenderPipelineCreated -= ReapplyRecordProfile;
-        }
-
-        private void ReapplyRecordProfile()
-        {
-            if (_recordProfile != null)
-                VolumeManager.instance.SetGlobalDefaultProfile(_recordProfile);
-        }
-
-        private void OnDestroy()
-        {
-            // In the editor, the default profile would otherwise stay the record's after play mode.
-            if (!_profileReplaced || _viewerProfile == null)
-                return;
-
-            try
-            {
-                VolumeManager.instance.SetGlobalDefaultProfile(_viewerProfile);
-            }
-            catch (System.Exception e)
-            {
-                // The pipeline may already be torn down when quitting: nothing left to restore then.
-                Debug.LogWarning($"The viewer's default volume profile could not be restored: {e.Message}");
-            }
-        }
-#endif
     }
 }
 #endif
