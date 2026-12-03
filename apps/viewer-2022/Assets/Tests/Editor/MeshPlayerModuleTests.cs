@@ -87,5 +87,38 @@ namespace PLUME.Tests
                 Object.DestroyImmediate(mesh);
             }
         }
+
+        // A partial update holds only what changed: the rest of the mesh stays.
+        [Test]
+        public void ApplyUpdate_Partial_KeepsTheUnchangedData()
+        {
+            var mesh = new Mesh();
+            try
+            {
+                var whole = SkinnedTriangle();
+                whole.Normals.Add(new float[] { 0, 0, 1, 0, 0, 1, 0, 0, 1 });
+                MeshPlayerModule.ApplyUpdate(mesh, whole);
+
+                var changes = new MeshUpdate { Vertices = { 0, 0, 0, 0, 2, 0, 1, 0, 0 } };
+                changes.UnchangedFields.Add(new[]
+                {
+                    MeshUpdate.NormalsFieldNumber, MeshUpdate.TangentsFieldNumber, MeshUpdate.ColorsFieldNumber,
+                    MeshUpdate.UvsFieldNumber, MeshUpdate.SubMeshesFieldNumber, MeshUpdate.BoundsFieldNumber,
+                    MeshUpdate.BonesPerVertexFieldNumber, MeshUpdate.BoneIndicesFieldNumber,
+                    MeshUpdate.BoneWeightsFieldNumber, MeshUpdate.BindPosesFieldNumber, MeshUpdate.BlendShapesFieldNumber
+                });
+                MeshPlayerModule.ApplyUpdate(mesh, changes);
+
+                Assert.AreEqual(new Vector3(0, 2, 0), mesh.vertices[1]);
+                Assert.AreEqual(Vector3.forward, mesh.normals[1]);
+                CollectionAssert.AreEqual(new[] { 0, 1, 2 }, mesh.triangles);
+                Assert.AreEqual(1, mesh.blendShapeCount);
+                Assert.AreEqual(2, mesh.bindposes.Length);
+            }
+            finally
+            {
+                Object.DestroyImmediate(mesh);
+            }
+        }
     }
 }

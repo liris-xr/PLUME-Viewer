@@ -59,19 +59,29 @@ namespace PLUME.Viewer.Player.Module.Unity
             _created.Clear();
         }
 
+        /// <summary>
+        /// Applies the data of a mesh: the whole data, or only what changed since the previous update, the rest of the
+        /// mesh staying as it is (the recorder only leaves out data of the same layout).
+        /// </summary>
         internal static void ApplyUpdate(Mesh mesh, MeshUpdate update)
         {
-            var vertexCount = update.Vertices.Count / 3;
+            var whole = update.UnchangedFields.Count == 0;
+            bool Changed(int field) => whole || !update.UnchangedFields.Contains(field);
 
-            mesh.Clear();
-            mesh.indexFormat = vertexCount > ushort.MaxValue ? IndexFormat.UInt32 : IndexFormat.UInt16;
-            mesh.SetVertices(ToVectors3(update.Vertices));
+            if (whole)
+            {
+                var vertexCount = update.Vertices.Count / 3;
+                mesh.Clear();
+                mesh.indexFormat = vertexCount > ushort.MaxValue ? IndexFormat.UInt32 : IndexFormat.UInt16;
+            }
 
-            if (update.Normals.Count > 0)
+            if (Changed(MeshUpdate.VerticesFieldNumber))
+                mesh.SetVertices(ToVectors3(update.Vertices));
+            if (Changed(MeshUpdate.NormalsFieldNumber) && update.Normals.Count > 0)
                 mesh.SetNormals(ToVectors3(update.Normals));
-            if (update.Tangents.Count > 0)
+            if (Changed(MeshUpdate.TangentsFieldNumber) && update.Tangents.Count > 0)
                 mesh.SetTangents(ToVectors4(update.Tangents, 4));
-            if (update.Colors.Count > 0)
+            if (Changed(MeshUpdate.ColorsFieldNumber) && update.Colors.Count > 0)
             {
                 var colors = new Color[update.Colors.Count / 4];
                 for (var i = 0; i < colors.Length; i++)
@@ -80,34 +90,40 @@ namespace PLUME.Viewer.Player.Module.Unity
                 mesh.SetColors(colors);
             }
 
-            foreach (var uv in update.Uvs)
+            if (Changed(MeshUpdate.UvsFieldNumber))
             {
-                // The dimension of the given vectors is the one the mesh stores.
-                switch (uv.Dimension)
+                foreach (var uv in update.Uvs)
                 {
-                    case 2:
-                        mesh.SetUVs(uv.Channel, Array.ConvertAll(ToVectors4(uv.Values, 2), v => (Vector2)v));
-                        break;
-                    case 3:
-                        mesh.SetUVs(uv.Channel, Array.ConvertAll(ToVectors4(uv.Values, 3), v => (Vector3)v));
-                        break;
-                    case 4:
-                        mesh.SetUVs(uv.Channel, ToVectors4(uv.Values, 4));
-                        break;
+                    // The dimension of the given vectors is the one the mesh stores.
+                    switch (uv.Dimension)
+                    {
+                        case 2:
+                            mesh.SetUVs(uv.Channel, Array.ConvertAll(ToVectors4(uv.Values, 2), v => (Vector2)v));
+                            break;
+                        case 3:
+                            mesh.SetUVs(uv.Channel, Array.ConvertAll(ToVectors4(uv.Values, 3), v => (Vector3)v));
+                            break;
+                        case 4:
+                            mesh.SetUVs(uv.Channel, ToVectors4(uv.Values, 4));
+                            break;
+                    }
                 }
             }
 
-            mesh.subMeshCount = update.SubMeshes.Count;
-            for (var i = 0; i < update.SubMeshes.Count; i++)
+            if (Changed(MeshUpdate.SubMeshesFieldNumber))
             {
-                var subMesh = update.SubMeshes[i];
-                var indices = new int[subMesh.Indices.Count];
-                for (var j = 0; j < indices.Length; j++)
-                    indices[j] = (int)subMesh.Indices[j];
-                mesh.SetIndices(indices, (MeshTopology)subMesh.Topology, i, false);
+                mesh.subMeshCount = update.SubMeshes.Count;
+                for (var i = 0; i < update.SubMeshes.Count; i++)
+                {
+                    var subMesh = update.SubMeshes[i];
+                    var indices = new int[subMesh.Indices.Count];
+                    for (var j = 0; j < indices.Length; j++)
+                        indices[j] = (int)subMesh.Indices[j];
+                    mesh.SetIndices(indices, (MeshTopology)subMesh.Topology, i, false);
+                }
             }
 
-            if (update.BonesPerVertex.Count > 0)
+            if (Changed(MeshUpdate.BonesPerVertexFieldNumber) && update.BonesPerVertex.Count > 0)
             {
                 var bonesPerVertex = new byte[update.BonesPerVertex.Count];
                 for (var i = 0; i < bonesPerVertex.Length; i++)
@@ -122,27 +138,36 @@ namespace PLUME.Viewer.Player.Module.Unity
                 mesh.SetBoneWeights(nativeBonesPerVertex, nativeWeights);
             }
 
-            var bindPoses = new Matrix4x4[update.BindPoses.Count / 16];
-            for (var i = 0; i < bindPoses.Length; i++)
+            if (Changed(MeshUpdate.BindPosesFieldNumber))
             {
-                for (var j = 0; j < 16; j++)
-                    bindPoses[i][j] = update.BindPoses[16 * i + j];
+                var bindPoses = new Matrix4x4[update.BindPoses.Count / 16];
+                for (var i = 0; i < bindPoses.Length; i++)
+                {
+                    for (var j = 0; j < 16; j++)
+                        bindPoses[i][j] = update.BindPoses[16 * i + j];
+                }
+
+                mesh.bindposes = bindPoses;
             }
 
-            mesh.bindposes = bindPoses;
-
-            mesh.ClearBlendShapes();
-            foreach (var shape in update.BlendShapes)
+            if (Changed(MeshUpdate.BlendShapesFieldNumber))
             {
-                foreach (var frame in shape.Frames)
+                var vertexCount = mesh.vertexCount;
+                mesh.ClearBlendShapes();
+                foreach (var shape in update.BlendShapes)
                 {
-                    mesh.AddBlendShapeFrame(shape.Name, frame.Weight,
-                        ToDeltas(frame.Indices, frame.DeltaVertices, vertexCount) ?? new Vector3[vertexCount],
-                        ToDeltas(frame.Indices, frame.DeltaNormals, vertexCount),
-                        ToDeltas(frame.Indices, frame.DeltaTangents, vertexCount));
+                    foreach (var frame in shape.Frames)
+                    {
+                        mesh.AddBlendShapeFrame(shape.Name, frame.Weight,
+                            ToDeltas(frame.Indices, frame.DeltaVertices, vertexCount) ?? new Vector3[vertexCount],
+                            ToDeltas(frame.Indices, frame.DeltaNormals, vertexCount),
+                            ToDeltas(frame.Indices, frame.DeltaTangents, vertexCount));
+                    }
                 }
             }
 
+            if (!Changed(MeshUpdate.BoundsFieldNumber))
+                return;
             if (update.Bounds != null)
                 mesh.bounds = update.Bounds.ToEngineType();
             else
