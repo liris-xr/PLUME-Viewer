@@ -68,11 +68,18 @@ namespace PLUME.Viewer.Analysis.Trajectory
 
         private void OnClickGenerate()
         {
+            if (!float.TryParse(ui.TeleportationToleranceTextField.value, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out var teleportationTolerance) ||
+                !float.TryParse(ui.DecimationToleranceTextField.value, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out var decimationTolerance))
+            {
+                Debug.LogWarning("[Trajectory] The teleportation and decimation tolerances must be numbers, e.g. 0.1.");
+                return;
+            }
+
             var objectId = ui.ObjectField.References.FirstOrDefault();
             var markers = ui.MarkersField.Labels.ToArray();
-            var teleportationTolerance = float.Parse(ui.TeleportationToleranceTextField.value);
             var teleportationSegments = ui.TeleportationSegments.value;
-            var decimationTolerance = float.Parse(ui.DecimationToleranceTextField.value);
             var includeRotations = ui.IncludeRotations.value;
             var startTime = ui.TimeRange.StartTime;
             var endTime = ui.TimeRange.EndTime;
