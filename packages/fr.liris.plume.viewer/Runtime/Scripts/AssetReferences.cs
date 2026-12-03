@@ -9,6 +9,13 @@ namespace PLUME
     /// <summary>The assets that samples refer to.</summary>
     public static class AssetReferences
     {
+        /// <summary>The asset the sample is about, its first field (e.g. MeshUpdate.Mesh): null if not an asset.</summary>
+        public static AssetIdentifier Subject(IMessage message)
+        {
+            var fields = message.Descriptor.Fields.InFieldNumberOrder();
+            return fields.Count == 0 ? null : fields[0].Accessor.GetValue(message) as AssetIdentifier;
+        }
+
         /// <summary>The asset identifiers of a message, also in its nested messages.</summary>
         public static IEnumerable<AssetIdentifier> In(IMessage message)
         {
