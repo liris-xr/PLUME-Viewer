@@ -116,7 +116,7 @@ namespace PLUME.Viewer
         {
             var item = HierarchyTree.GetItemDataForIndex<HierarchyTreeItemData>(index);
 
-            return !item.IsScene && ReplayObjects.IsAvailable &&
+            return !item.IsScene && ReplayObjects.IsAvailable && ReplayObjects.Catalog.IsBuilt &&
                    ReplayObjects.Catalog.TryGet(item.GameObjectGuid, out var info)
                 ? new RecordEntity(info)
                 : null;
