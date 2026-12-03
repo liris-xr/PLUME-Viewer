@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using PLUME.Sample.Unity;
 using PLUME.Sample.Unity.XRITK;
 using PLUME.Viewer.Player;
 using UnityEngine;
@@ -108,46 +107,6 @@ namespace PLUME.Viewer.Analysis.Interaction
             if (_visibleResult != null)
             {
                 ApplyHeatmapMaterials(activeContext);
-            }
-        }
-
-        private void RestoreRecordMaterials(PlayerContext ctx)
-        {
-            var gameObjects = ctx.GetAllGameObjects();
-
-            foreach (var go in gameObjects)
-            {
-                if (go.TryGetComponent<Graphic>(out var graphic))
-                {
-                    graphic.enabled = true;
-                }
-
-                if (!go.TryGetComponent<Renderer>(out var goRenderer))
-                    continue;
-                goRenderer.SetSharedMaterials(new List<Material>());
-            }
-
-            var frames = player.Record.FramesToReplayUntil(player.GetCurrentPlayTimeInNanoseconds());
-            foreach (var frame in frames)
-            {
-                foreach (var sample in frame.Data)
-                {
-                    if (sample.Payload is TerrainUpdate)
-                    {
-                        foreach (var playerModule in player.PlayerModules)
-                        {
-                            playerModule.PlaySample(ctx, sample);
-                        }
-                    }
-
-                    if (sample.Payload is RendererUpdate)
-                    {
-                        foreach (var playerModule in player.PlayerModules)
-                        {
-                            playerModule.PlaySample(ctx, sample);
-                        }
-                    }
-                }
             }
         }
 
@@ -259,7 +218,7 @@ namespace PLUME.Viewer.Analysis.Interaction
 
             if (result == null && prevVisibleResult != null)
             {
-                RestoreRecordMaterials(player.GetMainPlayerContext());
+                HeatmapMaterials.RestoreRecordMaterials(player.GetMainPlayerContext(), player);
             }
         }
 

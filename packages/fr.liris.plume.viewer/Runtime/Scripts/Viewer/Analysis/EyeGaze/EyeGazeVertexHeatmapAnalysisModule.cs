@@ -616,31 +616,6 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             return pb;
         }
 
-        private void RestoreRecordMaterials(PlayerContext ctx)
-        {
-            foreach (var go in ctx.GetAllGameObjects())
-            {
-                if (go.TryGetComponent<Graphic>(out var graphic))
-                    graphic.enabled = true;
-
-                if (!go.TryGetComponent<Renderer>(out var r)) continue;
-                r.SetSharedMaterials(new List<Material>());
-            }
-
-            var frameSamples = player.Record.FramesToReplayUntil(player.GetCurrentPlayTimeInNanoseconds());
-            foreach (var frameSample in frameSamples)
-            {
-                foreach (var sample in frameSample.Data)
-                {
-                    if (sample.Payload is TerrainUpdate or RendererUpdate)
-                    {
-                        foreach (var module in player.PlayerModules)
-                            module.PlaySample(ctx, sample);
-                    }
-                }
-            }
-        }
-
         public override void HideResults()
         {
             SetVisibleResult(null);
@@ -659,7 +634,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             }
             else if (result == null && prev != null)
             {
-                RestoreRecordMaterials(player.GetMainPlayerContext());
+                HeatmapMaterials.RestoreRecordMaterials(player.GetMainPlayerContext(), player);
 
                 if (HeatmapPipelineSwitcher.Instance != null)
                     HeatmapPipelineSwitcher.Instance.Release();
