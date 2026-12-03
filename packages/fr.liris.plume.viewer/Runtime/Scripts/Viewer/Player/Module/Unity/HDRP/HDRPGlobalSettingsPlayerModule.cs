@@ -1,4 +1,5 @@
 #if HDRP_ENABLED
+using System.Collections.Generic;
 using PLUME.Sample;
 using PLUME.Sample.Unity.Settings;
 using UnityEngine;
@@ -20,6 +21,8 @@ namespace PLUME.Viewer.Player.Module.Unity.HDRP
         private Volume _defaultVolume;
 #endif
 
+        private readonly HashSet<string> _missingProfiles = new();
+
         public override void PlaySample(PlayerContext ctx, RawSample rawSample)
         {
             if (rawSample.Payload is not HDRPGlobalSettingsUpdate { DefaultVolumeProfile: not null } settingsUpdate)
@@ -28,7 +31,14 @@ namespace PLUME.Viewer.Player.Module.Unity.HDRP
             var profile = ctx.GetOrDefaultAssetByIdentifier<VolumeProfile>(settingsUpdate.DefaultVolumeProfile);
 
             if (profile == null)
+            {
+                var path = ctx.Ids.GetAssetBundlePath(settingsUpdate.DefaultVolumeProfile);
+                if (_missingProfiles.Add(path))
+                    Debug.LogWarning($"The record's default volume profile is not in its asset bundle ({path}): the " +
+                                     "replay uses the viewer's own sky, exposure and other volume defaults. Build the " +
+                                     "asset bundle again with the current recorder.");
                 return;
+            }
 
 #if UNITY_6000_0_OR_NEWER
             if (!_profileReplaced)
