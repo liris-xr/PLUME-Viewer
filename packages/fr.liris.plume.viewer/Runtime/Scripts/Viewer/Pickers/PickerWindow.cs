@@ -16,6 +16,9 @@ namespace PLUME.Viewer.Pickers
         public string WholeRecordTitle;
 
         public float Width = 120;
+
+        /// <summary>Whether the column takes the width the others leave, e.g. a long path.</summary>
+        public bool Stretch;
         public Func<T, string> Text;
 
         /// <summary>Values filtered on with a text, or null.</summary>
@@ -242,7 +245,8 @@ namespace PLUME.Viewer.Pickers
                 name = column.Title,
                 title = column.Title,
                 width = column.Width,
-                stretchable = true,
+                stretchable = column.Stretch,
+                resizable = true,
                 sortable = column.SortKey != null,
                 makeHeader = () => MakeHeader(column),
                 makeCell = () =>

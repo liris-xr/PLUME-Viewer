@@ -124,6 +124,8 @@ namespace PLUME.Viewer.Pickers
                 return;
 
             var actions = Actions();
+            // As wide as the longest name, roughly: the bindings take the rest.
+            var actionWidth = Mathf.Clamp(16 + 7 * actions.Select(a => a.Name.Length).DefaultIfEmpty(0).Max(), 100, 260);
             PickerWindow<RecordInputAction>.Show(panel.visualTree, new PickerRequest<RecordInputAction>
             {
                 Title = (label ?? "Input action").TrimEnd(':', ' '),
@@ -133,19 +135,19 @@ namespace PLUME.Viewer.Pickers
                 {
                     new PickerColumn<RecordInputAction>
                     {
-                        Title = "Action", Width = 200, Text = action => action.Name,
+                        Title = "Action", Width = actionWidth, Text = action => action.Name,
                         Values = action => new[] { action.Name }, SortKey = action => action.Name
                     },
                     new PickerColumn<RecordInputAction>
                     {
-                        Title = "Bindings", Width = 300, Text = action => string.Join(", ", action.Bindings),
+                        Title = "Bindings", Width = 300, Stretch = true, Text = action => string.Join(", ", action.Bindings),
                         // Every recorded path, bound or not: filtering on "<EyeGaze>" finds the gaze action.
                         Values = action => action.BindingPaths.Concat(action.Bindings),
                         SortKey = action => string.Join(", ", action.Bindings)
                     },
                     new PickerColumn<RecordInputAction>
                     {
-                        Title = "Samples", Width = 80, Text = action => action.SampleCount.ToString(),
+                        Title = "Samples", Width = 70, Text = action => action.SampleCount.ToString(),
                         SortKey = action => action.SampleCount
                     }
                 },

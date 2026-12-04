@@ -81,7 +81,7 @@ namespace PLUME.Viewer.Pickers
                 {
                     new PickerColumn<RecordMarker>
                     {
-                        Title = "Label", Width = 220, Text = marker => marker.Label,
+                        Title = "Label", Width = 220, Stretch = true, Text = marker => marker.Label,
                         Values = marker => new[] { marker.Label }, OfferValues = true, SortKey = marker => marker.Label
                     },
                     new PickerColumn<RecordMarker>

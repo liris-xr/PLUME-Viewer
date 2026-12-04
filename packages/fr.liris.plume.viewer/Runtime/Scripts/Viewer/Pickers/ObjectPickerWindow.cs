@@ -70,23 +70,23 @@ namespace PLUME.Viewer.Pickers
                     nameColumn,
                     new PickerColumn<RecordEntity>
                     {
-                        Title = "Type", Width = 150, Text = e => e.Type, Icon = TypeIcon,
+                        Title = "Type", Width = 130, Text = e => e.Type, Icon = TypeIcon,
                         Values = e => new[] { e.Type }, OfferValues = true, SortKey = e => e.Type
                     },
                     new PickerColumn<RecordEntity>
                     {
-                        Title = "Parent", Width = 200, Text = Parent,
+                        Title = "Parent", Width = 200, Stretch = true, Text = Parent,
                         Values = e => new[] { Parent(e) }, SortKey = e => e.GameObject.Path
                     },
                     new PickerColumn<RecordEntity>
                     {
-                        Title = "Scene", Width = 100, Text = e => e.GameObject.SceneName ?? "",
+                        Title = "Scene", Width = 90, Text = e => e.GameObject.SceneName ?? "",
                         Values = e => new[] { e.GameObject.SceneName ?? "" }, OfferValues = true,
                         SortKey = e => e.GameObject.SceneName ?? ""
                     },
                     new PickerColumn<RecordEntity>
                     {
-                        Title = "Lifetime", Width = 120,
+                        Title = "Lifetime", Width = 175,
                         Text = e => $"{FormatTime(e.GameObject.FirstSeenTime)} – {FormatTime(e.GameObject.LastSeenTime)}",
                         Lifespan = e => (e.GameObject.FirstSeenTime, e.GameObject.LastSeenTime),
                         SortKey = e => e.GameObject.FirstSeenTime

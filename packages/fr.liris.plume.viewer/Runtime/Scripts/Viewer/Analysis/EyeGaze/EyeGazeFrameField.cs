@@ -19,16 +19,23 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         {
         }
 
-        /// <summary>The names of the frames, by <see cref="EyeGazeCoordinateSystem"/>.</summary>
+        /// <summary>The names of the frames, by <see cref="EyeGazeCoordinateSystem"/>, with what they are relative to.
+        /// </summary>
         public static readonly string[] FrameNames =
         {
             "XR tracking space (relative to the XR rig)", "World space", "Head space (relative to the camera)"
         };
 
+        // Shown once chosen, the panels being narrow; the list keeps the explanations.
+        private static readonly string[] ShortFrameNames = { "XR tracking space", "World space", "Head space" };
+
+        private static string ShortFrameName(string name) =>
+            Array.IndexOf(FrameNames, name) is var index and >= 0 ? ShortFrameNames[index] : "";
+
         private static readonly Color WarningColor = new(1f, 0.76f, 0.3f);
 
         private readonly Label _info = new();
-        private readonly DropdownField _frame = new("Gaze frame:", FrameNames.ToList(), -1);
+        private readonly DropdownField _frame = new("Gaze frame:", FrameNames.ToList(), -1, ShortFrameName);
         private readonly Toggle _useHeadPose = new("Use head pose as gaze:");
         private State _state;
         private string _shownInputs;
@@ -44,6 +51,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         public EyeGazeFrameField()
         {
             _info.style.whiteSpace = WhiteSpace.Normal;
+            _frame.tooltip = string.Join("\n", FrameNames);
             Add(_info);
             Add(_frame);
             Add(_useHeadPose);
