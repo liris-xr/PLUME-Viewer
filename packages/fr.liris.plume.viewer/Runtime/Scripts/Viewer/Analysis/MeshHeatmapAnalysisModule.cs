@@ -611,8 +611,12 @@ namespace PLUME.Viewer.Analysis
         {
             var ctx = PlayerContext.GetActiveContext();
 
-            if (_visibleResult == null || ctx == null ||
-                HeatmapMaterials.IsSwappedFor(ctx, _visibleResult, _visibleResult.MeshValues.Count))
+            if (_visibleResult == null || ctx == null)
+                return;
+
+            HeatmapMaterials.SwapBackgrounds(solidBackground);
+
+            if (HeatmapMaterials.IsSwappedFor(ctx, _visibleResult, _visibleResult.MeshValues.Count))
                 return;
 
             foreach (var receiver in _visibleResult.Receivers)

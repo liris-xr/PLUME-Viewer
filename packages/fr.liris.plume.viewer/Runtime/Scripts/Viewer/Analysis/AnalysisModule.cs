@@ -25,6 +25,10 @@ namespace PLUME.Viewer.Analysis
     {
         public Player.Player player;
 
+        /// <summary>Whether the previews clear to a neutral background while a result is shown, or draw the scene's.
+        /// </summary>
+        [NonSerialized] public bool solidBackground = true;
+
         private readonly List<T> _results = new();
 
         private Coroutine _generation;
