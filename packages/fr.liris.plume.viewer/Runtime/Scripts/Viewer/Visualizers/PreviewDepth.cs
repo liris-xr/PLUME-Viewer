@@ -10,7 +10,6 @@ using UnityEngine.Rendering.Universal;
 using UnityEngine.Rendering.RenderGraphModule;
 #endif
 #endif
-using Object = UnityEngine.Object;
 
 namespace PLUME.Viewer.Visualizers
 {
@@ -28,8 +27,7 @@ namespace PLUME.Viewer.Visualizers
         /// </summary>
         public RenderTexture Texture { get; private set; }
 
-        private readonly Material _material = new(Resources.Load<Shader>("Shaders/PreviewDepth"))
-            { hideFlags = HideFlags.HideAndDontSave };
+        private readonly Material _material = new(Resources.Load<Shader>("Shaders/PreviewDepth"));
 
         private Camera _camera;
         private RenderPipelineAsset _pipeline;
@@ -65,7 +63,7 @@ namespace PLUME.Viewer.Visualizers
         public void Dispose()
         {
             Detach();
-            Object.Destroy(_material);
+            CoreUtils.Destroy(_material);
         }
 
         private void Attach(Camera camera, RenderPipelineAsset pipeline)
@@ -73,7 +71,7 @@ namespace PLUME.Viewer.Visualizers
             _camera = camera;
             _pipeline = pipeline;
             Texture = new RenderTexture(camera.pixelWidth, camera.pixelHeight, 0, RenderTextureFormat.RFloat)
-                { name = "PLUME preview depth", filterMode = FilterMode.Point, hideFlags = HideFlags.HideAndDontSave };
+                { name = "PLUME preview depth", filterMode = FilterMode.Point };
             Texture.Create();
 
             _detach = pipeline switch
@@ -100,7 +98,7 @@ namespace PLUME.Viewer.Visualizers
                 return;
 
             Texture.Release();
-            Object.Destroy(Texture);
+            CoreUtils.Destroy(Texture);
             Texture = null;
         }
 
@@ -225,14 +223,16 @@ namespace PLUME.Viewer.Visualizers
 #if HDRP_ENABLED
         private Action AttachHighDefinition(Camera camera)
         {
-            var go = new GameObject("PLUME Preview Depth Pass") { hideFlags = HideFlags.HideAndDontSave };
+            // Under the camera, to be destroyed with it, e.g. when play mode stops.
+            var go = new GameObject("Preview Depth Pass");
+            go.transform.SetParent(camera.transform, false);
             var volume = go.AddComponent<CustomPassVolume>();
             volume.isGlobal = true;
             volume.targetCamera = camera;
             // Once the depth pyramid is built.
             volume.injectionPoint = CustomPassInjectionPoint.BeforePostProcess;
             ((HighDefinitionPass)volume.AddPassOfType(typeof(HighDefinitionPass))).Owner = this;
-            return () => Object.Destroy(go);
+            return () => CoreUtils.Destroy(go);
         }
 
         // A preview camera takes the recorded camera's frame settings, which may disable custom passes.

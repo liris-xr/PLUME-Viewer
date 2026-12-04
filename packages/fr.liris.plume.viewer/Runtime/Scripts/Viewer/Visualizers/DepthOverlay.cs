@@ -66,8 +66,7 @@ namespace PLUME.Viewer.Visualizers
             if (_target == null || _target.width != depth.width || _target.height != depth.height)
             {
                 Release(ref _target);
-                _target = new RenderTexture(depth.width, depth.height, 0, RenderTextureFormat.ARGB32)
-                    { hideFlags = HideFlags.HideAndDontSave };
+                _target = new RenderTexture(depth.width, depth.height, 0, RenderTextureFormat.ARGB32);
                 _overlay.style.backgroundImage = Background.FromRenderTexture(_target);
             }
 
@@ -85,7 +84,7 @@ namespace PLUME.Viewer.Visualizers
         {
             if (_rangeSample == null)
                 _rangeSample = new RenderTexture(RangeSampleWidth, RangeSampleHeight, 0, RenderTextureFormat.RFloat)
-                    { filterMode = FilterMode.Point, hideFlags = HideFlags.HideAndDontSave };
+                    { filterMode = FilterMode.Point };
 
             Graphics.Blit(depth, _rangeSample);
             _rangeReadPending = true;
@@ -120,7 +119,7 @@ namespace PLUME.Viewer.Visualizers
                 return;
 
             texture.Release();
-            UnityEngine.Object.Destroy(texture);
+            CoreUtils.Destroy(texture);
             texture = null;
         }
     }
