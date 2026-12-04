@@ -126,8 +126,8 @@ namespace PLUME.Viewer.Pickers
             Draw(target, camera, Matrix4x4.identity, Drawn, _ => Vector4.one);
         }
 
-        // Only what the camera can render: an object it does not show must not be picked.
-        private static bool IsDrawn(Renderer r, Camera camera)
+        /// <summary>Whether the camera can render it: an object it does not show must not be picked.</summary>
+        public static bool IsDrawn(Renderer r, Camera camera)
         {
             return r != null && r.enabled && r.gameObject.activeInHierarchy &&
                    (camera.cullingMask & (1 << r.gameObject.layer)) != 0;
@@ -140,13 +140,25 @@ namespace PLUME.Viewer.Pickers
                 _material = new Material(Resources.Load<Shader>("Shaders/ObjectId"))
                     { hideFlags = HideFlags.HideAndDontSave };
 
+            Draw(target, camera.worldToCameraMatrix, projectionOffset * camera.projectionMatrix, renderers, color,
+                _material, 0);
+        }
+
+        /// <summary>
+        /// Clears the target and draws the renderers with a pass of <paramref name="material"/>, whose shader reads
+        /// the matrices and color as ObjectId's does.
+        /// </summary>
+        /// <param name="view">World to view matrix, looking along -Z.</param>
+        /// <param name="projection">Projection matrix, in OpenGL convention.</param>
+        /// <param name="color">The color of each renderer, by its index.</param>
+        public static void Draw(RenderTexture target, Matrix4x4 view, Matrix4x4 projection,
+            IReadOnlyList<Renderer> renderers, Func<int, Vector4> color, Material material, int pass)
+        {
             var cmd = CommandBuffer;
             cmd.Clear();
             cmd.SetRenderTarget(target);
             cmd.ClearRenderTarget(true, true, Color.clear);
-            cmd.SetGlobalMatrix(ViewProjectionProperty,
-                GL.GetGPUProjectionMatrix(projectionOffset * camera.projectionMatrix, true) *
-                camera.worldToCameraMatrix);
+            cmd.SetGlobalMatrix(ViewProjectionProperty, GL.GetGPUProjectionMatrix(projection, true) * view);
 
             for (var i = 0; i < renderers.Count; i++)
             {
@@ -157,7 +169,7 @@ namespace PLUME.Viewer.Pickers
                 renderers[i].GetSharedMaterials(Materials);
                 var subMeshCount = Mathf.Max(1, Materials.Count);
                 for (var subMesh = 0; subMesh < subMeshCount; subMesh++)
-                    cmd.DrawRenderer(renderers[i], _material, subMesh, 0);
+                    cmd.DrawRenderer(renderers[i], material, subMesh, pass);
             }
 
             Graphics.ExecuteCommandBuffer(cmd);
