@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Collections.Generic;
 using UnityEngine;
 
 namespace PLUME.Viewer.Analysis.Position
@@ -20,9 +19,8 @@ namespace PLUME.Viewer.Analysis.Position
     {
         public PositionHeatmapAnalysisModuleParameters Parameters;
 
-        public PositionHeatmapAnalysisResult(PositionHeatmapAnalysisModuleParameters parameters,
-            ComputeBuffer minValueBuffer, ComputeBuffer maxValueBuffer, Dictionary<int, MeshSamplerResult> samplerResults)
-            : base(minValueBuffer, maxValueBuffer, samplerResults)
+        public PositionHeatmapAnalysisResult(PositionHeatmapAnalysisModuleParameters parameters)
+            : base(HeatmapSamplePoints.UniformOverSurfaces)
         {
             Parameters = parameters;
         }

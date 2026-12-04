@@ -242,8 +242,9 @@ namespace PLUME.Tests
                     : new EyeGazeSource(EyeGazeSourceVerdict.Guaranteed), false);
 
             Assert.AreEqual(50, tally.Used);
-            Assert.AreEqual("50% excluded: gaze is the head pose, no eye tracker; from 0.0 s to 4.9 s: gaze is the " +
+            Assert.AreEqual("50% excluded: gaze is the head pose, no eye tracker; 0.0 s to 4.9 s: gaze is the " +
                             "head pose, no eye tracker", tally.DescribeExclusions());
+            Assert.AreEqual("50% used · 50% head pose", tally.Summarize());
         }
 
         // Gaze samples of the action at these times, positions or rotations.
@@ -335,7 +336,7 @@ namespace PLUME.Tests
             var tally = new EyeGazeSourceTally();
             for (ulong t = 0; t < 200; t++)
                 tally.Add(t * Ms, t == 0
-                    ? EyeGazeSource.NotGuaranteed("eye tracker not tracked")
+                    ? EyeGazeSource.NotGuaranteed("not tracked", "eye tracker not tracked")
                     : new EyeGazeSource(EyeGazeSourceVerdict.Guaranteed), false);
 
             Assert.AreEqual("<1% excluded: eye tracker not tracked", tally.DescribeExclusions());

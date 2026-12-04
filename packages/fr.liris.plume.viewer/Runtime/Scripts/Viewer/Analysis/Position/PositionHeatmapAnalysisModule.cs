@@ -2,7 +2,6 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using PLUME.Sample;
 using PLUME.Viewer.Player;
 using UnityEngine;
@@ -54,9 +53,8 @@ namespace PLUME.Viewer.Analysis.Position
             PositionHeatmapAnalysisModuleParameters parameters,
             Action<PositionHeatmapAnalysisResult> finishCallback)
         {
-            const string kernelName = "project_std_normal_distribution";
             var inputsFailure = CheckProjectionInputs(record, parameters.StartTime, parameters.EndTime,
-                parameters.ReceiversIdentifiers, projectionShader, kernelName);
+                parameters.ReceiversIdentifiers, HeatmapSamplePoints.UniformOverSurfaces);
 
             if (inputsFailure == null && parameters.CasterIdentifier == Guid.Empty)
                 inputsFailure = "No projection caster selected.";
@@ -67,28 +65,18 @@ namespace PLUME.Viewer.Analysis.Position
                 yield break;
             }
 
-            // key: mesh record id, value: sampled mesh containing values
-            var meshSamplerResults = new Dictionary<int, MeshSamplerResult>();
             UnsampleableMeshes.Clear();
             SkippedSkinnedReceivers.Clear();
 
-            var samplesMinValueBuffer = new ComputeBuffer(1, Marshal.SizeOf(typeof(uint)));
-            var samplesMaxValueBuffer = new ComputeBuffer(1, Marshal.SizeOf(typeof(uint)));
-            var result = new PositionHeatmapAnalysisResult(parameters, samplesMinValueBuffer, samplesMaxValueBuffer,
-                meshSamplerResults);
+            var result = new PositionHeatmapAnalysisResult(parameters);
             PendingResult = result;
-
-            samplesMinValueBuffer.SetData(new[] { uint.MaxValue });
-            samplesMaxValueBuffer.SetData(new[] { uint.MinValue });
-
-            var projectionKernel = projectionShader.FindKernel(kernelName);
 
             GenerationContext = PlayerContext.CreatePlayerContext(record, assets);
             GenerationPlayerModules ??= player.CreatePlayerModules();
 
             SetVisibleResult(result);
 
-            PrepareProjectionShader(samplesMinValueBuffer, samplesMaxValueBuffer, projectionKernel, nSigmas);
+            var projectionKernel = PrepareProjectionShader(result, nSigmas);
 
             var skippedFrames = record.FramesToReplayBefore(parameters.StartTime);
             yield return skippedFrames.WaitUntilDecoded();
@@ -138,8 +126,7 @@ namespace PLUME.Viewer.Analysis.Position
                     {
                         ProjectionCamera.transform.SetPositionAndRotation(
                             projectionCaster.position + parameters.CasterOffset, Quaternion.Euler(90, 0, 0));
-                        Project(GenerationContext, receivers, meshSamplerResults, projectionKernel,
-                            samplesPerSquareMeter);
+                        Project(GenerationContext, receivers, result, projectionKernel, samplesPerSquareMeter);
                     }
 
                     GenerationProgress = (float)frameIdx / nFrames;
@@ -168,11 +155,11 @@ namespace PLUME.Viewer.Analysis.Position
 
             if (UnsampleableMeshes.Count > 0)
                 Debug.LogWarning($"[PositionHeatmap] {UnsampleableMeshes.Count} receiver mesh(es) could not be " +
-                                 "sampled and got no heatmap" + (meshSamplerResults.Count == 0
+                                 "sampled and got no heatmap" + (result.MeshValues.Count == 0
                                      ? ", so the heatmap is empty."
                                      : ". See the earlier warnings for which ones."));
 
-            Debug.Log($"[PositionHeatmap] Generated {meshSamplerResults.Count} mesh heatmap(s) over {nFrames} frames " +
+            Debug.Log($"[PositionHeatmap] Generated {result.MeshValues.Count} mesh heatmap(s) over {nFrames} frames " +
                       $"in {stopwatch.ElapsedMilliseconds} ms.");
 
             PendingResult = null;
