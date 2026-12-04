@@ -172,7 +172,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                     if (xrCamera != null && eyeGazePosition != null && eyeGazeRotation != null)
                     {
                         var gaze = EyeGazePose.ToWorld(eyeGazePosition.Value, eyeGazeRotation.Value,
-                            parameters.CoordinateSystem, parameters.DataConvention, xrCamera.transform);
+                            parameters.CoordinateSystem, xrCamera.transform);
                         projectionCameraTransform.SetPositionAndRotation(gaze.position, gaze.rotation);
                         Project(GenerationContext, receivers, meshSamplerResults, projectionKernel,
                             parameters.SamplesPerSquareMeter);

@@ -8,10 +8,7 @@
         <ui:Toggle label="Include children:" name="include-receivers-children" value="true"/>
         <PLUME.UI.Element.FittedEnumField label="Coordinate system:"
                       type="PLUME.Viewer.Analysis.EyeGaze.EyeGazeCoordinateSystem, PLUME.Viewer"
-                      name="coordinate-system" tooltip="Eye tracker data: SRanipal via GetGazeRay = Camera + Unity; raw SRanipal gaze_origin_mm and gaze_direction_normalized = Camera + SRanipal (raw); OpenXR eye gaze (incl. VIVE OpenXR) = TrackingSpace + Unity."/>
-        <PLUME.UI.Element.FittedEnumField label="Data convention:"
-                      type="PLUME.Viewer.Analysis.EyeGaze.EyeGazeDataConvention, PLUME.Viewer"
-                      name="data-convention" tooltip="Eye tracker data: SRanipal via GetGazeRay = Camera + Unity; raw SRanipal gaze_origin_mm and gaze_direction_normalized = Camera + SRanipal (raw); OpenXR eye gaze (incl. VIVE OpenXR) = TrackingSpace + Unity."/>
+                      name="coordinate-system" tooltip="Gaze poses must be in Unity convention, in metres. OpenXR eye gaze (incl. VIVE OpenXR) = TrackingSpace; SRanipal via GetGazeRay = Camera."/>
         <ui:FloatField label="Foveal angle (deg):" value="2.5" name="foveal-angle"/>
         <ui:FloatField label="nSigmas:" value="4" name="n-sigmas"/>
         <ui:Label text="Time range:" display-tooltip-when-elided="true" class="unity-base-field__label"
