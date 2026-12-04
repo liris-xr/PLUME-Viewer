@@ -206,6 +206,9 @@ namespace PLUME.Viewer.Player
         /// </summary>
         public void ReplayFromKeyframe()
         {
+            // The player modules destroyed them: the keyframe creates them again, as other objects.
+            foreach (var guid in _runtimeAssets.Keys)
+                RemoveIdentifierCorrespondence(guid);
             _runtimeAssets.Clear();
             _pendingSiblingIndices.Clear();
             _framePlayed = false;
@@ -755,12 +758,18 @@ namespace PLUME.Viewer.Player
 
         public void AddRuntimeAsset(AssetIdentifier id, Object asset)
         {
-            _runtimeAssets[Ids.GetGuid(id)] = asset;
+            var guid = Ids.GetGuid(id);
+            _runtimeAssets[guid] = asset;
+            // Replaces the asset created before for the same record asset, if any.
+            RemoveIdentifierCorrespondence(guid);
+            TryAddAssetIdentifierCorrespondence(id, asset);
         }
 
         public void RemoveRuntimeAsset(AssetIdentifier id)
         {
-            _runtimeAssets.Remove(Ids.GetGuid(id));
+            var guid = Ids.GetGuid(id);
+            if (_runtimeAssets.Remove(guid))
+                RemoveIdentifierCorrespondence(guid);
         }
 
         public T GetOrCreateComponentByIdentifier<T>(ComponentIdentifier id) where T : Component
@@ -906,19 +915,13 @@ namespace PLUME.Viewer.Player
 
         public bool RemoveIdentifierCorrespondence(Guid recordIdentifier)
         {
-            if (recordIdentifier == Guid.Empty)
+            if (recordIdentifier == Guid.Empty || !_idMap.Remove(recordIdentifier, out var instanceId))
                 return false;
 
-            var result = true;
+            if (_invertIdMap.TryGetValue(instanceId, out var invertIdentifier) && invertIdentifier == recordIdentifier)
+                _invertIdMap.Remove(instanceId);
 
-            if (_idMap.TryGetValue(recordIdentifier, out var instanceId))
-            {
-                result = _invertIdMap.Remove(instanceId);
-            }
-
-            result = result && _idMap.Remove(recordIdentifier);
-
-            return result;
+            return true;
         }
 
         // A component of the GameObject not yet bound to a recorded component.
@@ -952,9 +955,11 @@ namespace PLUME.Viewer.Player
                 return false;
 
             var guid = Ids.GetGuid(recordIdentifier);
+            var instanceId = replayAsset.GetInstanceID();
 
-            return _idMap.TryAdd(guid, replayAsset.GetInstanceID()) &&
-                   _invertIdMap.TryAdd(replayAsset.GetInstanceID(), guid);
+            // The sub-assets of a file share its GUID: each one resolves to it, which resolves to the first one.
+            _invertIdMap.TryAdd(instanceId, guid);
+            return _idMap.TryAdd(guid, instanceId);
         }
 
         public bool IsActive()
