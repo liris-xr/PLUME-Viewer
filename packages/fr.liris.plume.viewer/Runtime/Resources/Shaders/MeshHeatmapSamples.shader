@@ -106,29 +106,28 @@ Shader "Hidden/PLUME/MeshHeatmapSamples"
                 // Local sub-triangle barycentric weights
                 float3 w = scaled_barycentric_weights - b;
 
-                // Left side of parallelogram composed of the two triangles
+                // Left side of the parallelogram composed of the two triangles, else its right side, else a sample.
+                uint3 idx = scaled_barycentric_weights_to_sample_idx(b, triangle_resolution);
                 if (abs(w.x + w.y + w.z - 1) <= 2 * epsilon)
                 {
-                    const uint idx0 = scaled_barycentric_weights_to_sample_idx(b + int2(1, 0), triangle_resolution);
-                    const uint idx1 = scaled_barycentric_weights_to_sample_idx(b + int2(0, 1), triangle_resolution);
-                    const uint idx2 = scaled_barycentric_weights_to_sample_idx(b + int2(0, 0), triangle_resolution);
-                    return sample_color(samples_value_buffer[offset + idx0] * w.x +
-                        samples_value_buffer[offset + idx1] * w.y + samples_value_buffer[offset + idx2] * w.z);
+                    idx = uint3(scaled_barycentric_weights_to_sample_idx(b + int2(1, 0), triangle_resolution),
+                                scaled_barycentric_weights_to_sample_idx(b + int2(0, 1), triangle_resolution),
+                                scaled_barycentric_weights_to_sample_idx(b + int2(0, 0), triangle_resolution));
                 }
-
-                // Right side of parallelogram composed of the two triangles
-                if (abs(w.x + w.y + w.z - 2) <= 2 * epsilon)
+                else if (abs(w.x + w.y + w.z - 2) <= 2 * epsilon)
                 {
-                    const uint idx0 = scaled_barycentric_weights_to_sample_idx(b + int2(0, 1), triangle_resolution);
-                    const uint idx1 = scaled_barycentric_weights_to_sample_idx(b + int2(1, 0), triangle_resolution);
-                    const uint idx2 = scaled_barycentric_weights_to_sample_idx(b + int2(1, 1), triangle_resolution);
+                    idx = uint3(scaled_barycentric_weights_to_sample_idx(b + int2(0, 1), triangle_resolution),
+                                scaled_barycentric_weights_to_sample_idx(b + int2(1, 0), triangle_resolution),
+                                scaled_barycentric_weights_to_sample_idx(b + int2(1, 1), triangle_resolution));
                     w = float3(1, 1, 1) - w;
-                    return sample_color(samples_value_buffer[offset + idx0] * w.x +
-                        samples_value_buffer[offset + idx1] * w.y + samples_value_buffer[offset + idx2] * w.z);
+                }
+                else
+                {
+                    w = float3(1, 0, 0);
                 }
 
-                return sample_color(
-                    samples_value_buffer[offset + scaled_barycentric_weights_to_sample_idx(b, triangle_resolution)]);
+                return sample_color(samples_value_buffer[offset + idx.x] * w.x +
+                    samples_value_buffer[offset + idx.y] * w.y + samples_value_buffer[offset + idx.z] * w.z);
             }
 
             float4 frag(g2f i) : SV_Target
