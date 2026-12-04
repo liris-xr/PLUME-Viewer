@@ -50,6 +50,7 @@ namespace PLUME.Viewer
 
         public VisualElement HierarchyContainer { get; private set; }
         public VisualElement AnalysisContainer { get; private set; }
+        public VisualElement VisualizersContainer { get; private set; }
         public VisualElement MarkersContainer { get; private set; }
         public VisualElement MarkersListView { get; private set; }
         public VisualElement TimelineContainer { get; private set; }
@@ -103,6 +104,7 @@ namespace PLUME.Viewer
 
             HierarchyContainer = ViewerPanel.Q("hierarchy");
             AnalysisContainer = ViewerPanel.Q("analysis-container");
+            VisualizersContainer = ViewerPanel.Q("visualizers-container");
             MarkersContainer = ViewerPanel.Q("markers");
             MarkersListView = MarkersContainer.Q<ListView>("markers-list");
             MarkersContainer.Q<Button>("show-all").clicked += () => SetMarkersShown(true);

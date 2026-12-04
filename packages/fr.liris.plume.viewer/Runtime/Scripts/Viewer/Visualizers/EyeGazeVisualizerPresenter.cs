@@ -1,18 +1,19 @@
 using System.Linq;
+using PLUME.Viewer.Analysis.EyeGaze;
 using PLUME.Viewer.Pickers;
 using UnityEngine;
 
-namespace PLUME.Viewer.Analysis.EyeGaze
+namespace PLUME.Viewer.Visualizers
 {
-    public class EyeGazePreviewAnalysisModulePresenter : MonoBehaviour
+    public class EyeGazeVisualizerPresenter : MonoBehaviour
     {
         public string defaultXrCameraId = "";
         public float defaultFovealAngleDeg = 2.5f;
         public float defaultNearOffset = 0.15f;
         public float defaultConeLength = 2f;
 
-        public EyeGazePreviewAnalysisModule module;
-        public EyeGazePreviewAnalysisModuleUI ui;
+        public EyeGazeVisualizer module;
+        public EyeGazeVisualizerUI ui;
 
         private void Start()
         {

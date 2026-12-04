@@ -1,9 +1,10 @@
+using PLUME.Viewer.Analysis.EyeGaze;
 using PLUME.Viewer.Pickers;
 using UnityEngine.UIElements;
 
-namespace PLUME.Viewer.Analysis.EyeGaze
+namespace PLUME.Viewer.Visualizers
 {
-    public class EyeGazePreviewAnalysisModuleUI : AnalysisModuleUI<EyeGazePreviewAnalysisModule>
+    public class EyeGazeVisualizerUI : VisualizerUI<EyeGazeVisualizer>
     {
         public Toggle EnabledToggle { get; private set; }
         public ObjectPickerField XrCameraField { get; private set; }
@@ -28,6 +29,6 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             ConeLengthField = Options.Q<FloatField>("cone-length");
         }
 
-        public override string GetTitle() => "Eye Gaze Preview";
+        public override string GetTitle() => "Eye Gaze";
     }
 }
