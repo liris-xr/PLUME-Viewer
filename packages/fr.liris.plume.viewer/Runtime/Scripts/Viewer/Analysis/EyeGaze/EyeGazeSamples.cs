@@ -9,14 +9,14 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         /// since a value action only reports changes (e.g. a constant gaze origin is recorded once). Null when there is
         /// none, or when the action was canceled (e.g. tracking lost), whose value is a default one.
         /// </summary>
-        public static InputAction At(IReadOnlySamplesSortedList<RawSample<InputAction>> samples, ulong time)
+        public static RawSample<InputAction> At(IReadOnlySamplesSortedList<RawSample<InputAction>> samples, ulong time)
         {
             var idx = samples.FirstIndexBeforeTimestamp(time);
             if (idx < 0)
                 return null;
 
             var sample = samples[idx];
-            return sample.Payload.Phase == InputActionPhase.Canceled ? null : sample.Payload;
+            return sample.Payload.Phase == InputActionPhase.Canceled ? null : sample;
         }
     }
 }

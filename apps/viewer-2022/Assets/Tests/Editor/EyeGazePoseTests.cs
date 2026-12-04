@@ -39,17 +39,55 @@ namespace PLUME.Tests
             Assert.Greater(Vector3.Dot(gaze.forward, Camera.right), 0.49f);
         }
 
-        [TestCase(EyeGazeCoordinateSystem.TrackingSpace)]
-        [TestCase(EyeGazeCoordinateSystem.World)]
-        public void TrackingSpaceAndWorld_RelativeToTheCameraParent(EyeGazeCoordinateSystem coordinateSystem)
+        [Test]
+        public void TrackingSpace_RelativeToTheCameraParent()
         {
             var position = new Vector3(0.2f, 1.5f, -0.3f);
             var rotation = Quaternion.Euler(-5, 20, 0);
 
-            var gaze = ToWorld(position, rotation, coordinateSystem);
+            var gaze = ToWorld(position, rotation, EyeGazeCoordinateSystem.TrackingSpace);
 
             AssertClose(TrackingSpace.position + TrackingSpace.rotation * position, gaze.position);
             Assert.AreEqual(0, Quaternion.Angle(TrackingSpace.rotation * rotation, gaze.rotation), 1e-2f);
+        }
+
+        [Test]
+        public void World_IsUsedAsIs()
+        {
+            var position = new Vector3(0.2f, 1.5f, -0.3f);
+            var rotation = Quaternion.Euler(-5, 20, 0);
+
+            var gaze = ToWorld(position, rotation, EyeGazeCoordinateSystem.World);
+
+            AssertClose(position, gaze.position);
+            Assert.AreEqual(0, Quaternion.Angle(rotation, gaze.rotation), 1e-2f);
+        }
+
+        [Test]
+        public void RecordedTrackingSpace_FollowsTheMovingScaledAnchor()
+        {
+            var anchor = new GameObject("Anchor").transform;
+            try
+            {
+                var position = new Vector3(0.1f, 1.6f, 0.2f);
+                var rotation = Quaternion.Euler(0, 30, 0);
+
+                foreach (var (anchorPosition, anchorYaw, scale) in new[]
+                         { (new Vector3(1, 0, 2), 0f, 1f), (new Vector3(-3, 0.5f, 4), 90f, 2f) })
+                {
+                    anchor.SetPositionAndRotation(anchorPosition, Quaternion.Euler(0, anchorYaw, 0));
+                    anchor.localScale = Vector3.one * scale;
+
+                    var gaze = EyeGazePose.FromTrackingSpace(position, rotation, anchor.localToWorldMatrix);
+
+                    AssertClose(anchor.TransformPoint(position), gaze.position);
+                    AssertClose(anchor.rotation * rotation * Vector3.forward, gaze.forward);
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(anchor.gameObject);
+            }
         }
     }
 }

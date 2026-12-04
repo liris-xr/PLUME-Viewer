@@ -20,6 +20,10 @@
                 <ui:Label text="End time" class="result-field__label"/>
                 <ui:Label text="Value" name="value" class="result-field__value"/>
             </ui:VisualElement>
+            <ui:VisualElement name="gaze-frame" class="result-field">
+                <ui:Label text="Gaze frame" class="result-field__label"/>
+                <ui:Label text="Value" name="value" class="result-field__value" style="white-space: normal; flex-shrink: 1;"/>
+            </ui:VisualElement>
         </ui:VisualElement>
         <ui:VisualElement name="result-controls" class="result-controls">
             <PLUME.UI.Element.ToggleButton name="show-btn" class="result-controls__btn">

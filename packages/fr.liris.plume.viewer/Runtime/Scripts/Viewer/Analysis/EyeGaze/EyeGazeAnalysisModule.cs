@@ -129,6 +129,8 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                       $"{eyeGazePositionSamples.Count()} match position binding '{parameters.GazePositionBindingPath}', " +
                       $"{eyeGazeRotationSamples.Count()} match rotation binding '{parameters.GazeRotationBindingPath}'");
 
+            var placer = new EyeGazePlacer(record, parameters.XrCameraIdentifier, parameters.ChosenFrame,
+                parameters.UseHeadPose);
             var cameraNeverFound = true;
             var receiversNeverResolved = new HashSet<Guid>(parameters.ReceiversIdentifiers);
             var unresolvedChildLookups = 0;
@@ -163,16 +165,13 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                         ? GenerationContext.FindGameObjectByInstanceId(replayCameraId.Value)
                         : null;
 
-                    var eyeGazePosition = EyeGazeSamples.At(eyeGazePositionSamples, frame.Timestamp)
-                        ?.Vector3.ToEngineType();
-                    var eyeGazeRotation = EyeGazeSamples.At(eyeGazeRotationSamples, frame.Timestamp)
-                        ?.Quaternion.ToEngineType();
+                    var eyeGazePosition = EyeGazeSamples.At(eyeGazePositionSamples, frame.Timestamp);
+                    var eyeGazeRotation = EyeGazeSamples.At(eyeGazeRotationSamples, frame.Timestamp);
 
-                    // No gaze to project before the first sample or while tracking is lost.
-                    if (xrCamera != null && eyeGazePosition != null && eyeGazeRotation != null)
+                    // No gaze to project before the first sample, while tracking is lost, or when left out.
+                    if (xrCamera != null && eyeGazePosition != null && eyeGazeRotation != null &&
+                        placer.Place(eyeGazePosition, eyeGazeRotation, xrCamera.transform) is { } gaze)
                     {
-                        var gaze = EyeGazePose.ToWorld(eyeGazePosition.Value, eyeGazeRotation.Value,
-                            parameters.CoordinateSystem, xrCamera.transform);
                         projectionCameraTransform.SetPositionAndRotation(gaze.position, gaze.rotation);
                         Project(GenerationContext, receivers, meshSamplerResults, projectionKernel,
                             parameters.SamplesPerSquareMeter);
@@ -189,6 +188,14 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 FailGeneration("The XR camera never appears in this time range.");
                 yield break;
             }
+
+            if (placer.Tally.Total > 0 && placer.Tally.Used == 0)
+            {
+                FailGeneration("No gaze is left to project: " + placer.Tally.DescribeExclusions());
+                yield break;
+            }
+
+            result.GazeFrame = placer.Report;
 
             if (receiversNeverResolved.Count > 0)
                 Debug.LogWarning($"[EyeGaze] {receiversNeverResolved.Count} of " +
