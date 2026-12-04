@@ -727,7 +727,7 @@ namespace PLUME.Viewer.Analysis
             if (_visibleResult == null || ctx == null)
                 return;
 
-            HeatmapMaterials.SwapBackgrounds(solidBackground);
+            HeatmapMaterials.SwapBackgrounds(ColormapField.FirstColor(Colormap));
             // shortcut: global, the shown heatmap's; per material if two heatmaps are ever shown at once.
             Shader.SetGlobalTexture(HeatmapColormapProperty, ColormapField.Texture(Colormap));
 

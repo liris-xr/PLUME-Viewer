@@ -93,15 +93,11 @@ namespace PLUME.Viewer.Analysis
             ResultsEmptyLabel = Container.Q<Label>("no-results-label");
             ResultsEmptyLabel.style.display = DisplayStyle.Flex;
 
-            var background = new DropdownField("Background:", new List<string> { "Solid", "Scene" }, 0);
-            background.RegisterValueChangedCallback(_ => module.solidBackground = background.index == 0);
-            ResultsFoldout.Insert(0, background);
-
             if (module is IHeatmapLegend heatmap)
             {
                 var colormap = new ColormapField("Color map:", heatmap.Colormap);
                 colormap.RegisterValueChangedCallback(evt => heatmap.Colormap = evt.newValue);
-                ResultsFoldout.Insert(1, colormap);
+                ResultsFoldout.Insert(0, colormap);
             }
 
             GenerateButton = Options.Q<Button>("generate-btn");

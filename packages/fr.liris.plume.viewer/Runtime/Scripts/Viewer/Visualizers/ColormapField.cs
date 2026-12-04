@@ -62,6 +62,17 @@ namespace PLUME.Viewer.Visualizers
         public static Texture2D Texture(Colormap colormap) =>
             Resources.Load<Texture2D>($"Textures/Colormaps/{colormap.ToString().ToLowerInvariant()}");
 
+        /// <summary>The first color of <paramref name="colormap"/>, that of the lowest value, as in its texture.
+        /// </summary>
+        public static Color FirstColor(Colormap colormap) => colormap switch
+        {
+            Colormap.Viridis => new Color32(68, 1, 84, 255),
+            Colormap.Inferno or Colormap.Magma => new Color32(0, 0, 4, 255),
+            Colormap.Plasma => new Color32(13, 8, 135, 255),
+            Colormap.Turbo => new Color32(48, 18, 59, 255),
+            _ => throw new ArgumentOutOfRangeException(nameof(colormap), colormap, null)
+        };
+
         public override void SetValueWithoutNotify(Colormap newValue)
         {
             base.SetValueWithoutNotify(newValue);

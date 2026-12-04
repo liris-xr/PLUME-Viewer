@@ -13,14 +13,11 @@ namespace PLUME.Viewer.Analysis
     /// Shows a heatmap on the replayed objects in place of their materials, which it remembers to give them back: the
     /// render pipeline draws the heatmap as it draws them, the same in all of them. The heatmap shown swaps them again
     /// whenever the replay changes (see <see cref="IsSwappedFor"/>), since it may give them their recorded materials
-    /// again, and <see cref="Restore"/> gives them all back once it is hidden. The preview cameras may clear to a
-    /// neutral background instead of drawing the sky, the same way (see <see cref="SwapBackgrounds"/>).
+    /// again, and <see cref="Restore"/> gives them all back once it is hidden. The preview cameras clear to a solid
+    /// background instead of drawing the sky, the same way (see <see cref="SwapBackgrounds"/>).
     /// </summary>
     public static class HeatmapMaterials
     {
-        // A grey, which no heatmap color map has: neither the blue to red hues nor the white to red interactions.
-        private static readonly Color Background = new(0.5f, 0.5f, 0.5f);
-
         // The materials swapped in, and those to give back.
         private static readonly Dictionary<Renderer, (Material[] Swapped, Material[] Recorded)> Renderers = new();
 
@@ -29,8 +26,11 @@ namespace PLUME.Viewer.Analysis
 
         private static readonly HashSet<Graphic> HiddenGraphics = new();
 
-        // The clear mode and color to give back, of each preview Camera and, with HDRP, HDAdditionalCameraData.
-        private static readonly Dictionary<Component, (int Mode, Color Color)> Backgrounds = new();
+        // The clear mode and color swapped in and those to give back, of each preview Camera and, with HDRP,
+        // HDAdditionalCameraData.
+        private static readonly
+            Dictionary<Component, ((int Mode, Color Color) Swapped, (int Mode, Color Color) Recorded)> Backgrounds =
+                new();
 
         // Reused by every swap of the backgrounds, on the main thread.
         private static Camera[] _cameras = Array.Empty<Camera>();
@@ -111,17 +111,11 @@ namespace PLUME.Viewer.Analysis
         }
 
         /// <summary>
-        /// Clears the preview cameras to a neutral grey, when <paramref name="solid"/>, or gives them back their
-        /// background. Called every frame: the replay may give the main preview camera the recorded one again.
+        /// Clears the preview cameras to <paramref name="background"/>, e.g. the color of no heat, as the sky shows
+        /// none. Called every frame: the replay may give the main preview camera the recorded one again.
         /// </summary>
-        public static void SwapBackgrounds(bool solid)
+        public static void SwapBackgrounds(Color background)
         {
-            if (!solid)
-            {
-                RestoreBackgrounds();
-                return;
-            }
-
             // The cameras rendering this frame; one enabled later is swapped before it renders.
             if (_cameras.Length < Camera.allCamerasCount)
                 _cameras = new Camera[Camera.allCamerasCount];
@@ -132,11 +126,11 @@ namespace PLUME.Viewer.Analysis
                 if (!camera.TryGetComponent<PreviewCamera>(out _))
                     continue;
 
-                SwapBackground(camera, ((int)CameraClearFlags.SolidColor, Background));
+                SwapBackground(camera, ((int)CameraClearFlags.SolidColor, background));
 #if HDRP_ENABLED
                 if (camera.TryGetComponent<HDAdditionalCameraData>(out var data))
                 {
-                    SwapBackground(data, ((int)HDAdditionalCameraData.ClearColorMode.Color, Background.linear));
+                    SwapBackground(data, ((int)HDAdditionalCameraData.ClearColorMode.Color, background.linear));
                     SwapFrameSettings(data);
                 }
 #endif
@@ -171,11 +165,14 @@ namespace PLUME.Viewer.Analysis
         {
             var current = GetBackground(c);
 
-            // As for the materials: values other than those swapped in are the replay's, given back by Restore.
             if (current == swapped)
                 return;
 
-            Backgrounds[c] = current;
+            // As for the materials: values other than those swapped in are the replay's, given back by Restore.
+            var recorded = Backgrounds.TryGetValue(c, out var swap) && current == swap.Swapped
+                ? swap.Recorded
+                : current;
+            Backgrounds[c] = (swapped, recorded);
             SetBackground(c, swapped);
         }
 
@@ -207,10 +204,10 @@ namespace PLUME.Viewer.Analysis
 
         private static void RestoreBackgrounds()
         {
-            foreach (var (c, background) in Backgrounds)
+            foreach (var (c, swap) in Backgrounds)
             {
                 if (c != null)
-                    SetBackground(c, background);
+                    SetBackground(c, swap.Recorded);
             }
 
             Backgrounds.Clear();
