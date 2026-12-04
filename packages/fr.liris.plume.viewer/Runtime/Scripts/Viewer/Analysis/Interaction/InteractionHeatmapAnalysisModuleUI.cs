@@ -34,6 +34,7 @@ namespace PLUME.Viewer.Analysis.Interaction
             else
                 ShowObjects(interactables, parameters.InteractablesIds);
             resultEntry.Q("interaction-type").Q<Label>("value").text = parameters.InteractionType.ToString();
+            resultEntry.Q("max-value").Q<Label>("value").text = $"{result.MaxInteractionCount} interactions";
             resultEntry.Q("start-time").Q<Label>("value").text = FormatTime(parameters.StartTime);
             resultEntry.Q("end-time").Q<Label>("value").text = FormatTime(parameters.EndTime);
         }

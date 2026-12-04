@@ -17,6 +17,10 @@
                 <ui:Label text="Value" name="value" class="result-field__value"
                           style="text-overflow: ellipsis; max-height: 100px; flex-shrink: 1; flex-grow: 0; overflow: hidden;"/>
             </ui:VisualElement>
+            <ui:VisualElement name="max-value" class="result-field">
+                <ui:Label text="Max interactions" class="result-field__label"/>
+                <ui:Label text="Value" name="value" class="result-field__value"/>
+            </ui:VisualElement>
             <ui:VisualElement name="start-time" class="result-field">
                 <ui:Label text="Start time" class="result-field__label"/>
                 <ui:Label text="Value" name="value" class="result-field__value"/>
