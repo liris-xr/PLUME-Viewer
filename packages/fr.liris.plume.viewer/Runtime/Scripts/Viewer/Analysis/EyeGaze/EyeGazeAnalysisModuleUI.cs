@@ -11,7 +11,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         public ObjectPickerField XrCameraField { get; private set; }
         public InputBindingField GazePositionBindingField { get; private set; }
         public InputBindingField GazeRotationBindingField { get; private set; }
-        public EnumField EyeGazeCoordinateSystemEnumField { get; private set; }
+        public EyeGazeFrameField GazeFrameField { get; private set; }
         public Toggle IncludeReceiversChildrenToggle { get; set; }
         public FloatField FovealAngleField { get; private set; }
         public FloatField NSigmasField { get; private set; }
@@ -25,7 +25,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             GazePositionBindingField = Options.Q<InputBindingField>("gaze-position-binding");
             GazeRotationBindingField = Options.Q<InputBindingField>("gaze-rotation-binding");
             IncludeReceiversChildrenToggle = Options.Q<Toggle>("include-receivers-children");
-            EyeGazeCoordinateSystemEnumField = Options.Q<EnumField>("coordinate-system");
+            GazeFrameField = Options.Q<EyeGazeFrameField>("gaze-frame");
             FovealAngleField = Options.Q<FloatField>("foveal-angle");
             NSigmasField = Options.Q<FloatField>("n-sigmas");
             SamplesPerSquareMeterField = Options.Q<FloatField>("samples-per-sqm");
@@ -43,6 +43,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 string.Join(",", result.Parameters.ReceiversIdentifiers);
             resultEntry.Q("start-time").Q<Label>("value").text = FormatTime(result.Parameters.StartTime);
             resultEntry.Q("end-time").Q<Label>("value").text = FormatTime(result.Parameters.EndTime);
+            resultEntry.Q("gaze-frame").Q<Label>("value").text = result.GazeFrame?.ToString() ?? "";
             resultEntry.Q<Button>("export-btn").clicked += () => clickedExportResult?.Invoke(result);
         }
 

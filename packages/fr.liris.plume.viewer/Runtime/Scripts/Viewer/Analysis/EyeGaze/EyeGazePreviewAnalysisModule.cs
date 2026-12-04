@@ -13,7 +13,9 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
         [NonSerialized] public bool isEnabled;
         [NonSerialized] public string xrCameraId = "";
-        [NonSerialized] public EyeGazeCoordinateSystem coordinateSystem = EyeGazeCoordinateSystem.Camera;
+        // The frame the user chose, null to read the one the record guarantees; see EyeGazePlacer.
+        [NonSerialized] public EyeGazeCoordinateSystem? chosenFrame;
+        [NonSerialized] public bool useHeadPose;
         [NonSerialized] public string gazePositionBindingPath = "<EyeGaze>/pose/position";
         [NonSerialized] public string gazeRotationBindingPath = "<EyeGaze>/pose/rotation";
         [NonSerialized] public float halfAngleDeg = 2.5f;
@@ -140,18 +142,14 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             var positionSample = EyeGazeSamples.At(_positionSamples, currentTime);
             var rotationSample = EyeGazeSamples.At(_rotationSamples, currentTime);
 
-            if (positionSample == null || rotationSample == null)
-            {
-                coneGo.SetActive(false);
-                return;
-            }
+            var gaze = positionSample == null || rotationSample == null
+                ? null
+                : new EyeGazePlacer(player.Record, _xrCameraGuid, chosenFrame, useHeadPose)
+                    .Place(positionSample, rotationSample, xrCamera.transform);
 
-            var gazePosition = positionSample.Vector3.ToEngineType();
-            var gazeRotation = rotationSample.Quaternion.ToEngineType();
-
-            coneGo.SetActive(true);
-            var gaze = EyeGazePose.ToWorld(gazePosition, gazeRotation, coordinateSystem, xrCamera.transform);
-            _coneTransform.SetPositionAndRotation(gaze.position, gaze.rotation);
+            coneGo.SetActive(gaze != null);
+            if (gaze is { } pose)
+                _coneTransform.SetPositionAndRotation(pose.position, pose.rotation);
         }
 
         private static Mesh CreateConeMesh(float halfAngleDeg, float length, float nearOffset = 0.15f, int segments = 24)

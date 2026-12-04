@@ -56,6 +56,9 @@ namespace PLUME.Viewer.Analysis.EyeGaze
     {
         public EyeGazeAnalysisModuleParameters Parameters;
 
+        /// <summary>The frame the gaze was read in, and the gaze left out.</summary>
+        public EyeGazeFrameReport GazeFrame;
+
         /// <summary>
         /// Per-mesh vertex projection results. Key is HashCode.Combine(gameObjectIdentifier, meshIdentifier).
         /// </summary>

@@ -4,9 +4,7 @@
         <PLUME.Viewer.Pickers.ObjectPickerField label="XR Camera:" required-components="Camera" name="xr-camera"/>
         <PLUME.Viewer.Pickers.InputBindingField label="Gaze position binding:" value-type="Vector3" name="gaze-position-binding"/>
         <PLUME.Viewer.Pickers.InputBindingField label="Gaze rotation binding:" value-type="Quaternion" name="gaze-rotation-binding"/>
-        <PLUME.UI.Element.FittedEnumField label="Coordinate system:"
-                      type="PLUME.Viewer.Analysis.EyeGaze.EyeGazeCoordinateSystem, PLUME.Viewer"
-                      name="coordinate-system" tooltip="Gaze poses must be in Unity convention, in metres. OpenXR eye gaze (incl. VIVE OpenXR) = TrackingSpace; SRanipal via GetGazeRay = Camera."/>
+        <PLUME.Viewer.Analysis.EyeGaze.EyeGazeFrameField name="gaze-frame"/>
         <ui:FloatField label="Foveal angle (deg):" value="2.5" name="foveal-angle"/>
         <ui:FloatField label="Near offset (m):" value="0.15" name="near-offset"/>
         <ui:FloatField label="Cone length (m):" value="2" name="cone-length"/>

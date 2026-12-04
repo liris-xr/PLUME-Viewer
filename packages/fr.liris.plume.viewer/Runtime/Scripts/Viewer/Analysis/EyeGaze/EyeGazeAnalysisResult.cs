@@ -21,7 +21,11 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         public bool IncludeReceiversChildren;
         public ulong StartTime;
         public ulong EndTime;
-        public EyeGazeCoordinateSystem CoordinateSystem;
+        /// <summary>The frame the user chose for the gaze, null to read the one the record guarantees.</summary>
+        public EyeGazeCoordinateSystem? ChosenFrame;
+
+        /// <summary>Whether to read the head pose as the gaze when there is no eye tracker.</summary>
+        public bool UseHeadPose;
         public float FovealVisionOpticalAxisAngle;
         public float NSigmas;
         public float SamplesPerSquareMeter;
@@ -106,6 +110,9 @@ namespace PLUME.Viewer.Analysis.EyeGaze
     public class EyeGazeAnalysisResult : MeshHeatmapResult
     {
         public EyeGazeAnalysisModuleParameters Parameters;
+
+        /// <summary>The frame the gaze was read in, and the gaze left out.</summary>
+        public EyeGazeFrameReport GazeFrame;
 
         public EyeGazeAnalysisResult(EyeGazeAnalysisModuleParameters parameters, ComputeBuffer minValueBuffer,
             ComputeBuffer maxValueBuffer, Dictionary<int, MeshSamplerResult> samplerResults)

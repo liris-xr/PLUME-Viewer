@@ -12,7 +12,6 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         public string defaultProjectionReceiversIds = "";
         public string defaultGazePositionBindingPath = "<EyeGaze>/pose/position";
         public string defaultGazeRotationBindingPath = "<EyeGaze>/pose/rotation";
-        public EyeGazeCoordinateSystem defaultCoordinateSystem = EyeGazeCoordinateSystem.Camera;
         public float defaultFovealVisionOpticalAxisAngle = 2.5f;
         public float defaultNSigmas = 4f;
 
@@ -26,12 +25,26 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             ui.ProjectionReceiversField.Hint = ObjectHints.Guids(defaultProjectionReceiversIds);
             ui.GazePositionBindingField.Hint = InputBindingHints.Paths(defaultGazePositionBindingPath);
             ui.GazeRotationBindingField.Hint = InputBindingHints.Paths(defaultGazeRotationBindingPath);
-            ui.EyeGazeCoordinateSystemEnumField.value = defaultCoordinateSystem;
             ui.FovealAngleField.value = defaultFovealVisionOpticalAxisAngle;
             ui.NSigmasField.value = defaultNSigmas;
 
             ui.clickedDeleteResult += OnClickDeleteResult;
             ui.toggledResultVisibility += OnToggleResultVisibility;
+        }
+
+        protected override void FixedUpdate()
+        {
+            base.FixedUpdate();
+
+            if (!player.IsRecordLoaded)
+                return;
+
+            ui.GazeFrameField.Refresh(player.Record, ui.XrCameraField.References.FirstOrDefault(),
+                ui.GazePositionBindingField.Path, ui.GazeRotationBindingField.Path, ui.TimeRange.StartTime,
+                ui.TimeRange.EndTime);
+
+            if (!ui.GazeFrameField.ReadyToGenerate)
+                ui.GenerateButton.SetEnabled(false);
         }
 
         private void OnClickGenerate()
@@ -43,7 +56,8 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 IncludeReceiversChildren = ui.IncludeReceiversChildrenToggle.value,
                 StartTime = ui.TimeRange.StartTime,
                 EndTime = ui.TimeRange.EndTime,
-                CoordinateSystem = (EyeGazeCoordinateSystem)ui.EyeGazeCoordinateSystemEnumField.value,
+                ChosenFrame = ui.GazeFrameField.ChosenFrame,
+                UseHeadPose = ui.GazeFrameField.UseHeadPose,
                 FovealVisionOpticalAxisAngle = ui.FovealAngleField.value,
                 NSigmas = ui.NSigmasField.value,
                 GazePositionBindingPath = ui.GazePositionBindingField.Path,

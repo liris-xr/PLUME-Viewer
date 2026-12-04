@@ -19,13 +19,19 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
             return coordinateSystem switch
             {
-                // World samples have always been read as tracking space ones.
-                EyeGazeCoordinateSystem.TrackingSpace or EyeGazeCoordinateSystem.World =>
-                    gaze.GetTransformedBy(trackingSpace),
+                EyeGazeCoordinateSystem.TrackingSpace => gaze.GetTransformedBy(trackingSpace),
+                EyeGazeCoordinateSystem.World => gaze,
                 EyeGazeCoordinateSystem.Camera => gaze.GetTransformedBy(camera),
                 _ => throw new ArgumentOutOfRangeException(nameof(coordinateSystem), coordinateSystem, null)
             };
         }
+
+        /// <summary>
+        /// The world pose of an OpenXR eye gaze sample, in the tracking space of the rig whose anchor (the camera's
+        /// parent) has this local to world matrix, scale included.
+        /// </summary>
+        public static Pose FromTrackingSpace(Vector3 position, Quaternion rotation, Matrix4x4 anchorLocalToWorld) =>
+            new(anchorLocalToWorld.MultiplyPoint3x4(position), anchorLocalToWorld.rotation * rotation);
 
         /// <summary>
         /// The world pose of a gaze sample of <paramref name="xrCamera"/>, whose tracking space is its parent's, or the

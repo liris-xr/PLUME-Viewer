@@ -7,6 +7,7 @@ using PLUME.Sample.Common;
 using PLUME.Sample.LSL;
 using PLUME.Sample.Unity;
 using PLUME.Sample.Unity.Settings;
+using PLUME.Sample.Unity.XR;
 using PLUME.Sample.Unity.XRITK;
 
 namespace PLUME
@@ -133,13 +134,17 @@ namespace PLUME
         
         /// <summary>
         /// Whether the sample creates, destroys, updates or reparents an object, creates a component (every component
-        /// type has a "&lt;Type&gt;Create" sample) or is an interaction.
+        /// type has a "&lt;Type&gt;Create" sample), is an interaction, or describes the XR rig (to tell where the eye
+        /// gaze comes from).
         /// </summary>
         internal static bool IsObjectSample(MessageDescriptor type, ReadOnlySpan<byte> payload) =>
             type == GameObjectUpdate.Descriptor || type == GameObjectDestroy.Descriptor ||
             type == XRITKInteraction.Descriptor || type.Name.EndsWith("Create", StringComparison.Ordinal) ||
             type == TransformUpdate.Descriptor &&
-            SampleReader.HasField(payload, TransformUpdate.ParentTransformFieldNumber);
+            SampleReader.HasField(payload, TransformUpdate.ParentTransformFieldNumber) ||
+            type == TrackedPoseDriverUpdate.Descriptor || type == TrackedPoseDriverDestroy.Descriptor ||
+            type == LegacyTrackedPoseDriverUpdate.Descriptor || type == LegacyTrackedPoseDriverDestroy.Descriptor ||
+            type == XROriginUpdate.Descriptor || type == XROriginDestroy.Descriptor;
 
         /// <summary>
         /// Whether the frames from <paramref name="startTime"/> to <paramref name="endTime"/> are decoded, requesting
