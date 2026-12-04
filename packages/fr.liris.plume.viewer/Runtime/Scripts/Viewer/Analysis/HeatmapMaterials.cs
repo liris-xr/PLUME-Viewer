@@ -16,8 +16,8 @@ namespace PLUME.Viewer.Analysis
         // The materials swapped in, and those to give back.
         private static readonly Dictionary<Renderer, (Material[] Swapped, Material[] Recorded)> Renderers = new();
 
-        private static readonly Dictionary<Terrain, (Material Swapped, Material Recorded, float TreeDistance,
-            float DetailObjectDensity)> Terrains = new();
+        private static readonly Dictionary<Terrain, (Material Swapped, Material Recorded, bool DrawTreesAndFoliage)>
+            Terrains = new();
 
         private static readonly HashSet<Graphic> HiddenGraphics = new();
 
@@ -64,17 +64,18 @@ namespace PLUME.Viewer.Analysis
         /// </summary>
         public static void Swap(Terrain terrain, Material material)
         {
-            if (terrain.materialTemplate == material)
+            if (terrain.materialTemplate == material && !terrain.drawTreesAndFoliage)
                 return;
 
-            // shortcut: the trees and details keep the distance and density of the first swap, also when the replay
-            // changes them meanwhile; remember them as the materials if records do that.
-            Terrains[terrain] = Terrains.TryGetValue(terrain, out var swap)
-                ? (material, terrain.materialTemplate, swap.TreeDistance, swap.DetailObjectDensity)
-                : (material, terrain.materialTemplate, terrain.treeDistance, terrain.detailObjectDensity);
+            // As for the renderers: values other than those swapped in are the replay's, given back by Restore.
+            // shortcut: the replay hiding trees and details while the heatmap is shown looks like the heatmap's own
+            // hiding, so Restore shows them again; have the terrain player module report it if records do that.
+            var known = Terrains.TryGetValue(terrain, out var swap);
+            Terrains[terrain] = (material,
+                known && terrain.materialTemplate == swap.Swapped ? swap.Recorded : terrain.materialTemplate,
+                known && !terrain.drawTreesAndFoliage ? swap.DrawTreesAndFoliage : terrain.drawTreesAndFoliage);
             terrain.materialTemplate = material;
-            terrain.treeDistance = 0;
-            terrain.detailObjectDensity = 0;
+            terrain.drawTreesAndFoliage = false;
         }
 
         /// <summary>Hides a UI graphic, which no heatmap covers.</summary>
@@ -102,8 +103,7 @@ namespace PLUME.Viewer.Analysis
                     continue;
 
                 terrain.materialTemplate = swap.Recorded;
-                terrain.treeDistance = swap.TreeDistance;
-                terrain.detailObjectDensity = swap.DetailObjectDensity;
+                terrain.drawTreesAndFoliage = swap.DrawTreesAndFoliage;
             }
 
             foreach (var graphic in HiddenGraphics)
