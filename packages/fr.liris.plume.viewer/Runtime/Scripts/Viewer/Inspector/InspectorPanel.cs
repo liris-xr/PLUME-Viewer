@@ -25,7 +25,7 @@ namespace PLUME.Viewer.Inspector
 
         private readonly VisualElement _header;
         private readonly Label _message;
-        private readonly ScrollView _components;
+        private readonly VisualElement _components;
 
         // Value labels of the shown components, updated in place while the structure stays the same.
         private readonly List<(Label Label, Component Component, ComponentProperty Property)> _values = new();
@@ -98,17 +98,21 @@ namespace PLUME.Viewer.Inspector
             toolbar.Add(_lockButton);
             Add(toolbar);
 
+            // Under the toolbar, the object scrolls whole, its header included, like in the Unity inspector.
+            var body = new ScrollView();
+            body.AddToClassList("inspector__body");
+            Add(body);
+
             _header = new VisualElement();
             _header.AddToClassList("inspector__header");
-            Add(_header);
+            body.Add(_header);
 
             _message = new Label();
             _message.AddToClassList("inspector__message");
-            Add(_message);
+            body.Add(_message);
 
-            _components = new ScrollView();
-            _components.AddToClassList("inspector__components");
-            Add(_components);
+            _components = new VisualElement();
+            body.Add(_components);
 
             // Subscribed while shown only: the static event would otherwise keep the panel alive.
             RegisterCallback<AttachToPanelEvent>(_ => ViewerSelection.changed += OnSelectionChanged);

@@ -27,7 +27,7 @@ namespace PLUME.Viewer
             new DockPanelKind { Name = Hierarchy, Icon = IconsPath + "hierarchy" },
             new DockPanelKind { Name = Inspector, Icon = IconsPath + "inspector", Multiple = true },
             new DockPanelKind { Name = Preview, Icon = IconsPath + "preview", Multiple = true },
-            new DockPanelKind { Name = Analysis, Icon = IconsPath + "analysis" },
+            new DockPanelKind { Name = Analysis, Icon = IconsPath + "analysis", Scrollable = true },
             new DockPanelKind { Name = Markers, Icon = IconsPath + "marker" },
             new DockPanelKind { Name = Timeline, Icon = IconsPath + "timeline" }
         };

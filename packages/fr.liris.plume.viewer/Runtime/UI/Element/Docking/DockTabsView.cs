@@ -19,6 +19,9 @@ namespace PLUME.UI.Element.Docking
 
         private readonly DockArea _area;
 
+        // What shows each panel in the group: its content, or the scroll view around it.
+        private readonly Dictionary<DockPanel, VisualElement> _hosts = new();
+
         public DockTabsView(DockArea area, DockTabs tabs)
         {
             _area = area;
@@ -50,7 +53,23 @@ namespace PLUME.UI.Element.Docking
             Add(Content);
 
             foreach (var panel in tabs.Panels)
-                Content.Add(panel.Content);
+            {
+                var host = panel.Content;
+
+                if (area.IsScrollable(panel.Kind))
+                {
+                    // Vertical only: the content is as wide as the group, its long texts cut short.
+                    var scroll = new ScrollView(ScrollViewMode.Vertical)
+                        { horizontalScrollerVisibility = ScrollerVisibility.Hidden };
+                    scroll.AddToClassList("dock-tabs__scroll");
+                    panel.Content.style.display = DisplayStyle.Flex;
+                    scroll.Add(panel.Content);
+                    host = scroll;
+                }
+
+                _hosts[panel] = host;
+                Content.Add(host);
+            }
 
             RegisterCallback<PointerEnterEvent>(_ => _area.Hover(tabs));
 
@@ -68,7 +87,7 @@ namespace PLUME.UI.Element.Docking
         public void ShowActive()
         {
             foreach (var panel in Tabs.Panels)
-                panel.Content.style.display = panel == Tabs.ActivePanel ? DisplayStyle.Flex : DisplayStyle.None;
+                _hosts[panel].style.display = panel == Tabs.ActivePanel ? DisplayStyle.Flex : DisplayStyle.None;
 
             foreach (var tab in TabBar.Children().OfType<Tab>())
                 tab.EnableInClassList("dock-tabs__tab--selected", tab.Panel == Tabs.ActivePanel);

@@ -52,7 +52,7 @@
     padding: 10px;
 }
 
-.inspector__components {
+.inspector__body {
     flex-grow: 1;
 }
 

@@ -369,6 +369,11 @@ namespace PLUME.UI.Element.Docking
             return new Rect(x, y, size.x, size.y);
         }
 
+        internal bool IsScrollable(string kind)
+        {
+            return _factory.Kinds.FirstOrDefault(k => k.Name == kind)?.Scrollable ?? false;
+        }
+
         private bool CanAdd(string kind)
         {
             var multiple = _factory.Kinds.FirstOrDefault(k => k.Name == kind)?.Multiple ?? false;

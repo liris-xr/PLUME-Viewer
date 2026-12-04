@@ -5,9 +5,9 @@
         <ui:VisualElement class="panel-container-primary" style="flex-grow: 1;">
             <ui:VisualElement style="flex-grow: 0; flex-direction: row;">
                 <ui:Button text="Show all" parse-escape-sequences="true" display-tooltip-when-elided="true"
-                           name="show-all" style="flex-grow: 1;"/>
+                           name="show-all" style="flex-grow: 1; flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis;"/>
                 <ui:Button text="Hide all" parse-escape-sequences="true" display-tooltip-when-elided="true"
-                           name="hide-all" style="flex-grow: 1;"/>
+                           name="hide-all" style="flex-grow: 1; flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis;"/>
             </ui:VisualElement>
             <ui:ListView focusable="true" name="markers-list" class="panel-container-primary" style="flex-grow: 1;"/>
         </ui:VisualElement>

@@ -9,6 +9,16 @@
     background-size: 16px 16px;
     background-position-x: left 0;
     background-repeat: no-repeat;
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* In a narrow hierarchy, the names are cut short. */
+.unity-tree-view__item-content {
+    flex-shrink: 1;
+    min-width: 0;
 }
 
 /* The search, and the eyedropper picking an object in the preview. */

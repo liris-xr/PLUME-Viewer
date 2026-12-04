@@ -9,7 +9,7 @@ namespace PLUME.Viewer.Analysis
 
         public void Add(VisualElement moduleRootElement)
         {
-            mainWindowUI.AnalysisContainer.Q<ScrollView>().Add(moduleRootElement);
+            mainWindowUI.AnalysisContainer.Q("analysis-modules").Add(moduleRootElement);
         }
     }
 }
