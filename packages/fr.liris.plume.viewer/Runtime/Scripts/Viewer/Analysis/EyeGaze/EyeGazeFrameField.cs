@@ -47,8 +47,28 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             Add(_info);
             Add(_frame);
             Add(_useHeadPose);
+            _frame.RegisterValueChangedCallback(_ => changed?.Invoke());
+            _useHeadPose.RegisterValueChangedCallback(_ => changed?.Invoke());
             Show(null);
         }
+
+        /// <summary>Index of the frame chosen in the list, whether or not the list shows, -1 for none.</summary>
+        public int ChoiceIndex
+        {
+            get => _frame.index;
+            set => _frame.index = value;
+        }
+
+        /// <summary>Whether "use head pose as gaze" is checked, whether or not it shows.</summary>
+        public bool HeadPoseAccepted
+        {
+            get => _useHeadPose.value;
+            set => _useHeadPose.value = value;
+        }
+
+        /// <summary>Raised when the user changes <see cref="ChoiceIndex"/> or <see cref="HeadPoseAccepted"/>.
+        /// </summary>
+        public event Action changed;
 
         /// <summary>The frame the user chose, null when the record tells it.</summary>
         public EyeGazeCoordinateSystem? ChosenFrame =>

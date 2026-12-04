@@ -26,6 +26,8 @@ namespace PLUME.Viewer.Visualizers
             ui.ConeLengthField.value = defaultConeLength;
         }
 
+        private Record _sourceRecord;
+
         private void FixedUpdate()
         {
             module.isEnabled = ui.EnabledToggle.value;
@@ -36,8 +38,19 @@ namespace PLUME.Viewer.Visualizers
             module.useHeadPose = ui.GazeFrameField.UseHeadPose;
 
             if (module.player.IsRecordLoaded)
+            {
+                // One gaze source per record, shared with the gaze analyses.
+                if (_sourceRecord != module.player.Record)
+                {
+                    _sourceRecord = module.player.Record;
+                    EyeGazeSourceSettings.For(_sourceRecord).Bind(ui.XrCameraField, ui.GazePositionActionField,
+                        ui.GazeRotationActionField, ui.GazeFrameField);
+                }
+
                 ui.GazeFrameField.Refresh(module.player.Record, ui.XrCameraField.References.FirstOrDefault(),
-                    ui.GazePositionActionField.ActionName, ui.GazeRotationActionField.ActionName, 0, module.player.Record.Duration);
+                    ui.GazePositionActionField.ActionName, ui.GazeRotationActionField.ActionName, 0,
+                    module.player.Record.Duration);
+            }
             module.halfAngleDeg = ui.FovealAngleField.value;
             module.nearOffset = ui.NearOffsetField.value;
             module.coneLength = ui.ConeLengthField.value;

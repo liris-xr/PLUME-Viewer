@@ -30,12 +30,22 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             ui.toggledResultVisibility += OnToggleResultVisibility;
         }
 
+        private Record _sourceRecord;
+
         protected override void FixedUpdate()
         {
             base.FixedUpdate();
 
             if (!player.IsRecordLoaded)
                 return;
+
+            // One gaze source per record, shared with the other gaze modules.
+            if (_sourceRecord != player.Record)
+            {
+                _sourceRecord = player.Record;
+                EyeGazeSourceSettings.For(player.Record).Bind(ui.XrCameraField, ui.GazePositionActionField,
+                    ui.GazeRotationActionField, ui.GazeFrameField);
+            }
 
             ui.GazeFrameField.Refresh(player.Record, ui.XrCameraField.References.FirstOrDefault(),
                 ui.GazePositionActionField.ActionName, ui.GazeRotationActionField.ActionName, ui.TimeRange.StartTime,
