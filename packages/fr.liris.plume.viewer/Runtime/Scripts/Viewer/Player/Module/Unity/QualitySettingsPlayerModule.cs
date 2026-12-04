@@ -17,11 +17,6 @@ namespace PLUME.Viewer.Player.Module.Unity
         {
             if (rawSample.Payload is QualitySettingsUpdate qualitySettingsUpdate)
             {
-                // While a heatmap owns the render pipeline (switched to URP), do not let the record's replayed
-                // pipeline reset it back to HDRP.
-                if (HeatmapPipelineSwitcher.IsActive)
-                    return;
-
                 if (!_renderPipelineReplaced)
                 {
                     _viewerRenderPipeline = QualitySettings.renderPipeline;
@@ -66,7 +61,7 @@ namespace PLUME.Viewer.Player.Module.Unity
 
         private void OnDestroy()
         {
-            if (_renderPipelineReplaced && !HeatmapPipelineSwitcher.IsActive)
+            if (_renderPipelineReplaced)
             {
                 QualitySettings.SetQualityLevel(_viewerQualityLevel, true);
                 QualitySettings.renderPipeline = _viewerRenderPipeline;
