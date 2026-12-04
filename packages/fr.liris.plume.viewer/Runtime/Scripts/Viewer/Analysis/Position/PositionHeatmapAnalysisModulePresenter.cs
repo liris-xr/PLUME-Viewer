@@ -10,8 +10,6 @@ namespace PLUME.Viewer.Analysis.Position
     {
         public string defaultProjectionCasterId = "";
         public string defaultProjectionReceiversIds = "";
-        
-        private Coroutine _generationCoroutine;
 
         protected override void Start()
         {
@@ -29,8 +27,6 @@ namespace PLUME.Viewer.Analysis.Position
 
         private void OnClickGenerate()
         {
-            module.SetVisibleResult(null);
-
             var parameters = new PositionHeatmapAnalysisModuleParameters
             {
                 CasterIdentifier = ui.ProjectionCasterField.References.FirstOrDefault(),
@@ -54,17 +50,13 @@ namespace PLUME.Viewer.Analysis.Position
                 ui.RefreshResults();
             });
 
-            _generationCoroutine = StartCoroutine(module.GenerateHeatmap(player.Record, player.RecordAssetBundle,
-                parameters, onFinishCallback));
+            module.Generate(module.GenerateHeatmap(player.Record, player.RecordAssetBundle, parameters,
+                onFinishCallback));
         }
 
         private void OnClickCancel()
         {
-            if (_generationCoroutine == null) return;
-            StopCoroutine(_generationCoroutine);
-            module.CancelGenerate();
-            module.SetVisibleResult(null);
-            ui.RefreshResults();
+            module.CancelGeneration();
         }
 
         private void OnClickDeleteResult(PositionHeatmapAnalysisResult result)

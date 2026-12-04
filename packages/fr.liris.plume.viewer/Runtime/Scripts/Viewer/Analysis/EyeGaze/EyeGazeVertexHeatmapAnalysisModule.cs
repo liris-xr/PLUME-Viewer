@@ -37,10 +37,10 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         public Shader vertexHeatmapShader;
         public Shader defaultHeatmapShader;
 
-        public Player.Player player;
-
-
         private PlayerContext _generationContext;
+
+        // The result being generated, until it is handed over: discarded if the generation does not finish.
+        private EyeGazeVertexHeatmapResult _pendingResult;
 
         // Its own: the modules keep state that the main replay must not share.
         private PlayerModule[] _playerModules;
@@ -86,50 +86,49 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             _projectionCamera.targetTexture = depthTexture;
         }
 
+        /// <summary>Generates a heatmap: run with <see cref="AnalysisModuleWithResults{T}.Generate"/>.</summary>
         public IEnumerator GenerateHeatmap(
             Record record,
             RecordAssetBundle assets,
             EyeGazeAnalysisModuleParameters parameters,
             Action<EyeGazeVertexHeatmapResult> finishCallback)
         {
-            if (parameters.EndTime < parameters.StartTime)
-                throw new Exception($"{nameof(parameters.StartTime)} must be <= {nameof(parameters.EndTime)}.");
+            const string kernelName = "project_eye_gaze_to_vertices";
+            var inputsFailure = MeshHeatmapAnalysisModule<EyeGazeAnalysisResult>.CheckProjectionInputs(record,
+                parameters.StartTime, parameters.EndTime, parameters.ReceiversIdentifiers, projectionShader,
+                kernelName);
 
-            if (player.GetModuleGenerating() != null)
+            if (inputsFailure == null && parameters.XrCameraIdentifier == Guid.Empty)
+                inputsFailure = "No XR camera selected.";
+
+            // From the whole record: a value holds until the next sample, which can be before the time range.
+            // Filtered on the value type too: a path pointing at an action of another type leaves the field read below unset.
+            var eyeGazePositionSamples = record?.InputActions.Where(s =>
+                s.Payload.BindingPaths.Contains(parameters.GazePositionBindingPath) &&
+                s.Payload.ValueCase == InputAction.ValueOneofCase.Vector3);
+            var eyeGazeRotationSamples = record?.InputActions.Where(s =>
+                s.Payload.BindingPaths.Contains(parameters.GazeRotationBindingPath) &&
+                s.Payload.ValueCase == InputAction.ValueOneofCase.Quaternion);
+
+            inputsFailure ??= EyeGazeDiagnostics.DescribeMissingSamples(record.InputActions, eyeGazePositionSamples,
+                parameters.GazePositionBindingPath, eyeGazeRotationSamples, parameters.GazeRotationBindingPath);
+
+            if (inputsFailure != null)
             {
-                Debug.LogWarning($"Cannot start generating {GetType().Name}: {player.GetModuleGenerating().GetType().Name} " +
-                                 "is already generating. Wait for it to finish or cancel it first.");
+                FailGeneration(inputsFailure);
                 yield break;
             }
 
-            GenerationProgress = 0;
-            IsGenerating = true;
-            player.SetModuleGenerating(this);
-
-            ComputeBuffer maxValueBuffer;
-            int projectionKernel;
-
-            try
-            {
-                maxValueBuffer = new ComputeBuffer(1, Marshal.SizeOf(typeof(uint)));
-                maxValueBuffer.SetData(new[] { 0u });
-
-                projectionKernel = projectionShader.FindKernel("project_eye_gaze_to_vertices");
-                _generationContext = PlayerContext.CreatePlayerContext(record, assets);
-                _playerModules ??= player.CreatePlayerModules();
-            }
-            catch (Exception e)
-            {
-                Debug.LogError("[EyeGazeVertex] Setup failed, generation aborted. Could not allocate the value buffer, " +
-                               $"find the 'project_eye_gaze_to_vertices' kernel in '{projectionShader?.name}', or " +
-                               $"create the playback context.\n{e}");
-                IsGenerating = false;
-                if (player.GetModuleGenerating() == this) player.SetModuleGenerating(null);
-                yield break;
-            }
-
+            var maxValueBuffer = new ComputeBuffer(1, Marshal.SizeOf(typeof(uint)));
             var meshResults = new Dictionary<int, EyeGazeVertexHeatmapMeshResult>();
             var result = new EyeGazeVertexHeatmapResult(parameters, maxValueBuffer, meshResults);
+            _pendingResult = result;
+
+            maxValueBuffer.SetData(new[] { 0u });
+
+            var projectionKernel = projectionShader.FindKernel(kernelName);
+            _generationContext = PlayerContext.CreatePlayerContext(record, assets);
+            _playerModules ??= player.CreatePlayerModules();
 
             SetVisibleResult(result);
 
@@ -155,29 +154,11 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             var nFrames = frames.Count;
 
             var inputActionSamples = record.InputActions.GetInTimeRange(parameters.StartTime, parameters.EndTime);
-            // From the whole record: a value holds until the next sample, which can be before the time range.
-            // Filtered on the value type too: a path pointing at an action of another type leaves the field read below unset.
-            var eyeGazePositionSamples =
-                record.InputActions.Where(s => s.Payload.BindingPaths.Contains(parameters.GazePositionBindingPath) &&
-                                               s.Payload.ValueCase == InputAction.ValueOneofCase.Vector3);
-            var eyeGazeRotationSamples =
-                record.InputActions.Where(s => s.Payload.BindingPaths.Contains(parameters.GazeRotationBindingPath) &&
-                                               s.Payload.ValueCase == InputAction.ValueOneofCase.Quaternion);
 
             Debug.Log($"[EyeGazeVertex] {inputActionSamples.Count()} input action samples in " +
                       $"[{parameters.StartTime}, {parameters.EndTime}]; in the record, " +
                       $"{eyeGazePositionSamples.Count()} match position binding '{parameters.GazePositionBindingPath}', " +
                       $"{eyeGazeRotationSamples.Count()} match rotation binding '{parameters.GazeRotationBindingPath}'");
-
-            if (!eyeGazePositionSamples.Any())
-                Debug.LogWarning("[EyeGazeVertex] No gaze position samples. " +
-                                 EyeGazeDiagnostics.DescribeBindingMismatch(inputActionSamples, parameters.GazePositionBindingPath,
-                                     InputAction.ValueOneofCase.Vector3));
-
-            if (!eyeGazeRotationSamples.Any())
-                Debug.LogWarning("[EyeGazeVertex] No gaze rotation samples. " +
-                                 EyeGazeDiagnostics.DescribeBindingMismatch(inputActionSamples, parameters.GazeRotationBindingPath,
-                                     InputAction.ValueOneofCase.Quaternion));
 
             var cameraNeverFound = true;
             var receiversNeverResolved = new HashSet<Guid>(parameters.ReceiversIdentifiers);
@@ -267,19 +248,11 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
             GenerationProgress = 1;
 
-            PlayerContext.Destroy(_generationContext, _playerModules);
-            _generationContext = null;
-            DisposeBakedMeshes();
-            PlayerContext.Activate(player.GetMainPlayerContext());
-            IsGenerating = false;
-
-            if (player.GetModuleGenerating() == this)
-                player.SetModuleGenerating(null);
-
             if (cameraNeverFound)
-                Debug.LogWarning($"[EyeGazeVertex] The XR camera {parameters.XrCameraIdentifier} never appeared in " +
-                                 $"[{parameters.StartTime}, {parameters.EndTime}] over {nFrames} frames, so nothing " +
-                                 "was projected. Check the XR camera identifier and the time range.");
+            {
+                FailGeneration("The XR camera never appears in this time range.");
+                yield break;
+            }
 
             if (receiversNeverResolved.Count > 0)
                 Debug.LogWarning($"[EyeGazeVertex] {receiversNeverResolved.Count} of " +
@@ -295,6 +268,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             Debug.Log($"[EyeGazeVertex] Generated {meshResults.Count} mesh heatmap(s) over {nFrames} frames in " +
                       $"{stopwatch.ElapsedMilliseconds} ms.");
 
+            _pendingResult = null;
             finishCallback(result);
         }
 
@@ -512,7 +486,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             _bakedMeshes.Clear();
         }
 
-        public void CancelGenerate()
+        protected override void OnGenerationEnded(bool completed)
         {
             if (_generationContext != null)
             {
@@ -521,11 +495,19 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             }
 
             DisposeBakedMeshes();
-            PlayerContext.Activate(player.GetMainPlayerContext());
-            IsGenerating = false;
 
-            if (player.GetModuleGenerating() == this)
-                player.SetModuleGenerating(null);
+            if (_pendingResult == null)
+                return;
+
+            // The partial heatmap is discarded, and the record's materials shown again.
+            if (_visibleResult == _pendingResult)
+                SetVisibleResult(null);
+
+            foreach (var meshResult in _pendingResult.MeshResults.Values)
+                _cachedPropertyBlocks.Remove(meshResult);
+
+            _pendingResult.Dispose();
+            _pendingResult = null;
         }
 
         private void LateUpdate()
@@ -622,6 +604,14 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             SetVisibleResult(null);
         }
 
+        public override IEnumerable<EyeGazeVertexHeatmapResult> VisibleResults =>
+            _visibleResult == null ? Array.Empty<EyeGazeVertexHeatmapResult>() : new[] { _visibleResult };
+
+        public override void ShowResult(EyeGazeVertexHeatmapResult result)
+        {
+            SetVisibleResult(result);
+        }
+
         public void SetVisibleResult(EyeGazeVertexHeatmapResult result)
         {
             var prev = _visibleResult;
@@ -657,8 +647,9 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             }
         }
 
-        private void OnDestroy()
+        protected override void OnDestroy()
         {
+            base.OnDestroy();
             DisposeBakedMeshes();
 
             foreach (var result in GetResults())

@@ -78,6 +78,9 @@ namespace PLUME.Viewer.Analysis
         protected Label ResultsEmptyLabel;
         protected Foldout ResultsFoldout;
 
+        // Why the last generation did not finish, above the generate button.
+        private Label _generationMessage;
+
         protected new void Awake()
         {
             base.Awake();
@@ -93,6 +96,34 @@ namespace PLUME.Viewer.Analysis
             GenerationProgressBar = GeneratingPanel?.Q<ProgressBar>("progress-bar");
             TimeRange = Options.Q<TimeRangeElement>("time-range");
             ProjectionReceiversField = Options.Q<ObjectPickerField>("projection-receivers");
+
+            _generationMessage = new Label { name = "generation-message" };
+            _generationMessage.AddToClassList("analysis-module__generation-message");
+            _generationMessage.style.whiteSpace = WhiteSpace.Normal;
+            _generationMessage.style.color = new Color(1f, 0.76f, 0.3f);
+            _generationMessage.style.display = DisplayStyle.None;
+            GenerateButton.parent.Insert(GenerateButton.parent.IndexOf(GenerateButton), _generationMessage);
+
+            // The message is about the inputs it was generated with.
+            Options.RegisterCallback<ChangeEvent<string>>(OnInputChanged);
+            Options.RegisterCallback<ChangeEvent<bool>>(OnInputChanged);
+            Options.RegisterCallback<ChangeEvent<float>>(OnInputChanged);
+            Options.RegisterCallback<ChangeEvent<Enum>>(OnInputChanged);
+            Options.RegisterCallback<ChangeEvent<Vector3>>(OnInputChanged);
+        }
+
+        private void OnInputChanged(EventBase evt)
+        {
+            // Labels notify the changes of their text too.
+            if (evt.target is not Label)
+                module.ClearGenerationMessage();
+        }
+
+        /// <summary>Shows why the last generation did not finish, or nothing for null.</summary>
+        public void SetGenerationMessage(string message)
+        {
+            ((INotifyValueChanged<string>)_generationMessage).SetValueWithoutNotify(message ?? "");
+            _generationMessage.style.display = message == null ? DisplayStyle.None : DisplayStyle.Flex;
         }
 
         protected new void Start()

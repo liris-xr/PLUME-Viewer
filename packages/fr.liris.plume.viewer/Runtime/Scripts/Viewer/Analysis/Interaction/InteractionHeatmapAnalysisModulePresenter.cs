@@ -26,8 +26,6 @@ namespace PLUME.Viewer.Analysis.Interaction
 
         private void OnClickGenerate()
         {
-            module.SetVisibleResult(null);
-
             var interactorsIds = ui.InteractorsField.References.ToArray();
             var interactablesIds =
                 ui.InteractablesField.References.ToArray();
@@ -45,13 +43,8 @@ namespace PLUME.Viewer.Analysis.Interaction
                 EndTime = endTime
             };
 
-            ui.GenerateButton.text = "Generating...";
-            ui.GenerateButton.SetEnabled(false);
-
             var onFinishCallback = new Action<InteractionHeatmapAnalysisResult>(result =>
             {
-                ui.GenerateButton.text = "Generate";
-                ui.GenerateButton.SetEnabled(true);
                 module.AddResult(result);
                 module.SetVisibleResult(result);
 
@@ -63,7 +56,7 @@ namespace PLUME.Viewer.Analysis.Interaction
                 ui.RefreshResults();
             });
 
-            module.GenerateHeatmap(player.Record, generationParameters, onFinishCallback);
+            module.Generate(module.GenerateHeatmap(player.Record, generationParameters, onFinishCallback));
         }
 
         private void OnClickDeleteResult(InteractionHeatmapAnalysisResult result)

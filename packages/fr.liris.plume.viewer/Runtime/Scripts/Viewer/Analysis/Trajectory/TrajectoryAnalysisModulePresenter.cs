@@ -16,8 +16,6 @@ namespace PLUME.Viewer.Analysis.Trajectory
         public bool defaultTeleportationSegments = true;
         public float defaultDecimationTolerance = 0.01f;
         public bool defaultIncludeRotations;
-        
-        private Coroutine _generationCoroutine;
 
         protected override void Start()
         {
@@ -39,16 +37,6 @@ namespace PLUME.Viewer.Analysis.Trajectory
         // The trajectories do not change the materials of the replay, unlike the heatmaps.
         protected override void OnVisibleHeatmapModuleChanged(AnalysisModule visibleModule)
         {
-        }
-
-        // Hidden during any generation, this module's too.
-        protected override void OnGeneratingModuleChanged(AnalysisModule generatingModule)
-        {
-            if (generatingModule == null)
-                return;
-
-            module.HideResults();
-            ui.RefreshResults();
         }
 
         private void OnClickGenerate()
@@ -86,17 +74,13 @@ namespace PLUME.Viewer.Analysis.Trajectory
             parameters.StartTime = startTime;
             parameters.EndTime = endTime;
 
-            _generationCoroutine = StartCoroutine(module.GenerateTrajectory(player.Record, player.RecordAssetBundle,
-                parameters, onFinishCallback));
+            module.Generate(module.GenerateTrajectory(player.Record, player.RecordAssetBundle, parameters,
+                onFinishCallback));
         }
 
         private void OnClickCancel()
         {
-            if (_generationCoroutine == null) return;
-            StopCoroutine(_generationCoroutine);
-            module.CancelGenerate();
-            module.HideResults();
-            ui.RefreshResults();
+            module.CancelGeneration();
         }
 
         private void OnClickDeleteResult(TrajectoryAnalysisModuleResult result)

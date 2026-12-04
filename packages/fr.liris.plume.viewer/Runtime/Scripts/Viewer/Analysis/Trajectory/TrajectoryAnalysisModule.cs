@@ -15,8 +15,6 @@ namespace PLUME.Viewer.Analysis.Trajectory
 {
     public class TrajectoryAnalysisModule : AnalysisModuleWithResults<TrajectoryAnalysisModuleResult>
     {
-        public Player.Player player;
-
         public Material fullLineMaterial;
         public Material dottedLineMaterial;
         public GameObject rotationAxesPrefab;
@@ -32,25 +30,20 @@ namespace PLUME.Viewer.Analysis.Trajectory
         // Its own: the modules keep state that the main replay must not share.
         private PlayerModule[] _playerModules;
 
+        /// <summary>Generates a trajectory: run with <see cref="AnalysisModuleWithResults{T}.Generate"/>.</summary>
         public IEnumerator GenerateTrajectory(Record record, RecordAssetBundle recordAssetBundle,
             TrajectoryAnalysisModuleParameters parameters, Action<TrajectoryAnalysisModuleResult> finishCallback)
         {
-            if (parameters.EndTime < parameters.StartTime)
-            {
-                throw new Exception(
-                    $"{nameof(parameters.StartTime)} should be less or equal to {nameof(parameters.EndTime)}.");
-            }
+            var inputsFailure = record == null ? "No record is loaded."
+                : parameters.EndTime < parameters.StartTime ? "The time range ends before it starts."
+                : parameters.ObjectIdentifier == Guid.Empty ? "No object selected."
+                : null;
 
-            if (player.GetModuleGenerating() != null)
+            if (inputsFailure != null)
             {
-                Debug.LogWarning($"Cannot start generating {GetType().Name}: {player.GetModuleGenerating().GetType().Name} " +
-                                 "is already generating. Wait for it to finish or cancel it first.");
+                FailGeneration(inputsFailure);
                 yield break;
             }
-
-            GenerationProgress = 0;
-            IsGenerating = true;
-            player.SetModuleGenerating(this);
 
             _generationContext = PlayerContext.CreatePlayerContext(record, recordAssetBundle);
             _playerModules ??= player.CreatePlayerModules();
@@ -127,10 +120,12 @@ namespace PLUME.Viewer.Analysis.Trajectory
             GenerationProgress = 1;
 
             if (objectNeverFound)
-                Debug.LogWarning($"[Trajectory] The object {parameters.ObjectIdentifier} never appeared in " +
-                                 $"[{parameters.StartTime}, {parameters.EndTime}] over {nFrames} frames, so the " +
-                                 "trajectory is empty. Check the object identifier and the time range.");
-            else if (unresolvedLookups > 0)
+            {
+                FailGeneration("The object never appears in this time range.");
+                yield break;
+            }
+
+            if (unresolvedLookups > 0)
                 Debug.LogWarning($"[Trajectory] {unresolvedLookups} of {nFrames} frames were skipped because " +
                                  $"{parameters.ObjectIdentifier} resolved to something that is neither a Transform nor " +
                                  "a GameObject, e.g. another component or an asset.");
@@ -226,32 +221,17 @@ namespace PLUME.Viewer.Analysis.Trajectory
                     .ToList();
             }
 
-            PlayerContext.Destroy(_generationContext, _playerModules);
-            _generationContext = null;
-
-            PlayerContext.Activate(player.GetMainPlayerContext());
-            IsGenerating = false;
-
-            if (player.GetModuleGenerating() == this)
-                player.SetModuleGenerating(null);
-
             var result = new TrajectoryAnalysisModuleResult(parameters, segments);
             finishCallback(result);
         }
 
-        public void CancelGenerate()
+        protected override void OnGenerationEnded(bool completed)
         {
-            if (_generationContext != null)
-            {
-                PlayerContext.Destroy(_generationContext, _playerModules);
-                _generationContext = null;
-            }
+            if (_generationContext == null)
+                return;
 
-            PlayerContext.Activate(player.GetMainPlayerContext());
-            IsGenerating = false;
-
-            if (player.GetModuleGenerating() == this)
-                player.SetModuleGenerating(null);
+            PlayerContext.Destroy(_generationContext, _playerModules);
+            _generationContext = null;
         }
 
         public void SetResultVisibility(TrajectoryAnalysisModuleResult result, bool visible)
@@ -285,6 +265,13 @@ namespace PLUME.Viewer.Analysis.Trajectory
         public List<TrajectoryAnalysisModuleResult> GetVisibleResults()
         {
             return _visibleTrajectories;
+        }
+
+        public override IEnumerable<TrajectoryAnalysisModuleResult> VisibleResults => _visibleTrajectories;
+
+        public override void ShowResult(TrajectoryAnalysisModuleResult result)
+        {
+            SetResultVisibility(result, true);
         }
 
         public void FixedUpdate()

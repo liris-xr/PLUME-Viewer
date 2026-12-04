@@ -40,6 +40,24 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
     public static class EyeGazeDiagnostics
     {
+        /// <summary>Why the record has no gaze samples for these bindings, for the user, or null if it has some.
+        /// </summary>
+        public static string DescribeMissingSamples(IEnumerable<RawSample<InputAction>> inputActionSamples,
+            IEnumerable<RawSample<InputAction>> positionSamples, string positionBindingPath,
+            IEnumerable<RawSample<InputAction>> rotationSamples, string rotationBindingPath)
+        {
+            if (!positionSamples.Any())
+                return "This record has no eye gaze position samples for this binding. " +
+                       DescribeBindingMismatch(inputActionSamples, positionBindingPath, InputAction.ValueOneofCase.Vector3);
+
+            if (!rotationSamples.Any())
+                return "This record has no eye gaze rotation samples for this binding. " +
+                       DescribeBindingMismatch(inputActionSamples, rotationBindingPath,
+                           InputAction.ValueOneofCase.Quaternion);
+
+            return null;
+        }
+
         /// <summary>
         /// Explains why a gaze binding path yielded no usable sample: either no recorded action carries that path, or
         /// the actions that do recorded a value of another type than the one the projection needs.

@@ -17,8 +17,6 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         public float defaultNSigmas = 4f;
         public float defaultSamplesPerSquareMeter = 1000f;
 
-        private Coroutine _generationCoroutine;
-
         protected override void Start()
         {
             base.Start();
@@ -41,9 +39,6 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
         private void OnClickGenerate()
         {
-            module.SetVisibleResult(null);
-            ui.GenerateButton.SetEnabled(false);
-
             var generationParameters = new EyeGazeAnalysisModuleParameters
             {
                 XrCameraIdentifier = ui.XrCameraField.References.FirstOrDefault(),
@@ -72,17 +67,13 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 ui.RefreshResults();
             });
 
-            _generationCoroutine = StartCoroutine(module.GenerateHeatmap(player.Record,
-                player.RecordAssetBundle, generationParameters, onFinishCallback));
+            module.Generate(module.GenerateHeatmap(player.Record, player.RecordAssetBundle, generationParameters,
+                onFinishCallback));
         }
 
         private void OnClickCancel()
         {
-            if (_generationCoroutine == null) return;
-            StopCoroutine(_generationCoroutine);
-            module.CancelGenerate();
-            module.SetVisibleResult(null);
-            ui.RefreshResults();
+            module.CancelGeneration();
         }
 
         private void OnClickDeleteResult(EyeGazeAnalysisResult result)
