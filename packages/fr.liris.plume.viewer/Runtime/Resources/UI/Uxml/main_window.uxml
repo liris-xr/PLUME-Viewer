@@ -52,6 +52,10 @@
                 <ui:Instance template="records" name="records-container" style="flex-grow: 1; display: none;" />
                 <ui:Instance template="hierarchy" name="hierarchy" style="flex-grow: 1;" />
                 <ui:Instance template="analysis" name="analysis-container" focusable="true" style="flex-grow: 1;" />
+                <!-- Scrolled by the dock. -->
+                <ui:VisualElement name="visualizers-container" focusable="true" style="flex-grow: 1;">
+                    <ui:VisualElement name="visualizers" class="panel-container-primary" style="flex-grow: 1;" />
+                </ui:VisualElement>
                 <ui:Instance template="markers" name="markers" focusable="true" style="flex-grow: 1;" />
                 <ui:VisualElement name="timeline-container" picking-mode="Ignore" style="flex-grow: 1;">
                     <Style src="project://database/Assets/Runtime/Resources/UI/Styles/timeline.uss?fileID=7433441132597879392&amp;guid=065e6bcb56164071a2a204af9ea21686&amp;type=3#timeline" />

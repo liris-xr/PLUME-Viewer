@@ -8,7 +8,7 @@ using UnityEngine.UIElements;
 namespace PLUME.Viewer
 {
     /// <summary>
-    /// The panels of the main window. The hierarchy, analysis, markers and timeline exist once, their
+    /// The panels of the main window. The hierarchy, analysis, visualizers, markers and timeline exist once, their
     /// contents moved between the dock area and a hidden store; inspectors and previews are created on demand.
     /// </summary>
     internal sealed class ViewerDockPanels : IDockPanelFactory, IDisposable
@@ -17,6 +17,7 @@ namespace PLUME.Viewer
         public const string Inspector = "Inspector";
         public const string Preview = "Preview";
         public const string Analysis = "Analysis";
+        public const string Visualizers = "Visualizers";
         public const string Markers = "Markers";
         public const string Timeline = "Timeline";
 
@@ -28,6 +29,7 @@ namespace PLUME.Viewer
             new DockPanelKind { Name = Inspector, Icon = IconsPath + "inspector", Multiple = true },
             new DockPanelKind { Name = Preview, Icon = IconsPath + "preview", Multiple = true },
             new DockPanelKind { Name = Analysis, Icon = IconsPath + "analysis", Scrollable = true },
+            new DockPanelKind { Name = Visualizers, Icon = IconsPath + "visualizers", Scrollable = true },
             new DockPanelKind { Name = Markers, Icon = IconsPath + "marker" },
             new DockPanelKind { Name = Timeline, Icon = IconsPath + "timeline" }
         };
@@ -61,8 +63,8 @@ namespace PLUME.Viewer
         }
 
         /// <summary>
-        /// The preview in the middle, the hierarchy on the left, the inspector, analysis and markers on the right, the
-        /// timeline with the playback controls at the bottom.
+        /// The preview in the middle, the hierarchy on the left, the inspector, analyses, visualizers and markers on the
+        /// right, the timeline with the playback controls at the bottom.
         /// </summary>
         public static DockNode DefaultLayout(IDockPanelFactory factory)
         {
@@ -71,7 +73,7 @@ namespace PLUME.Viewer
                 return new DockTabs(kinds.Select(kind => factory.Create(kind, null)).Where(p => p != null).ToArray());
             }
 
-            var right = Tabs(Inspector, Analysis, Markers);
+            var right = Tabs(Inspector, Analysis, Visualizers, Markers);
             right.Active = 1;
 
             var top = new DockSplit(false, 0, 280, Tabs(Hierarchy), new DockSplit(false, 1, 360, Tabs(Preview), right));
@@ -84,6 +86,7 @@ namespace PLUME.Viewer
             {
                 Hierarchy => _hierarchy = new DockPanel(kind, _ui.HierarchyContainer),
                 Analysis => new DockPanel(kind, _ui.AnalysisContainer),
+                Visualizers => new DockPanel(kind, _ui.VisualizersContainer),
                 Markers => new DockPanel(kind, _ui.MarkersContainer),
                 Timeline => new DockPanel(kind, _ui.TimelineContainer),
                 Inspector => CreateInspector(state),

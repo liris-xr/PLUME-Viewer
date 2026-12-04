@@ -1,17 +1,15 @@
 using System;
 using PLUME.Sample.Unity;
+using PLUME.Viewer.Analysis.EyeGaze;
 using PLUME.Viewer.Player;
 using UnityEngine;
 
-namespace PLUME.Viewer.Analysis.EyeGaze
+namespace PLUME.Viewer.Visualizers
 {
-    public class EyeGazePreviewAnalysisModule : AnalysisModule
+    public class EyeGazeVisualizer : Visualizer
     {
-        public Player.Player player;
-
         public Material coneMaterial;
 
-        [NonSerialized] public bool isEnabled;
         [NonSerialized] public string xrCameraId = "";
         // The frame the user chose, null to read the one the record guarantees; see EyeGazePlacer.
         [NonSerialized] public EyeGazeCoordinateSystem? chosenFrame;
