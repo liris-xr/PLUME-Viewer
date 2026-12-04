@@ -3,7 +3,7 @@
     <ui:VisualElement>
         <PLUME.Viewer.Pickers.ObjectPickerField label="Projection caster:" required-components="Transform" reference="Component" name="projection-caster"/>
         <ui:Vector3Field label="Caster offset:" name="projection-caster-offset" tooltip="Added to the caster's position, in world space: e.g. Y = 1 to project from above an object at floor level"/>
-        <PLUME.Viewer.Pickers.ObjectPickerField label="Projection receivers:" multiple="true" name="projection-receivers"/>
+        <PLUME.Viewer.Pickers.ObjectPickerField label="Projection receivers:" multiple="true" empty-text="required" name="projection-receivers"/>
         <ui:Toggle label="Include children:" name="include-receivers-children" value="true"/>
         <ui:Label text="Time range:" display-tooltip-when-elided="true" class="unity-base-field__label"
                   style="padding-left: 0; padding-right: 0; padding-top: 0; padding-bottom: 0; margin-left: 3px;"/>

@@ -11,7 +11,6 @@ namespace PLUME.Viewer.Analysis.Position
 
         public ObjectPickerField ProjectionCasterField { get; private set; }
         public Vector3Field ProjectionCasterOffsetField { get; private set; }
-        public ObjectPickerField ProjectionReceiversField { get; private set; }
         public Toggle IncludeReceiversChildrenToggle { get; private set; }
 
         protected new void Awake()
@@ -20,7 +19,6 @@ namespace PLUME.Viewer.Analysis.Position
 
             ProjectionCasterField = Options.Q<ObjectPickerField>("projection-caster");
             ProjectionCasterOffsetField = Options.Q<Vector3Field>("projection-caster-offset");
-            ProjectionReceiversField = Options.Q<ObjectPickerField>("projection-receivers");
             IncludeReceiversChildrenToggle = Options.Q<Toggle>("include-receivers-children");
         }
 

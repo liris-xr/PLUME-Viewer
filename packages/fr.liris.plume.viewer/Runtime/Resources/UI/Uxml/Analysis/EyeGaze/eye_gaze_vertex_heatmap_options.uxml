@@ -2,7 +2,7 @@
     <Style src="project://database/Packages/fr.liris.plume.viewer/Runtime/Resources/UI/Styles/position_heatmap_module.uss?fileID=7433441132597879392&amp;guid=5bdf89c930640cf429376d6e120cb9e3&amp;type=3#position_heatmap_module"/>
     <ui:VisualElement>
         <PLUME.Viewer.Pickers.ObjectPickerField label="XR Camera:" required-components="Camera" name="xr-camera"/>
-        <PLUME.Viewer.Pickers.ObjectPickerField label="Projection receivers:" multiple="true" name="projection-receivers"/>
+        <PLUME.Viewer.Pickers.ObjectPickerField label="Projection receivers:" multiple="true" empty-text="required" name="projection-receivers"/>
         <PLUME.Viewer.Pickers.InputBindingField label="Gaze position binding:" value-type="Vector3" name="gaze-position-binding"/>
         <PLUME.Viewer.Pickers.InputBindingField label="Gaze rotation binding:" value-type="Quaternion" name="gaze-rotation-binding"/>
         <ui:Toggle label="Include children:" name="include-receivers-children" value="true"/>
