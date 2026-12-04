@@ -16,8 +16,8 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         // The frame the user chose, null to read the one the record guarantees; see EyeGazePlacer.
         [NonSerialized] public EyeGazeCoordinateSystem? chosenFrame;
         [NonSerialized] public bool useHeadPose;
-        [NonSerialized] public string gazePositionBindingPath = "<EyeGaze>/pose/position";
-        [NonSerialized] public string gazeRotationBindingPath = "<EyeGaze>/pose/rotation";
+        [NonSerialized] public string gazePositionAction = "<EyeGaze>/pose/position";
+        [NonSerialized] public string gazeRotationAction = "<EyeGaze>/pose/rotation";
         [NonSerialized] public float halfAngleDeg = 2.5f;
         [NonSerialized] public float nearOffset = 0.15f;
         [NonSerialized] public float coneLength = 2f;
@@ -31,8 +31,8 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
         private IReadOnlySamplesSortedList<RawSample<InputAction>> _positionSamples;
         private IReadOnlySamplesSortedList<RawSample<InputAction>> _rotationSamples;
-        private string _cachedPositionBindingPath;
-        private string _cachedRotationBindingPath;
+        private string _cachedPositionAction;
+        private string _cachedRotationAction;
 
         // Parsed again only when the identifier changes.
         private string _parsedXrCameraId;
@@ -60,17 +60,12 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
         private void CacheGazeSamples()
         {
-            var inputActions = player.Record.InputActions;
-            // Filtered on the value type too: a path pointing at an action of another type leaves the field read in
-            // LateUpdate unset.
-            _positionSamples = inputActions.Where(
-                s => s.Payload.BindingPaths.Contains(gazePositionBindingPath) &&
-                     s.Payload.ValueCase == InputAction.ValueOneofCase.Vector3);
-            _rotationSamples = inputActions.Where(
-                s => s.Payload.BindingPaths.Contains(gazeRotationBindingPath) &&
-                     s.Payload.ValueCase == InputAction.ValueOneofCase.Quaternion);
-            _cachedPositionBindingPath = gazePositionBindingPath;
-            _cachedRotationBindingPath = gazeRotationBindingPath;
+            _positionSamples = EyeGazeSamples.Of(player.Record.InputActions,
+                gazePositionAction, InputAction.ValueOneofCase.Vector3);
+            _rotationSamples = EyeGazeSamples.Of(player.Record.InputActions,
+                gazeRotationAction, InputAction.ValueOneofCase.Quaternion);
+            _cachedPositionAction = gazePositionAction;
+            _cachedRotationAction = gazeRotationAction;
         }
 
         private void LateUpdate()
@@ -101,8 +96,8 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             }
 
             if (_positionSamples == null
-                || _cachedPositionBindingPath != gazePositionBindingPath
-                || _cachedRotationBindingPath != gazeRotationBindingPath)
+                || _cachedPositionAction != gazePositionAction
+                || _cachedRotationAction != gazeRotationAction)
                 CacheGazeSamples();
 
             var ctx = player.GetMainPlayerContext();

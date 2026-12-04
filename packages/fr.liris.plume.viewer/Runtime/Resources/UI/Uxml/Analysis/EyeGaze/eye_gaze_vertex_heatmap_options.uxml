@@ -3,8 +3,8 @@
     <ui:VisualElement>
         <PLUME.Viewer.Pickers.ObjectPickerField label="XR Camera:" required-components="Camera" name="xr-camera"/>
         <PLUME.Viewer.Pickers.ObjectPickerField label="Projection receivers:" multiple="true" empty-text="required" name="projection-receivers"/>
-        <PLUME.Viewer.Pickers.InputBindingField label="Gaze position binding:" value-type="Vector3" name="gaze-position-binding"/>
-        <PLUME.Viewer.Pickers.InputBindingField label="Gaze rotation binding:" value-type="Quaternion" name="gaze-rotation-binding"/>
+        <PLUME.Viewer.Pickers.InputActionField label="Gaze position action:" value-type="Vector3" name="gaze-position-action"/>
+        <PLUME.Viewer.Pickers.InputActionField label="Gaze rotation action:" value-type="Quaternion" name="gaze-rotation-action"/>
         <ui:Toggle label="Include children:" name="include-receivers-children" value="true"/>
         <PLUME.Viewer.Analysis.EyeGaze.EyeGazeFrameField name="gaze-frame"/>
         <ui:FloatField label="Foveal angle (deg):" value="2.5" name="foveal-angle"/>

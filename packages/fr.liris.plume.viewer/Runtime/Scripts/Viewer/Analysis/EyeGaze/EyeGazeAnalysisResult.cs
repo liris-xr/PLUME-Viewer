@@ -30,80 +30,56 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         public float NSigmas;
         public float SamplesPerSquareMeter;
 
-        /// <summary>
-        /// Input action binding path of the gaze position sample (e.g. "&lt;EyeGaze&gt;/pose/position" or
-        /// "&lt;VarjoHMD&gt;/eyeGaze/centerEyePosition").
-        /// </summary>
-        public string GazePositionBindingPath;
+        /// <summary>Name of the input action of the gaze position, e.g. "XRI Head/Eye Gaze Position".</summary>
+        public string GazePositionAction;
 
-        /// <summary>
-        /// Input action binding path of the gaze rotation sample (e.g. "&lt;EyeGaze&gt;/pose/rotation").
-        /// </summary>
-        public string GazeRotationBindingPath;
+        /// <summary>Name of the input action of the gaze rotation, e.g. "XRI Head/Eye Gaze Rotation".</summary>
+        public string GazeRotationAction;
     }
 
     public static class EyeGazeDiagnostics
     {
-        /// <summary>Why the record has no gaze samples for these bindings, for the user, or null if it has some.
+        /// <summary>Why the record has no gaze samples of these actions, for the user, or null if it has some.
         /// </summary>
         public static string DescribeMissingSamples(IEnumerable<RawSample<InputAction>> inputActionSamples,
-            IEnumerable<RawSample<InputAction>> positionSamples, string positionBindingPath,
-            IEnumerable<RawSample<InputAction>> rotationSamples, string rotationBindingPath)
+            IEnumerable<RawSample<InputAction>> positionSamples, string positionAction,
+            IEnumerable<RawSample<InputAction>> rotationSamples, string rotationAction)
         {
             if (!positionSamples.Any())
-                return "This record has no eye gaze position samples for this binding. " +
-                       DescribeBindingMismatch(inputActionSamples, positionBindingPath, InputAction.ValueOneofCase.Vector3);
+                return "This record has no eye gaze position samples of this action. " +
+                       DescribeActionMismatch(inputActionSamples, positionAction, InputAction.ValueOneofCase.Vector3);
 
             if (!rotationSamples.Any())
-                return "This record has no eye gaze rotation samples for this binding. " +
-                       DescribeBindingMismatch(inputActionSamples, rotationBindingPath,
+                return "This record has no eye gaze rotation samples of this action. " +
+                       DescribeActionMismatch(inputActionSamples, rotationAction,
                            InputAction.ValueOneofCase.Quaternion);
 
             return null;
         }
 
         /// <summary>
-        /// Explains why a gaze binding path yielded no usable sample: either no recorded action carries that path, or
-        /// the actions that do recorded a value of another type than the one the projection needs.
+        /// Explains why a gaze action yielded no usable sample, listing the recorded actions of the expected type.
         /// </summary>
-        public static string DescribeBindingMismatch(
-            IEnumerable<RawSample<InputAction>> inputActionSamples,
-            string bindingPath,
-            InputAction.ValueOneofCase expectedValueCase)
+        public static string DescribeActionMismatch(IEnumerable<RawSample<InputAction>> inputActionSamples,
+            string action, InputAction.ValueOneofCase expectedValueCase)
         {
             var samples = inputActionSamples.ToList();
+            var candidates = samples.Where(s => s.Payload.ValueCase == expectedValueCase)
+                .Select(s => s.Payload.Name).Distinct().OrderBy(name => name).ToList();
+            var choose = candidates.Count == 0
+                ? $"The record has no action of {expectedValueCase} values."
+                : $"Recorded actions of {expectedValueCase} values: {string.Join(", ", candidates)}";
 
-            if (string.IsNullOrWhiteSpace(bindingPath))
-                return "The binding path is empty; set it to the recorded gaze binding path.";
+            if (string.IsNullOrWhiteSpace(action))
+                return "No action is chosen. " + choose;
 
-            var matchingPath = samples
-                .Where(s => s.Payload.BindingPaths.Contains(bindingPath))
-                .ToList();
+            var recorded = samples.Where(s => s.Payload.Name == action).Select(s => s.Payload.ValueCase)
+                .Where(c => c != InputAction.ValueOneofCase.None).Distinct().ToList();
 
-            if (matchingPath.Count == 0)
-            {
-                var recordedPaths = samples
-                    .SelectMany(s => s.Payload.BindingPaths)
-                    .Distinct()
-                    .OrderBy(p => p)
-                    .ToList();
-
-                if (recordedPaths.Count == 0)
-                    return $"No input action was recorded in this time range, so '{bindingPath}' cannot be found.";
-
-                return $"No recorded input action uses the binding path '{bindingPath}'. " +
-                       $"Recorded binding paths: {string.Join(", ", recordedPaths)}";
-            }
-
-            var recordedValueCases = matchingPath
-                .Select(s => s.Payload.ValueCase)
-                .Distinct()
-                .OrderBy(c => c.ToString())
-                .ToList();
-
-            return $"{matchingPath.Count} recorded action(s) use the binding path '{bindingPath}', but their value is " +
-                   $"{string.Join("/", recordedValueCases)} where {expectedValueCase} is required. " +
-                   "The position and rotation binding paths are likely swapped.";
+            return recorded.Count == 0
+                ? $"No action '{action}' is recorded. {choose}"
+                : $"The action '{action}' records {string.Join("/", recorded)} values where {expectedValueCase} is " +
+                  $"required. {choose}";
         }
     }
 

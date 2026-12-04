@@ -10,8 +10,6 @@ namespace PLUME.Viewer.Analysis.EyeGaze
     {
         public string defaultXrCameraId = "";
         public string defaultProjectionReceiversIds = "";
-        public string defaultGazePositionBindingPath = "<EyeGaze>/pose/position";
-        public string defaultGazeRotationBindingPath = "<EyeGaze>/pose/rotation";
         public float defaultFovealVisionOpticalAxisAngle = 2.5f;
         public float defaultNSigmas = 4f;
 
@@ -23,8 +21,8 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             ui.CancelButton.clicked += OnClickCancel;
             ui.XrCameraField.Hint = ObjectHints.FirstOf(ObjectHints.Guids(defaultXrCameraId), ObjectHints.Tagged("MainCamera"));
             ui.ProjectionReceiversField.Hint = ObjectHints.Guids(defaultProjectionReceiversIds);
-            ui.GazePositionBindingField.Hint = InputBindingHints.Paths(defaultGazePositionBindingPath);
-            ui.GazeRotationBindingField.Hint = InputBindingHints.Paths(defaultGazeRotationBindingPath);
+            ui.GazePositionActionField.Hint = InputActionHints.BoundTo("<EyeGaze>/pose/position");
+            ui.GazeRotationActionField.Hint = InputActionHints.BoundTo("<EyeGaze>/pose/rotation");
             ui.FovealAngleField.value = defaultFovealVisionOpticalAxisAngle;
             ui.NSigmasField.value = defaultNSigmas;
 
@@ -40,7 +38,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 return;
 
             ui.GazeFrameField.Refresh(player.Record, ui.XrCameraField.References.FirstOrDefault(),
-                ui.GazePositionBindingField.Path, ui.GazeRotationBindingField.Path, ui.TimeRange.StartTime,
+                ui.GazePositionActionField.ActionName, ui.GazeRotationActionField.ActionName, ui.TimeRange.StartTime,
                 ui.TimeRange.EndTime);
 
             if (!ui.GazeFrameField.ReadyToGenerate)
@@ -60,8 +58,8 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 UseHeadPose = ui.GazeFrameField.UseHeadPose,
                 FovealVisionOpticalAxisAngle = ui.FovealAngleField.value,
                 NSigmas = ui.NSigmasField.value,
-                GazePositionBindingPath = ui.GazePositionBindingField.Path,
-                GazeRotationBindingPath = ui.GazeRotationBindingField.Path
+                GazePositionAction = ui.GazePositionActionField.ActionName,
+                GazeRotationAction = ui.GazeRotationActionField.ActionName
             };
 
             var onFinish = new Action<EyeGazeVertexHeatmapResult>(result =>

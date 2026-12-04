@@ -7,8 +7,8 @@ namespace PLUME.Viewer.Analysis.EyeGaze
     {
         public Toggle EnabledToggle { get; private set; }
         public ObjectPickerField XrCameraField { get; private set; }
-        public InputBindingField GazePositionBindingField { get; private set; }
-        public InputBindingField GazeRotationBindingField { get; private set; }
+        public InputActionField GazePositionActionField { get; private set; }
+        public InputActionField GazeRotationActionField { get; private set; }
         public EyeGazeFrameField GazeFrameField { get; private set; }
         public FloatField FovealAngleField { get; private set; }
         public FloatField NearOffsetField { get; private set; }
@@ -20,8 +20,8 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
             EnabledToggle = Options.Q<Toggle>("enabled");
             XrCameraField = Options.Q<ObjectPickerField>("xr-camera");
-            GazePositionBindingField = Options.Q<InputBindingField>("gaze-position-binding");
-            GazeRotationBindingField = Options.Q<InputBindingField>("gaze-rotation-binding");
+            GazePositionActionField = Options.Q<InputActionField>("gaze-position-action");
+            GazeRotationActionField = Options.Q<InputActionField>("gaze-rotation-action");
             GazeFrameField = Options.Q<EyeGazeFrameField>("gaze-frame");
             FovealAngleField = Options.Q<FloatField>("foveal-angle");
             NearOffsetField = Options.Q<FloatField>("near-offset");
