@@ -16,8 +16,8 @@ namespace PLUME.Viewer.Visualizers
     /// <summary>
     /// The linear eye depth a preview camera renders, in <see cref="Texture"/>: read from the depth texture its render
     /// pipeline makes, with no redraw, through the hook each pipeline documents (a camera command buffer for the
-    /// built-in one, a render pass for URP, a custom pass for HDRP). Written while the camera renders, so read a frame
-    /// later.
+    /// built-in one, a render pass for URP, a custom pass for HDRP). Written while the camera renders, so read once it
+    /// rendered.
     /// </summary>
     public sealed class PreviewDepth : IDisposable
     {
@@ -26,6 +26,21 @@ namespace PLUME.Viewer.Visualizers
         /// <summary>Linear eye depth, in world units, the size of the camera's target; null while none is tracked.
         /// </summary>
         public RenderTexture Texture { get; private set; }
+
+        /// <summary>Why the active render pipeline lets no depth be read, null when it does.</summary>
+        public static string Unavailability
+        {
+            get
+            {
+#if HDRP_ENABLED
+                // A pipeline setting, not overridable per camera as the frame settings are.
+                if (GraphicsSettings.currentRenderPipeline is HDRenderPipelineAsset hdrp &&
+                    !hdrp.currentPlatformRenderPipelineSettings.supportCustomPass)
+                    return "Custom passes are disabled in this record's HDRP asset; depth can't be shown.";
+#endif
+                return null;
+            }
+        }
 
         private readonly Material _material = new(Resources.Load<Shader>("Shaders/PreviewDepth"));
 

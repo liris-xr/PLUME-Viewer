@@ -1,5 +1,6 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements" xmlns:uie="UnityEditor.UIElements" editor-extension-mode="False">
     <ui:VisualElement>
+        <ui:HelpBox name="unavailable" message-type="Warning" style="display: none;"/>
         <ui:Toggle label="Enabled:" name="enabled" value="false"/>
         <ui:EnumField label="Color map:" name="colormap"/>
         <ui:Toggle label="Auto range:" name="auto-range" value="true"/>

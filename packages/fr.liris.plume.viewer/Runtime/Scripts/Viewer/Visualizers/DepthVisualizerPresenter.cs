@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.UIElements;
 
 namespace PLUME.Viewer.Visualizers
 {
@@ -18,6 +19,10 @@ namespace PLUME.Viewer.Visualizers
             // The manual range, unused while the range is automatic.
             ui.NearField.SetEnabled(!module.autoRange);
             ui.FarField.SetEnabled(!module.autoRange);
+
+            var unavailability = PreviewDepth.Unavailability;
+            ui.UnavailableBox.text = unavailability;
+            ui.UnavailableBox.style.display = unavailability != null ? DisplayStyle.Flex : DisplayStyle.None;
         }
     }
 }
