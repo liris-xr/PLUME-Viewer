@@ -1,7 +1,8 @@
-// What a surface's address is made of, where it is seen: the object (pass 0), the triangle (pass 1) and the
-// barycentric coordinates in it (pass 2), in colors, and the triangle's index (pass 3) in the bits of the color, to read
-// back. Drawn like ObjectId with explicit matrices so that it works with any render pipeline; the triangles are those
-// of the mesh drawn, which a skinned mesh keeps however it deforms.
+// What a surface's address is made of, where it is seen: the object (pass 0), the triangle (pass 1), the
+// barycentric coordinates in it (pass 2) and the position in the object's mesh (pass 3), in colors, and the triangle's
+// index (pass 4) in the bits of the color, to read back. Drawn like ObjectId with explicit matrices so that
+// it works with any render pipeline; the triangles are those of the mesh drawn, which a skinned mesh keeps however it
+// deforms, and a skinned mesh's positions those of its bind pose, read by vertex index as the drawn ones are skinned.
 Shader "Hidden/PLUME/SurfaceIds"
 {
     CGINCLUDE
@@ -133,7 +134,45 @@ Shader "Hidden/PLUME/SurfaceIds"
             ENDCG
         }
 
-        // 3: the triangle's index + 1, its 24 low bits in RGB; 0 where there is none.
+        // 3: the position in the mesh, normalized by its bounds, as RGB; or in stripes of 10 cm.
+        Pass
+        {
+            CGPROGRAM
+            #pragma vertex vert_local
+            #pragma fragment frag
+
+            float3 _PlumeBoundsMin;
+            float3 _PlumeBoundsSize;
+            // (vertex stride, position offset, 1 to read the bind pose, 1 for stripes), in bytes.
+            float4 _PlumeRestLayout;
+            ByteAddressBuffer _PlumeRestPositions;
+
+            struct v2f
+            {
+                float4 vertex : SV_POSITION;
+                float3 local : TEXCOORD0;
+            };
+
+            v2f vert_local(float4 vertex : POSITION, uint id : SV_VertexID)
+            {
+                v2f o;
+                o.vertex = mul(_PlumeViewProjection, mul(_PlumeObjectToWorld, float4(vertex.xyz, 1)));
+                o.local = _PlumeRestLayout.z > 0
+                    ? asfloat(_PlumeRestPositions.Load3(id * (uint)_PlumeRestLayout.x + (uint)_PlumeRestLayout.y))
+                    : vertex.xyz;
+                return o;
+            }
+
+            float4 frag(v2f i) : SV_Target
+            {
+                return shown(_PlumeRestLayout.w > 0
+                    ? frac(i.local / 0.1)
+                    : saturate((i.local - _PlumeBoundsMin) / _PlumeBoundsSize));
+            }
+            ENDCG
+        }
+
+        // 4: the triangle's index + 1, its 24 low bits in RGB; 0 where there is none.
         Pass
         {
             CGPROGRAM

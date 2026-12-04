@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.UIElements;
@@ -26,7 +27,7 @@ namespace PLUME.Viewer.Visualizers
         private readonly VisualElement _overlay = new() { pickingMode = PickingMode.Ignore };
         private readonly Label _tooltip = new() { pickingMode = PickingMode.Ignore };
         private readonly ColormapLegend _legend;
-        private readonly PreviewDepth _depth = new();
+        private readonly PreviewBuffer _buffer = new();
         private readonly ComputeShader _reduce = Resources.Load<ComputeShader>("Shaders/DepthRange");
         private readonly GraphicsBuffer _range = new(GraphicsBuffer.Target.Structured, 2, sizeof(uint));
         private readonly uint[] _rangeClear = { 0x7F7FFFFF, 0 };
@@ -69,7 +70,7 @@ namespace PLUME.Viewer.Visualizers
             _preview.UnregisterCallback<PointerMoveEvent>(OnPointerMove);
             _preview.UnregisterCallback<PointerLeaveEvent>(OnPointerLeave);
             _overlay.RemoveFromHierarchy();
-            _depth.Dispose();
+            _buffer.Dispose();
             _range.Release();
 
             if (_target == null)
@@ -101,19 +102,15 @@ namespace PLUME.Viewer.Visualizers
             var shown = _preview.panel != null && _preview.layout.width > 0 && camera != null &&
                         visualizer != null && visualizer.IsShown;
             _overlay.style.display = shown ? DisplayStyle.Flex : DisplayStyle.None;
-            var readsBuffers = shown && visualizer.ReadsCameraBuffers;
+            var buffer = shown ? visualizer.CameraBuffer : null;
+            var readsBuffers = buffer != null;
             _shownCamera = readsBuffers ? camera : null;
-            _depth.Track(_shownCamera);
+            _buffer.Track(_shownCamera, buffer ?? PreviewBufferKind.Depth);
 
-            if (readsBuffers)
-            {
-                var range = Range(visualizer);
-                _legend.Show("Depth", visualizer.ColormapTexture, range.x, range.y, "m");
-            }
+            if (shown && visualizer.view == BufferView.Depth)
+                ShowDepthLegend(visualizer);
             else
-            {
                 _legend.Hide();
-            }
 
             if (!shown || readsBuffers)
             {
@@ -164,15 +161,15 @@ namespace PLUME.Viewer.Visualizers
             return _target;
         }
 
-        // Colors the depth the camera just rendered, and reduces it to its range when the range is automatic.
+        // Colors the buffer the camera just rendered, and reduces the depth to its range when the range is automatic.
         private CommandBuffer Compose()
         {
             var visualizer = BuffersVisualizer.Instance;
-            var depth = _depth.Texture;
+            var depth = _buffer.Texture;
             var cmd = new CommandBuffer { name = "PLUME buffers visualizer" };
             var target = Target(depth.width, depth.height);
 
-            if (visualizer.autoRange && !_rangeReadPending)
+            if (visualizer.view == BufferView.Depth && visualizer.autoRange && !_rangeReadPending)
             {
                 cmd.SetBufferData(_range, _rangeClear);
                 cmd.SetComputeTextureParam(_reduce, 0, LinearDepth, depth);
@@ -186,9 +183,74 @@ namespace PLUME.Viewer.Visualizers
                 _rangeReadPending = true;
             }
 
-            visualizer.DrawDepth(cmd, target, depth, Range(visualizer), _shownCamera.farClipPlane);
+            visualizer.DrawCameraBuffer(cmd, target, depth, _shownCamera, Range(visualizer));
             _overlay.MarkDirtyRepaint();
             return cmd;
+        }
+
+        // In metres whatever the scale, the nearest at the first color in linear scale, at the last in inverse scale:
+        // the bar shows the color map from its first color.
+        private void ShowDepthLegend(BuffersVisualizer visualizer)
+        {
+            var range = Range(visualizer);
+            var inverse = visualizer.scale == DepthScale.Inverse;
+            _legend.Show("Depth", visualizer.ColormapTexture, inverse ? range.y : range.x, inverse ? range.x : range.y,
+                "m", DepthTicks(range, visualizer.scale));
+        }
+
+        /// <summary>
+        /// A few round depths between the ends of <paramref name="range"/>, each at its position on the color map, 0
+        /// its first color, 1 its last: evenly spaced in linear scale, closer to the far end in inverse scale. None too
+        /// close to the ends or to each other to read.
+        /// </summary>
+        public static List<(float Position, float Value)> DepthTicks(Vector2 range, DepthScale scale)
+        {
+            const float minGap = 0.2f;
+            var ticks = new List<(float Position, float Value)>();
+            if (!(range.y > range.x) || range.x < 0)
+                return ticks;
+
+            // Linear: multiples of a round step, about four over the range; inverse: round values of each decade,
+            // which the scale spreads.
+            var values = new List<float>();
+            if (scale == DepthScale.Linear)
+            {
+                var step = RoundStep((range.y - range.x) / 4);
+                for (var value = Mathf.Ceil(range.x / step) * step; value < range.y; value += step)
+                    values.Add(value);
+            }
+            else
+            {
+                for (var decade = Mathf.Pow(10, Mathf.Floor(Mathf.Log10(Mathf.Max(range.x, 1e-3f))));
+                     decade < range.y; decade *= 10)
+                {
+                    foreach (var mantissa in new[] { 1f, 1.5f, 2f, 3f, 5f, 7f })
+                        values.Add(mantissa * decade);
+                }
+            }
+
+            foreach (var value in values)
+            {
+                if (value <= range.x || value >= range.y)
+                    continue;
+
+                var position = BuffersVisualizer.ColormapPosition(value, range, scale);
+                if (position < minGap / 2 || position > 1 - minGap / 2 ||
+                    ticks.Exists(tick => Mathf.Abs(tick.Position - position) < minGap))
+                    continue;
+
+                ticks.Add((position, value));
+            }
+
+            return ticks;
+        }
+
+        // 1, 2 or 5 times a power of ten, the nearest above.
+        private static float RoundStep(float rough)
+        {
+            var decade = Mathf.Pow(10, Mathf.Floor(Mathf.Log10(rough)));
+            var mantissa = rough / decade;
+            return decade * (mantissa <= 1 ? 1 : mantissa <= 2 ? 2 : mantissa <= 5 ? 5 : 10);
         }
 
         private Vector2 Range(BuffersVisualizer visualizer)

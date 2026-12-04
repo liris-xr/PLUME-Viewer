@@ -1,5 +1,6 @@
 // The depth of a preview camera, read from the depth texture its render pipeline makes, as linear eye depth (pass 0
-// from a 2D texture, pass 1 from a texture array, as HDRP's when XR is supported), and its colors (pass 2). Each draw
+// from a 2D texture, pass 1 from a texture array, as HDRP's when XR is supported), its colors (pass 2) and the world
+// positions it places the surfaces at, in colors (pass 3). Each draw
 // is one full screen triangle into a target the size of the source, which it reads texel for texel: no UV, so no flip
 // or scale between pipelines.
 Shader "Hidden/PLUME/PreviewDepth"
@@ -71,17 +72,61 @@ Shader "Hidden/PLUME/PreviewDepth"
             Texture2D<float> _PlumeLinearDepth;
             Texture2D<float4> _PlumeColormap;
             SamplerState sampler_linear_clamp;
-            // x the depth of the first color, y of the last, z the camera's far plane, w the opacity.
+            // x the nearest depth of the range, y the farthest, z the camera's far plane, w the opacity.
             float4 _PlumeColorParams;
+            // 1 to map the inverse of the depth, the nearest to the last color; 0 the depth, the nearest to the first.
+            float _PlumeInverseDepth;
 
             float4 frag(float4 pos : SV_POSITION) : SV_Target
             {
                 const float depth = _PlumeLinearDepth.Load(int3(pos.xy, 0));
+                const float near = max(_PlumeColorParams.x, 1e-4);
+                const float far = max(_PlumeColorParams.y, near + 1e-4);
                 // No surface there, e.g. the sky, is the farthest.
-                const float t = depth >= _PlumeColorParams.z * 0.999 ? 1
-                    : saturate((depth - _PlumeColorParams.x) / max(_PlumeColorParams.y - _PlumeColorParams.x, 1e-6));
+                const bool sky = depth >= _PlumeColorParams.z * 0.999;
+                const float t = _PlumeInverseDepth > 0
+                    ? (sky ? 0 : saturate((1 / depth - 1 / far) / (1 / near - 1 / far)))
+                    : (sky ? 1 : saturate((depth - near) / (far - near)));
                 const float3 color = _PlumeColormap.SampleLevel(sampler_linear_clamp, float2(t, 0.5), 0).rgb;
                 return float4(color, _PlumeColorParams.w);
+            }
+            ENDHLSL
+        }
+
+        // 3: the world position of the surfaces, frac(p / cell size) as RGB, from the linear depth and the camera's
+        // matrices: absolute, whatever the pipeline makes its own camera relative. Straight alpha, none on the sky.
+        Pass
+        {
+            HLSLPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+
+            Texture2D<float> _PlumeLinearDepth;
+            // Clip to view space, OpenGL convention, and view to world space, of the camera.
+            float4x4 _PlumeInverseProjection;
+            float4x4 _PlumeCameraToWorld;
+            // x the cell size, y the camera's far plane, z the opacity, w 1 if the camera is orthographic.
+            float4 _PlumeCellParams;
+
+            float4 frag(float4 pos : SV_POSITION) : SV_Target
+            {
+                const float depth = _PlumeLinearDepth.Load(int3(pos.xy, 0));
+                uint width, height;
+                _PlumeLinearDepth.GetDimensions(width, height);
+                // The target's first row is the top of the image.
+                const float2 ndc = float2(pos.x / width, 1 - pos.y / height) * 2 - 1;
+                const float4 far_point = mul(_PlumeInverseProjection, float4(ndc, 1, 1));
+                const float3 ray = far_point.xyz / far_point.w;
+                // Perspective: along the ray to the depth; orthographic: the ray's xy at the depth.
+                const float3 view = _PlumeCellParams.w > 0
+                    ? float3(ray.xy, -depth)
+                    : ray * (depth / -ray.z);
+                const float3 world = mul(_PlumeCameraToWorld, float4(view, 1)).xyz;
+                float3 color = frac(world / _PlumeCellParams.x);
+                #ifndef UNITY_COLORSPACE_GAMMA
+                color = pow(color, 2.2);
+                #endif
+                return float4(color, depth >= _PlumeCellParams.y * 0.999 ? 0 : _PlumeCellParams.z);
             }
             ENDHLSL
         }

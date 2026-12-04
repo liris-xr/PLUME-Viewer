@@ -167,6 +167,31 @@
     min-width: 16px;
 }
 
+/* Round values under the bar, placed by the scale of the colors. */
+.colormap-legend--ticks {
+    padding-bottom: 16px;
+}
+
+.colormap-legend__tick {
+    position: absolute;
+    top: 0;
+    width: 1px;
+    height: 11px;
+    margin-left: -0.5px;
+    background-color: rgba(255, 255, 255, 0.8);
+}
+
+.colormap-legend__tick-label {
+    position: absolute;
+    top: 11px;
+    margin: 0;
+    padding: 0;
+    font-size: 9px;
+    color: rgb(255, 255, 255);
+    translate: -50% 0;
+    white-space: nowrap;
+}
+
 /* What a visualizer shows under the pointer, e.g. the name of the object hovered. */
 .preview-tooltip {
     margin: 0;
