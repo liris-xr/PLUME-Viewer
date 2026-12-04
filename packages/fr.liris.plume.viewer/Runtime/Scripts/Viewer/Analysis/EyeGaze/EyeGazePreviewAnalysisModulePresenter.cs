@@ -35,6 +35,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             module.gazePositionBindingPath = ui.GazePositionBindingField.Path;
             module.gazeRotationBindingPath = ui.GazeRotationBindingField.Path;
             module.coordinateSystem = (EyeGazeCoordinateSystem)ui.CoordinateSystemEnumField.value;
+            module.dataConvention = (EyeGazeDataConvention)ui.DataConventionEnumField.value;
             module.halfAngleDeg = ui.FovealAngleField.value;
             module.nearOffset = ui.NearOffsetField.value;
             module.coneLength = ui.ConeLengthField.value;

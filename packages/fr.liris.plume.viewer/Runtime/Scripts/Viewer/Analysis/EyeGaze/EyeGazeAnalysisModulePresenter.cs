@@ -47,6 +47,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 StartTime = ui.TimeRange.StartTime,
                 EndTime = ui.TimeRange.EndTime,
                 CoordinateSystem = (EyeGazeCoordinateSystem)ui.EyeGazeCoordinateSystemEnumField.value,
+                DataConvention = (EyeGazeDataConvention)ui.EyeGazeDataConventionEnumField.value,
                 FovealVisionOpticalAxisAngle = ui.FovealAngleField.value,
                 NSigmas = ui.NSigmasField.value,
                 SamplesPerSquareMeter = ui.SamplesPerSquareMeterField.value,

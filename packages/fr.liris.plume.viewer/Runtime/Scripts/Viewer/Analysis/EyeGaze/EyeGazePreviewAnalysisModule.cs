@@ -14,13 +14,13 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         [NonSerialized] public bool isEnabled;
         [NonSerialized] public string xrCameraId = "";
         [NonSerialized] public EyeGazeCoordinateSystem coordinateSystem = EyeGazeCoordinateSystem.Camera;
+        [NonSerialized] public EyeGazeDataConvention dataConvention = EyeGazeDataConvention.Unity;
         [NonSerialized] public string gazePositionBindingPath = "<EyeGaze>/pose/position";
         [NonSerialized] public string gazeRotationBindingPath = "<EyeGaze>/pose/rotation";
         [NonSerialized] public float halfAngleDeg = 2.5f;
         [NonSerialized] public float nearOffset = 0.15f;
         [NonSerialized] public float coneLength = 2f;
 
-        private Transform _coneOffsetTransform;
         private Transform _coneTransform;
         private MeshFilter _coneMeshFilter;
 
@@ -39,12 +39,8 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
         private void Awake()
         {
-            var offsetGo = new GameObject("EyeGazePreview_Offset");
-            offsetGo.transform.SetParent(transform, false);
-            _coneOffsetTransform = offsetGo.transform;
-
             var coneGo = new GameObject("EyeGazePreview_Cone");
-            coneGo.transform.SetParent(_coneOffsetTransform, false);
+            coneGo.transform.SetParent(transform, false);
             _coneTransform = coneGo.transform;
 
             _coneMeshFilter = coneGo.AddComponent<MeshFilter>();
@@ -155,40 +151,9 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             var gazeRotation = rotationSample.Quaternion.ToEngineType();
 
             coneGo.SetActive(true);
-            ApplyGazePose(xrCamera, gazePosition, gazeRotation);
-        }
-
-        private void ApplyGazePose(GameObject xrCamera, Vector3 gazePosition, Quaternion gazeRotation)
-        {
-            switch (coordinateSystem)
-            {
-                case EyeGazeCoordinateSystem.TrackingSpace:
-                case EyeGazeCoordinateSystem.World:
-                {
-                    var xrCameraOffset = xrCamera.transform.parent;
-                    if (xrCameraOffset == null) return;
-
-                    _coneOffsetTransform.position = xrCameraOffset.position;
-                    _coneOffsetTransform.rotation = xrCameraOffset.rotation;
-                    _coneTransform.localPosition = gazePosition;
-                    _coneTransform.localRotation = gazeRotation;
-                    break;
-                }
-                case EyeGazeCoordinateSystem.Camera:
-                {
-                    _coneOffsetTransform.position = xrCamera.transform.position;
-                    _coneOffsetTransform.rotation = xrCamera.transform.rotation;
-
-                    var q = gazeRotation;
-                    var rotation = new Quaternion(q.x, -q.y, -q.z, -q.w);
-                    var dir = Quaternion.LookRotation(rotation * -Vector3.forward);
-                    _coneTransform.localPosition = gazePosition;
-                    _coneTransform.localRotation = dir;
-                    break;
-                }
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(coordinateSystem));
-            }
+            var gaze = EyeGazePose.ToWorld(gazePosition, gazeRotation, coordinateSystem, dataConvention,
+                xrCamera.transform);
+            _coneTransform.SetPositionAndRotation(gaze.position, gaze.rotation);
         }
 
         private static Mesh CreateConeMesh(float halfAngleDeg, float length, float nearOffset = 0.15f, int segments = 24)
