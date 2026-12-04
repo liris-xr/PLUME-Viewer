@@ -6,7 +6,10 @@
         <PLUME.Viewer.Pickers.InputBindingField label="Gaze rotation binding:" value-type="Quaternion" name="gaze-rotation-binding"/>
         <PLUME.UI.Element.FittedEnumField label="Coordinate system:"
                       type="PLUME.Viewer.Analysis.EyeGaze.EyeGazeCoordinateSystem, PLUME.Viewer"
-                      name="coordinate-system"/>
+                      name="coordinate-system" tooltip="Eye tracker data: SRanipal via GetGazeRay = Camera + Unity; raw SRanipal gaze_origin_mm and gaze_direction_normalized = Camera + SRanipal (raw); OpenXR eye gaze (incl. VIVE OpenXR) = TrackingSpace + Unity."/>
+        <PLUME.UI.Element.FittedEnumField label="Data convention:"
+                      type="PLUME.Viewer.Analysis.EyeGaze.EyeGazeDataConvention, PLUME.Viewer"
+                      name="data-convention" tooltip="Eye tracker data: SRanipal via GetGazeRay = Camera + Unity; raw SRanipal gaze_origin_mm and gaze_direction_normalized = Camera + SRanipal (raw); OpenXR eye gaze (incl. VIVE OpenXR) = TrackingSpace + Unity."/>
         <ui:FloatField label="Foveal angle (deg):" value="2.5" name="foveal-angle"/>
         <ui:FloatField label="Near offset (m):" value="0.15" name="near-offset"/>
         <ui:FloatField label="Cone length (m):" value="2" name="cone-length"/>

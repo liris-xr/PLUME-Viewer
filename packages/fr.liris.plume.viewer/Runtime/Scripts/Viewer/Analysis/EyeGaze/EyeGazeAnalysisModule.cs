@@ -163,15 +163,17 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                         ? GenerationContext.FindGameObjectByInstanceId(replayCameraId.Value)
                         : null;
 
-                    if (xrCamera != null)
-                    {
-                        var eyeGazePosition = EyeGazeSamples.At(eyeGazePositionSamples, frame.Timestamp)
-                            ?.Vector3.ToEngineType();
-                        var eyeGazeRotation = EyeGazeSamples.At(eyeGazeRotationSamples, frame.Timestamp)
-                            ?.Quaternion.ToEngineType();
+                    var eyeGazePosition = EyeGazeSamples.At(eyeGazePositionSamples, frame.Timestamp)
+                        ?.Vector3.ToEngineType();
+                    var eyeGazeRotation = EyeGazeSamples.At(eyeGazeRotationSamples, frame.Timestamp)
+                        ?.Quaternion.ToEngineType();
 
-                        PlaceProjectionCamera(xrCamera, parameters.CoordinateSystem, eyeGazePosition,
-                            eyeGazeRotation);
+                    // No gaze to project before the first sample or while tracking is lost.
+                    if (xrCamera != null && eyeGazePosition != null && eyeGazeRotation != null)
+                    {
+                        var gaze = EyeGazePose.ToWorld(eyeGazePosition.Value, eyeGazeRotation.Value,
+                            parameters.CoordinateSystem, parameters.DataConvention, xrCamera.transform);
+                        projectionCameraTransform.SetPositionAndRotation(gaze.position, gaze.rotation);
                         Project(GenerationContext, receivers, meshSamplerResults, projectionKernel,
                             parameters.SamplesPerSquareMeter);
                     }
@@ -210,92 +212,6 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
             PendingResult = null;
             finishCallback(result);
-        }
-
-        // At the eye, looking along the gaze.
-        private void PlaceProjectionCamera(
-            GameObject xrCamera,
-            EyeGazeCoordinateSystem coordinateSystem,
-            Vector3? eyeGazePosition,
-            Quaternion? eyeGazeRotation)
-        {
-            switch (coordinateSystem)
-            {
-                case EyeGazeCoordinateSystem.TrackingSpace:
-                {
-                    var offsetTransform = projectionCameraTransform.parent;
-
-                    var xrCameraOffset = xrCamera.transform.parent;
-
-                    if (xrCameraOffset != null)
-                    {
-                        offsetTransform.position = xrCameraOffset.position;
-                        offsetTransform.rotation = xrCameraOffset.rotation;
-
-                        if (eyeGazeRotation != null && eyeGazePosition != null)
-                        {
-                            var p = eyeGazePosition.Value;
-                            var q = eyeGazeRotation.Value;
-                            var rotation = new Quaternion(q.x, q.y, q.z, q.w);
-                            offsetTransform.position = xrCameraOffset.position;
-                            offsetTransform.rotation = xrCameraOffset.rotation;
-                            projectionCameraTransform.localPosition = p;
-                            projectionCameraTransform.localRotation = rotation;
-                        }
-                    }
-
-                    break;
-                }
-                case EyeGazeCoordinateSystem.World:
-                {
-                    var offsetTransform = projectionCameraTransform.parent;
-
-                    var xrCameraOffset = xrCamera.transform.parent;
-
-                    if (xrCameraOffset != null)
-                    {
-                        offsetTransform.position = xrCameraOffset.position;
-                        offsetTransform.rotation = xrCameraOffset.rotation;
-
-                        if (eyeGazeRotation != null && eyeGazePosition != null)
-                        {
-                            var p = eyeGazePosition.Value;
-                            var q = eyeGazeRotation.Value;
-                            var rotation = new Quaternion(q.x, q.y, q.z, q.w);
-                            offsetTransform.position = xrCameraOffset.position;
-                            offsetTransform.rotation = xrCameraOffset.rotation;
-                            projectionCameraTransform.localPosition = p;
-                            projectionCameraTransform.localRotation = rotation;
-                        }
-                    }
-
-                    break;
-                }
-                case EyeGazeCoordinateSystem.Camera:
-                {
-                    var offsetTransform = projectionCameraTransform.parent;
-
-                    offsetTransform.position = xrCamera.transform.position;
-                    offsetTransform.rotation = xrCamera.transform.rotation;
-                    projectionCameraTransform.localPosition = Vector3.zero;
-                    projectionCameraTransform.localRotation = Quaternion.identity;
-
-                    if (eyeGazeRotation != null && eyeGazePosition != null)
-                    {
-                        var p = eyeGazePosition.Value;
-                        var q = eyeGazeRotation.Value;
-                        var rotation = new Quaternion(q.x, -q.y, -q.z, -q.w);
-                        // Invert Z orientation, this could probably be done by modifying the quaternion and its conjugate directly
-                        var dir = Quaternion.LookRotation(rotation * -Vector3.forward);
-                        projectionCameraTransform.localPosition = p;
-                        projectionCameraTransform.localRotation = dir;
-                    }
-
-                    break;
-                }
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(coordinateSystem), coordinateSystem, null);
-            }
         }
     }
 }

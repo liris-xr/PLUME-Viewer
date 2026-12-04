@@ -11,6 +11,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         public InputBindingField GazeRotationBindingField { get; private set; }
         public Toggle IncludeReceiversChildrenToggle { get; private set; }
         public EnumField EyeGazeCoordinateSystemEnumField { get; private set; }
+        public EnumField EyeGazeDataConventionEnumField { get; private set; }
         public FloatField FovealAngleField { get; private set; }
         public FloatField NSigmasField { get; private set; }
 
@@ -23,6 +24,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             GazeRotationBindingField = Options.Q<InputBindingField>("gaze-rotation-binding");
             IncludeReceiversChildrenToggle = Options.Q<Toggle>("include-receivers-children");
             EyeGazeCoordinateSystemEnumField = Options.Q<EnumField>("coordinate-system");
+            EyeGazeDataConventionEnumField = Options.Q<EnumField>("data-convention");
             FovealAngleField = Options.Q<FloatField>("foveal-angle");
             NSigmasField = Options.Q<FloatField>("n-sigmas");
         }
