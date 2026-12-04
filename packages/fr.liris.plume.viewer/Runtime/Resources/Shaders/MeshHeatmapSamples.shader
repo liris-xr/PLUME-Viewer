@@ -1,0 +1,141 @@
+// Hidden/PLUME/MeshHeatmap for values at points over the triangles: a geometry shader gives each fragment its
+// triangle and barycentric weights, which the values are interpolated with.
+Shader "Hidden/PLUME/MeshHeatmapSamples"
+{
+    SubShader
+    {
+        Tags
+        {
+            "RenderType"="Opaque"
+        }
+
+        Pass
+        {
+            Cull Back
+            ZWrite On
+            ZTest LEqual
+
+            CGPROGRAM
+            #pragma target 5.0
+            #pragma vertex vert
+            #pragma geometry geom
+            #pragma fragment frag
+
+            #include "../../Shaders/MeshHeatmap.cginc"
+
+            // SV_PrimitiveID restarts at 0 for every submesh draw, while the sampler buffers are indexed over the
+            // whole index buffer. This is the index of the drawn submesh's first triangle in that buffer.
+            uint triangle_offset;
+
+            StructuredBuffer<uint> triangles_resolution_buffer;
+            StructuredBuffer<uint> triangles_samples_index_offset_buffer;
+            StructuredBuffer<float> samples_value_buffer;
+
+            struct v2g
+            {
+                float4 vertex : SV_POSITION;
+                float3 pos_view : TEXCOORD0;
+                float3 normal_view : TEXCOORD1;
+            };
+
+            struct g2f
+            {
+                float4 vertex : SV_POSITION;
+                uint triangle_id : TEXCOORD0;
+                float3 pos_view : TEXCOORD1;
+                linear float3 barycentric_weights : TEXCOORD2;
+                float3 normal_view : TEXCOORD3;
+            };
+
+            v2g vert(appdata v)
+            {
+                v2g o;
+                o.vertex = UnityObjectToClipPos(v.vertex);
+                o.pos_view = UnityObjectToViewPos(v.vertex);
+                o.normal_view = mul((float3x3)UNITY_MATRIX_V, UnityObjectToWorldNormal(v.normal));
+                return o;
+            }
+
+            [maxvertexcount(3)]
+            void geom(triangle v2g tri[3], inout TriangleStream<g2f> stream, uint pid : SV_PrimitiveID)
+            {
+                g2f o[3];
+
+                o[0].barycentric_weights = float3(1, 0, 0);
+                o[1].barycentric_weights = float3(0, 1, 0);
+                o[2].barycentric_weights = float3(0, 0, 1);
+
+                for (int j = 0; j < 3; ++j)
+                {
+                    o[j].triangle_id = triangle_offset + pid;
+                    o[j].normal_view = tri[j].normal_view;
+                    o[j].pos_view = tri[j].pos_view;
+                    o[j].vertex = tri[j].vertex;
+                    stream.Append(o[j]);
+                }
+            }
+
+            uint scaled_barycentric_weights_to_sample_idx(const int2 sub_triangle_grid_pos, const uint resolution)
+            {
+                const uint col = sub_triangle_grid_pos.x;
+                const uint row = resolution - sub_triangle_grid_pos.y;
+                return col + row * (row + 1) / 2;
+            }
+
+            float3 sample_color(const float val)
+            {
+                return value_to_color(val, asfloat(samples_min_value[0]), asfloat(samples_max_value[0]));
+            }
+
+            // Mesh Colors, cf. http://www.cemyuksel.com/research/meshcolors/: the triangle is divided into
+            // sub-triangles whose vertices are the samples, interpolated with the local barycentric weights.
+            float3 samples_color(g2f i)
+            {
+                // Prevent MSAA from over-interpolating values
+                i.barycentric_weights = saturate(i.barycentric_weights);
+                // Ensures that barycentric coordinates add up to 1, against interpolation inaccuracies.
+                i.barycentric_weights.z = 1.0 - (i.barycentric_weights.x + i.barycentric_weights.y);
+
+                const int triangle_resolution = triangles_resolution_buffer[i.triangle_id];
+                const int offset = triangles_samples_index_offset_buffer[i.triangle_id];
+
+                // Values in range [0; triangle_resolution]
+                const float3 scaled_barycentric_weights = triangle_resolution * i.barycentric_weights;
+                // Sub-triangle position in the grid, values in range [0; triangle_resolution[
+                const int3 b = floor(scaled_barycentric_weights);
+                // Local sub-triangle barycentric weights
+                float3 w = scaled_barycentric_weights - b;
+
+                // Left side of parallelogram composed of the two triangles
+                if (abs(w.x + w.y + w.z - 1) <= 2 * epsilon)
+                {
+                    const uint idx0 = scaled_barycentric_weights_to_sample_idx(b + int2(1, 0), triangle_resolution);
+                    const uint idx1 = scaled_barycentric_weights_to_sample_idx(b + int2(0, 1), triangle_resolution);
+                    const uint idx2 = scaled_barycentric_weights_to_sample_idx(b + int2(0, 0), triangle_resolution);
+                    return sample_color(samples_value_buffer[offset + idx0] * w.x +
+                        samples_value_buffer[offset + idx1] * w.y + samples_value_buffer[offset + idx2] * w.z);
+                }
+
+                // Right side of parallelogram composed of the two triangles
+                if (abs(w.x + w.y + w.z - 2) <= 2 * epsilon)
+                {
+                    const uint idx0 = scaled_barycentric_weights_to_sample_idx(b + int2(0, 1), triangle_resolution);
+                    const uint idx1 = scaled_barycentric_weights_to_sample_idx(b + int2(1, 0), triangle_resolution);
+                    const uint idx2 = scaled_barycentric_weights_to_sample_idx(b + int2(1, 1), triangle_resolution);
+                    w = float3(1, 1, 1) - w;
+                    return sample_color(samples_value_buffer[offset + idx0] * w.x +
+                        samples_value_buffer[offset + idx1] * w.y + samples_value_buffer[offset + idx2] * w.z);
+                }
+
+                return sample_color(
+                    samples_value_buffer[offset + scaled_barycentric_weights_to_sample_idx(b, triangle_resolution)]);
+            }
+
+            float4 frag(g2f i) : SV_Target
+            {
+                return shade(samples_color(i), i.normal_view, i.pos_view);
+            }
+            ENDCG
+        }
+    }
+}

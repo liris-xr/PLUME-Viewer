@@ -98,11 +98,9 @@ namespace PLUME.Viewer.Analysis
 
             material = new Material(Resources.Load<Shader>("Shaders/MeshHeatmap"))
                 { hideFlags = HideFlags.HideAndDontSave };
+            values?.SetValues(material, subMesh);
             material.SetBuffer(MinValueProperty, MinValueBuffer);
             material.SetBuffer(MaxValueProperty, MaxValueBuffer);
-
-            if (values?.SetValues(material, subMesh) is { } keyword)
-                material.EnableKeyword(keyword);
 
             _materials.Add(key, material);
             return material;
