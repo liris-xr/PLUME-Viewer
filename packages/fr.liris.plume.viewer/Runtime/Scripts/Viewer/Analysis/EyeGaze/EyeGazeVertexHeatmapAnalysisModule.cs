@@ -155,16 +155,17 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             var nFrames = frames.Count;
 
             var inputActionSamples = record.InputActions.GetInTimeRange(parameters.StartTime, parameters.EndTime);
+            // From the whole record: a value holds until the next sample, which can be before the time range.
             // Filtered on the value type too: a path pointing at an action of another type leaves the field read below unset.
             var eyeGazePositionSamples =
-                inputActionSamples.Where(s => s.Payload.BindingPaths.Contains(parameters.GazePositionBindingPath) &&
-                                              s.Payload.ValueCase == InputAction.ValueOneofCase.Vector3);
+                record.InputActions.Where(s => s.Payload.BindingPaths.Contains(parameters.GazePositionBindingPath) &&
+                                               s.Payload.ValueCase == InputAction.ValueOneofCase.Vector3);
             var eyeGazeRotationSamples =
-                inputActionSamples.Where(s => s.Payload.BindingPaths.Contains(parameters.GazeRotationBindingPath) &&
-                                              s.Payload.ValueCase == InputAction.ValueOneofCase.Quaternion);
+                record.InputActions.Where(s => s.Payload.BindingPaths.Contains(parameters.GazeRotationBindingPath) &&
+                                               s.Payload.ValueCase == InputAction.ValueOneofCase.Quaternion);
 
             Debug.Log($"[EyeGazeVertex] {inputActionSamples.Count()} input action samples in " +
-                      $"[{parameters.StartTime}, {parameters.EndTime}]; " +
+                      $"[{parameters.StartTime}, {parameters.EndTime}]; in the record, " +
                       $"{eyeGazePositionSamples.Count()} match position binding '{parameters.GazePositionBindingPath}', " +
                       $"{eyeGazeRotationSamples.Count()} match rotation binding '{parameters.GazeRotationBindingPath}'");
 
