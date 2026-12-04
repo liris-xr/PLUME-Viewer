@@ -168,6 +168,13 @@ namespace PLUME.Viewer.Analysis
                 showButton.toggled += state => toggledResultVisibility?.Invoke(result, state);
 
                 BindResultEntry(resultEntry, result);
+                if (result is IHeatmapResult heatmap)
+                {
+                    var opacity = new Slider("Opacity:", 0, 1) { showInputField = true, value = heatmap.Opacity };
+                    opacity.RegisterValueChangedCallback(evt => heatmap.Opacity = evt.newValue);
+                    resultEntry.Add(opacity);
+                }
+
                 Results.Add(resultEntry);
             }
         }

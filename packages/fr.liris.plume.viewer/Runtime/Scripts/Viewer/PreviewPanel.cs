@@ -57,6 +57,7 @@ namespace PLUME.Viewer
         private readonly PreviewHighlight _selection;
         private readonly EyeGazeOverlay _eyeGaze;
         private readonly BuffersOverlay _buffers;
+        private readonly HeatmapOverlay _heatmap;
         private readonly ColormapLegend _heatmapLegend = new();
         private Vector2Int _aspect;
 
@@ -128,6 +129,7 @@ namespace PLUME.Viewer
             legends.Add(buffersLegend);
             Render.Add(legends);
             _buffers = new BuffersOverlay(Render, OverlayCamera, buffersLegend);
+            _heatmap = new HeatmapOverlay(Render, OverlayCamera);
             ViewerSelection.changed += OnSelectionChanged;
             OnSelectionChanged(ViewerSelection.GameObject);
             RefreshCameraControls();
@@ -183,6 +185,7 @@ namespace PLUME.Viewer
             _selection.Hide();
             _eyeGaze.Dispose();
             _buffers.Dispose();
+            _heatmap.Dispose();
             _player.ReleasePreviewRig(Rig);
 
             if (Active == this)

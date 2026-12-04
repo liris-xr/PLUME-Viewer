@@ -136,7 +136,7 @@ namespace PLUME.Viewer.Analysis.Interaction
             if (_visibleResult == null || ctx == null)
                 return;
 
-            HeatmapMaterials.SwapBackgrounds(ColormapField.FirstColor(Colormap));
+            HeatmapMaterials.Show(ColormapField.FirstColor(Colormap), _visibleResult.Opacity);
 
             if (HeatmapMaterials.IsSwappedFor(ctx, _visibleResult, 0))
                 return;

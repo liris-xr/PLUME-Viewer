@@ -15,8 +15,10 @@ using Debug = UnityEngine.Debug;
 namespace PLUME.Viewer.Analysis
 {
     /// <summary>A heatmap on the meshes of its receivers, at its sample points, with the range of its values.</summary>
-    public abstract class MeshHeatmapResult : AnalysisModuleResult, IDisposable
+    public abstract class MeshHeatmapResult : AnalysisModuleResult, IDisposable, IHeatmapResult
     {
+        public float Opacity { get; set; } = 1;
+
         public HeatmapSamplePoints SamplePoints { get; }
         public ComputeBuffer MinValueBuffer { get; }
         public ComputeBuffer MaxValueBuffer { get; }
@@ -752,7 +754,7 @@ namespace PLUME.Viewer.Analysis
             if (_visibleResult == null || ctx == null)
                 return;
 
-            HeatmapMaterials.SwapBackgrounds(ColormapField.FirstColor(Colormap));
+            HeatmapMaterials.Show(ColormapField.FirstColor(Colormap), _visibleResult.Opacity);
             _visibleResult.Colormap = ColormapField.Texture(Colormap);
 
             if (HeatmapMaterials.IsSwappedFor(ctx, _visibleResult, _visibleResult.MeshValues.Count))

@@ -14,4 +14,11 @@ namespace PLUME.Viewer.Analysis
         /// shown.</summary>
         bool TryGetLegend(out string name, out Texture2D gradient, out Vector2 range, out string unit);
     }
+
+    /// <summary>A heatmap result, shown over the replay.</summary>
+    public interface IHeatmapResult
+    {
+        /// <summary>How much it covers the replay, from 0, hidden, to 1, the default.</summary>
+        float Opacity { get; set; }
+    }
 }
