@@ -116,9 +116,11 @@ namespace PLUME.Viewer
             });
 
             _selection = PreviewHighlight.ForSelection(() => Rig.Current.GetCamera());
-            _eyeGaze = new EyeGazeOverlay(Render, () => Rig.Current.GetCamera());
+            // The overlays render before every frame, also while the viewer tears the rig down.
+            Camera OverlayCamera() => Rig != null && Rig.Current != null ? Rig.Current.GetCamera() : null;
+            _eyeGaze = new EyeGazeOverlay(Render, OverlayCamera);
             // Under the eye gaze.
-            _heatmap = new MeshHeatmapOverlay(Render, () => Rig.Current.GetCamera());
+            _heatmap = new MeshHeatmapOverlay(Render, OverlayCamera);
             ViewerSelection.changed += OnSelectionChanged;
             OnSelectionChanged(ViewerSelection.GameObject);
             RefreshCameraControls();
