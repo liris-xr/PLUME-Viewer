@@ -1,12 +1,19 @@
 ﻿using System;
 using PLUME.Viewer.Analysis;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace PLUME
 {
     /// <summary>Values at points sampled uniformly over the triangles of a receiver's mesh.</summary>
     public class MeshSamplerResult : MeshHeatmapValues
     {
+        private static readonly int TrianglesResolutionProperty = Shader.PropertyToID("triangles_resolution_buffer");
+        private static readonly int TrianglesSamplesIndexOffsetProperty =
+            Shader.PropertyToID("triangles_samples_index_offset_buffer");
+        private static readonly int SamplesValueProperty = Shader.PropertyToID("samples_value_buffer");
+        private static readonly int TriangleOffsetProperty = Shader.PropertyToID("triangle_offset");
+
         public readonly uint NTriangles;
         public readonly uint NSamples;
         public readonly uint NSamplesMaxPerTriangle;
@@ -79,37 +86,21 @@ namespace PLUME
                 Mathf.CeilToInt(NSamplesMaxPerTriangle / (float)threadGroupSizeY));
         }
 
-        public override MaterialPropertyBlock[] CreatePropertyBlocks(Mesh mesh, MeshHeatmapResult result)
+        public override int Bind(CommandBuffer cmd, int subMesh)
         {
-            var trianglesResolutionBuffer = Shader.PropertyToID("triangles_resolution_buffer");
-            var trianglesSamplesIndexOffsetBuffer = Shader.PropertyToID("triangles_samples_index_offset_buffer");
-            var samplesValueBuffer = Shader.PropertyToID("samples_value_buffer");
-            var samplesMinValue = Shader.PropertyToID("samples_min_value");
-            var samplesMaxValue = Shader.PropertyToID("samples_max_value");
-            var triangleOffset = Shader.PropertyToID("triangle_offset");
+            // Index of the submesh's first triangle in the sampled triangles, -1 when it is not made of triangles and
+            // was not sampled. Materials beyond the submesh count draw the last submesh again, as Unity does.
+            var firstTriangle = SubMeshFirstTriangle.Length > 0
+                ? SubMeshFirstTriangle[Mathf.Min(subMesh, SubMeshFirstTriangle.Length - 1)]
+                : 0;
+            if (firstTriangle < 0)
+                return 0;
 
-            var nSubMeshes = Mathf.Max(1, mesh.subMeshCount);
-            var propertyBlocks = new MaterialPropertyBlock[nSubMeshes];
-
-            for (var subMeshIdx = 0; subMeshIdx < nSubMeshes; ++subMeshIdx)
-            {
-                // Index of the submesh's first triangle in the sampled triangles. Submeshes that are not made of
-                // triangles were not sampled and get no block.
-                var firstTriangle = subMeshIdx < SubMeshFirstTriangle.Length ? SubMeshFirstTriangle[subMeshIdx] : 0;
-                if (firstTriangle < 0)
-                    continue;
-
-                var propertyBlock = new MaterialPropertyBlock();
-                propertyBlock.SetBuffer(samplesMinValue, result.MinValueBuffer);
-                propertyBlock.SetBuffer(samplesMaxValue, result.MaxValueBuffer);
-                propertyBlock.SetBuffer(trianglesResolutionBuffer, TrianglesResolutionBuffer);
-                propertyBlock.SetBuffer(trianglesSamplesIndexOffsetBuffer, TrianglesSamplesIndexOffsetBuffer);
-                propertyBlock.SetBuffer(samplesValueBuffer, SampleValuesBuffer);
-                propertyBlock.SetInteger(triangleOffset, firstTriangle);
-                propertyBlocks[subMeshIdx] = propertyBlock;
-            }
-
-            return propertyBlocks;
+            cmd.SetGlobalBuffer(TrianglesResolutionProperty, TrianglesResolutionBuffer);
+            cmd.SetGlobalBuffer(TrianglesSamplesIndexOffsetProperty, TrianglesSamplesIndexOffsetBuffer);
+            cmd.SetGlobalBuffer(SamplesValueProperty, SampleValuesBuffer);
+            cmd.SetGlobalInteger(TriangleOffsetProperty, firstTriangle);
+            return 1;
         }
 
         public override (Vector3 Position, float Value)[] ReadPoints()

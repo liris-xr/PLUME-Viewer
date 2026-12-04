@@ -53,11 +53,9 @@ namespace PLUME.Viewer.Analysis
         /// </summary>
         public abstract void Project(ComputeShader shader, int kernel);
 
-        /// <summary>
-        /// Blocks drawing the values with the material of the sample points, one per submesh of
-        /// <paramref name="mesh"/>, null for a submesh without values.
-        /// </summary>
-        public abstract MaterialPropertyBlock[] CreatePropertyBlocks(Mesh mesh, MeshHeatmapResult result);
+        /// <summary>Binds the values of a submesh as globals for the next draws of <paramref name="cmd"/>.</summary>
+        /// <returns>The pass of <c>Hidden/PLUME/MeshHeatmap</c> drawing them, or 0 when the submesh has none.</returns>
+        public abstract int Bind(CommandBuffer cmd, int subMesh);
 
         /// <summary>Reads the values back with their positions in the mesh's space, for exports.</summary>
         public abstract (Vector3 Position, float Value)[] ReadPoints();
@@ -90,6 +88,8 @@ namespace PLUME.Viewer.Analysis
     /// <summary>Values at the vertices of a receiver's mesh.</summary>
     public sealed class MeshVertexValues : MeshHeatmapValues
     {
+        private static readonly int ValueBufferProperty = Shader.PropertyToID("vertex_value_buffer");
+
         /// <summary>
         /// The value of each vertex, as the bits of a float in a uint for the projection's atomic compare-and-swap.
         /// </summary>
@@ -122,12 +122,10 @@ namespace PLUME.Viewer.Analysis
         }
 
         // Vertices are indexed over the whole mesh, so every submesh reads the same values.
-        public override MaterialPropertyBlock[] CreatePropertyBlocks(Mesh mesh, MeshHeatmapResult result)
+        public override int Bind(CommandBuffer cmd, int subMesh)
         {
-            var block = new MaterialPropertyBlock();
-            block.SetBuffer(Shader.PropertyToID("vertex_value_buffer"), ValuesBuffer);
-            block.SetBuffer(Shader.PropertyToID("samples_max_value"), result.MaxValueBuffer);
-            return Enumerable.Repeat(block, Mathf.Max(1, mesh.subMeshCount)).ToArray();
+            cmd.SetGlobalBuffer(ValueBufferProperty, ValuesBuffer);
+            return 2;
         }
 
         public override (Vector3 Position, float Value)[] ReadPoints()
