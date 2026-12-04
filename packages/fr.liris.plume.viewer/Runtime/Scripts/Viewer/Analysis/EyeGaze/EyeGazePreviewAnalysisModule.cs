@@ -14,7 +14,6 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         [NonSerialized] public bool isEnabled;
         [NonSerialized] public string xrCameraId = "";
         [NonSerialized] public EyeGazeCoordinateSystem coordinateSystem = EyeGazeCoordinateSystem.Camera;
-        [NonSerialized] public EyeGazeDataConvention dataConvention = EyeGazeDataConvention.Unity;
         [NonSerialized] public string gazePositionBindingPath = "<EyeGaze>/pose/position";
         [NonSerialized] public string gazeRotationBindingPath = "<EyeGaze>/pose/rotation";
         [NonSerialized] public float halfAngleDeg = 2.5f;
@@ -151,8 +150,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             var gazeRotation = rotationSample.Quaternion.ToEngineType();
 
             coneGo.SetActive(true);
-            var gaze = EyeGazePose.ToWorld(gazePosition, gazeRotation, coordinateSystem, dataConvention,
-                xrCamera.transform);
+            var gaze = EyeGazePose.ToWorld(gazePosition, gazeRotation, coordinateSystem, xrCamera.transform);
             _coneTransform.SetPositionAndRotation(gaze.position, gaze.rotation);
         }
 

@@ -241,7 +241,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 if (gazePosition != null && gazeRotation != null)
                 {
                     var gaze = EyeGazePose.ToWorld(gazePosition.Value, gazeRotation.Value,
-                        parameters.CoordinateSystem, parameters.DataConvention, xrCamera.transform);
+                        parameters.CoordinateSystem, xrCamera.transform);
                     ProjectGazeFrame(_generationContext, gaze, receiverGameObjects, meshResults, projectionKernel);
                 }
 
