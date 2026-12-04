@@ -55,5 +55,9 @@ Shader "Unlit/InteractionHeatmap"
             }
             ENDCG
         }
+
+        UsePass "Hidden/PLUME/HeatmapDepth/SHADOWCASTER"
+        UsePass "Hidden/PLUME/HeatmapDepth/DEPTHONLY"
+        UsePass "Hidden/PLUME/HeatmapDepth/DEPTHFORWARDONLY"
     }
 }
