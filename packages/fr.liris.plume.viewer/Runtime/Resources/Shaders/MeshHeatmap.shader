@@ -54,13 +54,12 @@ Shader "Hidden/PLUME/MeshHeatmap"
 
     SubShader
     {
-        // 0: the depth of a surface without values, hiding the heatmap behind it.
+        // 0: a surface without values, clear, hiding the heatmap behind it even when drawn after it.
         Pass
         {
             Cull Back
             ZWrite On
             ZTest LEqual
-            ColorMask 0
 
             CGPROGRAM
             #pragma vertex vert
