@@ -157,9 +157,6 @@ MonoBehaviour:
   segmentedObjectDepthTextureResolution: 512
   projectionShader: {fileID: 7200000, guid: ee558b7851a9c454086973b669398af2, type: 3}
   vertexProjectionShader: {fileID: 7200000, guid: 8d13162695f77504592d560120fc0485, type: 3}
-  samplesHeatmapShader: {fileID: 4800000, guid: 9f834e0c181e8484faf4258906512e0d, type: 3}
-  vertexHeatmapShader: {fileID: 4800000, guid: 8fea5bc85f78f2846b24f8430e9574f2, type: 3}
-  defaultHeatmapShader: {fileID: 4800000, guid: 32cdfffc30ca45f4480587813a9aa447, type: 3}
   player: {fileID: 1041767726375591474}
   meshSampler: {fileID: 5679710153049714727}
 --- !u!1 &407957144524600727
@@ -3356,9 +3353,6 @@ MonoBehaviour:
   segmentedObjectDepthTextureResolution: 512
   projectionShader: {fileID: 7200000, guid: ee558b7851a9c454086973b669398af2, type: 3}
   vertexProjectionShader: {fileID: 7200000, guid: 8d13162695f77504592d560120fc0485, type: 3}
-  samplesHeatmapShader: {fileID: 4800000, guid: 9f834e0c181e8484faf4258906512e0d, type: 3}
-  vertexHeatmapShader: {fileID: 4800000, guid: 8fea5bc85f78f2846b24f8430e9574f2, type: 3}
-  defaultHeatmapShader: {fileID: 4800000, guid: 32cdfffc30ca45f4480587813a9aa447, type: 3}
   player: {fileID: 1041767726375591474}
   meshSampler: {fileID: 5679710153049714727}
   projectionCameraTransform: {fileID: 4920498812896687069}

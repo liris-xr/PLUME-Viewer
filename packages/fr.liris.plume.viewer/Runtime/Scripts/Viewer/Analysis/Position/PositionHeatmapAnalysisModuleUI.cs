@@ -20,6 +20,7 @@ namespace PLUME.Viewer.Analysis.Position
             ProjectionCasterField = Options.Q<ObjectPickerField>("projection-caster");
             ProjectionCasterOffsetField = Options.Q<Vector3Field>("projection-caster-offset");
             IncludeReceiversChildrenToggle = Options.Q<Toggle>("include-receivers-children");
+            ResultsFoldout.Insert(0, MeshHeatmapOverlay.CreateOpacitySlider());
         }
 
         protected override bool IsShown(PositionHeatmapAnalysisResult result)

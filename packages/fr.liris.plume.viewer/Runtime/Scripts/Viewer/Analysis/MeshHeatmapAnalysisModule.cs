@@ -105,15 +105,6 @@ namespace PLUME.Viewer.Analysis
 
         public ComputeShader vertexProjectionShader;
 
-        /**
-         * Shaders used to display the values as an heatmap (from blue to red), at points over surfaces and at vertices.
-         */
-        public Shader samplesHeatmapShader;
-
-        public Shader vertexHeatmapShader;
-
-        public Shader defaultHeatmapShader;
-
         public MeshSampler meshSampler;
 
         protected PlayerContext GenerationContext;
@@ -133,14 +124,9 @@ namespace PLUME.Viewer.Analysis
         protected readonly HashSet<int> UnsampleableMeshes = new();
         protected readonly HashSet<int> SkippedSkinnedReceivers = new();
 
-        private Material _sampleHeatmapMaterial;
-        private Material _vertexHeatmapMaterial;
-        private Material _defaultHeatmapMaterial;
         private Material _segmentedObjectDepthMaterial;
 
         private T _visibleResult;
-
-        private readonly Dictionary<MeshHeatmapValues, MaterialPropertyBlock[]> _cachedMeshValuesPropertyBlocks = new();
 
         private readonly Dictionary<int, MaterialPropertyBlock> _cachedSegmentedObjectsDepthPropertyBlocks = new();
 
@@ -165,25 +151,21 @@ namespace PLUME.Viewer.Analysis
 
         protected virtual void Awake()
         {
-            _sampleHeatmapMaterial = new Material(samplesHeatmapShader);
-            _vertexHeatmapMaterial = new Material(vertexHeatmapShader);
-            _defaultHeatmapMaterial = new Material(defaultHeatmapShader);
             _segmentedObjectDepthMaterial = new Material(segmentedObjectDepthShader);
         }
 
-        // The shader and kernel projecting onto these sample points, and the material showing their values.
-        private (ComputeShader Shader, string Kernel, Material Material) ProjectionOf(
-            HeatmapSamplePoints samplePoints) =>
+        // The shader and kernel projecting onto these sample points.
+        private (ComputeShader Shader, string Kernel) ProjectionOf(HeatmapSamplePoints samplePoints) =>
             samplePoints == HeatmapSamplePoints.MeshVertices
-                ? (vertexProjectionShader, "project_eye_gaze_to_vertices", _vertexHeatmapMaterial)
-                : (projectionShader, "project_std_normal_distribution", _sampleHeatmapMaterial);
+                ? (vertexProjectionShader, "project_eye_gaze_to_vertices")
+                : (projectionShader, "project_std_normal_distribution");
 
         /// <summary>Why a heatmap projected on receivers cannot be generated with these inputs, for the user, or null.
         /// </summary>
         protected string CheckProjectionInputs(Record record, ulong startTime, ulong endTime,
             IReadOnlyCollection<Guid> receivers, HeatmapSamplePoints samplePoints)
         {
-            var (projectionShader, kernel, _) = ProjectionOf(samplePoints);
+            var (projectionShader, kernel) = ProjectionOf(samplePoints);
 
             if (record == null)
                 return "No record is loaded.";
@@ -420,12 +402,9 @@ namespace PLUME.Viewer.Analysis
             if (PendingResult == null)
                 return;
 
-            // The partial heatmap is discarded, and the record's materials shown again.
+            // The partial heatmap is discarded.
             if (_visibleResult == PendingResult)
                 SetVisibleResult(null);
-
-            foreach (var meshValues in PendingResult.MeshValues.Values)
-                _cachedMeshValuesPropertyBlocks.Remove(meshValues);
 
             PendingResult.Dispose();
             PendingResult = null;
@@ -475,7 +454,7 @@ namespace PLUME.Viewer.Analysis
         /// <returns>The kernel projecting into it.</returns>
         protected int PrepareProjectionShader(T result, float nSigmas)
         {
-            var (projectionShader, kernel, _) = ProjectionOf(result.SamplePoints);
+            var (projectionShader, kernel) = ProjectionOf(result.SamplePoints);
             var projectionKernel = projectionShader.FindKernel(kernel);
             projectionShader.SetFloat("n_sigmas", nSigmas);
             projectionShader.SetTexture(projectionKernel, "segmented_object_depth_texture",
@@ -486,19 +465,6 @@ namespace PLUME.Viewer.Analysis
             projectionShader.SetBuffer(projectionKernel, "samples_min_value", result.MinValueBuffer);
             projectionShader.SetBuffer(projectionKernel, "samples_max_value", result.MaxValueBuffer);
             return projectionKernel;
-        }
-
-        private void LateUpdate()
-        {
-            var activeContext = PlayerContext.GetActiveContext();
-
-            if (activeContext == null)
-                return;
-
-            if (_visibleResult != null)
-            {
-                ApplyHeatmapMaterials(activeContext);
-            }
         }
 
         private void ApplySegmentedObjectsDepthMaterials(IEnumerable<GameObject> projectionReceivers)
@@ -537,105 +503,12 @@ namespace PLUME.Viewer.Analysis
             return newPropertyBlock;
         }
 
-        private void ApplyHeatmapMaterials(PlayerContext ctx)
-        {
-            var gameObjects = ctx.GetAllGameObjects();
-            var heatmapMaterial = ProjectionOf(_visibleResult.SamplePoints).Material;
-
-            foreach (var go in gameObjects)
-            {
-                if (go.TryGetComponent<Terrain>(out var terrain))
-                {
-                    // Disable trees and grass
-                    terrain.treeDistance = 0;
-                    terrain.detailObjectDensity = 0;
-                    terrain.materialTemplate = _defaultHeatmapMaterial;
-                }
-
-                if (go.TryGetComponent<Graphic>(out var graphic))
-                {
-                    graphic.enabled = false;
-                }
-
-                if (!go.TryGetComponent<Renderer>(out var goRenderer))
-                {
-                    continue;
-                }
-
-                goRenderer.GetSharedMaterials(_materials);
-                var nSharedMaterials = _materials.Count;
-                goRenderer.SetPropertyBlock(null);
-                for (var materialIdx = 0; materialIdx < nSharedMaterials; ++materialIdx)
-                    goRenderer.SetPropertyBlock(null, materialIdx);
-
-                var propertyBlocks = FindMeshValuesPropertyBlocks(ctx, go);
-
-                // One block per material: each submesh is drawn separately and needs its own triangle offset.
-                // Materials beyond the submesh count draw the last submesh again, as Unity does. Submeshes that were
-                // not sampled (not triangles) keep the default heatmap material.
-                for (var materialIdx = 0; materialIdx < nSharedMaterials; ++materialIdx)
-                {
-                    var block = propertyBlocks?[Mathf.Min(materialIdx, propertyBlocks.Length - 1)];
-                    _materials[materialIdx] = block != null ? heatmapMaterial : _defaultHeatmapMaterial;
-
-                    if (block != null)
-                        goRenderer.SetPropertyBlock(block, materialIdx);
-                }
-
-                goRenderer.SetSharedMaterials(_materials);
-            }
-        }
-
-        // The blocks of the visible result for the mesh of the GameObject, null if it has none.
-        private MaterialPropertyBlock[] FindMeshValuesPropertyBlocks(PlayerContext ctx, GameObject go)
-        {
-            Mesh mesh = null;
-
-            if (go.TryGetComponent<MeshFilter>(out var meshFilter))
-            {
-                mesh = meshFilter.sharedMesh;
-            }
-            else if (go.TryGetComponent<SkinnedMeshRenderer>(out var skinnedMeshRenderer))
-            {
-                mesh = skinnedMeshRenderer.sharedMesh;
-            }
-
-            if (mesh == null || mesh.vertexCount == 0)
-                return null;
-
-            var gameObjectIdentifier = ctx.GetRecordIdentifier(go.GetInstanceID());
-            var meshRecordIdentifier = ctx.GetRecordIdentifier(mesh.GetInstanceID());
-
-            if (gameObjectIdentifier == Guid.Empty || meshRecordIdentifier == Guid.Empty)
-                return null;
-
-            var meshValuesHash = HashCode.Combine(gameObjectIdentifier, meshRecordIdentifier);
-
-            if (!_visibleResult.MeshValues.TryGetValue(meshValuesHash, out var meshValues))
-                return null;
-
-            if (!_cachedMeshValuesPropertyBlocks.TryGetValue(meshValues, out var propertyBlocks))
-            {
-                propertyBlocks = meshValues.CreatePropertyBlocks(mesh, _visibleResult);
-                _cachedMeshValuesPropertyBlocks.Add(meshValues, propertyBlocks);
-            }
-
-            return propertyBlocks;
-        }
-
         public override void RemoveResult(T result)
         {
             base.RemoveResult(result);
 
             if (result == _visibleResult)
-            {
-                foreach (var meshValues in result.MeshValues.Values)
-                {
-                    _cachedMeshValuesPropertyBlocks.Remove(meshValues);
-                }
-
                 SetVisibleResult(null);
-            }
         }
 
         /// <summary>Writes the values on each mesh of the result as a point cloud, in an ASCII PLY file.</summary>
@@ -695,6 +568,12 @@ namespace PLUME.Viewer.Analysis
 
             _visibleResult = result;
 
+            // Drawn over the previews; another module's result is left shown.
+            if (result != null)
+                MeshHeatmapOverlay.Result = result;
+            else if (MeshHeatmapOverlay.Result == prevVisibleResult)
+                MeshHeatmapOverlay.Result = null;
+
             // Switch to the heatmap-friendly pipeline (URP/built-in) while a result is generating/visible, restore on hide.
             if (result != null && prevVisibleResult == null)
             {
@@ -703,8 +582,6 @@ namespace PLUME.Viewer.Analysis
             }
             else if (result == null && prevVisibleResult != null)
             {
-                HeatmapMaterials.RestoreRecordMaterials(player.GetMainPlayerContext(), player);
-
                 if (HeatmapPipelineSwitcher.Instance != null)
                     HeatmapPipelineSwitcher.Instance.Release();
             }
@@ -718,6 +595,7 @@ namespace PLUME.Viewer.Analysis
         protected override void OnDestroy()
         {
             base.OnDestroy();
+            SetVisibleResult(null);
             DisposeBakedMeshes();
 
             foreach (var result in GetResults())
