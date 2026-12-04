@@ -63,8 +63,10 @@ namespace PLUME.Viewer.Visualizers
             if (!shown)
                 return;
 
-            var width = Mathf.Max(1, camera.pixelWidth);
-            var height = Mathf.Max(1, camera.pixelHeight);
+            // At the size shown, not the camera's: scaled down, the 1-pixel ray breaks into dots or vanishes.
+            // shortcut: in points, not pixels (Unity 2022 has no scaledPixelsPerPoint), a bit soft on scaled panels.
+            var width = Mathf.Max(1, Mathf.RoundToInt(_preview.layout.width));
+            var height = Mathf.Max(1, Mathf.RoundToInt(_preview.layout.height));
 
             if (_target == null || _target.width != width || _target.height != height)
             {

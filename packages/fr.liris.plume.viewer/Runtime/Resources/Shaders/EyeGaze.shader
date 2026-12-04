@@ -113,7 +113,8 @@ Shader "Hidden/PLUME/EyeGaze"
             ENDCG
         }
 
-        // 2: the ray, in a flat color, hidden by the surfaces drawn before it.
+        // 2: the ray, in a flat color, hidden by the surfaces drawn before it. Its far end, at z = 1 in the gaze's
+        // space, goes to the surface at the center of the gaze depth, as the heatmap reads it, or faded to the far plane.
         Pass
         {
             Cull Off
@@ -122,12 +123,34 @@ Shader "Hidden/PLUME/EyeGaze"
             Blend SrcAlpha OneMinusSrcAlpha
 
             CGPROGRAM
-            #pragma vertex vert
+            #pragma vertex vertRay
             #pragma fragment frag
 
-            float4 frag(v2f i) : SV_Target
+            float _PlumeFar;
+
+            struct v2fRay
             {
-                return _PlumeObjectId;
+                float4 vertex : SV_POSITION;
+                float4 color : COLOR;
+            };
+
+            v2fRay vertRay(float4 vertex : POSITION)
+            {
+                uint width, height;
+                _PlumeGazeDepth.GetDimensions(width, height);
+                float4 center = _PlumeGazeDepth.Load(int3(width / 2, height / 2, 0));
+                bool hit = center.g > 0;
+                float3 local = float3(0, 0, vertex.z * (hit ? center.r : _PlumeFar));
+
+                v2fRay o;
+                o.vertex = mul(_PlumeViewProjection, mul(_PlumeObjectToWorld, float4(local, 1)));
+                o.color = float4(_PlumeObjectId.rgb, hit ? 1 : 0.5);
+                return o;
+            }
+
+            float4 frag(v2fRay i) : SV_Target
+            {
+                return i.color;
             }
             ENDCG
         }

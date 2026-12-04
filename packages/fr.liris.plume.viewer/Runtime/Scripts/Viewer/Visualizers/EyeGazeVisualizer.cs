@@ -5,6 +5,7 @@ using PLUME.Viewer.Analysis.EyeGaze;
 using PLUME.Viewer.Pickers;
 using PLUME.Viewer.Player;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace PLUME.Viewer.Visualizers
 {
@@ -28,6 +29,7 @@ namespace PLUME.Viewer.Visualizers
         private static readonly int GazeDepthProperty = Shader.PropertyToID("_PlumeGazeDepth");
         private static readonly int ObjectToWorldProperty = Shader.PropertyToID("_PlumeObjectToWorld");
         private static readonly int ObjectIdProperty = Shader.PropertyToID("_PlumeObjectId");
+        private static readonly int FarProperty = Shader.PropertyToID("_PlumeFar");
 
         /// <summary>The visualizer the previews show, null when there is none.</summary>
         public static EyeGazeVisualizer Instance { get; private set; }
@@ -48,7 +50,7 @@ namespace PLUME.Viewer.Visualizers
         public Transform XrCamera { get; private set; }
 
         /// <summary>Distance to the surface at the center of the gaze, null when there is none within
-        /// <see cref="Far"/>.</summary>
+        /// <see cref="Far"/>; read back from the GPU a few frames late.</summary>
         public float? HitDistance { get; private set; }
 
         /// <summary>Why no gaze is shown, or that it lands on no surface; null when there is nothing to tell.</summary>
@@ -68,7 +70,7 @@ namespace PLUME.Viewer.Visualizers
 
         private Material _material;
         private RenderTexture _depth;
-        private Texture2D _centerTexel;
+        private bool _hitReadPending;
         private Mesh _ray;
         private Matrix4x4 _view;
         private Matrix4x4 _projection;
@@ -93,7 +95,6 @@ namespace PLUME.Viewer.Visualizers
                 Instance = null;
 
             Destroy(_material);
-            Destroy(_centerTexel);
             Destroy(_ray);
             if (_depth != null)
                 _depth.Release();
@@ -178,16 +179,12 @@ namespace PLUME.Viewer.Visualizers
                 index => new Vector4(_drawnIds[index], 0, 0, 0), _material, 1);
 
             var gaze = Gaze.Value;
-            var length = HitDistance ?? Far;
-            _ray.vertices = new[] { gaze.position, gaze.position + gaze.forward * length };
-            _ray.RecalculateBounds();
             var color = QualitySettings.activeColorSpace == ColorSpace.Linear ? RayColor.linear : RayColor;
-            // Faded when it lands nowhere.
-            color.a = HitDistance == null ? 0.3f : 1f;
 
-            var cmd = new UnityEngine.Rendering.CommandBuffer { name = "PLUME eye gaze ray" };
+            // The shader ends the ray on the surface in the gaze depth, without reading it back.
+            var cmd = new CommandBuffer { name = "PLUME eye gaze ray" };
             cmd.SetRenderTarget(target);
-            cmd.SetGlobalMatrix(ObjectToWorldProperty, Matrix4x4.identity);
+            cmd.SetGlobalMatrix(ObjectToWorldProperty, Matrix4x4.TRS(gaze.position, gaze.rotation, Vector3.one));
             cmd.SetGlobalVector(ObjectIdProperty, color);
             cmd.DrawMesh(_ray, Matrix4x4.identity, _material, 0, 2);
             Graphics.ExecuteCommandBuffer(cmd);
@@ -209,10 +206,9 @@ namespace PLUME.Viewer.Visualizers
                     { hideFlags = HideFlags.HideAndDontSave };
                 _depth = new RenderTexture(DepthResolution, DepthResolution, 24, RenderTextureFormat.ARGBFloat)
                     { filterMode = FilterMode.Point, hideFlags = HideFlags.HideAndDontSave };
-                _centerTexel = new Texture2D(1, 1, TextureFormat.RGBAFloat, false, true)
-                    { hideFlags = HideFlags.HideAndDontSave };
+                _material.SetFloat(FarProperty, Far);
                 _ray = new Mesh { name = "EyeGazeRay", hideFlags = HideFlags.HideAndDontSave };
-                _ray.vertices = new Vector3[2];
+                _ray.vertices = new[] { Vector3.zero, Vector3.forward };
                 _ray.SetIndices(new[] { 0, 1 }, MeshTopology.Lines, 0);
             }
 
@@ -246,13 +242,24 @@ namespace PLUME.Viewer.Visualizers
             ObjectIdRenderer.Draw(_depth, _view, _projection, _seen, index => new Vector4(index + 1, 0, 0, 0),
                 _material, 0);
 
-            // The texel the heatmap reads at the center of the gaze.
-            var previousActive = RenderTexture.active;
-            RenderTexture.active = _depth;
-            _centerTexel.ReadPixels(new Rect(DepthResolution / 2, DepthResolution / 2, 1, 1), 0, 0);
-            RenderTexture.active = previousActive;
-            var center = _centerTexel.GetPixel(0, 0);
-            HitDistance = center.g > 0 ? center.r : null;
+            // The texel the heatmap reads at the center of the gaze, a few frames late: a synchronous read stalls the
+            // frame on the GPU.
+            if (!_hitReadPending)
+            {
+                _hitReadPending = true;
+                AsyncGPUReadback.Request(_depth, 0, DepthResolution / 2, 1, DepthResolution / 2, 1, 0, 1,
+                    TextureFormat.RGBAFloat, OnHitRead);
+            }
+        }
+
+        private void OnHitRead(AsyncGPUReadbackRequest request)
+        {
+            _hitReadPending = false;
+            if (this == null || request.hasError)
+                return;
+
+            var center = request.GetData<Vector4>()[0];
+            HitDistance = center.y > 0 ? center.x : null;
         }
     }
 }
