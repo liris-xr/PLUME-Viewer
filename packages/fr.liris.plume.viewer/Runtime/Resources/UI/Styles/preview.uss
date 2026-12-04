@@ -39,6 +39,15 @@
     margin: 0 6px 0 0;
 }
 
+/* In a narrow preview, the fields and the button give way, cut short; the maximize button stays. */
+#preview-toolbar > .unity-base-field,
+#preview-toolbar > #reset-view {
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
 #preview-toolbar .unity-base-field__label {
     padding: 0;
     margin: 0 5px 0 0;

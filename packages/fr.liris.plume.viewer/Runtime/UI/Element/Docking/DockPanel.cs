@@ -67,6 +67,12 @@ namespace PLUME.UI.Element.Docking
 
         /// <summary>Several panels of the kind can be open at once, e.g. previews.</summary>
         public bool Multiple;
+
+        /// <summary>
+        /// The dock scrolls the panels of the kind vertically, for content without scrolling of its own, e.g. a form.
+        /// Other panels scroll their lists themselves, keeping their toolbars in view.
+        /// </summary>
+        public bool Scrollable;
     }
 
     /// <summary>Creates the panels of a <see cref="DockArea"/>, and takes them back once closed.</summary>

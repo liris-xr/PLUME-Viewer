@@ -39,8 +39,9 @@
 .dock-tabs {
     flex-grow: 1;
     overflow: hidden;
-    min-width: 120px;
-    min-height: 50px;
+    /* The tab bar and a strip of content: a few rows, or a field with its label cut short. */
+    min-width: 150px;
+    min-height: 90px;
 }
 
 .dock-tabs__tab-bar {
@@ -128,6 +129,24 @@
 
 .dock-tabs__content > * {
     flex-grow: 1;
+}
+
+/* Scrolled by the dock, vertically only: in a narrow group, the labels of the fields give way to their values, cut
+   short like the titles. */
+.dock-tabs__scroll .unity-base-field > .unity-base-field__label {
+    min-width: 0;
+    width: 45%;
+    max-width: 160px;
+    flex-shrink: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.dock-tabs__scroll .unity-foldout__text {
+    min-width: 0;
+    flex-shrink: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 /* Where a dragged tab goes: the area the panel will take, or a line among the tabs. */
