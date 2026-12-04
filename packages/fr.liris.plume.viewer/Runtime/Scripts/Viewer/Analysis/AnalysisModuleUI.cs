@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using PLUME.UI.Element;
 using PLUME.Viewer.Pickers;
 using UnityEngine;
@@ -89,6 +90,10 @@ namespace PLUME.Viewer.Analysis
             ResultsFoldout.style.display = DisplayStyle.Flex;
             ResultsEmptyLabel = Container.Q<Label>("no-results-label");
             ResultsEmptyLabel.style.display = DisplayStyle.Flex;
+
+            var background = new DropdownField("Background:", new List<string> { "Solid", "Scene" }, 0);
+            background.RegisterValueChangedCallback(_ => module.solidBackground = background.index == 0);
+            ResultsFoldout.Insert(0, background);
 
             GenerateButton = Options.Q<Button>("generate-btn");
             GeneratingPanel = Options.Q("generating");

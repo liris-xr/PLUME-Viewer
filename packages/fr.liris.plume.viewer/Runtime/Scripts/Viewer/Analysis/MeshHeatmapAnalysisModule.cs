@@ -98,11 +98,9 @@ namespace PLUME.Viewer.Analysis
 
             material = new Material(Resources.Load<Shader>("Shaders/MeshHeatmap"))
                 { hideFlags = HideFlags.HideAndDontSave };
+            values?.SetValues(material, subMesh);
             material.SetBuffer(MinValueProperty, MinValueBuffer);
             material.SetBuffer(MaxValueProperty, MaxValueBuffer);
-
-            if (values?.SetValues(material, subMesh) is { } keyword)
-                material.EnableKeyword(keyword);
 
             _materials.Add(key, material);
             return material;
@@ -537,12 +535,15 @@ namespace PLUME.Viewer.Analysis
             return projectionKernel;
         }
 
+        /// <summary>Removes a result, and releases it.</summary>
         public override void RemoveResult(T result)
         {
             base.RemoveResult(result);
 
             if (result == _visibleResult)
                 SetVisibleResult(null);
+
+            result.Dispose();
         }
 
         /// <summary>Writes the values on each mesh of the result as a point cloud, in an ASCII PLY file.</summary>
@@ -604,13 +605,18 @@ namespace PLUME.Viewer.Analysis
             _visibleResult = result;
         }
 
-        // Every frame: the receivers may appear, get values or be given their recorded materials again by the replay.
+        // Whenever the receivers may appear, get values or be given their recorded materials again by the replay.
         // The other renderers keep their materials. The replay shown is the generation's while it runs.
         private void LateUpdate()
         {
             var ctx = PlayerContext.GetActiveContext();
 
             if (_visibleResult == null || ctx == null)
+                return;
+
+            HeatmapMaterials.SwapBackgrounds(solidBackground);
+
+            if (HeatmapMaterials.IsSwappedFor(ctx, _visibleResult, _visibleResult.MeshValues.Count))
                 return;
 
             foreach (var receiver in _visibleResult.Receivers)
@@ -654,14 +660,6 @@ namespace PLUME.Viewer.Analysis
 
             ProjectionCamera.targetTexture.Release();
             ProjectionCamera.targetTexture = null;
-        }
-
-        public override void Dispose()
-        {
-            foreach (var result in GetResults())
-            {
-                result.Dispose();
-            }
         }
     }
 }
