@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using PLUME.Viewer.Player.Module.Unity;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
@@ -25,6 +26,25 @@ namespace PLUME.Viewer.Pickers
         private static readonly CommandBuffer CommandBuffer = new() { name = "PLUME object ids" };
         private static readonly List<Renderer> Drawn = new();
         private static readonly List<Material> Materials = new();
+        private static readonly HashSet<Renderer> LodHidden = new();
+        private static readonly Plane[] Frustum = new Plane[6];
+
+        // GetLODs copies them: read again only when the replay changes them.
+        private static readonly Dictionary<LODGroup, LOD[]> Lods = new();
+        private static int _lodsChanges = -1;
+
+        // shortcut: occluders only need the terrain's shape, a few cm of error; raise it if thin occluders leak.
+        private const int TerrainMeshResolution = 129;
+        private static readonly Dictionary<TerrainData, (Mesh Mesh, Vector3 Size)> TerrainMeshes = new();
+
+        static ObjectIdRenderer()
+        {
+            TerrainCallbacks.heightmapChanged += (terrain, _, _) =>
+            {
+                if (terrain.terrainData != null && TerrainMeshes.Remove(terrain.terrainData, out var cached))
+                    Object.Destroy(cached.Mesh);
+            };
+        }
 
         /// <param name="viewportPoint">Point in the viewport of <paramref name="camera"/>, (0, 0) at bottom
         /// left.</param>
@@ -133,6 +153,144 @@ namespace PLUME.Viewer.Pickers
                    (camera.cullingMask & (1 << r.gameObject.layer)) != 0;
         }
 
+        /// <summary>
+        /// Fills <paramref name="seen"/> with the renderers accepted by <paramref name="isDrawn"/> that a viewpoint
+        /// can see: in its frustum, and at the level of their LOD group it shows.
+        /// </summary>
+        /// <param name="view">World to view matrix, looking along -Z.</param>
+        /// <param name="projection">Projection matrix, in OpenGL convention.</param>
+        public static void Cull(IEnumerable<Renderer> renderers, IEnumerable<LODGroup> lodGroups, Matrix4x4 view,
+            Matrix4x4 projection, Predicate<Renderer> isDrawn, List<Renderer> seen)
+        {
+            LodHidden.Clear();
+            Vector3 eye = view.inverse.GetColumn(3);
+            foreach (var lodGroup in lodGroups)
+                AddHiddenLods(lodGroup, eye, projection);
+
+            GeometryUtility.CalculateFrustumPlanes(projection * view, Frustum);
+            seen.Clear();
+            foreach (var r in renderers)
+            {
+                if (isDrawn(r) && !LodHidden.Contains(r) && GeometryUtility.TestPlanesAABB(Frustum, r.bounds))
+                    seen.Add(r);
+            }
+        }
+
+        // Unity's rule: the first level whose screen relative transition height the group's height on screen reaches,
+        // none past the last one.
+        private static void AddHiddenLods(LODGroup lodGroup, Vector3 eye, Matrix4x4 projection)
+        {
+            // A disabled group shows all of its levels.
+            if (lodGroup == null || !lodGroup.enabled || !lodGroup.gameObject.activeInHierarchy)
+                return;
+
+            var t = lodGroup.transform;
+            var scale = t.lossyScale;
+            var size = lodGroup.size * Mathf.Max(Mathf.Abs(scale.x), Mathf.Max(Mathf.Abs(scale.y), Mathf.Abs(scale.z)));
+            // m11 is 1 / tan(fov / 2) in perspective, 1 / size in orthographic, where m33 is 1.
+            var distance = projection.m33 == 1
+                ? 1
+                : Mathf.Max(Vector3.Distance(eye, t.TransformPoint(lodGroup.localReferencePoint)), 1e-6f);
+            var height = size * 0.5f * Mathf.Abs(projection.m11) / distance * QualitySettings.lodBias;
+
+            if (_lodsChanges != LODGroupPlayerModule.LodsChanges)
+            {
+                Lods.Clear();
+                _lodsChanges = LODGroupPlayerModule.LodsChanges;
+            }
+
+            if (!Lods.TryGetValue(lodGroup, out var lods))
+                Lods[lodGroup] = lods = lodGroup.GetLODs();
+            var shown = lods.Length;
+            for (var i = 0; i < lods.Length && shown == lods.Length; i++)
+            {
+                if (height >= lods[i].screenRelativeTransitionHeight)
+                    shown = i;
+            }
+
+            for (var i = 0; i < lods.Length; i++)
+            {
+                if (i == shown)
+                    continue;
+
+                foreach (var r in lods[i].renderers)
+                {
+                    if (r != null)
+                        LodHidden.Add(r);
+                }
+            }
+
+            // A renderer shared with the shown level stays shown.
+            if (shown < lods.Length)
+            {
+                foreach (var r in lods[shown].renderers)
+                    LodHidden.Remove(r);
+            }
+        }
+
+        /// <summary>
+        /// Draws the terrains <paramref name="cullingMask"/> shows with a pass of <paramref name="material"/>, as
+        /// occluders: its shader reads the matrices as ObjectId's does, and gets <paramref name="color"/>.
+        /// </summary>
+        public static void DrawTerrains(CommandBuffer cmd, IEnumerable<Terrain> terrains, int cullingMask,
+            Vector4 color, Material material, int pass)
+        {
+            cmd.SetGlobalVector(ObjectIdProperty, color);
+
+            foreach (var terrain in terrains)
+            {
+                if (terrain == null || !terrain.drawHeightmap || terrain.terrainData == null ||
+                    (cullingMask & (1 << terrain.gameObject.layer)) == 0)
+                    continue;
+
+                cmd.SetGlobalMatrix(ObjectToWorldProperty, Matrix4x4.Translate(terrain.GetPosition()));
+                cmd.DrawMesh(TerrainMesh(terrain.terrainData), Matrix4x4.identity, material, 0, pass);
+            }
+        }
+
+        // The heightmap as a mesh in the terrain's space, downsampled, built again when the heightmap or size change.
+        private static Mesh TerrainMesh(TerrainData data)
+        {
+            if (TerrainMeshes.TryGetValue(data, out var cached) && cached.Mesh != null && cached.Size == data.size)
+                return cached.Mesh;
+
+            if (cached.Mesh != null)
+                Object.Destroy(cached.Mesh);
+
+            var resolution = data.heightmapResolution;
+            var n = Mathf.Min(resolution, TerrainMeshResolution);
+            var size = data.size;
+            var vertices = new Vector3[n * n];
+            var triangles = new int[(n - 1) * (n - 1) * 6];
+
+            for (var z = 0; z < n; z++)
+            for (var x = 0; x < n; x++)
+            {
+                var height = data.GetHeight(x * (resolution - 1) / (n - 1), z * (resolution - 1) / (n - 1));
+                vertices[z * n + x] = new Vector3(x * size.x / (n - 1), height, z * size.z / (n - 1));
+            }
+
+            var index = 0;
+            for (var z = 0; z < n - 1; z++)
+            for (var x = 0; x < n - 1; x++)
+            {
+                // Clockwise seen from above, the side Unity draws.
+                var corner = z * n + x;
+                triangles[index++] = corner;
+                triangles[index++] = corner + n;
+                triangles[index++] = corner + 1;
+                triangles[index++] = corner + 1;
+                triangles[index++] = corner + n;
+                triangles[index++] = corner + n + 1;
+            }
+
+            var mesh = new Mesh { name = "PLUME terrain occluder", hideFlags = HideFlags.HideAndDontSave };
+            mesh.vertices = vertices;
+            mesh.triangles = triangles;
+            TerrainMeshes[data] = (mesh, size);
+            return mesh;
+        }
+
         private static void Draw(RenderTexture target, Camera camera, Matrix4x4 projectionOffset,
             IReadOnlyList<Renderer> renderers, Func<int, Vector4> color)
         {
@@ -151,8 +309,11 @@ namespace PLUME.Viewer.Pickers
         /// <param name="view">World to view matrix, looking along -Z.</param>
         /// <param name="projection">Projection matrix, in OpenGL convention.</param>
         /// <param name="color">The color of each renderer, by its index.</param>
+        /// <param name="terrains">Drawn after the renderers as occluders, in the color 0, by
+        /// <see cref="DrawTerrains"/>.</param>
         public static void Draw(RenderTexture target, Matrix4x4 view, Matrix4x4 projection,
-            IReadOnlyList<Renderer> renderers, Func<int, Vector4> color, Material material, int pass)
+            IReadOnlyList<Renderer> renderers, Func<int, Vector4> color, Material material, int pass,
+            IEnumerable<Terrain> terrains = null, int terrainCullingMask = ~0)
         {
             var cmd = CommandBuffer;
             cmd.Clear();
@@ -171,6 +332,9 @@ namespace PLUME.Viewer.Pickers
                 for (var subMesh = 0; subMesh < subMeshCount; subMesh++)
                     cmd.DrawRenderer(renderers[i], material, subMesh, pass);
             }
+
+            if (terrains != null)
+                DrawTerrains(cmd, terrains, terrainCullingMask, Vector4.zero, material, pass);
 
             Graphics.ExecuteCommandBuffer(cmd);
         }

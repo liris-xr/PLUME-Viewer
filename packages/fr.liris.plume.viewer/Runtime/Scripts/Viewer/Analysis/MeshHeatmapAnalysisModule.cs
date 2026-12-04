@@ -27,6 +27,9 @@ namespace PLUME.Viewer.Analysis
         /// </summary>
         public readonly Dictionary<int, MeshHeatmapValues> MeshValues = new();
 
+        /// <summary>The record identifiers of the receivers' GameObjects, also those that got no values.</summary>
+        public readonly HashSet<Guid> Receivers = new();
+
         protected MeshHeatmapResult(HeatmapSamplePoints samplePoints)
         {
             SamplePoints = samplePoints;
@@ -138,6 +141,8 @@ namespace PLUME.Viewer.Analysis
         private readonly List<int> _receiverIds = new();
         private readonly HashSet<int> _receiverIdSet = new();
         private readonly List<Renderer> _renderers = new();
+        private readonly List<Renderer> _receiverRenderers = new();
+        private readonly HashSet<LODGroup> _lodGroups = new();
 
         /// <summary>Prefix of the module's log messages, e.g. "[EyeGaze]".</summary>
         protected abstract string LogTag { get; }
@@ -221,11 +226,16 @@ namespace PLUME.Viewer.Analysis
                 }
             }
 
-            return _receiverIds
+            var receivers = _receiverIds
                 .Select(replayId => GenerationContext.FindGameObjectByInstanceId(replayId))
                 .Where(t => t != null)
                 .Select(t => t.gameObject)
                 .ToArray();
+
+            foreach (var go in receivers)
+                PendingResult?.Receivers.Add(GenerationContext.GetRecordIdentifier(go.GetInstanceID()));
+
+            return receivers;
         }
 
         /// <summary>
@@ -238,22 +248,31 @@ namespace PLUME.Viewer.Analysis
         {
             var projectionShader = ProjectionOf(result.SamplePoints).Shader;
 
-            // The depth of the receivers only, each with its instance id, whatever the render pipeline.
-            _renderers.Clear();
+            // The depth of the receivers seen, each with its instance id, and of the terrains, whatever the render
+            // pipeline.
+            _receiverRenderers.Clear();
+            _lodGroups.Clear();
             foreach (var go in projectionReceiversGameObjects)
             {
-                if (go.TryGetComponent<Renderer>(out var goRenderer) &&
-                    ObjectIdRenderer.IsDrawn(goRenderer, ProjectionCamera))
-                    _renderers.Add(goRenderer);
+                if (!go.TryGetComponent<Renderer>(out var goRenderer))
+                    continue;
+
+                _receiverRenderers.Add(goRenderer);
+                if (go.GetComponentInParent<LODGroup>() is { } lodGroup)
+                    _lodGroups.Add(lodGroup);
             }
+
+            ObjectIdRenderer.Cull(_receiverRenderers, _lodGroups, ProjectionCamera.worldToCameraMatrix,
+                ProjectionCamera.projectionMatrix, r => ObjectIdRenderer.IsDrawn(r, ProjectionCamera), _renderers);
 
             _segmentedObjectDepthMaterial.SetMatrix(ViewProperty, ProjectionCamera.worldToCameraMatrix);
             _segmentedObjectDepthMaterial.SetFloat(OrthographicProperty, ProjectionCamera.orthographic ? 1 : 0);
-            // The id's bits, as the projection reads them back.
+            // The id's bits, as the projection reads them back; 0, no receiver's, for the terrains.
             ObjectIdRenderer.Draw(ProjectionCamera.targetTexture, ProjectionCamera.worldToCameraMatrix,
                 ProjectionCamera.projectionMatrix, _renderers,
                 index => new Vector4(BitConverter.Int32BitsToSingle(_renderers[index].gameObject.GetInstanceID()), 0, 0,
-                    0), _segmentedObjectDepthMaterial, 0);
+                    0), _segmentedObjectDepthMaterial, 0,
+                Terrain.activeTerrains.Where(t => ctx.ContainsScene(t.gameObject.scene)), ProjectionCamera.cullingMask);
 
             var planes = GeometryUtility.CalculateFrustumPlanes(ProjectionCamera);
 
