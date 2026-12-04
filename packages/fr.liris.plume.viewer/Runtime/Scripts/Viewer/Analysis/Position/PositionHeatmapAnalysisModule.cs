@@ -2,7 +2,6 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
-using PLUME.Sample;
 using PLUME.Viewer.Player;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
@@ -19,6 +18,7 @@ namespace PLUME.Viewer.Analysis.Position
         public float radius = 0.5f;
 
         protected override string LogTag => "[PositionHeatmap]";
+        protected override string LegendName => "Position";
 
         protected override string ExportFolder => "PositionHeatmaps";
 
@@ -78,38 +78,14 @@ namespace PLUME.Viewer.Analysis.Position
 
             var projectionKernel = PrepareProjectionShader(result, nSigmas);
 
-            var skippedFrames = record.FramesToReplayBefore(parameters.StartTime);
-            yield return skippedFrames.WaitUntilDecoded();
-            GenerationContext.PlayFrames(GenerationPlayerModules, skippedFrames);
-
             var stopwatch = Stopwatch.StartNew();
-            var lastYieldTime = stopwatch.ElapsedMilliseconds;
-
-            var frames = record.Frames.GetInTimeRange(parameters.StartTime, parameters.EndTime);
-            var nFrames = frames.Count;
 
             var projectionCasterNeverFound = true;
             var receiversNeverResolved = new HashSet<Guid>(parameters.ReceiversIdentifiers);
             var unresolvedChildLookups = 0;
 
-            for (var frameIdx = 0; frameIdx < nFrames; ++frameIdx)
+            yield return ReplayHeldFrames(record, parameters.StartTime, parameters.EndTime, (_, held) =>
             {
-                var frame = frames[frameIdx];
-
-                var time = stopwatch.ElapsedMilliseconds;
-
-                // Yield every 33ms (~30fps) to avoid freezing the game
-                if (time - lastYieldTime > 33)
-                {
-                    lastYieldTime = time;
-                    yield return null;
-                }
-
-                while (!frame.IsDecoded())
-                    yield return null;
-
-                GenerationContext.PlayFrame(GenerationPlayerModules, frame);
-
                 var replayProjectionCasterId = GenerationContext.GetReplayInstanceId(parameters.CasterIdentifier);
                 var receivers = ResolveReceivers(parameters.ReceiversIdentifiers,
                     parameters.IncludeReceiversChildren, receiversNeverResolved, ref unresolvedChildLookups);
@@ -126,12 +102,10 @@ namespace PLUME.Viewer.Analysis.Position
                     {
                         ProjectionCamera.transform.SetPositionAndRotation(
                             projectionCaster.position + parameters.CasterOffset, Quaternion.Euler(90, 0, 0));
-                        Project(GenerationContext, receivers, result, projectionKernel, samplesPerSquareMeter);
+                        Project(GenerationContext, receivers, result, projectionKernel, samplesPerSquareMeter, held);
                     }
-
-                    GenerationProgress = (float)frameIdx / nFrames;
                 }
-            }
+            });
 
             GenerationProgress = 1;
 
@@ -159,7 +133,7 @@ namespace PLUME.Viewer.Analysis.Position
                                      ? ", so the heatmap is empty."
                                      : ". See the earlier warnings for which ones."));
 
-            Debug.Log($"[PositionHeatmap] Generated {result.MeshValues.Count} mesh heatmap(s) over {nFrames} frames " +
+            Debug.Log($"[PositionHeatmap] Generated {result.MeshValues.Count} mesh heatmap(s) " +
                       $"in {stopwatch.ElapsedMilliseconds} ms.");
 
             PendingResult = null;

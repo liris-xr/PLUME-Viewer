@@ -10,6 +10,7 @@ namespace PLUME.Viewer.Visualizers
         public FloatField NearField { get; private set; }
         public FloatField FarField { get; private set; }
         public Slider OpacitySlider { get; private set; }
+        public HelpBox UnavailableBox { get; private set; }
 
         protected new void Awake()
         {
@@ -22,6 +23,7 @@ namespace PLUME.Viewer.Visualizers
             NearField = Options.Q<FloatField>("near");
             FarField = Options.Q<FloatField>("far");
             OpacitySlider = Options.Q<Slider>("opacity");
+            UnavailableBox = Options.Q<HelpBox>("unavailable");
         }
 
         public override string GetTitle() => "Depth";

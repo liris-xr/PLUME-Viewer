@@ -3,6 +3,8 @@
 #include "Math.cginc"
 
 float n_sigmas;
+// The seconds the frame projected is held, over the density at the centre, phi(0): one second at the centre adds 1.
+float frame_weight;
 Texture2D segmented_object_depth_texture;
 
 float4x4 model_mtx;
@@ -159,7 +161,7 @@ void project_std_normal_distribution(const uint2 id : SV_DispatchThreadID)
     const float y = (sample_uv_pos.y - 0.5) * 2;
     // Distance from the center of the projection. We want the boundary values to correspond to n_sigmas (e.g. 99.99% in the case of 4sigma)
     const float u = saturate(sqrt(x * x + y * y)) * n_sigmas;
-    const float projected_gaussian_value = saturate(std_normal_distribution(u));
+    const float projected_gaussian_value = std_normal_distribution(u) * frame_weight;
 
     if (!compare_sample_depth(sample_depth, parse_embedding(embedding_uv))
         // Due to the discrete nature of the camera depth texture, objects edges might have some artefacts.

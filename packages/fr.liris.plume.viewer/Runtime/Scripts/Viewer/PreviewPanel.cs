@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using PLUME.UI.Element;
+using PLUME.Viewer.Analysis;
 using PLUME.Viewer.Pickers;
 using PLUME.Viewer.Player;
 using PLUME.Viewer.Visualizers;
@@ -56,6 +57,7 @@ namespace PLUME.Viewer
         private readonly PreviewHighlight _selection;
         private readonly EyeGazeOverlay _eyeGaze;
         private readonly DepthOverlay _depth;
+        private readonly ColormapLegend _heatmapLegend = new();
         private Vector2Int _aspect;
 
         // The recorded size the aspect choices name, null while unknown.
@@ -118,7 +120,14 @@ namespace PLUME.Viewer
             // The overlays render before every frame, also while the viewer tears the rig down.
             Camera OverlayCamera() => Rig != null && Rig.Current != null ? Rig.Current.GetCamera() : null;
             _eyeGaze = new EyeGazeOverlay(Render, OverlayCamera);
-            _depth = new DepthOverlay(Render, OverlayCamera);
+            // The legend of each color map shown, in one corner, the analysis's first.
+            var depthLegend = new ColormapLegend();
+            var legends = new VisualElement { pickingMode = PickingMode.Ignore };
+            legends.AddToClassList("colormap-legends");
+            legends.Add(_heatmapLegend);
+            legends.Add(depthLegend);
+            Render.Add(legends);
+            _depth = new DepthOverlay(Render, OverlayCamera, depthLegend);
             ViewerSelection.changed += OnSelectionChanged;
             OnSelectionChanged(ViewerSelection.GameObject);
             RefreshCameraControls();
@@ -160,6 +169,12 @@ namespace PLUME.Viewer
             if (buffering)
                 _bufferingSpinner.style.rotate = new Rotate(new Angle(Time.unscaledTime * SpinnerDegreesPerSecond % 360));
             UpdateAspect();
+
+            if (_player.GetVisibleHeatmapModule() is IHeatmapLegend heatmap &&
+                heatmap.TryGetLegend(out var name, out var gradient, out var range, out var unit))
+                _heatmapLegend.Show(name, gradient, range.x, range.y, unit);
+            else
+                _heatmapLegend.Hide();
         }
 
         public void Dispose()

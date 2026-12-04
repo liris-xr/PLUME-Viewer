@@ -34,7 +34,11 @@ namespace PLUME.Viewer.Visualizers
         [NonSerialized] public float far = 20f;
         [NonSerialized] public float opacity = 1f;
 
-        public bool IsShown => isEnabled && player.IsRecordLoaded;
+        public bool IsShown => isEnabled && player.IsRecordLoaded && PreviewDepth.Unavailability == null;
+
+        /// <summary>The colors of <see cref="colormap"/>, nearest first, in a texture one texel high.</summary>
+        public Texture2D ColormapTexture =>
+            Resources.Load<Texture2D>($"Textures/Colormaps/{colormap.ToString().ToLowerInvariant()}");
 
         private Material _material;
 
@@ -52,26 +56,24 @@ namespace PLUME.Viewer.Visualizers
         }
 
         /// <summary>
-        /// Draws <paramref name="depth"/>, linear eye depth, in the colors of <see cref="colormap"/> on
-        /// <paramref name="target"/>, of its size, from the depth <paramref name="range"/>.x to .y. Where the depth
-        /// reaches <paramref name="cameraFar"/>, no surface, e.g. the sky, in the farthest color.
+        /// Records in <paramref name="cmd"/> drawing <paramref name="depth"/>, linear eye depth, in the colors of
+        /// <see cref="colormap"/> on <paramref name="target"/>, of its size, from the depth <paramref name="range"/>.x
+        /// to .y. Where the depth reaches <paramref name="cameraFar"/>, no surface, e.g. the sky, in the farthest color.
+        /// To execute at once: the settings are the material's.
         /// </summary>
-        public void DrawOverlay(RenderTexture target, RenderTexture depth, Vector2 range, float cameraFar)
+        public void DrawOverlay(CommandBuffer cmd, RenderTexture target, RenderTexture depth, Vector2 range,
+            float cameraFar)
         {
             if (_material == null)
                 _material = new Material(Resources.Load<Shader>("Shaders/PreviewDepth"))
                     { hideFlags = HideFlags.HideAndDontSave };
 
             _material.SetTexture(LinearDepth, depth);
-            _material.SetTexture(Colormap,
-                Resources.Load<Texture2D>($"Textures/Colormaps/{colormap.ToString().ToLowerInvariant()}"));
+            _material.SetTexture(Colormap, ColormapTexture);
             _material.SetVector(ColorParams, new Vector4(range.x, range.y, cameraFar, opacity));
 
-            var cmd = new CommandBuffer { name = "PLUME depth visualizer" };
             cmd.SetRenderTarget(target);
             cmd.DrawProcedural(Matrix4x4.identity, _material, 2, MeshTopology.Triangles, 3);
-            Graphics.ExecuteCommandBuffer(cmd);
-            cmd.Release();
         }
     }
 }
