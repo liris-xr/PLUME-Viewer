@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using PLUME.UI.Element;
 using PLUME.Viewer.Pickers;
+using PLUME.Viewer.Visualizers;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -95,6 +96,13 @@ namespace PLUME.Viewer.Analysis
             var background = new DropdownField("Background:", new List<string> { "Solid", "Scene" }, 0);
             background.RegisterValueChangedCallback(_ => module.solidBackground = background.index == 0);
             ResultsFoldout.Insert(0, background);
+
+            if (module is IHeatmapLegend heatmap)
+            {
+                var colormap = new ColormapField("Color map:", heatmap.Colormap);
+                colormap.RegisterValueChangedCallback(evt => heatmap.Colormap = evt.newValue);
+                ResultsFoldout.Insert(1, colormap);
+            }
 
             GenerateButton = Options.Q<Button>("generate-btn");
             GeneratingPanel = Options.Q("generating");

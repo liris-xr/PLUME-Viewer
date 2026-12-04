@@ -1,11 +1,10 @@
-// An object with no interactions, in the start color. A plain pass, with no LightMode, that every render pipeline draws, lit from the camera like
+// An object with no interactions, in the color map's lowest color. A plain pass, with no LightMode, that every render pipeline draws, lit from the camera like
 // Hidden/PLUME/MeshHeatmap whatever lights the record has.
 Shader "Unlit/DefaultInteractionHeatmap"
 {
     Properties
     {
         [Toggle] _Shading("Enable shading", Float) = 1
-        _StartColor("StartColor", Color) = (0, 0, 0, 0)
     }
     SubShader
     {
@@ -24,7 +23,6 @@ Shader "Unlit/DefaultInteractionHeatmap"
             #include "MeshHeatmap.cginc"
 
             uniform float _Shading;
-            float4 _StartColor;
 
             struct v2f
             {
@@ -44,7 +42,7 @@ Shader "Unlit/DefaultInteractionHeatmap"
 
             float4 frag(v2f i) : SV_Target
             {
-                const float4 color = _StartColor;
+                const float4 color = float4(value_to_color(0, 0, 1), 1);
                 return _Shading ? shade(color.rgb, i.normal_view, i.pos_view) : color;
             }
             ENDCG

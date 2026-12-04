@@ -4,11 +4,21 @@ using UnityEngine.UIElements;
 
 namespace PLUME.Viewer.Visualizers
 {
+    /// <summary>Perceptually uniform color maps, from matplotlib's published tables, and Google's turbo.</summary>
+    public enum Colormap
+    {
+        Viridis,
+        Inferno,
+        Magma,
+        Plasma,
+        Turbo
+    }
+
     /// <summary>
-    /// A field choosing a <see cref="DepthColormap"/>, each shown by its gradient and name, closed as in its list: a
+    /// A field choosing a <see cref="Colormap"/>, each shown by its gradient and name, closed as in its list: a
     /// popup field styled as the others, whose list is the one of Unity's dropdowns, with the gradients.
     /// </summary>
-    public sealed class ColormapField : BaseField<DepthColormap>
+    public sealed class ColormapField : BaseField<Colormap>
     {
         private static readonly Vector2 SwatchSize = new(60, 10);
         private const float SwatchMargin = 6;
@@ -17,8 +27,9 @@ namespace PLUME.Viewer.Visualizers
         private readonly Label _name = new();
         private VisualElement _menu;
 
-        public ColormapField(string label) : this(label, new VisualElement())
+        public ColormapField(string label, Colormap value = Colormap.Viridis) : this(label, new VisualElement())
         {
+            SetValueWithoutNotify(value);
         }
 
         private ColormapField(string label, VisualElement input) : base(label, input)
@@ -43,15 +54,15 @@ namespace PLUME.Viewer.Visualizers
                     Open();
             });
             RegisterCallback<NavigationSubmitEvent>(_ => Open());
-            SetValueWithoutNotify(DepthColormap.Viridis);
+            SetValueWithoutNotify(Colormap.Viridis);
         }
 
         /// <summary>The colors of <paramref name="colormap"/>, from the first to the last, in a texture one texel
         /// high.</summary>
-        public static Texture2D Texture(DepthColormap colormap) =>
+        public static Texture2D Texture(Colormap colormap) =>
             Resources.Load<Texture2D>($"Textures/Colormaps/{colormap.ToString().ToLowerInvariant()}");
 
-        public override void SetValueWithoutNotify(DepthColormap newValue)
+        public override void SetValueWithoutNotify(Colormap newValue)
         {
             base.SetValueWithoutNotify(newValue);
             _swatch.style.backgroundImage = Texture(newValue);
@@ -88,7 +99,7 @@ namespace PLUME.Viewer.Visualizers
             outer.Add(inner);
             _menu.Add(outer);
 
-            foreach (DepthColormap colormap in Enum.GetValues(typeof(DepthColormap)))
+            foreach (Colormap colormap in Enum.GetValues(typeof(Colormap)))
             {
                 var item = new VisualElement();
                 item.AddToClassList(GenericDropdownMenu.itemUssClassName);

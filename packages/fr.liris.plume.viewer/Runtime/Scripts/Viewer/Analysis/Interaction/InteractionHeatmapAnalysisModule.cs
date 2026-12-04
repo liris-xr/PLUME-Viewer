@@ -16,17 +16,14 @@ namespace PLUME.Viewer.Analysis.Interaction
         public Shader interactionHeatmapShader;
         public Shader defaultHeatmapShader;
 
-        public Color startColor = Color.white;
-        public Color endColor = Color.red;
+        public Colormap Colormap { get; set; } = Colormap.Turbo;
 
         private Material _interactionHeatmapMaterial;
         private Material _defaultHeatmapMaterial;
-        private Texture2D _gradient;
 
         private InteractionHeatmapAnalysisResult _visibleResult;
 
-        private static readonly int StartColor = Shader.PropertyToID("_StartColor");
-        private static readonly int EndColor = Shader.PropertyToID("_EndColor");
+        private static readonly int HeatmapColormapProperty = Shader.PropertyToID("_PlumeHeatmapColormap");
         private static readonly int InteractionCount = Shader.PropertyToID("_InteractionCount");
         private static readonly int MaxInteractionCount = Shader.PropertyToID("_MaxInteractionCount");
 
@@ -40,10 +37,6 @@ namespace PLUME.Viewer.Analysis.Interaction
         {
             _defaultHeatmapMaterial = new Material(defaultHeatmapShader);
             _interactionHeatmapMaterial = new Material(interactionHeatmapShader);
-
-            _defaultHeatmapMaterial.SetColor(StartColor, startColor);
-            _interactionHeatmapMaterial.SetColor(StartColor, startColor);
-            _interactionHeatmapMaterial.SetColor(EndColor, endColor);
         }
 
         /// <summary>Generates a heatmap, at once: run with <see cref="AnalysisModuleWithResults{T}.Generate"/>.
@@ -114,7 +107,7 @@ namespace PLUME.Viewer.Analysis.Interaction
         }
 
         // Whenever the replay changes, since it may give the renderers their recorded materials again: the interacted
-        // objects in their counts' colors, the rest in the start color.
+        // objects in their counts' colors, the rest in the lowest one.
         private void LateUpdate()
         {
             var ctx = PlayerContext.GetActiveContext();
@@ -123,6 +116,8 @@ namespace PLUME.Viewer.Analysis.Interaction
                 return;
 
             HeatmapMaterials.SwapBackgrounds(solidBackground);
+            // shortcut: global, the shown heatmap's; per material if two heatmaps are ever shown at once.
+            Shader.SetGlobalTexture(HeatmapColormapProperty, ColormapField.Texture(Colormap));
 
             if (HeatmapMaterials.IsSwappedFor(ctx, _visibleResult, 0))
                 return;
@@ -195,9 +190,7 @@ namespace PLUME.Viewer.Analysis.Interaction
         public bool TryGetLegend(out string name, out Texture2D gradient, out Vector2 range, out string unit)
         {
             name = "Interactions";
-            // As the shader blends the colors: in linear space.
-            gradient = _gradient ??=
-                ColormapLegend.Gradient(t => Color.Lerp(startColor.linear, endColor.linear, t).gamma);
+            gradient = ColormapField.Texture(Colormap);
             range = new Vector2(0, _visibleResult?.MaxInteractionCount ?? 0);
             // Counts, as the name tells.
             unit = "";
@@ -236,7 +229,6 @@ namespace PLUME.Viewer.Analysis.Interaction
             SetVisibleResult(null);
             Destroy(_defaultHeatmapMaterial);
             Destroy(_interactionHeatmapMaterial);
-            Destroy(_gradient);
         }
     }
 }

@@ -985,8 +985,6 @@ MonoBehaviour:
   player: {fileID: 1041767726375591474}
   interactionHeatmapShader: {fileID: 4800000, guid: 2f03d10e36a1a6d43adc41f25fa81276, type: 3}
   defaultHeatmapShader: {fileID: 4800000, guid: 9496290519b54d9f8191a6aa01bd3543, type: 3}
-  startColor: {r: 1, g: 1, b: 1, a: 1}
-  endColor: {r: 1, g: 0, b: 0, a: 1}
 --- !u!1 &3573076031656703496
 GameObject:
   m_ObjectHideFlags: 0

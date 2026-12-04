@@ -6,16 +6,6 @@ using UnityEngine.Rendering;
 
 namespace PLUME.Viewer.Visualizers
 {
-    /// <summary>Perceptually uniform color maps, from matplotlib's published tables, and Google's turbo.</summary>
-    public enum DepthColormap
-    {
-        Viridis,
-        Inferno,
-        Magma,
-        Plasma,
-        Turbo
-    }
-
     /// <summary>How the depth spreads over the color map.</summary>
     public enum DepthScale
     {
@@ -50,7 +40,7 @@ namespace PLUME.Viewer.Visualizers
     public class BuffersVisualizer : Visualizer
     {
         private static readonly int LinearDepth = Shader.PropertyToID("_PlumeLinearDepth");
-        private static readonly int Colormap = Shader.PropertyToID("_PlumeColormap");
+        private static readonly int ColormapProperty = Shader.PropertyToID("_PlumeColormap");
         private static readonly int ColorParams = Shader.PropertyToID("_PlumeColorParams");
         private static readonly int InverseDepth = Shader.PropertyToID("_PlumeInverseDepth");
         private static readonly int InverseProjection = Shader.PropertyToID("_PlumeInverseProjection");
@@ -76,7 +66,7 @@ namespace PLUME.Viewer.Visualizers
         public static BuffersVisualizer Instance { get; private set; }
 
         [NonSerialized] public BufferView view = BufferView.Depth;
-        [NonSerialized] public DepthColormap colormap = DepthColormap.Viridis;
+        [NonSerialized] public Colormap colormap = Colormap.Viridis;
         [NonSerialized] public DepthScale scale = DepthScale.Inverse;
         [NonSerialized] public bool autoRange = true;
         [NonSerialized] public float near = 0.1f;
@@ -182,7 +172,7 @@ namespace PLUME.Viewer.Visualizers
                 return;
             }
 
-            _depthMaterial.SetTexture(Colormap, ColormapTexture);
+            _depthMaterial.SetTexture(ColormapProperty, ColormapTexture);
             _depthMaterial.SetVector(ColorParams, new Vector4(range.x, range.y, camera.farClipPlane, opacity));
             _depthMaterial.SetFloat(InverseDepth, scale == DepthScale.Inverse ? 1 : 0);
             cmd.DrawProcedural(Matrix4x4.identity, _depthMaterial, DepthColorsPass, MeshTopology.Triangles, 3);

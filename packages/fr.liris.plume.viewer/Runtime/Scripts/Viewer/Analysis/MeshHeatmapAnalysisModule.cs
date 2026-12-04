@@ -178,8 +178,9 @@ namespace PLUME.Viewer.Analysis
     public abstract class MeshHeatmapAnalysisModule<T> : AnalysisModuleWithResults<T>, IHeatmapLegend
         where T : MeshHeatmapResult
     {
-        // The colors of MeshHeatmap.cginc's value_to_color: hues from blue to red.
-        private static Texture2D _gradient;
+        private static readonly int HeatmapColormapProperty = Shader.PropertyToID("_PlumeHeatmapColormap");
+
+        public Colormap Colormap { get; set; } = Colormap.Turbo;
 
         /**
          * Number of sigmas included in the projection. We take nSigma=4 to cover 99.99% of values.
@@ -695,7 +696,7 @@ namespace PLUME.Viewer.Analysis
         public bool TryGetLegend(out string name, out Texture2D gradient, out Vector2 range, out string unit)
         {
             name = LegendName;
-            gradient = _gradient ??= ColormapLegend.Gradient(t => Color.HSVToRGB(0.66f * (1 - t), 1, 1));
+            gradient = ColormapField.Texture(Colormap);
             range = _visibleResult?.Range ?? Vector2.zero;
             unit = "s";
             return _visibleResult != null;
@@ -727,6 +728,8 @@ namespace PLUME.Viewer.Analysis
                 return;
 
             HeatmapMaterials.SwapBackgrounds(solidBackground);
+            // shortcut: global, the shown heatmap's; per material if two heatmaps are ever shown at once.
+            Shader.SetGlobalTexture(HeatmapColormapProperty, ColormapField.Texture(Colormap));
 
             if (HeatmapMaterials.IsSwappedFor(ctx, _visibleResult, _visibleResult.MeshValues.Count))
                 return;
