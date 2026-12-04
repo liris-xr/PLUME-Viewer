@@ -16,6 +16,10 @@
                 <ui:Label text="Value" name="value" class="result-field__value"
                           style="flex-shrink: 1; max-height: 100px; overflow: hidden;"/>
             </ui:VisualElement>
+            <ui:VisualElement name="max-value" class="result-field">
+                <ui:Label text="Max dwell" class="result-field__label"/>
+                <ui:Label text="Value" name="value" class="result-field__value"/>
+            </ui:VisualElement>
             <ui:VisualElement name="start-time" class="result-field">
                 <ui:Label text="Start time" class="result-field__label"/>
                 <ui:Label text="Value" name="value" class="result-field__value"/>

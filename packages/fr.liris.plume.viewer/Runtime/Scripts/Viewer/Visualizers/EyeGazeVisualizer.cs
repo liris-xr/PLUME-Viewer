@@ -146,8 +146,9 @@ namespace PLUME.Viewer.Visualizers
                 return "No gaze sample at this time.";
 
             var placer = new EyeGazePlacer(player.Record, _xrCameraGuid, chosenFrame, useHeadPose);
-            if (!placer.Admits(positionSample, rotationSample))
-                return $"Gaze hidden at this time: {placer.Tally.MainReason ?? "sampled before the first frame"}.";
+            // A single instant, held no time.
+            if (!placer.Admits(positionSample, rotationSample, currentTime, 0))
+                return $"Gaze hidden at this time: {placer.Tally.MainReason}.";
 
             XrCamera = xrCamera.transform;
             Gaze = placer.Place(positionSample, rotationSample, XrCamera);

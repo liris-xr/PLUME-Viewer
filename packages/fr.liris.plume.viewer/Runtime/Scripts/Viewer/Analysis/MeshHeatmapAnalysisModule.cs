@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -6,6 +7,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using PLUME.Viewer.Pickers;
 using PLUME.Viewer.Player;
+using PLUME.Viewer.Visualizers;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Debug = UnityEngine.Debug;
@@ -34,6 +36,9 @@ namespace PLUME.Viewer.Analysis
         // The material of each submesh with values, and of the receivers without, under (null, 0).
         private readonly Dictionary<(MeshHeatmapValues Values, int SubMesh), Material> _materials = new();
 
+        private Vector2 _range;
+        private int _rangeReadsPending;
+
         protected MeshHeatmapResult(HeatmapSamplePoints samplePoints)
         {
             SamplePoints = samplePoints;
@@ -61,6 +66,39 @@ namespace PLUME.Viewer.Analysis
                 MaxValueBuffer.GetData(samplesMaxValueArr);
                 return BitConverter.ToSingle(BitConverter.GetBytes(samplesMaxValueArr[0]));
             }
+        }
+
+        /// <summary>
+        /// The range of the values the colors span, read a few frames late (a synchronous read stalls the frame), and
+        /// again while asked for, e.g. as a generation adds values. From 0 at vertices, whose projection tracks no
+        /// minimum.
+        /// </summary>
+        public Vector2 Range
+        {
+            get
+            {
+                if (_rangeReadsPending == 0)
+                {
+                    _rangeReadsPending = 2;
+                    AsyncGPUReadback.Request(MinValueBuffer, request => OnRangeRead(request, 0));
+                    AsyncGPUReadback.Request(MaxValueBuffer, request => OnRangeRead(request, 1));
+                }
+
+                return _range;
+            }
+        }
+
+        private void OnRangeRead(AsyncGPUReadbackRequest request, int end)
+        {
+            _rangeReadsPending--;
+            if (request.hasError)
+                return;
+
+            var value = request.GetData<float>()[0];
+            // NaN, from the cleared bits, until a value is projected.
+            _range[end] = float.IsNaN(value) || end == 0 && SamplePoints == HeatmapSamplePoints.MeshVertices
+                ? 0
+                : value;
         }
 
         /// <summary>The values of the mesh of a replayed receiver, null if it has none.</summary>
@@ -137,8 +175,12 @@ namespace PLUME.Viewer.Analysis
     /// sees, frame after frame: the projection, the display and the export the analyses of these heatmaps share, at
     /// whichever sample points.
     /// </summary>
-    public abstract class MeshHeatmapAnalysisModule<T> : AnalysisModuleWithResults<T> where T : MeshHeatmapResult
+    public abstract class MeshHeatmapAnalysisModule<T> : AnalysisModuleWithResults<T>, IHeatmapLegend
+        where T : MeshHeatmapResult
     {
+        // The colors of MeshHeatmap.cginc's value_to_color: hues from blue to red.
+        private static Texture2D _gradient;
+
         /**
          * Number of sigmas included in the projection. We take nSigma=4 to cover 99.99% of values.
          */
@@ -147,6 +189,7 @@ namespace PLUME.Viewer.Analysis
         public float samplesPerSquareMeter = 1000;
 
         private static readonly int ViewProperty = Shader.PropertyToID("_PlumeView");
+        private static readonly int FrameWeightProperty = Shader.PropertyToID("frame_weight");
         private static readonly int OrthographicProperty = Shader.PropertyToID("_PlumeOrthographic");
 
         /**
@@ -195,6 +238,9 @@ namespace PLUME.Viewer.Analysis
         private readonly List<Renderer> _receiverRenderers = new();
         private readonly HashSet<LODGroup> _lodGroups = new();
         private readonly List<Material> _materials = new();
+
+        /// <summary>What the heatmap shows, in its legend, e.g. "Eye gaze".</summary>
+        protected abstract string LegendName { get; }
 
         /// <summary>Prefix of the module's log messages, e.g. "[EyeGaze]".</summary>
         protected abstract string LogTag { get; }
@@ -291,14 +337,70 @@ namespace PLUME.Viewer.Analysis
         }
 
         /// <summary>
+        /// Replays the frames holding [<paramref name="start"/>, <paramref name="end"/>] in
+        /// <see cref="GenerationContext"/>, and calls <paramref name="project"/> on the state of each frame held for
+        /// some time in it, with the frame's timestamp and the nanoseconds it is held (see <see cref="HeldFrames"/>). The
+        /// range's start holds the state of the last frame before it.
+        /// </summary>
+        protected IEnumerator ReplayHeldFrames(Record record, ulong start, ulong end, Action<ulong, ulong> project)
+        {
+            var replayedBefore = record.FramesToReplayBefore(start);
+            yield return PLUME.Sample.FrameSampleExtensions.WaitUntilDecoded(replayedBefore);
+            GenerationContext.PlayFrames(GenerationPlayerModules, replayedBefore);
+
+            var frames = record.Frames.GetInTimeRange(start, end);
+            var timestamps = HeldFrames.Timestamps(record, start, end);
+            var weights = HeldFrames.Weights(timestamps, start, end);
+            // The frame before the range, already replayed, then those in it.
+            var heldBefore = timestamps.Count - frames.Count;
+
+            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+            var lastYieldTime = stopwatch.ElapsedMilliseconds;
+            var heldTotal = 0UL;
+
+            for (var i = 0; i < timestamps.Count; i++)
+            {
+                if (i >= heldBefore)
+                {
+                    var frame = frames[i - heldBefore];
+
+                    // Yields every 33 ms not to freeze the viewer.
+                    if (stopwatch.ElapsedMilliseconds - lastYieldTime > 33)
+                    {
+                        lastYieldTime = stopwatch.ElapsedMilliseconds;
+                        yield return null;
+                    }
+
+                    while (!frame.IsDecoded())
+                        yield return null;
+
+                    GenerationContext.PlayFrame(GenerationPlayerModules, frame);
+                }
+
+                heldTotal += weights[i];
+                if (weights[i] > 0)
+                    project(timestamps[i], weights[i]);
+                GenerationProgress = (float)i / timestamps.Count;
+            }
+
+            Debug.Log($"{LogTag} {timestamps.Count} frames held {heldTotal} ns of the {end - start} ns of " +
+                      $"[{start}, {end}].");
+        }
+
+        /// <summary>
         /// Projects onto the receivers seen by <see cref="ProjectionCamera"/>, placed beforehand, into the values of
-        /// <paramref name="result"/> on their meshes.
+        /// <paramref name="result"/> on their meshes: the standard normal density around the projection's centre,
+        /// over its value at the centre, for the time the state is held. A point at the centre for one second gets 1:
+        /// the values are seconds of dwell at the centre.
         /// </summary>
         /// <param name="samplesPerSquareMeter">The density of sample points uniform over surfaces.</param>
+        /// <param name="heldNanoseconds">How long the replay holds the state projected.</param>
         protected void Project(PlayerContext ctx, GameObject[] projectionReceiversGameObjects, T result,
-            int projectionKernel, float samplesPerSquareMeter)
+            int projectionKernel, float samplesPerSquareMeter, ulong heldNanoseconds)
         {
             var projectionShader = ProjectionOf(result.SamplePoints).Shader;
+            // In seconds, kept well-conditioned in float; over phi(0) = 1 / sqrt(2 pi).
+            projectionShader.SetFloat(FrameWeightProperty, heldNanoseconds / 1e9f * Mathf.Sqrt(2 * Mathf.PI));
 
             // The depth of the receivers seen, each with its instance id, and of the terrains, whatever the render
             // pipeline.
@@ -587,6 +689,16 @@ namespace PLUME.Viewer.Analysis
         public override void HideResults()
         {
             SetVisibleResult(null);
+        }
+
+        /// <summary>The values are seconds of dwell at the projection's centre, see <see cref="Project"/>.</summary>
+        public bool TryGetLegend(out string name, out Texture2D gradient, out Vector2 range, out string unit)
+        {
+            name = LegendName;
+            gradient = _gradient ??= ColormapLegend.Gradient(t => Color.HSVToRGB(0.66f * (1 - t), 1, 1));
+            range = _visibleResult?.Range ?? Vector2.zero;
+            unit = "s";
+            return _visibleResult != null;
         }
 
         public override IEnumerable<T> VisibleResults =>

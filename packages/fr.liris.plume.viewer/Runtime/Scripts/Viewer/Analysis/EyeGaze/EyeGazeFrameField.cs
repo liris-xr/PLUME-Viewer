@@ -113,7 +113,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         private void Show(EyeGazeSourceTally tally)
         {
             // Some gaze guaranteed: only it is used.
-            _state = tally == null || tally.Total == 0 ? State.NoGaze
+            _state = tally == null || tally.WithGaze == 0 ? State.NoGaze
                 : tally.Guaranteed > 0 ? State.Recorded
                 : tally.HeadPose > 0 ? State.HeadPose
                 : State.Choice;

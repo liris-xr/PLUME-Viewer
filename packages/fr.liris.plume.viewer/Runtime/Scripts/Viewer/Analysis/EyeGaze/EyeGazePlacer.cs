@@ -48,18 +48,26 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         }
     }
 
-    /// <summary>Counts gaze samples by source over time, and tells which are left out and why.</summary>
+    /// <summary>
+    /// Sums the time the gaze held at each frame is held, by source, and tells which is left out and why: in
+    /// nanoseconds, as the heatmaps weigh frames (see <see cref="HeldFrames"/>), so that shares are shares of time.
+    /// Used and left out time sum to <see cref="Total"/>.
+    /// </summary>
     public sealed class EyeGazeSourceTally
     {
         private const string HeadPoseReason = "gaze is the head pose, no eye tracker";
 
-        public int Total { get; private set; }
-        public int Used { get; private set; }
-        public int Guaranteed { get; private set; }
-        public int HeadPose { get; private set; }
-        public int NoMetadata { get; private set; }
+        public ulong Total { get; private set; }
+        public ulong Used { get; private set; }
 
-        private readonly Dictionary<(string ShortReason, string Reason), int> _excluded = new();
+        /// <summary>The time with a gaze sample, whether used or left out.</summary>
+        public ulong WithGaze { get; private set; }
+
+        public ulong Guaranteed { get; private set; }
+        public ulong HeadPose { get; private set; }
+        public ulong NoMetadata { get; private set; }
+
+        private readonly Dictionary<(string ShortReason, string Reason), ulong> _excluded = new();
 
         // Spans of consecutive samples left out for the same reason.
         private readonly List<(ulong Start, ulong End, string Reason)> _runs = new();
@@ -69,13 +77,15 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         public string MainReason =>
             _excluded.OrderByDescending(e => e.Value).Select(e => e.Key.Reason).FirstOrDefault();
 
+        /// <param name="time">When the gaze starts being held.</param>
+        /// <param name="held">How long it is held, in nanoseconds.</param>
         /// <param name="useHeadPose">Whether head pose samples are used as the gaze rather than left out.</param>
-        public void Add(ulong time, EyeGazeSource source, bool useHeadPose)
+        public void Add(ulong time, ulong held, EyeGazeSource source, bool useHeadPose)
         {
-            Total++;
-            if (source.Verdict == EyeGazeSourceVerdict.Guaranteed) Guaranteed++;
-            if (source.Verdict == EyeGazeSourceVerdict.HeadPose) HeadPose++;
-            if (source.Verdict == EyeGazeSourceVerdict.NoMetadata) NoMetadata++;
+            WithGaze += held;
+            if (source.Verdict == EyeGazeSourceVerdict.Guaranteed) Guaranteed += held;
+            if (source.Verdict == EyeGazeSourceVerdict.HeadPose) HeadPose += held;
+            if (source.Verdict == EyeGazeSourceVerdict.NoMetadata) NoMetadata += held;
 
             var (shortReason, reason) = source.Verdict switch
             {
@@ -88,18 +98,27 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
             if (reason == null)
             {
-                Used++;
+                Total += held;
+                Used += held;
                 _lastReason = null;
                 return;
             }
 
+            Exclude(time, held, shortReason, reason);
+        }
+
+        /// <summary>Leaves out time, e.g. with no gaze to place: none sampled, or sampled before the first frame.
+        /// </summary>
+        internal void Exclude(ulong time, ulong held, string shortReason, string reason)
+        {
+            Total += held;
             var key = (shortReason, reason);
-            _excluded[key] = _excluded.TryGetValue(key, out var count) ? count + 1 : 1;
+            _excluded[key] = _excluded.GetValueOrDefault(key) + held;
 
             if (reason == _lastReason)
-                _runs[^1] = (_runs[^1].Start, time, reason);
+                _runs[^1] = (_runs[^1].Start, time + held, reason);
             else
-                _runs.Add((time, time, reason));
+                _runs.Add((time, time + held, reason));
             _lastReason = reason;
         }
 
@@ -113,11 +132,12 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 return null;
 
             var shares = _excluded.GroupBy(e => e.Key.ShortReason, e => e.Value)
-                .Select(g => (ShortReason: g.Key, Count: g.Sum())).OrderByDescending(e => e.Count).ToList();
-            var parts = shares.Take(2).Select(e => $"{Percent(e.Count)} {e.ShortReason}")
+                .Select(g => (ShortReason: g.Key, Time: g.Aggregate(0UL, (sum, time) => sum + time)))
+                .OrderByDescending(e => e.Time).ToList();
+            var parts = shares.Take(2).Select(e => $"{Percent(e.Time)} {e.ShortReason}")
                 .Prepend($"{Percent(Used)} used");
             if (shares.Count > 2)
-                parts = parts.Append($"{Percent(shares.Skip(2).Sum(e => e.Count))} other");
+                parts = parts.Append($"{Percent(shares.Skip(2).Aggregate(0UL, (sum, e) => sum + e.Time))} other");
             return string.Join(" · ", parts);
         }
 
@@ -136,12 +156,12 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             _excluded.Count == 0 ? null : string.Join("; ", DescribeExclusionsByLine());
 
         // e.g. "12%", or "<1%" for a share under one percent but not none.
-        private string Percent(int count) =>
-            count > 0 && 100.0 * count / Total < 1 ? "<1%" : $"{(int)Math.Round(100.0 * count / Total)}%";
+        private string Percent(ulong time) =>
+            time > 0 && 100.0 * time / Total < 1 ? "<1%" : $"{(int)Math.Round(100.0 * time / Total)}%";
 
         /// <summary>
         /// The sources of the gaze of the actions over the time range, counted as the gaze analyses count them: the
-        /// gaze held at each frame, which a heatmap projects once per frame.
+        /// gaze held at each frame, for the time the frame is held.
         /// </summary>
         public static EyeGazeSourceTally Over(Record record, Guid camera, string positionAction,
             string rotationAction, ulong startTime, ulong endTime)
@@ -149,21 +169,20 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             var positions = EyeGazeSamples.Of(record.InputActions, positionAction, InputAction.ValueOneofCase.Vector3);
             var rotations = EyeGazeSamples.Of(record.InputActions,
                 rotationAction, InputAction.ValueOneofCase.Quaternion);
-            return Over(new EyeGazePlacer(record, camera, null, false),
-                record.Frames.GetInTimeRange(startTime, endTime).Select(frame => frame.Timestamp), positions, rotations);
+            var times = HeldFrames.Timestamps(record, startTime, endTime);
+            return Over(new EyeGazePlacer(record, camera, null, false), times,
+                HeldFrames.Weights(times, startTime, endTime), positions, rotations);
         }
 
-        /// <summary>The tally of <paramref name="placer"/> over the gaze held at each of these frames.</summary>
-        public static EyeGazeSourceTally Over(EyeGazePlacer placer, IEnumerable<ulong> frameTimes,
+        /// <summary>The tally of <paramref name="placer"/> over the gaze held at each of these frames, for the
+        /// nanoseconds each is held.</summary>
+        public static EyeGazeSourceTally Over(EyeGazePlacer placer, IReadOnlyList<ulong> frameTimes, ulong[] held,
             IReadOnlySamplesSortedList<RawSample<InputAction>> positions,
             IReadOnlySamplesSortedList<RawSample<InputAction>> rotations)
         {
-            foreach (var time in frameTimes)
-            {
-                if (EyeGazeSamples.At(positions, time) is { } position &&
-                    EyeGazeSamples.At(rotations, time) is { } rotation)
-                    placer.Admits(position, rotation);
-            }
+            for (var i = 0; i < frameTimes.Count; i++)
+                placer.Admits(EyeGazeSamples.At(positions, frameTimes[i]), EyeGazeSamples.At(rotations, frameTimes[i]),
+                    frameTimes[i], held[i]);
 
             return placer.Tally;
         }
@@ -212,23 +231,34 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             : _useHeadPose ? EyeGazeFrameProvenance.HeadPose : EyeGazeFrameProvenance.Recorded, Tally);
 
         /// <summary>
-        /// Judges the gaze of a frame and counts it: whether it is placed. Read in the record's frame, gaze sampled
-        /// before the first recorded frame is outside the analysable timeline, there being no scene to place it in:
-        /// neither placed nor counted.
+        /// Judges the gaze held at a frame, null while none is sampled yet, and counts it for the time the frame is
+        /// held: whether it is placed. Read in the record's frame, gaze sampled before the first recorded frame is
+        /// outside the analysable timeline, there being no scene to place it in: not placed either.
         /// </summary>
-        public bool Admits(RawSample<InputAction> position, RawSample<InputAction> rotation)
+        /// <param name="time">The frame's timestamp.</param>
+        /// <param name="held">How long the frame is held, in nanoseconds.</param>
+        public bool Admits(RawSample<InputAction> position, RawSample<InputAction> rotation, ulong time, ulong held)
         {
+            if (position == null || rotation == null)
+            {
+                Tally.Exclude(time, held, "no gaze", "no gaze sampled yet");
+                return false;
+            }
+
             if (_chosenFrame != null)
             {
-                Tally.Add(position.Timestamp, new EyeGazeSource(EyeGazeSourceVerdict.Guaranteed), false);
+                Tally.Add(time, held, new EyeGazeSource(EyeGazeSourceVerdict.Guaranteed), false);
                 return true;
             }
 
             if (position.Timestamp < _firstFrameTime || rotation.Timestamp < _firstFrameTime)
+            {
+                Tally.Exclude(time, held, "before first frame", "gaze sampled before the record's first frame");
                 return false;
+            }
 
             var source = EyeGazeSourceTally.Resolve(_resolver, position, rotation, _camera);
-            Tally.Add(position.Timestamp, source, _useHeadPose);
+            Tally.Add(time, held, source, _useHeadPose);
             return source.Verdict == EyeGazeSourceVerdict.Guaranteed ||
                    _useHeadPose && source.Verdict == EyeGazeSourceVerdict.HeadPose;
         }

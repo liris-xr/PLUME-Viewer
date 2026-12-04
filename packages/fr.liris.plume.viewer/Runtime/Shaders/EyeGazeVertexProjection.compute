@@ -3,6 +3,8 @@
 #include "Math.cginc"
 
 float n_sigmas;
+// The seconds the frame projected is held, over the density at the centre, phi(0): one second at the centre adds 1.
+float frame_weight;
 
 float4x4 model_mtx;
 float4x4 view_mtx;
@@ -129,7 +131,7 @@ void project_eye_gaze_to_vertices(const uint id : SV_DispatchThreadID)
     const float x = (sample_uv_pos.x - 0.5) * 2;
     const float y = (sample_uv_pos.y - 0.5) * 2;
     const float u = saturate(sqrt(x * x + y * y)) * n_sigmas;
-    const float projected_gaussian_value = saturate(std_normal_distribution(u));
+    const float projected_gaussian_value = std_normal_distribution(u) * frame_weight;
 
     // Only accumulate on vertices actually visible at their projected pixel (occlusion test). The
     // neighbourhood check absorbs discretization artefacts at object edges.

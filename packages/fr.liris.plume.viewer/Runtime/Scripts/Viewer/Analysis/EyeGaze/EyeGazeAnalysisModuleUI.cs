@@ -59,6 +59,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                     : "Mesh vertices";
             ShowObjects(resultEntry.Q("xr-camera").Q<Label>("value"), new[] { parameters.XrCameraIdentifier });
             ShowObjects(resultEntry.Q("projection-receivers").Q<Label>("value"), parameters.ReceiversIdentifiers);
+            resultEntry.Q("max-value").Q<Label>("value").text = $"{result.MaxValue:0.###} s";
             resultEntry.Q("start-time").Q<Label>("value").text = FormatTime(parameters.StartTime);
             resultEntry.Q("end-time").Q<Label>("value").text = FormatTime(parameters.EndTime);
             resultEntry.Q("gaze-frame").Q<Label>("value").text = result.GazeFrame?.ToString() ?? "";

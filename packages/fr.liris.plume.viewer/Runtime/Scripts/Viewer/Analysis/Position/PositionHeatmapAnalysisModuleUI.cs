@@ -33,6 +33,7 @@ namespace PLUME.Viewer.Analysis.Position
             resultEntry.Q("projection-caster-offset").Q<Label>("value").text =
                 result.Parameters.CasterOffset.ToString();
             ShowObjects(resultEntry.Q("projection-receivers").Q<Label>("value"), result.Parameters.ReceiversIdentifiers);
+            resultEntry.Q("max-value").Q<Label>("value").text = $"{result.MaxValue:0.###} s";
             resultEntry.Q("start-time").Q<Label>("value").text = FormatTime(result.Parameters.StartTime);
             resultEntry.Q("end-time").Q<Label>("value").text = FormatTime(result.Parameters.EndTime);
             resultEntry.Q<Button>("export-btn").clicked += () => clickedExportResult?.Invoke(result);
