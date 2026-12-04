@@ -41,6 +41,9 @@ namespace PLUME.Viewer.Pickers
         private const int TerrainMeshResolution = 129;
         private static readonly Dictionary<TerrainData, (Mesh Mesh, Vector3 Size)> TerrainMeshes = new();
 
+        // Between the quads of a canvas's successive graphics, in metres: well above the depth buffer's precision.
+        private const float GraphicSpacing = 5e-4f;
+
         // The quads of the graphics of a draw, by their order in it.
         private static readonly List<Mesh> Quads = new();
         private static readonly Vector3[] QuadCorners = new Vector3[4];
@@ -401,7 +404,13 @@ namespace PLUME.Viewer.Pickers
                         cmd.DrawMesh(TerrainMesh(terrain.terrainData), Matrix4x4.identity, material, 0, pass);
                         break;
                     case Graphic graphic when ClippedRect(graphic) is { } rect:
-                        cmd.SetGlobalMatrix(ObjectToWorldProperty, graphic.transform.localToWorldMatrix);
+                        // Coplanar, drawn without depth by the canvas in their order: each nearer than those before.
+                        // shortcut: nearer along the canvas's front, farther for a canvas seen from behind.
+                        var t = graphic.transform;
+                        var nearer = Mathf.Max(graphic.depth, 0) * GraphicSpacing /
+                                     Mathf.Max(Mathf.Abs(t.lossyScale.z), 1e-6f);
+                        cmd.SetGlobalMatrix(ObjectToWorldProperty,
+                            t.localToWorldMatrix * Matrix4x4.Translate(new Vector3(0, 0, -nearer)));
                         setUp?.Invoke(cmd, graphic);
                         cmd.DrawMesh(Quad(quads++, rect), Matrix4x4.identity, material, 0, pass);
                         break;
