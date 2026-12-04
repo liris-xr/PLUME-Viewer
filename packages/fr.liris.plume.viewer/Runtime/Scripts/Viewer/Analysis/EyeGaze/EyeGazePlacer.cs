@@ -114,14 +114,13 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         }
 
         /// <summary>The sources of the gaze samples of the bindings in the time range.</summary>
-        public static EyeGazeSourceTally Over(Record record, Guid camera, string positionBindingPath,
-            string rotationBindingPath, ulong startTime, ulong endTime)
+        public static EyeGazeSourceTally Over(Record record, Guid camera, string positionAction,
+            string rotationAction, ulong startTime, ulong endTime)
         {
             var resolver = EyeGazeSourceResolver.For(record);
-            var positions = record.InputActions.Where(s => s.Payload.BindingPaths.Contains(positionBindingPath) &&
-                                                           s.Payload.ValueCase == InputAction.ValueOneofCase.Vector3);
-            var rotations = record.InputActions.Where(s => s.Payload.BindingPaths.Contains(rotationBindingPath) &&
-                                                           s.Payload.ValueCase == InputAction.ValueOneofCase.Quaternion);
+            var positions = EyeGazeSamples.Of(record.InputActions, positionAction, InputAction.ValueOneofCase.Vector3);
+            var rotations = EyeGazeSamples.Of(record.InputActions,
+                rotationAction, InputAction.ValueOneofCase.Quaternion);
             var tally = new EyeGazeSourceTally();
 
             foreach (var position in positions.GetInTimeRange(startTime, endTime))

@@ -67,16 +67,13 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 inputsFailure = "No XR camera selected.";
 
             // From the whole record: a value holds until the next sample, which can be before the time range.
-            // Filtered on the value type too: a path pointing at an action of another type leaves the field read below unset.
-            var eyeGazePositionSamples = record?.InputActions.Where(s =>
-                s.Payload.BindingPaths.Contains(parameters.GazePositionBindingPath) &&
-                s.Payload.ValueCase == InputAction.ValueOneofCase.Vector3);
-            var eyeGazeRotationSamples = record?.InputActions.Where(s =>
-                s.Payload.BindingPaths.Contains(parameters.GazeRotationBindingPath) &&
-                s.Payload.ValueCase == InputAction.ValueOneofCase.Quaternion);
+            var eyeGazePositionSamples = EyeGazeSamples.Of(record?.InputActions,
+                parameters.GazePositionAction, InputAction.ValueOneofCase.Vector3);
+            var eyeGazeRotationSamples = EyeGazeSamples.Of(record?.InputActions,
+                parameters.GazeRotationAction, InputAction.ValueOneofCase.Quaternion);
 
             inputsFailure ??= EyeGazeDiagnostics.DescribeMissingSamples(record.InputActions, eyeGazePositionSamples,
-                parameters.GazePositionBindingPath, eyeGazeRotationSamples, parameters.GazeRotationBindingPath);
+                parameters.GazePositionAction, eyeGazeRotationSamples, parameters.GazeRotationAction);
 
             if (inputsFailure != null)
             {
@@ -126,8 +123,8 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
             Debug.Log($"[EyeGaze] {inputActionSamples.Count()} input action samples in " +
                       $"[{parameters.StartTime}, {parameters.EndTime}]; in the record, " +
-                      $"{eyeGazePositionSamples.Count()} match position binding '{parameters.GazePositionBindingPath}', " +
-                      $"{eyeGazeRotationSamples.Count()} match rotation binding '{parameters.GazeRotationBindingPath}'");
+                      $"{eyeGazePositionSamples.Count()} are of position action '{parameters.GazePositionAction}', " +
+                      $"{eyeGazeRotationSamples.Count()} are of rotation action '{parameters.GazeRotationAction}'");
 
             var placer = new EyeGazePlacer(record, parameters.XrCameraIdentifier, parameters.ChosenFrame,
                 parameters.UseHeadPose);

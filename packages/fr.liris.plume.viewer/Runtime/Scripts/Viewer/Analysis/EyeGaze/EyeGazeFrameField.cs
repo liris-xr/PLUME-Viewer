@@ -65,10 +65,10 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         };
 
         /// <summary>Shows how the gaze of these bindings is read over the time range, once they change.</summary>
-        public void Refresh(Record record, Guid camera, string positionBindingPath, string rotationBindingPath,
+        public void Refresh(Record record, Guid camera, string positionAction, string rotationAction,
             ulong startTime, ulong endTime)
         {
-            var inputs = $"{record?.GetHashCode()}|{camera}|{positionBindingPath}|{rotationBindingPath}|{startTime}|" +
+            var inputs = $"{record?.GetHashCode()}|{camera}|{positionAction}|{rotationAction}|{startTime}|" +
                          $"{endTime}";
             if (inputs == _shownInputs)
                 return;
@@ -76,7 +76,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             _shownInputs = inputs;
             Show(record == null
                 ? null
-                : EyeGazeSourceTally.Over(record, camera, positionBindingPath, rotationBindingPath, startTime,
+                : EyeGazeSourceTally.Over(record, camera, positionAction, rotationAction, startTime,
                     endTime));
         }
 

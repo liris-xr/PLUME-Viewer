@@ -7,8 +7,6 @@ namespace PLUME.Viewer.Analysis.EyeGaze
     public class EyeGazePreviewAnalysisModulePresenter : MonoBehaviour
     {
         public string defaultXrCameraId = "";
-        public string defaultGazePositionBindingPath = "<EyeGaze>/pose/position";
-        public string defaultGazeRotationBindingPath = "<EyeGaze>/pose/rotation";
         public float defaultFovealAngleDeg = 2.5f;
         public float defaultNearOffset = 0.15f;
         public float defaultConeLength = 2f;
@@ -20,8 +18,8 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         {
             ui.EnabledToggle.value = false;
             ui.XrCameraField.Hint = ObjectHints.FirstOf(ObjectHints.Guids(defaultXrCameraId), ObjectHints.Tagged("MainCamera"));
-            ui.GazePositionBindingField.Hint = InputBindingHints.Paths(defaultGazePositionBindingPath);
-            ui.GazeRotationBindingField.Hint = InputBindingHints.Paths(defaultGazeRotationBindingPath);
+            ui.GazePositionActionField.Hint = InputActionHints.BoundTo("<EyeGaze>/pose/position");
+            ui.GazeRotationActionField.Hint = InputActionHints.BoundTo("<EyeGaze>/pose/rotation");
             ui.FovealAngleField.value = defaultFovealAngleDeg;
             ui.NearOffsetField.value = defaultNearOffset;
             ui.ConeLengthField.value = defaultConeLength;
@@ -31,14 +29,14 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         {
             module.isEnabled = ui.EnabledToggle.value;
             module.xrCameraId = ui.XrCameraField.value.Trim();
-            module.gazePositionBindingPath = ui.GazePositionBindingField.Path;
-            module.gazeRotationBindingPath = ui.GazeRotationBindingField.Path;
+            module.gazePositionAction = ui.GazePositionActionField.ActionName;
+            module.gazeRotationAction = ui.GazeRotationActionField.ActionName;
             module.chosenFrame = ui.GazeFrameField.ChosenFrame;
             module.useHeadPose = ui.GazeFrameField.UseHeadPose;
 
             if (module.player.IsRecordLoaded)
                 ui.GazeFrameField.Refresh(module.player.Record, ui.XrCameraField.References.FirstOrDefault(),
-                    ui.GazePositionBindingField.Path, ui.GazeRotationBindingField.Path, 0, module.player.Record.Duration);
+                    ui.GazePositionActionField.ActionName, ui.GazeRotationActionField.ActionName, 0, module.player.Record.Duration);
             module.halfAngleDeg = ui.FovealAngleField.value;
             module.nearOffset = ui.NearOffsetField.value;
             module.coneLength = ui.ConeLengthField.value;
