@@ -245,5 +245,100 @@ namespace PLUME.Tests
             Assert.AreEqual("50% excluded: gaze is the head pose, no eye tracker; from 0.0 s to 4.9 s: gaze is the " +
                             "head pose, no eye tracker", tally.DescribeExclusions());
         }
+
+        // Gaze samples of the action at these times, positions or rotations.
+        private static IReadOnlySamplesSortedList<RawSample<InputAction>> Gaze(bool rotation, IEnumerable<ulong> times)
+        {
+            var list = new SamplesSortedList<RawSample<InputAction>>();
+            foreach (var time in times)
+                list.Add(new RawSample<InputAction>(time, rotation
+                    ? new InputAction
+                    {
+                        Name = Action, Phase = InputActionPhase.Performed,
+                        Quaternion = new PLUME.Sample.Common.Quaternion { W = 1 }
+                    }
+                    : new InputAction
+                        { Name = Action, Phase = InputActionPhase.Performed, Vector3 = new PLUME.Sample.Common.Vector3() }));
+            return list.AsReadOnly();
+        }
+
+        // The tally the gaze frame field and the analyses show, over these frames.
+        private EyeGazeSourceTally Over(IEnumerable<ulong> frames, ulong[] sampleTimes) =>
+            EyeGazeSourceTally.Over(new EyeGazePlacer(Resolver(), Frames[0], Camera, null, false), frames,
+                Gaze(false, sampleTimes), Gaze(true, sampleTimes));
+
+        private static IEnumerable<ulong> FramesUntil(ulong endMs) => Frames.Where(time => time <= endMs * Ms);
+
+        [Test]
+        public void GazeBeforeTheFirstFrame_IsNeitherPlacedNorCounted()
+        {
+            StandardRig();
+
+            // Sampled at 4 ms, before the first frame (10 ms), then at 15 ms.
+            var tally = Over(FramesUntil(100), new[] { 4 * Ms, 15 * Ms });
+
+            // The frame at 10 ms holds the 4 ms sample: left out of the count, not reported as excluded.
+            Assert.AreEqual(9, tally.Total);
+            Assert.IsNull(tally.DescribeExclusions());
+        }
+
+        [Test]
+        public void Tally_JudgesTheGazeHeldAtEachFrame_FromTheFirstSample()
+        {
+            StandardRig();
+
+            // A single sample: held from the frame after it to the end.
+            var tally = Over(FramesUntil(100), new[] { 15 * Ms });
+
+            Assert.AreEqual(9, tally.Total);
+            Assert.AreEqual(9, tally.Guaranteed);
+        }
+
+        [Test]
+        public void Tally_WeighsAFrozenUntrackedGazeByTheFramesItHolds()
+        {
+            StandardRig();
+            At(100 * Ms, new InputDeviceTrackingState { Device = EyeTracker, Position = true, Rotation = false });
+            // Tracked samples every 10 ms, then one untracked sample held from 105 ms to the end, as a value action
+            // reports changes only.
+            var samples = Enumerable.Range(0, 9).Select(i => (ulong)(15 + 10 * i) * Ms).Append(105 * Ms).ToArray();
+
+            var tally = Over(FramesUntil(400), samples);
+
+            // 30 of the 39 frames, not 1 of the 10 samples.
+            Assert.AreEqual(39, tally.Total);
+            StringAssert.StartsWith("77% excluded: eye tracker not tracked", tally.DescribeExclusions());
+        }
+
+        [Test]
+        public void HeadPose_MeetsTheSameRigAndOriginConditions()
+        {
+            StandardRig();
+            At(0, Controls(false));
+            At(3005 * Ms, new XRSettingsUpdate { TrackingOriginMode = TrackingOriginMode.Floor, TrackingOriginUpdates = 1 });
+            At(6000 * Ms, new TrackedPoseDriverUpdate
+            {
+                Component = new ComponentIdentifier { Id = PoseDriver }, TrackingType = TrackingType.RotationOnly
+            });
+
+            Assert.AreEqual(EyeGazeSourceVerdict.HeadPose, Resolve(2000 * Ms));
+            Assert.AreEqual(EyeGazeSourceVerdict.NotGuaranteed, Resolve(3008 * Ms));
+            Assert.AreEqual(EyeGazeSourceVerdict.HeadPose, Resolve(4000 * Ms));
+            var source = Resolver().Resolve(Action, 7000 * Ms, Camera);
+            Assert.AreEqual(EyeGazeSourceVerdict.NotGuaranteed, source.Verdict);
+            StringAssert.Contains("tracked pose driver", source.Reason);
+        }
+
+        [Test]
+        public void Tally_ShowsATinyShareAsUnderOnePercent()
+        {
+            var tally = new EyeGazeSourceTally();
+            for (ulong t = 0; t < 200; t++)
+                tally.Add(t * Ms, t == 0
+                    ? EyeGazeSource.NotGuaranteed("eye tracker not tracked")
+                    : new EyeGazeSource(EyeGazeSourceVerdict.Guaranteed), false);
+
+            Assert.AreEqual("<1% excluded: eye tracker not tracked", tally.DescribeExclusions());
+        }
     }
 }

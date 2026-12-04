@@ -135,14 +135,15 @@ namespace PLUME.Viewer.Visualizers
             var positionSample = EyeGazeSamples.At(_positionSamples, currentTime);
             var rotationSample = EyeGazeSamples.At(_rotationSamples, currentTime);
 
-            var gaze = positionSample == null || rotationSample == null
-                ? null
-                : new EyeGazePlacer(player.Record, _xrCameraGuid, chosenFrame, useHeadPose)
-                    .Place(positionSample, rotationSample, xrCamera.transform);
+            var placer = new EyeGazePlacer(player.Record, _xrCameraGuid, chosenFrame, useHeadPose);
+            var shown = positionSample != null && rotationSample != null && placer.Admits(positionSample, rotationSample);
 
-            coneGo.SetActive(gaze != null);
-            if (gaze is { } pose)
+            coneGo.SetActive(shown);
+            if (shown)
+            {
+                var pose = placer.Place(positionSample, rotationSample, xrCamera.transform);
                 _coneTransform.SetPositionAndRotation(pose.position, pose.rotation);
+            }
         }
 
         private static Mesh CreateConeMesh(float halfAngleDeg, float length, float nearOffset = 0.15f, int segments = 24)

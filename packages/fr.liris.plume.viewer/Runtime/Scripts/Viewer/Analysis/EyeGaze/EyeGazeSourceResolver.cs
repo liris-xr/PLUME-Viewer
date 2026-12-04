@@ -223,6 +223,8 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             if (source.Count == 0)
                 return EyeGazeSource.NotGuaranteed("no control is bound");
 
+            // The kind of source first (eye tracker, or headset in its place), then the conditions they share: the head
+            // pose reaches the world through the same anchor as the gaze.
             foreach (var control in source)
             {
                 // Looked up over the whole record: the controls can be bound a few ms before the device is recorded.
@@ -230,9 +232,12 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                     return EyeGazeSource.NotGuaranteed("its device is not recorded");
 
                 if (fallback)
-                    return IsBasedOn(device, "XRHMD")
-                        ? new EyeGazeSource(EyeGazeSourceVerdict.HeadPose)
-                        : EyeGazeSource.NotGuaranteed("it falls back to a device other than the headset");
+                {
+                    if (!IsBasedOn(device, "XRHMD"))
+                        return EyeGazeSource.NotGuaranteed("it falls back to a device other than the headset");
+                    continue;
+                }
+
                 if (!device.Native)
                     return EyeGazeSource.NotGuaranteed("its device is created by a script, not the XR runtime");
                 if (!IsBasedOn(device, "EyeGaze"))
@@ -250,8 +255,8 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             if (_controlsChanges.TryGetValue(action, out var changes) && ChangesNear(changes, time))
                 return EyeGazeSource.NotGuaranteed("its bound controls changed");
 
-            return CheckRig(camera, time) is { } reason
-                ? EyeGazeSource.NotGuaranteed(reason)
+            return CheckRig(camera, time) is { } reason ? EyeGazeSource.NotGuaranteed(reason)
+                : fallback ? new EyeGazeSource(EyeGazeSourceVerdict.HeadPose)
                 : new EyeGazeSource(EyeGazeSourceVerdict.Guaranteed);
         }
 
