@@ -5,6 +5,8 @@ Shader "Unlit/DefaultInteractionHeatmap"
     Properties
     {
         [Toggle] _Shading("Enable shading", Float) = 1
+        // Declared so that the copies a terrain draws with keep it.
+        _PlumeHeatmapColormap("Color map", 2D) = "white" {}
     }
     SubShader
     {

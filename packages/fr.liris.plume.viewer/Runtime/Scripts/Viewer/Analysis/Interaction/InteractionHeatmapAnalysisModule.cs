@@ -16,7 +16,17 @@ namespace PLUME.Viewer.Analysis.Interaction
         public Shader interactionHeatmapShader;
         public Shader defaultHeatmapShader;
 
-        public Colormap Colormap { get; set; } = Colormap.Turbo;
+        public Colormap Colormap
+        {
+            get => _colormap;
+            set
+            {
+                _colormap = value;
+                SetColormap();
+            }
+        }
+
+        private Colormap _colormap = Colormap.Turbo;
 
         private Material _interactionHeatmapMaterial;
         private Material _defaultHeatmapMaterial;
@@ -37,6 +47,17 @@ namespace PLUME.Viewer.Analysis.Interaction
         {
             _defaultHeatmapMaterial = new Material(defaultHeatmapShader);
             _interactionHeatmapMaterial = new Material(interactionHeatmapShader);
+            SetColormap();
+        }
+
+        // On the count materials too, copies of the interaction one.
+        private void SetColormap()
+        {
+            var texture = ColormapField.Texture(_colormap);
+            _defaultHeatmapMaterial?.SetTexture(HeatmapColormapProperty, texture);
+            _interactionHeatmapMaterial?.SetTexture(HeatmapColormapProperty, texture);
+            foreach (var material in _countMaterials.Values)
+                material.SetTexture(HeatmapColormapProperty, texture);
         }
 
         /// <summary>Generates a heatmap, at once: run with <see cref="AnalysisModuleWithResults{T}.Generate"/>.
@@ -116,8 +137,6 @@ namespace PLUME.Viewer.Analysis.Interaction
                 return;
 
             HeatmapMaterials.SwapBackgrounds(ColormapField.FirstColor(Colormap));
-            // shortcut: global, the shown heatmap's; per material if two heatmaps are ever shown at once.
-            Shader.SetGlobalTexture(HeatmapColormapProperty, ColormapField.Texture(Colormap));
 
             if (HeatmapMaterials.IsSwappedFor(ctx, _visibleResult, 0))
                 return;
