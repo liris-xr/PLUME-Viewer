@@ -56,7 +56,7 @@ namespace PLUME.Viewer
         private readonly Func<bool> _isMaximized;
         private readonly PreviewHighlight _selection;
         private readonly EyeGazeOverlay _eyeGaze;
-        private readonly DepthOverlay _depth;
+        private readonly BuffersOverlay _buffers;
         private readonly ColormapLegend _heatmapLegend = new();
         private Vector2Int _aspect;
 
@@ -121,13 +121,13 @@ namespace PLUME.Viewer
             Camera OverlayCamera() => Rig != null && Rig.Current != null ? Rig.Current.GetCamera() : null;
             _eyeGaze = new EyeGazeOverlay(Render, OverlayCamera);
             // The legend of each color map shown, in one corner, the analysis's first.
-            var depthLegend = new ColormapLegend();
+            var buffersLegend = new ColormapLegend();
             var legends = new VisualElement { pickingMode = PickingMode.Ignore };
             legends.AddToClassList("colormap-legends");
             legends.Add(_heatmapLegend);
-            legends.Add(depthLegend);
+            legends.Add(buffersLegend);
             Render.Add(legends);
-            _depth = new DepthOverlay(Render, OverlayCamera, depthLegend);
+            _buffers = new BuffersOverlay(Render, OverlayCamera, buffersLegend);
             ViewerSelection.changed += OnSelectionChanged;
             OnSelectionChanged(ViewerSelection.GameObject);
             RefreshCameraControls();
@@ -182,7 +182,7 @@ namespace PLUME.Viewer
             ViewerSelection.changed -= OnSelectionChanged;
             _selection.Hide();
             _eyeGaze.Dispose();
-            _depth.Dispose();
+            _buffers.Dispose();
             _player.ReleasePreviewRig(Rig);
 
             if (Active == this)

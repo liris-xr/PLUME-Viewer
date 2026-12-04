@@ -75,6 +75,20 @@ namespace PLUME.Viewer.Pickers
             }
         }
 
+        /// <summary>The replayed terrains, which are not renderers.</summary>
+        public static IEnumerable<Terrain> Terrains
+        {
+            get
+            {
+                var ctx = Player.GetMainPlayerContext();
+                foreach (var terrain in Terrain.activeTerrains)
+                {
+                    if (ctx.ContainsScene(terrain.gameObject.scene))
+                        yield return terrain;
+                }
+            }
+        }
+
         /// <summary>The replayed LOD groups, see <see cref="Renderers"/>.</summary>
         public static IReadOnlyList<LODGroup> LodGroups
         {

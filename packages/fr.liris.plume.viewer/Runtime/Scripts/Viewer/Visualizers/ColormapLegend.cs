@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -18,6 +19,7 @@ namespace PLUME.Viewer.Visualizers
         private readonly VisualElement _bar = new() { pickingMode = PickingMode.Ignore };
         private readonly Label _min = new() { pickingMode = PickingMode.Ignore };
         private readonly Label _max = new() { pickingMode = PickingMode.Ignore };
+        private readonly List<VisualElement> _ticks = new();
 
         public ColormapLegend()
         {
@@ -38,13 +40,39 @@ namespace PLUME.Viewer.Visualizers
         /// <param name="gradient">The colors from <paramref name="min"/> to <paramref name="max"/>, in a texture one
         /// texel high.</param>
         /// <param name="unit">Of the values, e.g. "m"; empty for counts.</param>
-        public void Show(string name, Texture2D gradient, float min, float max, string unit)
+        /// <param name="ticks">Values marked under the bar, each at its position along it, 0 at
+        /// <paramref name="min"/>, 1 at <paramref name="max"/>.</param>
+        public void Show(string name, Texture2D gradient, float min, float max, string unit,
+            IReadOnlyList<(float Position, float Value)> ticks = null)
         {
             style.display = DisplayStyle.Flex;
             _name.text = name;
             _bar.style.backgroundImage = gradient;
             _min.text = $"{Format(min)} {unit}".TrimEnd();
             _max.text = $"{Format(max)} {unit}".TrimEnd();
+
+            var count = ticks?.Count ?? 0;
+            EnableInClassList("colormap-legend--ticks", count > 0);
+            while (_ticks.Count < count)
+            {
+                var tick = new VisualElement { pickingMode = PickingMode.Ignore };
+                tick.AddToClassList("colormap-legend__tick");
+                var label = new Label { pickingMode = PickingMode.Ignore };
+                label.AddToClassList("colormap-legend__tick-label");
+                tick.Add(label);
+                _bar.Add(tick);
+                _ticks.Add(tick);
+            }
+
+            for (var i = 0; i < _ticks.Count; i++)
+            {
+                _ticks[i].style.display = i < count ? DisplayStyle.Flex : DisplayStyle.None;
+                if (i >= count)
+                    continue;
+
+                _ticks[i].style.left = Length.Percent(ticks[i].Position * 100);
+                ((Label)_ticks[i][0]).text = Format(ticks[i].Value);
+            }
         }
 
         public void Hide()
