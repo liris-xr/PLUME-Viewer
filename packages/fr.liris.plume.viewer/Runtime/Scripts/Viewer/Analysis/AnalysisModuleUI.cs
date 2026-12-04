@@ -1,5 +1,6 @@
 ﻿using System;
 using PLUME.UI.Element;
+using PLUME.Viewer.Pickers;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -70,6 +71,9 @@ namespace PLUME.Viewer.Analysis
         public ProgressBar GenerationProgressBar { get; private set; }
         public TimeRangeElement TimeRange { get; private set; }
 
+        /// <summary>Objects the heatmap is projected on, null for modules without: generating needs one.</summary>
+        public ObjectPickerField ProjectionReceiversField { get; private set; }
+
         protected VisualElement Results;
         protected Label ResultsEmptyLabel;
         protected Foldout ResultsFoldout;
@@ -88,6 +92,7 @@ namespace PLUME.Viewer.Analysis
             CancelButton = GeneratingPanel?.Q<Button>("cancel-btn");
             GenerationProgressBar = GeneratingPanel?.Q<ProgressBar>("progress-bar");
             TimeRange = Options.Q<TimeRangeElement>("time-range");
+            ProjectionReceiversField = Options.Q<ObjectPickerField>("projection-receivers");
         }
 
         protected new void Start()

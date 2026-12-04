@@ -9,7 +9,6 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         public Action<EyeGazeAnalysisResult> clickedExportResult;
 
         public ObjectPickerField XrCameraField { get; private set; }
-        public ObjectPickerField ProjectionReceiversField { get; private set; }
         public InputBindingField GazePositionBindingField { get; private set; }
         public InputBindingField GazeRotationBindingField { get; private set; }
         public EnumField EyeGazeCoordinateSystemEnumField { get; private set; }
@@ -23,7 +22,6 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             base.Awake();
 
             XrCameraField = Options.Q<ObjectPickerField>("xr-camera");
-            ProjectionReceiversField = Options.Q<ObjectPickerField>("projection-receivers");
             GazePositionBindingField = Options.Q<InputBindingField>("gaze-position-binding");
             GazeRotationBindingField = Options.Q<InputBindingField>("gaze-rotation-binding");
             IncludeReceiversChildrenToggle = Options.Q<Toggle>("include-receivers-children");

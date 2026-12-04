@@ -50,13 +50,14 @@ namespace PLUME.Viewer.Analysis
             ui.RefreshResults();
         }
 
-        // Generating is offered while no module generates; the generation of this module shows its progress instead,
-        // and can be cancelled.
+        // Generating is offered while no module generates, and once the projection receivers are picked (none would
+        // receive anything); the generation of this module shows its progress instead, and can be cancelled.
         protected virtual void FixedUpdate()
         {
             var generating = module.IsGenerating;
             var otherModuleGenerating = player.GetModuleGenerating() != null && player.GetModuleGenerating() != module;
-            ui.GenerateButton.SetEnabled(!generating && !otherModuleGenerating);
+            var receiversMissing = ui.ProjectionReceiversField is { References: { Count: 0 } };
+            ui.GenerateButton.SetEnabled(!generating && !otherModuleGenerating && !receiversMissing);
 
             if (ui.GeneratingPanel == null)
                 return;
