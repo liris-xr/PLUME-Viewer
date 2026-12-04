@@ -16,6 +16,12 @@ namespace PLUME.Viewer.Player.Module.Unity
         private readonly Dictionary<VisualEffect, bool> _paused = new();
         private readonly List<VisualEffect> _destroyed = new();
 
+        // Effects without an asset, by name, and properties their asset lacks, reported already. The effects are
+        // reported once the frame is played, which can name their GameObject after their properties.
+        private readonly HashSet<string> _effectsWithoutAsset = new();
+        private readonly HashSet<VisualEffect> _effectsWithoutAssetToReport = new();
+        private readonly HashSet<(string Asset, string Property)> _missingProperties = new();
+
         public override void PlaySample(PlayerContext ctx, RawSample rawSample)
         {
             switch (rawSample.Payload)
@@ -96,6 +102,15 @@ namespace PLUME.Viewer.Player.Module.Unity
             foreach (var effect in _destroyed)
                 _paused.Remove(effect);
             _destroyed.Clear();
+
+            foreach (var effect in _effectsWithoutAssetToReport)
+            {
+                if (effect != null && _effectsWithoutAsset.Add(effect.name))
+                    Debug.LogWarning($"The visual effect '{effect.name}' has no asset (not loaded from the record's " +
+                                     "bundle): its recorded properties are not replayed.");
+            }
+
+            _effectsWithoutAssetToReport.Clear();
         }
 
         // Restarted, for a replay going on from a keyframe to simulate them again from it.
@@ -110,9 +125,25 @@ namespace PLUME.Viewer.Player.Module.Unity
             _paused.Clear();
         }
 
-        private static void ApplyProperty(PlayerContext ctx, VisualEffect effect, VisualEffectProperty property)
+        // Setting a property the effect lacks logs an error per sample: it is skipped and reported once instead.
+        internal void ApplyProperty(PlayerContext ctx, VisualEffect effect, VisualEffectProperty property)
         {
             var name = property.Name;
+            var asset = effect.visualEffectAsset;
+
+            if (asset == null)
+            {
+                _effectsWithoutAssetToReport.Add(effect);
+                return;
+            }
+
+            if (!HasProperty(effect, property))
+            {
+                if (_missingProperties.Add((asset.name, name)))
+                    Debug.LogWarning($"The visual effect asset '{asset.name}' has no {property.ValueCase} property " +
+                                     $"'{name}': its recorded values are not replayed.");
+                return;
+            }
 
             switch (property.ValueCase)
             {
@@ -153,6 +184,28 @@ namespace PLUME.Viewer.Player.Module.Unity
                     effect.SetMesh(name, ctx.GetOrDefaultAssetByIdentifier<Mesh>(property.MeshValue));
                     break;
             }
+        }
+
+        private static bool HasProperty(VisualEffect effect, VisualEffectProperty property)
+        {
+            var name = property.Name;
+
+            return property.ValueCase switch
+            {
+                VisualEffectProperty.ValueOneofCase.BoolValue => effect.HasBool(name),
+                VisualEffectProperty.ValueOneofCase.IntValue => effect.HasInt(name),
+                VisualEffectProperty.ValueOneofCase.UintValue => effect.HasUInt(name),
+                VisualEffectProperty.ValueOneofCase.FloatValue => effect.HasFloat(name),
+                VisualEffectProperty.ValueOneofCase.Vector2Value => effect.HasVector2(name),
+                VisualEffectProperty.ValueOneofCase.Vector3Value => effect.HasVector3(name),
+                VisualEffectProperty.ValueOneofCase.Vector4Value => effect.HasVector4(name),
+                VisualEffectProperty.ValueOneofCase.MatrixValue => effect.HasMatrix4x4(name),
+                VisualEffectProperty.ValueOneofCase.AnimationCurveValue => effect.HasAnimationCurve(name),
+                VisualEffectProperty.ValueOneofCase.GradientValue => effect.HasGradient(name),
+                VisualEffectProperty.ValueOneofCase.TextureValue => effect.HasTexture(name),
+                VisualEffectProperty.ValueOneofCase.MeshValue => effect.HasMesh(name),
+                _ => true
+            };
         }
     }
 }
