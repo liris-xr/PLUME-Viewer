@@ -69,9 +69,8 @@ namespace PLUME.Viewer.Visualizers
         private const int DepthColorsPass = 2;
         private const int WorldPositionPass = 3;
         private const int NormalsColorsPass = 4;
-        private const int TriangleIndexPass = 4;
-
-        private static readonly Color Sky = new(0.12f, 0.12f, 0.12f);
+        private const int NoSurfacePass = 4;
+        private const int TriangleIndexPass = 5;
 
         /// <summary>The visualizer the previews show, null when there is none.</summary>
         public static BuffersVisualizer Instance { get; private set; }
@@ -202,15 +201,18 @@ namespace PLUME.Viewer.Visualizers
 
             ObjectIdRenderer.Cull(ReplayObjects.Renderers, ReplayObjects.LodGroups, camera.worldToCameraMatrix,
                 camera.projectionMatrix, r => ObjectIdRenderer.IsDrawn(r, camera), _seen);
-            var sky = view == BufferView.ObjectId ? Sky : Color.clear;
-            if (QualitySettings.activeColorSpace == ColorSpace.Linear)
-                sky = sky.linear;
-            sky.a *= opacity;
-
             // In the order of SurfaceIds' passes.
             var pass = view - BufferView.ObjectId;
             ObjectIdRenderer.Draw(target, camera.worldToCameraMatrix, camera.projectionMatrix, _seen,
-                _ => Vector4.zero, _idsMaterial, pass, ReplayObjects.Terrains, camera.cullingMask, SetUp, sky);
+                _ => Vector4.zero, _idsMaterial, pass, ReplayObjects.Terrains, camera.cullingMask, SetUp);
+
+            // Where no surface was drawn, the depth the clear left.
+            var cmd = new CommandBuffer { name = "PLUME no surface" };
+            cmd.SetRenderTarget(target);
+            cmd.SetGlobalVector(ObjectIdProperty, new Vector4(0, opacity));
+            cmd.DrawProcedural(Matrix4x4.identity, _idsMaterial, NoSurfacePass, MeshTopology.Triangles, 3);
+            Graphics.ExecuteCommandBuffer(cmd);
+            cmd.Release();
         }
 
         /// <summary>The object at <paramref name="viewportPoint"/> of <paramref name="camera"/>, (0, 0) at bottom left,
@@ -221,7 +223,7 @@ namespace PLUME.Viewer.Visualizers
         {
             var r = ObjectIdRenderer.Pick(camera, viewportPoint, ReplayObjects.Renderers);
             if (r == null)
-                return "Sky (no object)";
+                return "No surface";
 
             var guid = ReplayObjects.GetRecordIdentifier(r.gameObject);
             var name = ReplayObjects.Catalog.TryGet(guid, out var info) ? info.Name : r.gameObject.name;

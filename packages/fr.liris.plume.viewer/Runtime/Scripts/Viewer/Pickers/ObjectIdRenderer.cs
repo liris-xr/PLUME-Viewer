@@ -340,16 +340,15 @@ namespace PLUME.Viewer.Pickers
         /// <param name="terrains">Drawn after the renderers as occluders, in the color 0, by
         /// <see cref="DrawTerrains"/>.</param>
         /// <param name="setUp">Sets more properties of a renderer or terrain, before it is drawn.</param>
-        /// <param name="background">The color where nothing is drawn.</param>
         public static void Draw(RenderTexture target, Matrix4x4 view, Matrix4x4 projection,
             IReadOnlyList<Renderer> renderers, Func<int, Vector4> color, Material material, int pass,
             IEnumerable<Terrain> terrains = null, int terrainCullingMask = ~0,
-            Action<CommandBuffer, Component> setUp = null, Color background = default)
+            Action<CommandBuffer, Component> setUp = null)
         {
             var cmd = CommandBuffer;
             cmd.Clear();
             cmd.SetRenderTarget(target);
-            cmd.ClearRenderTarget(true, true, background);
+            cmd.ClearRenderTarget(true, true, Color.clear);
             cmd.SetGlobalMatrix(ViewProjectionProperty, GL.GetGPUProjectionMatrix(projection, true) * view);
 
             for (var i = 0; i < renderers.Count; i++)

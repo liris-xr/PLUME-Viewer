@@ -1,6 +1,6 @@
 // What a surface's address is made of, where it is seen: the object (pass 0), the triangle (pass 1), the
-// barycentric coordinates in it (pass 2) and the position in the object's mesh (pass 3), in colors, and the triangle's
-// index (pass 4) in the bits of the color, to read back. Drawn like ObjectId with explicit matrices so that
+// barycentric coordinates in it (pass 2) and the position in the object's mesh (pass 3), in colors, the no surface style where
+// none is drawn (pass 4), and the triangle's index (pass 5) in the bits of the color, to read back. Drawn like ObjectId with explicit matrices so that
 // it works with any render pipeline; the triangles are those of the mesh drawn, which a skinned mesh keeps however it
 // deforms, and a skinned mesh's positions those of its bind pose, read by vertex index as the drawn ones are skinned.
 Shader "Hidden/PLUME/SurfaceIds"
@@ -9,6 +9,7 @@ Shader "Hidden/PLUME/SurfaceIds"
     #pragma target 4.5
     #pragma require geometry
     #include "UnityCG.cginc"
+    #include "NoSurface.hlsl"
 
     float4x4 _PlumeObjectToWorld;
     float4x4 _PlumeViewProjection;
@@ -57,10 +58,11 @@ Shader "Hidden/PLUME/SurfaceIds"
         return (word >> 22u) ^ word;
     }
 
-    // A saturated color of the hue and shade the hash picks: two objects or triangles rarely look alike.
+    // A saturated color of the hue and shade the hash picks: two objects or triangles rarely look alike, and none like
+    // the gray of no surface.
     float3 color_of(uint h)
     {
-        const float3 shades[3] = { float3(0.75, 1, 0), float3(1, 0.7, 0), float3(0.45, 0.9, 0) };
+        const float3 shades[3] = { float3(1, 1, 0), float3(0.75, 1, 0), float3(1, 0.7, 0) };
         const float3 shade = shades[h % 3];
         const float3 hue = saturate(abs(frac((h >> 8) / 16777216.0 + float3(0, 2.0 / 3, 1.0 / 3)) * 6 - 3) - 1);
         return shade.y * lerp(1, hue, shade.x);
@@ -172,7 +174,34 @@ Shader "Hidden/PLUME/SurfaceIds"
             ENDCG
         }
 
-        // 4: the triangle's index + 1, its 24 low bits in RGB; 0 where there is none.
+        // 4: where no surface is drawn, the depth buffer still cleared: a full screen triangle at the far plane.
+        Pass
+        {
+            ZTest LEqual
+            ZWrite Off
+
+            CGPROGRAM
+            #pragma vertex vert_far
+            #pragma fragment frag
+
+            float4 vert_far(uint id : SV_VertexID) : SV_POSITION
+            {
+                const float2 uv = float2((id << 1) & 2, id & 2);
+                #if UNITY_REVERSED_Z
+                return float4(uv * 2 - 1, 0, 1);
+                #else
+                return float4(uv * 2 - 1, 1, 1);
+                #endif
+            }
+
+            float4 frag(float4 pos : SV_POSITION) : SV_Target
+            {
+                return no_surface(pos.xy, _PlumeObjectId.y);
+            }
+            ENDCG
+        }
+
+        // 5: the triangle's index + 1, its 24 low bits in RGB; 0 where there is none.
         Pass
         {
             CGPROGRAM

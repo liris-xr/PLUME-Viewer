@@ -11,6 +11,7 @@ Shader "Hidden/PLUME/PreviewNormals"
         ZTest Always
 
         HLSLINCLUDE
+        #include "NoSurface.hlsl"
         // x near, y far, z 1 if orthographic, w 1 if the depth buffer is reversed.
         float4 _PlumeDepthParams;
         float4x4 _PlumeCameraToWorld;
@@ -126,7 +127,7 @@ Shader "Hidden/PLUME/PreviewNormals"
         }
 
         // 4: the normals as RGB, n * 0.5 + 0.5, in world or view space (OpenGL's, +Z towards the camera); straight
-        // alpha, none where there is no surface.
+        // alpha; the no surface style where there is none.
         Pass
         {
             HLSLPROGRAM
@@ -146,7 +147,7 @@ Shader "Hidden/PLUME/PreviewNormals"
                 #ifndef UNITY_COLORSPACE_GAMMA
                 color = pow(color, 2.2);
                 #endif
-                return float4(color, normal.a * _PlumeOpacity);
+                return normal.a > 0 ? float4(color, _PlumeOpacity) : no_surface(pos.xy, _PlumeOpacity);
             }
             ENDHLSL
         }

@@ -12,6 +12,7 @@ Shader "Hidden/PLUME/PreviewDepth"
         ZTest Always
 
         HLSLINCLUDE
+        #include "NoSurface.hlsl"
         // x near, y far, z 1 if orthographic, w 1 if the depth buffer is reversed.
         float4 _PlumeDepthParams;
 
@@ -94,7 +95,7 @@ Shader "Hidden/PLUME/PreviewDepth"
         }
 
         // 3: the world position of the surfaces, frac(p / cell size) as RGB, from the linear depth and the camera's
-        // matrices: absolute, whatever the pipeline makes its own camera relative. Straight alpha, none on the sky.
+        // matrices: absolute, whatever the pipeline makes its own camera relative. Straight alpha; the no surface style on the sky.
         Pass
         {
             HLSLPROGRAM
@@ -126,7 +127,8 @@ Shader "Hidden/PLUME/PreviewDepth"
                 #ifndef UNITY_COLORSPACE_GAMMA
                 color = pow(color, 2.2);
                 #endif
-                return float4(color, depth >= _PlumeCellParams.y * 0.999 ? 0 : _PlumeCellParams.z);
+                return depth >= _PlumeCellParams.y * 0.999 ? no_surface(pos.xy, _PlumeCellParams.z)
+                    : float4(color, _PlumeCellParams.z);
             }
             ENDHLSL
         }
