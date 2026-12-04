@@ -21,7 +21,7 @@ namespace PLUME.Viewer.Analysis
         }
     }
 
-    public abstract class AnalysisModuleWithResults<T> : AnalysisModule, IDisposable where T : AnalysisModuleResult
+    public abstract class AnalysisModuleWithResults<T> : AnalysisModule where T : AnalysisModuleResult
     {
         public Player.Player player;
 
@@ -204,10 +204,6 @@ namespace PLUME.Viewer.Analysis
         public int GetResultsCount()
         {
             return _results.Count;
-        }
-
-        public virtual void Dispose()
-        {
         }
     }
 }

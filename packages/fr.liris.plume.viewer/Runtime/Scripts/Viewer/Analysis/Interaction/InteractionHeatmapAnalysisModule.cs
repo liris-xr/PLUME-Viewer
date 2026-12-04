@@ -214,6 +214,8 @@ namespace PLUME.Viewer.Analysis.Interaction
         {
             base.OnDestroy();
             SetVisibleResult(null);
+            Destroy(_defaultHeatmapMaterial);
+            Destroy(_interactionHeatmapMaterial);
         }
     }
 }

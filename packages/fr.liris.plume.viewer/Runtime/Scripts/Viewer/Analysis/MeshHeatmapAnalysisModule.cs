@@ -535,12 +535,15 @@ namespace PLUME.Viewer.Analysis
             projectionShader.SetBuffer(projectionKernel, "samples_min_value", result.MinValueBuffer);
             projectionShader.SetBuffer(projectionKernel, "samples_max_value", result.MaxValueBuffer);
             return projectionKernel;
+        /// <summary>Removes a result, and releases it.</summary>
         }
 
         public override void RemoveResult(T result)
         {
             base.RemoveResult(result);
 
+
+            result.Dispose();
             if (result == _visibleResult)
                 SetVisibleResult(null);
         }
@@ -654,14 +657,6 @@ namespace PLUME.Viewer.Analysis
 
             ProjectionCamera.targetTexture.Release();
             ProjectionCamera.targetTexture = null;
-        }
-
-        public override void Dispose()
-        {
-            foreach (var result in GetResults())
-            {
-                result.Dispose();
-            }
         }
     }
 }
