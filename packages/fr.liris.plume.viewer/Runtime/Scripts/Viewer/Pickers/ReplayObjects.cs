@@ -66,8 +66,61 @@ namespace PLUME.Viewer.Pickers
 
         public static Camera PreviewCamera => Player.GetCurrentPreviewCamera().GetCamera();
 
-        public static IEnumerable<Renderer> Renderers =>
-            Player.GetMainPlayerContext().GetAllComponents().OfType<Renderer>();
+        /// <summary>The replayed renderers, listed again only when the replay's components change.</summary>
+        public static IReadOnlyList<Renderer> Renderers
+        {
+            get
+            {
+                RefreshComponents();
+                return CachedRenderers;
+            }
+        }
+
+        /// <summary>The replayed LOD groups, see <see cref="Renderers"/>.</summary>
+        public static IReadOnlyList<LODGroup> LodGroups
+        {
+            get
+            {
+                RefreshComponents();
+                return CachedLodGroups;
+            }
+        }
+
+        private static readonly List<Renderer> CachedRenderers = new();
+        private static readonly List<LODGroup> CachedLodGroups = new();
+        private static PLUME.Viewer.Player.PlayerContext _cachedContext;
+        private static int _cachedVersion;
+
+        private static void RefreshComponents()
+        {
+            var ctx = Player.GetMainPlayerContext();
+
+            if (ctx == _cachedContext && ctx.ComponentsVersion == _cachedVersion)
+                return;
+
+            _cachedContext = ctx;
+            _cachedVersion = ctx.ComponentsVersion;
+            CachedRenderers.Clear();
+            CachedLodGroups.Clear();
+
+            foreach (var component in ctx.GetAllComponents())
+            {
+                if (component is Renderer r)
+                    CachedRenderers.Add(r);
+                else if (component is LODGroup lodGroup)
+                    CachedLodGroups.Add(lodGroup);
+            }
+        }
+
+        /// <summary>The active terrains of the main replay: a terrain is not a <see cref="Renderer"/>.</summary>
+        public static IEnumerable<Terrain> Terrains
+        {
+            get
+            {
+                var ctx = Player.GetMainPlayerContext();
+                return Terrain.activeTerrains.Where(t => ctx.ContainsScene(t.gameObject.scene));
+            }
+        }
 
         /// <summary>
         /// The recorded GameObjects from the root of the hierarchy of <paramref name="go"/> down to its recorded object

@@ -20,6 +20,10 @@ namespace PLUME.Viewer.Analysis
         private static readonly int MinValueProperty = Shader.PropertyToID("samples_min_value");
         private static readonly int MaxValueProperty = Shader.PropertyToID("samples_max_value");
 
+        // Of Hidden/PLUME/MeshHeatmap.
+        private const int OccluderPass = 0;
+        private const int NoValuesPass = 3;
+
         /// <summary>The heatmap the previews show, null when none is.</summary>
         public static MeshHeatmapResult Result;
 
@@ -33,6 +37,16 @@ namespace PLUME.Viewer.Analysis
         // Reused by every draw, on the main thread.
         private static readonly CommandBuffer CommandBuffer = new() { name = "PLUME mesh heatmap" };
         private static readonly List<Material> Materials = new();
+        private static readonly List<Renderer> Seen = new();
+
+        // The values and pass of each renderer drawn, looked up again when the result or the replayed components
+        // change.
+        // shortcut: a mesh the replay swaps on a renderer keeps the values of the former one, until the components
+        // change; look it up every frame if records do that to receivers.
+        private static readonly Dictionary<Renderer, (MeshHeatmapValues Values, int NoValuesPass)> DrawInfos = new();
+        private static MeshHeatmapResult _drawInfosResult;
+        private static PlayerContext _drawInfosContext;
+        private static int _drawInfosVersion;
 
         private readonly VisualElement _preview;
         private readonly Func<Camera> _camera;
@@ -110,7 +124,8 @@ namespace PLUME.Viewer.Analysis
             _overlay.MarkDirtyRepaint();
         }
 
-        // Every renderer the camera shows: the receivers with their values, the others in the depth only.
+        // Every renderer the camera sees: the receivers with their values, or the minimum color when they got none,
+        // the others and the terrains in the depth only.
         private static void Draw(RenderTexture target, Camera camera, MeshHeatmapResult result)
         {
             if (_material == null)
@@ -128,26 +143,46 @@ namespace PLUME.Viewer.Analysis
             cmd.SetGlobalBuffer(MinValueProperty, result.MinValueBuffer);
             cmd.SetGlobalBuffer(MaxValueProperty, result.MaxValueBuffer);
 
-            foreach (var r in ReplayObjects.Renderers)
-            {
-                if (!ObjectIdRenderer.IsDrawn(r, camera))
-                    continue;
+            ObjectIdRenderer.Cull(ReplayObjects.Renderers, ReplayObjects.LodGroups, camera.worldToCameraMatrix,
+                camera.projectionMatrix, r => ObjectIdRenderer.IsDrawn(r, camera), Seen);
 
-                var values = ValuesOf(ctx, r, result);
+            if (result != _drawInfosResult || ctx != _drawInfosContext || ctx.ComponentsVersion != _drawInfosVersion)
+            {
+                DrawInfos.Clear();
+                _drawInfosResult = result;
+                _drawInfosContext = ctx;
+                _drawInfosVersion = ctx.ComponentsVersion;
+            }
+
+            foreach (var r in Seen)
+            {
+                if (!DrawInfos.TryGetValue(r, out var info))
+                {
+                    var gameObjectIdentifier = ctx.GetRecordIdentifier(r.gameObject.GetInstanceID());
+                    info = (ValuesOf(ctx, r, gameObjectIdentifier, result),
+                        result.Receivers.Contains(gameObjectIdentifier) ? NoValuesPass : OccluderPass);
+                    DrawInfos[r] = info;
+                }
+
+                var (values, noValuesPass) = info;
                 cmd.SetGlobalMatrix(ObjectToWorldProperty, ObjectIdRenderer.DrawMatrix(r));
 
                 // One submesh per material, as the renderer draws them.
                 r.GetSharedMaterials(Materials);
                 var subMeshCount = Mathf.Max(1, Materials.Count);
                 for (var subMesh = 0; subMesh < subMeshCount; subMesh++)
-                    cmd.DrawRenderer(r, _material, subMesh, values?.Bind(cmd, subMesh) ?? 0);
+                    cmd.DrawRenderer(r, _material, subMesh, values?.Bind(cmd, subMesh) ?? noValuesPass);
             }
+
+            ObjectIdRenderer.DrawTerrains(cmd, ReplayObjects.Terrains, camera.cullingMask, Vector4.zero, _material,
+                OccluderPass);
 
             Graphics.ExecuteCommandBuffer(cmd);
         }
 
         // The values of the renderer's mesh in the result, null if it has none.
-        private static MeshHeatmapValues ValuesOf(PlayerContext ctx, Renderer r, MeshHeatmapResult result)
+        private static MeshHeatmapValues ValuesOf(PlayerContext ctx, Renderer r, Guid gameObjectIdentifier,
+            MeshHeatmapResult result)
         {
             var mesh = r switch
             {
@@ -158,7 +193,6 @@ namespace PLUME.Viewer.Analysis
             if (mesh == null)
                 return null;
 
-            var gameObjectIdentifier = ctx.GetRecordIdentifier(r.gameObject.GetInstanceID());
             var meshIdentifier = ctx.GetRecordIdentifier(mesh.GetInstanceID());
 
             if (gameObjectIdentifier == Guid.Empty || meshIdentifier == Guid.Empty)
