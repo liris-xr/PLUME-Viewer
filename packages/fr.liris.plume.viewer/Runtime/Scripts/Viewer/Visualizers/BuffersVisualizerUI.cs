@@ -7,7 +7,7 @@ namespace PLUME.Viewer.Visualizers
         public Toggle EnabledToggle { get; private set; }
         public EnumField ViewField { get; private set; }
         public VisualElement DepthSettings { get; private set; }
-        public EnumField ColormapField { get; private set; }
+        public ColormapField ColormapField { get; private set; }
         public EnumField ScaleField { get; private set; }
         public Toggle AutoRangeToggle { get; private set; }
         public FloatField NearField { get; private set; }
@@ -32,8 +32,8 @@ namespace PLUME.Viewer.Visualizers
                                 "included) and world positions; or the address heat is attached to: the object, " +
                                 "its triangle, the barycentric coordinates in it, the position in its mesh.";
             DepthSettings = Options.Q("depth-settings");
-            ColormapField = Options.Q<EnumField>("colormap");
-            ColormapField.Init(DepthColormap.Viridis);
+            ColormapField = new ColormapField("Color map:");
+            DepthSettings.Insert(0, ColormapField);
             ScaleField = Options.Q<EnumField>("scale");
             ScaleField.Init(DepthScale.Inverse);
             AutoRangeToggle = Options.Q<Toggle>("auto-range");

@@ -12,7 +12,7 @@ namespace PLUME.Viewer.Visualizers
         {
             module.isEnabled = ui.EnabledToggle.value;
             module.view = (BufferView)ui.ViewField.value;
-            module.colormap = (DepthColormap)ui.ColormapField.value;
+            module.colormap = ui.ColormapField.value;
             module.scale = (DepthScale)ui.ScaleField.value;
             module.autoRange = ui.AutoRangeToggle.value;
             module.near = ui.NearField.value;

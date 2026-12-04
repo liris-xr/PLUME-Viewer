@@ -99,8 +99,7 @@ namespace PLUME.Viewer.Visualizers
 
         /// <summary>The colors of <see cref="colormap"/>, from the first to the last, in a texture one texel high.
         /// </summary>
-        public Texture2D ColormapTexture =>
-            Resources.Load<Texture2D>($"Textures/Colormaps/{colormap.ToString().ToLowerInvariant()}");
+        public Texture2D ColormapTexture => ColormapField.Texture(colormap);
 
         private Material _depthMaterial;
         private Material _normalsMaterial;

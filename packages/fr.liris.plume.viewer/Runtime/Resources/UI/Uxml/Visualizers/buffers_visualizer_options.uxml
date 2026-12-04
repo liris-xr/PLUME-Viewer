@@ -4,7 +4,6 @@
         <ui:Toggle label="Enabled:" name="enabled" value="false"/>
         <ui:EnumField label="View:" name="view"/>
         <ui:VisualElement name="depth-settings">
-            <ui:EnumField label="Color map:" name="colormap"/>
             <ui:EnumField label="Scale:" name="scale" tooltip="Inverse: detail near the camera (common in depth papers); Linear: read distances directly."/>
             <ui:Toggle label="Auto range:" name="auto-range" value="true"/>
             <ui:FloatField label="Near (m):" name="near" value="0.1"/>
