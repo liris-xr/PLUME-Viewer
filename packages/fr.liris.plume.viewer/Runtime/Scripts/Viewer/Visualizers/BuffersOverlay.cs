@@ -62,6 +62,11 @@ namespace PLUME.Viewer.Visualizers
             Camera.onPostRender += OnPostRender;
         }
 
+        /// <summary>Whether an opaque address view covers the camera's whole render, which the camera can then skip.
+        /// The views of the camera's own buffers (depth, normals, world positions) need its render to fill them.
+        /// </summary>
+        public bool CoversCamera { get; private set; }
+
         public void Dispose()
         {
             Application.onBeforeRender -= Update;
@@ -105,6 +110,7 @@ namespace PLUME.Viewer.Visualizers
             var buffer = shown ? visualizer.CameraBuffer : null;
             var readsBuffers = buffer != null;
             _shownCamera = readsBuffers ? camera : null;
+            CoversCamera = shown && !readsBuffers && visualizer.opacity >= 1;
             _buffer.Track(_shownCamera, buffer ?? PreviewBufferKind.Depth);
 
             if (shown && visualizer.view == BufferView.Depth)

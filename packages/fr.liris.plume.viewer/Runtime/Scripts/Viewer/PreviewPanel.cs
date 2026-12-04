@@ -155,12 +155,13 @@ namespace PLUME.Viewer
         /// <summary>Called every frame.</summary>
         public void Update(bool generating, bool buffering)
         {
-            // A preview in a tab not shown renders nothing, for no cost.
+            // A preview in a tab not shown renders nothing, for no cost; nor one a buffer covers.
             var visible = Render.panel != null && Render.layout.width > 0;
             var camera = Rig.Current.GetCamera();
+            var renders = visible && !_buffers.CoversCamera;
 
-            if (camera.enabled != visible)
-                camera.enabled = visible;
+            if (camera.enabled != renders)
+                camera.enabled = renders;
 
             if (!visible)
                 return;
