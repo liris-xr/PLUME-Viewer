@@ -29,11 +29,10 @@ namespace PLUME.Viewer.Analysis.Position
 
         protected override void BindResultEntry(VisualElement resultEntry, PositionHeatmapAnalysisResult result)
         {
-            resultEntry.Q("projection-caster").Q<Label>("value").text = result.Parameters.CasterIdentifier.ToString();
+            ShowObjects(resultEntry.Q("projection-caster").Q<Label>("value"), new[] { result.Parameters.CasterIdentifier });
             resultEntry.Q("projection-caster-offset").Q<Label>("value").text =
                 result.Parameters.CasterOffset.ToString();
-            resultEntry.Q("projection-receivers").Q<Label>("value").text =
-                string.Join(",", result.Parameters.ReceiversIdentifiers);
+            ShowObjects(resultEntry.Q("projection-receivers").Q<Label>("value"), result.Parameters.ReceiversIdentifiers);
             resultEntry.Q("start-time").Q<Label>("value").text = FormatTime(result.Parameters.StartTime);
             resultEntry.Q("end-time").Q<Label>("value").text = FormatTime(result.Parameters.EndTime);
             resultEntry.Q<Button>("export-btn").clicked += () => clickedExportResult?.Invoke(result);

@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using PLUME.UI.Element;
 using PLUME.Viewer.Pickers;
 using UnityEngine;
@@ -171,6 +172,21 @@ namespace PLUME.Viewer.Analysis
 
         /// <summary>Shows the parameters of the result in its entry, and binds the buttons of its own.</summary>
         protected abstract void BindResultEntry(VisualElement resultEntry, TV result);
+
+        /// <summary>Shows <paramref name="objects"/>, GameObjects or components, by the names the hierarchy shows,
+        /// with their paths, component types and ids in the tooltip.</summary>
+        protected void ShowObjects(Label label, IEnumerable<Guid> objects)
+        {
+            var catalog = RecordObjectCatalog.For(player.Record);
+            var entities = objects.Select(guid => (Guid: guid, Entity: catalog.TryGetEntity(guid, out var e) ? e : null))
+                .ToList();
+            label.text = string.Join(", ", entities.Select(o => o.Entity?.GameObject.Name ?? o.Guid.ToString("N")));
+            label.tooltip = string.Join("\n", entities.Select(o => o.Entity == null
+                ? $"Missing object (ID: {o.Guid:N})"
+                : o.Entity.Component == null
+                    ? $"{o.Entity.GameObject.Path} (ID: {o.Guid:N})"
+                    : $"{o.Entity.GameObject.Path} ({o.Entity.Type}) (ID: {o.Guid:N})"));
+        }
 
         protected static string FormatTime(ulong nanoseconds)
         {

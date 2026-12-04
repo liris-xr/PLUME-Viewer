@@ -39,7 +39,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
             var parameters = result.GenerationParameters;
             var markersStr = string.Join(",", parameters.VisibleMarkers);
 
-            resultEntry.Q("object-id").Q<Label>("value").text = string.Join(",", parameters.ObjectIdentifier);
+            ShowObjects(resultEntry.Q("object-id").Q<Label>("value"), new[] { parameters.ObjectIdentifier });
             resultEntry.Q("markers").Q<Label>("value").text = markersStr.Length > 0 ? markersStr : "None";
             resultEntry.Q("markers").Q<Label>("value").style.unityFontStyleAndWeight =
                 markersStr.Length > 0 ? FontStyle.Normal : FontStyle.Italic;
