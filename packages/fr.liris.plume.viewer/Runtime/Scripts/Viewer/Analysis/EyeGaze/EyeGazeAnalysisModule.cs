@@ -150,6 +150,12 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
                 GenerationContext.PlayFrame(GenerationPlayerModules, frame);
 
+                // Judged and counted every frame, as the gaze frame field counts it, whether or not it is projected.
+                var eyeGazePosition = EyeGazeSamples.At(eyeGazePositionSamples, frame.Timestamp);
+                var eyeGazeRotation = EyeGazeSamples.At(eyeGazeRotationSamples, frame.Timestamp);
+                var gazeAdmitted = eyeGazePosition != null && eyeGazeRotation != null &&
+                                   placer.Admits(eyeGazePosition, eyeGazeRotation);
+
                 var replayCameraId = GenerationContext.GetReplayInstanceId(parameters.XrCameraIdentifier);
                 var receivers = ResolveReceivers(parameters.ReceiversIdentifiers,
                     parameters.IncludeReceiversChildren, receiversNeverResolved, ref unresolvedChildLookups);
@@ -162,13 +168,10 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                         ? GenerationContext.FindGameObjectByInstanceId(replayCameraId.Value)
                         : null;
 
-                    var eyeGazePosition = EyeGazeSamples.At(eyeGazePositionSamples, frame.Timestamp);
-                    var eyeGazeRotation = EyeGazeSamples.At(eyeGazeRotationSamples, frame.Timestamp);
-
                     // No gaze to project before the first sample, while tracking is lost, or when left out.
-                    if (xrCamera != null && eyeGazePosition != null && eyeGazeRotation != null &&
-                        placer.Place(eyeGazePosition, eyeGazeRotation, xrCamera.transform) is { } gaze)
+                    if (xrCamera != null && gazeAdmitted)
                     {
+                        var gaze = placer.Place(eyeGazePosition, eyeGazeRotation, xrCamera.transform);
                         projectionCameraTransform.SetPositionAndRotation(gaze.position, gaze.rotation);
                         Project(GenerationContext, receivers, meshSamplerResults, projectionKernel,
                             parameters.SamplesPerSquareMeter);

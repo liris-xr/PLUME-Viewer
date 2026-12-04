@@ -179,6 +179,12 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
                 _generationContext.PlayFrame(_playerModules, frame);
 
+                // Judged and counted every frame, as the gaze frame field counts it, whether or not it is projected.
+                var gazePosition = EyeGazeSamples.At(eyeGazePositionSamples, frame.Timestamp);
+                var gazeRotation = EyeGazeSamples.At(eyeGazeRotationSamples, frame.Timestamp);
+                var gazeAdmitted = gazePosition != null && gazeRotation != null &&
+                                   placer.Admits(gazePosition, gazeRotation);
+
                 var replayCameraId = _generationContext.GetReplayInstanceId(parameters.XrCameraIdentifier);
                 var replayReceiverIds = new List<int>();
 
@@ -232,15 +238,10 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 if (receiverGameObjects.Length == 0)
                     continue;
 
-                var gazePosition = EyeGazeSamples.At(eyeGazePositionSamples, frame.Timestamp);
-                var gazeRotation = EyeGazeSamples.At(eyeGazeRotationSamples, frame.Timestamp);
-
                 // No gaze to project before the first sample, while tracking is lost, or when left out.
-                if (gazePosition != null && gazeRotation != null &&
-                    placer.Place(gazePosition, gazeRotation, xrCamera.transform) is { } gaze)
-                {
-                    ProjectGazeFrame(_generationContext, gaze, receiverGameObjects, meshResults, projectionKernel);
-                }
+                if (gazeAdmitted)
+                    ProjectGazeFrame(_generationContext, placer.Place(gazePosition, gazeRotation, xrCamera.transform),
+                        receiverGameObjects, meshResults, projectionKernel);
 
                 GenerationProgress = (float)frameIdx / nFrames;
             }
