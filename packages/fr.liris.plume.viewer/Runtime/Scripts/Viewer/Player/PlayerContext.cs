@@ -57,6 +57,9 @@ namespace PLUME.Viewer.Player
         /// <see cref="GetAllComponents"/>.</summary>
         public int ComponentsVersion { get; private set; }
 
+        /// <summary>Changes whenever a sample is played: anything in the replay may have changed since.</summary>
+        public int SamplesVersion { get; private set; }
+
         // Instance ids that FindObjectFromInstanceID could not resolve, so the lookup is attempted only once.
         private readonly HashSet<int> _unresolvableComponentInstanceIds = new();
 
@@ -402,6 +405,8 @@ namespace PLUME.Viewer.Player
         /// </summary>
         private void PlaySample(PlayerModule[] playerModules, RawSample sample)
         {
+            SamplesVersion++;
+
             foreach (var playerModule in playerModules)
             {
                 try

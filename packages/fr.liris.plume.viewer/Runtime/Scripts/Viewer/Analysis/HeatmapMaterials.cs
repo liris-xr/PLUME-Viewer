@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using PLUME.Viewer.Player;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -6,9 +7,9 @@ namespace PLUME.Viewer.Analysis
 {
     /// <summary>
     /// Shows a heatmap on the replayed objects in place of their materials, which it remembers to give them back: the
-    /// render pipeline draws the heatmap as it draws them, the same in all of them. The heatmap shown swaps them every
-    /// frame, since the replay may give them their recorded materials again, and <see cref="Restore"/> gives them all
-    /// back once it is hidden.
+    /// render pipeline draws the heatmap as it draws them, the same in all of them. The heatmap shown swaps them again
+    /// whenever the replay changes (see <see cref="IsSwappedFor"/>), since it may give them their recorded materials
+    /// again, and <see cref="Restore"/> gives them all back once it is hidden.
     /// </summary>
     public static class HeatmapMaterials
     {
@@ -22,6 +23,25 @@ namespace PLUME.Viewer.Analysis
 
         // Reused by every swap, on the main thread.
         private static readonly List<Material> Current = new();
+
+        // The replay and heatmap the materials were last swapped for.
+        private static (PlayerContext Context, int SamplesVersion, object Heatmap, int HeatmapVersion) _swappedFor;
+
+        /// <summary>
+        /// Whether the materials are already swapped for <paramref name="heatmap"/> in this state of the replay, which
+        /// only playing samples changes: otherwise the caller swaps them again, and they are taken as swapped for it.
+        /// </summary>
+        /// <param name="heatmapVersion">Changes whenever the heatmap does, e.g. its values on more receivers.</param>
+        public static bool IsSwappedFor(PlayerContext ctx, object heatmap, int heatmapVersion)
+        {
+            var state = (ctx, ctx.SamplesVersion, heatmap, heatmapVersion);
+
+            if (_swappedFor == state)
+                return true;
+
+            _swappedFor = state;
+            return false;
+        }
 
         /// <summary>Gives <paramref name="r"/> one material per slot, unless it has them already.</summary>
         public static void Swap(Renderer r, List<Material> materials)
@@ -95,6 +115,7 @@ namespace PLUME.Viewer.Analysis
             Renderers.Clear();
             Terrains.Clear();
             HiddenGraphics.Clear();
+            _swappedFor = default;
         }
 
         private static bool SameMaterials(List<Material> a, IReadOnlyList<Material> b)

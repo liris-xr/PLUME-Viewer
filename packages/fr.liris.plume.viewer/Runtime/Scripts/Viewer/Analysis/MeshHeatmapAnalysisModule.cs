@@ -533,17 +533,17 @@ namespace PLUME.Viewer.Analysis
             projectionShader.SetBuffer(projectionKernel, "samples_min_value", result.MinValueBuffer);
             projectionShader.SetBuffer(projectionKernel, "samples_max_value", result.MaxValueBuffer);
             return projectionKernel;
-        /// <summary>Removes a result, and releases it.</summary>
         }
 
+        /// <summary>Removes a result, and releases it.</summary>
         public override void RemoveResult(T result)
         {
             base.RemoveResult(result);
 
-
-            result.Dispose();
             if (result == _visibleResult)
                 SetVisibleResult(null);
+
+            result.Dispose();
         }
 
         /// <summary>Writes the values on each mesh of the result as a point cloud, in an ASCII PLY file.</summary>
@@ -605,13 +605,14 @@ namespace PLUME.Viewer.Analysis
             _visibleResult = result;
         }
 
-        // Every frame: the receivers may appear, get values or be given their recorded materials again by the replay.
+        // Whenever the receivers may appear, get values or be given their recorded materials again by the replay.
         // The other renderers keep their materials. The replay shown is the generation's while it runs.
         private void LateUpdate()
         {
             var ctx = PlayerContext.GetActiveContext();
 
-            if (_visibleResult == null || ctx == null)
+            if (_visibleResult == null || ctx == null ||
+                HeatmapMaterials.IsSwappedFor(ctx, _visibleResult, _visibleResult.MeshValues.Count))
                 return;
 
             foreach (var receiver in _visibleResult.Receivers)

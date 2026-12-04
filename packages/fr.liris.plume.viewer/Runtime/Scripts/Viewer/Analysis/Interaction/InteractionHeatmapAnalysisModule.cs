@@ -110,13 +110,13 @@ namespace PLUME.Viewer.Analysis.Interaction
             yield break;
         }
 
-        // Every frame, since the replay may give the renderers their recorded materials again: the interacted
+        // Whenever the replay changes, since it may give the renderers their recorded materials again: the interacted
         // objects in their counts' colors, the rest in the start color.
         private void LateUpdate()
         {
             var ctx = PlayerContext.GetActiveContext();
 
-            if (_visibleResult == null || ctx == null)
+            if (_visibleResult == null || ctx == null || HeatmapMaterials.IsSwappedFor(ctx, _visibleResult, 0))
                 return;
 
             foreach (var go in ctx.GetAllGameObjects())
