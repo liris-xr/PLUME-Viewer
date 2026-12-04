@@ -2,9 +2,11 @@ using UnityEngine.UIElements;
 
 namespace PLUME.Viewer.Visualizers
 {
-    public class DepthVisualizerUI : VisualizerUI<DepthVisualizer>
+    public class BuffersVisualizerUI : VisualizerUI<BuffersVisualizer>
     {
         public Toggle EnabledToggle { get; private set; }
+        public EnumField ViewField { get; private set; }
+        public VisualElement DepthSettings { get; private set; }
         public EnumField ColormapField { get; private set; }
         public Toggle AutoRangeToggle { get; private set; }
         public FloatField NearField { get; private set; }
@@ -17,6 +19,9 @@ namespace PLUME.Viewer.Visualizers
             base.Awake();
 
             EnabledToggle = Options.Q<Toggle>("enabled");
+            ViewField = Options.Q<EnumField>("view");
+            ViewField.Init(BufferView.Depth);
+            DepthSettings = Options.Q("depth-settings");
             ColormapField = Options.Q<EnumField>("colormap");
             ColormapField.Init(DepthColormap.Viridis);
             AutoRangeToggle = Options.Q<Toggle>("auto-range");
@@ -26,6 +31,6 @@ namespace PLUME.Viewer.Visualizers
             UnavailableBox = Options.Q<HelpBox>("unavailable");
         }
 
-        public override string GetTitle() => "Depth";
+        public override string GetTitle() => "Buffers";
     }
 }

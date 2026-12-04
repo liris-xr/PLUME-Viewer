@@ -1,0 +1,152 @@
+// What a surface's address is made of, where it is seen: the object (pass 0), the triangle (pass 1) and the
+// barycentric coordinates in it (pass 2), in colors, and the triangle's index (pass 3) in the bits of the color, to read
+// back. Drawn like ObjectId with explicit matrices so that it works with any render pipeline; the triangles are those
+// of the mesh drawn, which a skinned mesh keeps however it deforms.
+Shader "Hidden/PLUME/SurfaceIds"
+{
+    CGINCLUDE
+    #pragma target 4.5
+    #pragma require geometry
+    #include "UnityCG.cginc"
+
+    float4x4 _PlumeObjectToWorld;
+    float4x4 _PlumeViewProjection;
+    // (seed of the object, opacity, 0, 0)
+    float4 _PlumeObjectId;
+    // Index of the first triangle of the submesh drawn in its mesh: SV_PrimitiveID counts from 0 in each draw.
+    float _PlumeFirstTriangle;
+
+    struct v2g
+    {
+        float4 vertex : SV_POSITION;
+    };
+
+    struct g2f
+    {
+        float4 vertex : SV_POSITION;
+        float3 barycentric : TEXCOORD0;
+        nointerpolation uint triangle_id : TEXCOORD1;
+    };
+
+    v2g vert(float4 vertex : POSITION)
+    {
+        v2g o;
+        o.vertex = mul(_PlumeViewProjection, mul(_PlumeObjectToWorld, float4(vertex.xyz, 1)));
+        return o;
+    }
+
+    [maxvertexcount(3)]
+    void geom(triangle v2g input[3], uint primitive : SV_PrimitiveID, inout TriangleStream<g2f> stream)
+    {
+        for (uint k = 0; k < 3; k++)
+        {
+            g2f o;
+            o.vertex = input[k].vertex;
+            o.barycentric = float3(k == 0, k == 1, k == 2);
+            o.triangle_id = primitive + (uint)_PlumeFirstTriangle;
+            stream.Append(o);
+        }
+    }
+
+    // PCG hash, so that neighboring triangles and objects get unrelated colors.
+    uint hash(uint v)
+    {
+        uint state = v * 747796405u + 2891336453u;
+        uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+        return (word >> 22u) ^ word;
+    }
+
+    // A saturated color of the hue and shade the hash picks: two objects or triangles rarely look alike.
+    float3 color_of(uint h)
+    {
+        const float3 shades[3] = { float3(0.75, 1, 0), float3(1, 0.7, 0), float3(0.45, 0.9, 0) };
+        const float3 shade = shades[h % 3];
+        const float3 hue = saturate(abs(frac((h >> 8) / 16777216.0 + float3(0, 2.0 / 3, 1.0 / 3)) * 6 - 3) - 1);
+        return shade.y * lerp(1, hue, shade.x);
+    }
+
+    // The color shown as is: the preview reads the target as linear.
+    float4 shown(float3 color)
+    {
+        #ifndef UNITY_COLORSPACE_GAMMA
+        color = GammaToLinearSpace(color);
+        #endif
+        return float4(color, _PlumeObjectId.y);
+    }
+
+    // Darker on the triangle's edges, a pixel wide.
+    float edge_shade(float3 barycentric)
+    {
+        const float3 edge = barycentric / max(fwidth(barycentric), 1e-6);
+        return lerp(0.5, 1, saturate(min(edge.x, min(edge.y, edge.z))));
+    }
+    ENDCG
+
+    SubShader
+    {
+        Cull Off
+        ZWrite On
+        ZTest LEqual
+
+        // 0: the object.
+        Pass
+        {
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+
+            float4 frag() : SV_Target
+            {
+                return shown(color_of(hash((uint)_PlumeObjectId.x)));
+            }
+            ENDCG
+        }
+
+        // 1: the triangle.
+        Pass
+        {
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma geometry geom
+            #pragma fragment frag
+
+            float4 frag(g2f i) : SV_Target
+            {
+                return shown(color_of(hash(i.triangle_id ^ hash((uint)_PlumeObjectId.x))) *
+                    edge_shade(i.barycentric));
+            }
+            ENDCG
+        }
+
+        // 2: the barycentric coordinates, as RGB.
+        Pass
+        {
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma geometry geom
+            #pragma fragment frag
+
+            float4 frag(g2f i) : SV_Target
+            {
+                return shown(i.barycentric);
+            }
+            ENDCG
+        }
+
+        // 3: the triangle's index + 1, its 24 low bits in RGB; 0 where there is none.
+        Pass
+        {
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma geometry geom
+            #pragma fragment frag
+
+            float4 frag(g2f i) : SV_Target
+            {
+                const uint id = i.triangle_id + 1;
+                return float4(id & 0xFF, (id >> 8) & 0xFF, (id >> 16) & 0xFF, 255) / 255.0;
+            }
+            ENDCG
+        }
+    }
+}

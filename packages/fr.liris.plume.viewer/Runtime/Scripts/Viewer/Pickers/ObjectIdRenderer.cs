@@ -18,9 +18,12 @@ namespace PLUME.Viewer.Pickers
         private static readonly int ObjectIdProperty = Shader.PropertyToID("_PlumeObjectId");
         private static readonly int ObjectToWorldProperty = Shader.PropertyToID("_PlumeObjectToWorld");
         private static readonly int ViewProjectionProperty = Shader.PropertyToID("_PlumeViewProjection");
+        private static readonly int FirstTriangleProperty = Shader.PropertyToID("_PlumeFirstTriangle");
 
         private static Material _material;
         private static Texture2D _readback;
+        private static Texture2D _pixelReadback;
+        private static readonly Renderer[] Single = new Renderer[1];
 
         // Reused by every draw, on the main thread.
         private static readonly CommandBuffer CommandBuffer = new() { name = "PLUME object ids" };
@@ -132,6 +135,31 @@ namespace PLUME.Viewer.Pickers
             return ids;
         }
 
+        /// <returns>The color in which a pass of <paramref name="material"/>, drawn as by Draw, draws
+        /// <paramref name="renderer"/> at that point of the viewport of <paramref name="camera"/>, (0, 0) at bottom
+        /// left; clear where it is not.</returns>
+        public static Color32 ReadPixel(Camera camera, Vector2 viewportPoint, Renderer renderer, Material material,
+            int pass, Action<CommandBuffer, Component> setUp = null)
+        {
+            var target = RenderTexture.GetTemporary(
+                new RenderTextureDescriptor(1, 1, RenderTextureFormat.ARGB32, 24) { sRGB = false });
+            Single[0] = renderer;
+            Draw(target, camera.worldToCameraMatrix,
+                ViewportRectMatrix(new Rect(viewportPoint, Vector2.zero), camera.pixelWidth, camera.pixelHeight) *
+                camera.projectionMatrix, Single, _ => Vector4.zero, material, pass, setUp: setUp);
+
+            if (_pixelReadback == null)
+                _pixelReadback = new Texture2D(1, 1, TextureFormat.RGBA32, false, true)
+                    { hideFlags = HideFlags.HideAndDontSave };
+
+            var previousActive = RenderTexture.active;
+            RenderTexture.active = target;
+            _pixelReadback.ReadPixels(new Rect(0, 0, 1, 1), 0, 0);
+            RenderTexture.active = previousActive;
+            RenderTexture.ReleaseTemporary(target);
+            return _pixelReadback.GetPixel(0, 0);
+        }
+
         /// <summary>Draws the silhouette of <paramref name="renderers"/> seen by the camera, in white.</summary>
         public static void DrawSilhouette(RenderTexture target, Camera camera, IEnumerable<Renderer> renderers)
         {
@@ -230,9 +258,10 @@ namespace PLUME.Viewer.Pickers
 
         // The terrains the culling mask shows, as occluders in the given color.
         private static void DrawTerrains(CommandBuffer cmd, IEnumerable<Terrain> terrains, int cullingMask,
-            Vector4 color, Material material, int pass)
+            Vector4 color, Material material, int pass, Action<CommandBuffer, Component> setUp)
         {
             cmd.SetGlobalVector(ObjectIdProperty, color);
+            cmd.SetGlobalFloat(FirstTriangleProperty, 0);
 
             foreach (var terrain in terrains)
             {
@@ -241,6 +270,7 @@ namespace PLUME.Viewer.Pickers
                     continue;
 
                 cmd.SetGlobalMatrix(ObjectToWorldProperty, Matrix4x4.Translate(terrain.GetPosition()));
+                setUp?.Invoke(cmd, terrain);
                 cmd.DrawMesh(TerrainMesh(terrain.terrainData), Matrix4x4.identity, material, 0, pass);
             }
         }
@@ -301,39 +331,61 @@ namespace PLUME.Viewer.Pickers
 
         /// <summary>
         /// Clears the target and draws the renderers with a pass of <paramref name="material"/>, whose shader reads
-        /// the matrices and color as ObjectId's does.
+        /// the matrices and color as ObjectId's does, and the index of the first triangle of the submesh drawn in its
+        /// mesh as SurfaceIds's does.
         /// </summary>
         /// <param name="view">World to view matrix, looking along -Z.</param>
         /// <param name="projection">Projection matrix, in OpenGL convention.</param>
         /// <param name="color">The color of each renderer, by its index.</param>
         /// <param name="terrains">Drawn after the renderers as occluders, in the color 0, by
         /// <see cref="DrawTerrains"/>.</param>
+        /// <param name="setUp">Sets more properties of a renderer or terrain, before it is drawn.</param>
+        /// <param name="background">The color where nothing is drawn.</param>
         public static void Draw(RenderTexture target, Matrix4x4 view, Matrix4x4 projection,
             IReadOnlyList<Renderer> renderers, Func<int, Vector4> color, Material material, int pass,
-            IEnumerable<Terrain> terrains = null, int terrainCullingMask = ~0)
+            IEnumerable<Terrain> terrains = null, int terrainCullingMask = ~0,
+            Action<CommandBuffer, Component> setUp = null, Color background = default)
         {
             var cmd = CommandBuffer;
             cmd.Clear();
             cmd.SetRenderTarget(target);
-            cmd.ClearRenderTarget(true, true, Color.clear);
+            cmd.ClearRenderTarget(true, true, background);
             cmd.SetGlobalMatrix(ViewProjectionProperty, GL.GetGPUProjectionMatrix(projection, true) * view);
 
             for (var i = 0; i < renderers.Count; i++)
             {
                 cmd.SetGlobalVector(ObjectIdProperty, color(i));
                 cmd.SetGlobalMatrix(ObjectToWorldProperty, DrawMatrix(renderers[i]));
+                setUp?.Invoke(cmd, renderers[i]);
 
                 // One submesh per material, as the renderer draws them.
                 renderers[i].GetSharedMaterials(Materials);
                 var subMeshCount = Mathf.Max(1, Materials.Count);
+                var mesh = SharedMesh(renderers[i]);
                 for (var subMesh = 0; subMesh < subMeshCount; subMesh++)
+                {
+                    // shortcut: assumes the submeshes before are triangles, as Unity's mesh importers make them.
+                    cmd.SetGlobalFloat(FirstTriangleProperty, mesh != null && mesh.subMeshCount > 0
+                        ? mesh.GetIndexStart(Mathf.Min(subMesh, mesh.subMeshCount - 1)) / 3
+                        : 0);
                     cmd.DrawRenderer(renderers[i], material, subMesh, pass);
+                }
             }
 
             if (terrains != null)
-                DrawTerrains(cmd, terrains, terrainCullingMask, Vector4.zero, material, pass);
+                DrawTerrains(cmd, terrains, terrainCullingMask, Vector4.zero, material, pass, setUp);
 
             Graphics.ExecuteCommandBuffer(cmd);
+        }
+
+        private static Mesh SharedMesh(Renderer r)
+        {
+            return r switch
+            {
+                SkinnedMeshRenderer skinned => skinned.sharedMesh,
+                MeshRenderer when r.TryGetComponent<MeshFilter>(out var filter) => filter.sharedMesh,
+                _ => null
+            };
         }
 
         // A skinned mesh is skinned relative to its root bone, with whose matrix it is drawn.

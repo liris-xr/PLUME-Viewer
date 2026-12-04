@@ -6,19 +6,25 @@ using UnityEngine.UIElements;
 namespace PLUME.Viewer.Visualizers
 {
     /// <summary>
-    /// Shows the <see cref="DepthVisualizer"/> over a preview: the depth its camera rendered, in colors, drawn once the
-    /// camera rendered the frame, with a legend of the color map's range.
+    /// Shows the <see cref="BuffersVisualizer"/> over a preview. A view of the camera's own buffers is drawn once the
+    /// camera rendered the frame, from the buffers of the same frame, with a legend of its colors; an address view is
+    /// drawn before the camera renders, as a highlight, with a tooltip naming what is under the pointer.
     /// </summary>
-    public sealed class DepthOverlay : IDisposable
+    public sealed class BuffersOverlay : IDisposable
     {
         private static readonly int LinearDepth = Shader.PropertyToID("_PlumeLinearDepth");
         private static readonly int DepthRange = Shader.PropertyToID("_PlumeDepthRange");
         private static readonly int DepthRangeParams = Shader.PropertyToID("_PlumeDepthRangeParams");
         private const int ReduceGroupSize = 16;
 
+        // Describes again what is under a still pointer, which the replay may move, this often.
+        private const float DescribeInterval = 0.25f;
+        private static readonly Vector2 TooltipOffset = new(14, 18);
+
         private readonly VisualElement _preview;
         private readonly Func<Camera> _camera;
         private readonly VisualElement _overlay = new() { pickingMode = PickingMode.Ignore };
+        private readonly Label _tooltip = new() { pickingMode = PickingMode.Ignore };
         private readonly ColormapLegend _legend;
         private readonly PreviewDepth _depth = new();
         private readonly ComputeShader _reduce = Resources.Load<ComputeShader>("Shaders/DepthRange");
@@ -28,20 +34,26 @@ namespace PLUME.Viewer.Visualizers
         private RenderTexture _target;
         private bool _rangeReadPending;
         private Vector2 _autoRange = new(0, 1);
+        private Vector2? _pointer;
+        private float _describeTime = float.NegativeInfinity;
 
         /// <param name="preview">Element showing the preview camera's render, stretched to it.</param>
         /// <param name="camera">Camera rendering the preview.</param>
         /// <param name="legend">Shows the color map's range while the depth is shown.</param>
-        public DepthOverlay(VisualElement preview, Func<Camera> camera, ColormapLegend legend)
+        public BuffersOverlay(VisualElement preview, Func<Camera> camera, ColormapLegend legend)
         {
             _preview = preview;
             _camera = camera;
             _legend = legend;
-            _overlay.style.position = Position.Absolute;
+            _overlay.style.position = _tooltip.style.position = Position.Absolute;
             _overlay.style.left = _overlay.style.top = _overlay.style.right = _overlay.style.bottom = 0;
+            _tooltip.AddToClassList("preview-tooltip");
+            _overlay.Add(_tooltip);
 
             // Under the preview's indicators and the other overlays.
             preview.Insert(0, _overlay);
+            preview.RegisterCallback<PointerMoveEvent>(OnPointerMove);
+            preview.RegisterCallback<PointerLeaveEvent>(OnPointerLeave);
             Application.onBeforeRender += Update;
             // Drawn once the camera rendered, from the depth of the same frame: by the render pipeline's hook, or
             // the built-in one's.
@@ -54,6 +66,8 @@ namespace PLUME.Viewer.Visualizers
             Application.onBeforeRender -= Update;
             RenderPipelineManager.endCameraRendering -= OnEndCameraRendering;
             Camera.onPostRender -= OnPostRender;
+            _preview.UnregisterCallback<PointerMoveEvent>(OnPointerMove);
+            _preview.UnregisterCallback<PointerLeaveEvent>(OnPointerLeave);
             _overlay.RemoveFromHierarchy();
             _depth.Dispose();
             _range.Release();
@@ -66,26 +80,50 @@ namespace PLUME.Viewer.Visualizers
             _target = null;
         }
 
-        // Before the camera renders: follows it, so that its depth is copied as it renders.
+        private void OnPointerMove(PointerMoveEvent evt)
+        {
+            _pointer = _preview.WorldToLocal(evt.position);
+            _describeTime = float.NegativeInfinity;
+        }
+
+        private void OnPointerLeave(PointerLeaveEvent evt)
+        {
+            _pointer = null;
+        }
+
+        // Before the camera renders: follows it, so that its buffers are copied as it renders, or draws an address
+        // view.
         private void Update()
         {
-            var visualizer = DepthVisualizer.Instance;
+            var visualizer = BuffersVisualizer.Instance;
             var camera = _camera();
-            // Not while the preview is gone or hidden (e.g. in another tab): its depth is then not copied either.
+            // Not while the preview is gone or hidden (e.g. in another tab): its buffers are then not copied either.
             var shown = _preview.panel != null && _preview.layout.width > 0 && camera != null &&
                         visualizer != null && visualizer.IsShown;
             _overlay.style.display = shown ? DisplayStyle.Flex : DisplayStyle.None;
-            _shownCamera = shown ? camera : null;
+            var readsBuffers = shown && visualizer.ReadsCameraBuffers;
+            _shownCamera = readsBuffers ? camera : null;
             _depth.Track(_shownCamera);
 
-            if (!shown)
+            if (readsBuffers)
+            {
+                var range = Range(visualizer);
+                _legend.Show("Depth", visualizer.ColormapTexture, range.x, range.y, "m");
+            }
+            else
             {
                 _legend.Hide();
+            }
+
+            if (!shown || readsBuffers)
+            {
+                _tooltip.style.display = DisplayStyle.None;
                 return;
             }
 
-            var range = Range(visualizer);
-            _legend.Show("Depth", visualizer.ColormapTexture, range.x, range.y, "m");
+            visualizer.DrawIds(Target(camera.pixelWidth, camera.pixelHeight), camera);
+            _overlay.MarkDirtyRepaint();
+            PlaceTooltip(visualizer, camera);
         }
 
         private void OnEndCameraRendering(ScriptableRenderContext context, Camera camera)
@@ -109,24 +147,30 @@ namespace PLUME.Viewer.Visualizers
             cmd.Release();
         }
 
+        // The target the overlay shows, of that size, with a depth buffer for the address views.
+        private RenderTexture Target(int width, int height)
+        {
+            if (_target != null && _target.width == width && _target.height == height)
+                return _target;
+
+            if (_target != null)
+            {
+                _target.Release();
+                CoreUtils.Destroy(_target);
+            }
+
+            _target = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32);
+            _overlay.style.backgroundImage = Background.FromRenderTexture(_target);
+            return _target;
+        }
+
         // Colors the depth the camera just rendered, and reduces it to its range when the range is automatic.
         private CommandBuffer Compose()
         {
-            var visualizer = DepthVisualizer.Instance;
+            var visualizer = BuffersVisualizer.Instance;
             var depth = _depth.Texture;
-            var cmd = new CommandBuffer { name = "PLUME depth visualizer" };
-
-            if (_target == null || _target.width != depth.width || _target.height != depth.height)
-            {
-                if (_target != null)
-                {
-                    _target.Release();
-                    CoreUtils.Destroy(_target);
-                }
-
-                _target = new RenderTexture(depth.width, depth.height, 0, RenderTextureFormat.ARGB32);
-                _overlay.style.backgroundImage = Background.FromRenderTexture(_target);
-            }
+            var cmd = new CommandBuffer { name = "PLUME buffers visualizer" };
+            var target = Target(depth.width, depth.height);
 
             if (visualizer.autoRange && !_rangeReadPending)
             {
@@ -142,12 +186,12 @@ namespace PLUME.Viewer.Visualizers
                 _rangeReadPending = true;
             }
 
-            visualizer.DrawOverlay(cmd, _target, depth, Range(visualizer), _shownCamera.farClipPlane);
+            visualizer.DrawDepth(cmd, target, depth, Range(visualizer), _shownCamera.farClipPlane);
             _overlay.MarkDirtyRepaint();
             return cmd;
         }
 
-        private Vector2 Range(DepthVisualizer visualizer)
+        private Vector2 Range(BuffersVisualizer visualizer)
         {
             return visualizer.autoRange ? _autoRange : new Vector2(visualizer.near, visualizer.far);
         }
@@ -163,6 +207,26 @@ namespace PLUME.Viewer.Visualizers
             // None when the camera sees only sky.
             if (range[0] <= range[1])
                 _autoRange = new Vector2(range[0], range[1]);
+        }
+
+        private void PlaceTooltip(BuffersVisualizer visualizer, Camera camera)
+        {
+            if (_pointer is not { } pointer)
+            {
+                _tooltip.style.display = DisplayStyle.None;
+                return;
+            }
+
+            if (Time.unscaledTime - _describeTime >= DescribeInterval)
+            {
+                _describeTime = Time.unscaledTime;
+                var size = _preview.layout.size;
+                _tooltip.text = visualizer.Describe(camera, new Vector2(pointer.x / size.x, 1 - pointer.y / size.y));
+            }
+
+            _tooltip.style.display = DisplayStyle.Flex;
+            _tooltip.style.left = pointer.x + TooltipOffset.x;
+            _tooltip.style.top = pointer.y + TooltipOffset.y;
         }
     }
 }

@@ -166,3 +166,14 @@
     flex-shrink: 1;
     min-width: 16px;
 }
+
+/* What a visualizer shows under the pointer, e.g. the name of the object hovered. */
+.preview-tooltip {
+    margin: 0;
+    padding: 2px 6px;
+    border-radius: 3px;
+    background-color: rgba(0, 0, 0, 0.75);
+    font-size: 11px;
+    color: rgb(255, 255, 255);
+    white-space: nowrap;
+}
