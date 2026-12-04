@@ -3,14 +3,18 @@
     <ui:VisualElement class="result-entry">
         <ui:Label text="#1" display-tooltip-when-elided="true" name="result-index" class="result-index"/>
         <ui:VisualElement name="result-fields" class="result-fields">
+            <ui:VisualElement name="sample-points" class="result-field">
+                <ui:Label text="Sample points" class="result-field__label"/>
+                <ui:Label text="Value" name="value" class="result-field__value"/>
+            </ui:VisualElement>
             <ui:VisualElement name="xr-camera" class="result-field">
-                <ui:Label text="XR Camera ID" class="result-field__label"/>
+                <ui:Label text="XR camera" class="result-field__label"/>
                 <ui:Label text="Value" name="value" class="result-field__value"/>
             </ui:VisualElement>
             <ui:VisualElement name="projection-receivers" class="result-field">
-                <ui:Label text="Projection receivers IDs" class="result-field__label"/>
+                <ui:Label text="Receivers" class="result-field__label"/>
                 <ui:Label text="Value" name="value" class="result-field__value"
-                          style="text-overflow: ellipsis; flex-shrink: 1; max-height: 100px; overflow: hidden;"/>
+                          style="flex-shrink: 1; max-height: 100px; overflow: hidden;"/>
             </ui:VisualElement>
             <ui:VisualElement name="start-time" class="result-field">
                 <ui:Label text="Start time" class="result-field__label"/>
@@ -22,7 +26,9 @@
             </ui:VisualElement>
             <ui:VisualElement name="gaze-frame" class="result-field">
                 <ui:Label text="Gaze frame" class="result-field__label"/>
-                <ui:Label text="Value" name="value" class="result-field__value" style="white-space: normal; flex-shrink: 1;"/>
+                <ui:VisualElement name="frame" style="flex-shrink: 1;">
+                    <ui:Label text="Value" name="value" class="result-field__value" style="white-space: normal;"/>
+                </ui:VisualElement>
             </ui:VisualElement>
         </ui:VisualElement>
         <ui:VisualElement name="result-controls" class="result-controls">

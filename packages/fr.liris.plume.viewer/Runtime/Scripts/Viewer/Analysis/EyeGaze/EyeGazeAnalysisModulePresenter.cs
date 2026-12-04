@@ -71,6 +71,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 UseHeadPose = ui.GazeFrameField.UseHeadPose,
                 FovealVisionOpticalAxisAngle = ui.FovealAngleField.value,
                 NSigmas = ui.NSigmasField.value,
+                SamplePoints = (HeatmapSamplePoints)ui.SamplePointsField.value,
                 SamplesPerSquareMeter = ui.SamplesPerSquareMeterField.value,
                 GazePositionAction = ui.GazePositionActionField.ActionName,
                 GazeRotationAction = ui.GazeRotationActionField.ActionName

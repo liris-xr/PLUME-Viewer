@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using PLUME.Sample.Unity;
 using PLUME.Viewer.Player;
 using UnityEngine;
@@ -12,24 +13,26 @@ using Debug = UnityEngine.Debug;
 
 namespace PLUME.Viewer.Analysis
 {
-    /// <summary>A heatmap sampled on the meshes of its receivers, with the range of its values.</summary>
+    /// <summary>A heatmap on the meshes of its receivers, at its sample points, with the range of its values.</summary>
     public abstract class MeshHeatmapResult : AnalysisModuleResult, IDisposable
     {
+        public HeatmapSamplePoints SamplePoints { get; }
         public ComputeBuffer MinValueBuffer { get; }
         public ComputeBuffer MaxValueBuffer { get; }
 
         /// <summary>
-        /// List of generated samples for the projection receivers. The key is the hash between the GameObject
-        /// identifier and mesh identifier in the record.
+        /// The values on the mesh of each projection receiver. The key is the hash between the GameObject identifier
+        /// and mesh identifier in the record.
         /// </summary>
-        public readonly Dictionary<int, MeshSamplerResult> SamplerResults = new();
+        public readonly Dictionary<int, MeshHeatmapValues> MeshValues = new();
 
-        protected MeshHeatmapResult(ComputeBuffer minValueBuffer, ComputeBuffer maxValueBuffer,
-            Dictionary<int, MeshSamplerResult> samplerResults)
+        protected MeshHeatmapResult(HeatmapSamplePoints samplePoints)
         {
-            MinValueBuffer = minValueBuffer;
-            MaxValueBuffer = maxValueBuffer;
-            SamplerResults = samplerResults;
+            SamplePoints = samplePoints;
+            MinValueBuffer = new ComputeBuffer(1, Marshal.SizeOf(typeof(uint)));
+            MaxValueBuffer = new ComputeBuffer(1, Marshal.SizeOf(typeof(uint)));
+            MinValueBuffer.SetData(new[] { uint.MaxValue });
+            MaxValueBuffer.SetData(new[] { uint.MinValue });
         }
 
         public float MinValue
@@ -54,9 +57,9 @@ namespace PLUME.Viewer.Analysis
 
         public void Dispose()
         {
-            foreach (var samplerResult in SamplerResults.Values)
+            foreach (var meshValues in MeshValues.Values)
             {
-                samplerResult.Dispose();
+                meshValues.Dispose();
             }
 
             MinValueBuffer.Release();
@@ -76,7 +79,8 @@ namespace PLUME.Viewer.Analysis
 
     /// <summary>
     /// A heatmap projected from a point of view (e.g. a position or the eye gaze) onto the meshes of the receivers it
-    /// sees, frame after frame: the projection, the display and the export the analyses of these heatmaps share.
+    /// sees, frame after frame: the projection, the display and the export the analyses of these heatmaps share, at
+    /// whichever sample points.
     /// </summary>
     public abstract class MeshHeatmapAnalysisModule<T> : AnalysisModuleWithResults<T> where T : MeshHeatmapResult
     {
@@ -95,14 +99,18 @@ namespace PLUME.Viewer.Analysis
         public int segmentedObjectDepthTextureResolution = 512;
 
         /**
-         * The standard normal distribution projection shader
+         * The standard normal distribution projection shaders, onto points over surfaces and onto mesh vertices.
          */
         public ComputeShader projectionShader;
 
+        public ComputeShader vertexProjectionShader;
+
         /**
-         * Shader used to display the samples values as an heatmap (from blue to red).
+         * Shaders used to display the values as an heatmap (from blue to red), at points over surfaces and at vertices.
          */
         public Shader samplesHeatmapShader;
+
+        public Shader vertexHeatmapShader;
 
         public Shader defaultHeatmapShader;
 
@@ -126,13 +134,13 @@ namespace PLUME.Viewer.Analysis
         protected readonly HashSet<int> SkippedSkinnedReceivers = new();
 
         private Material _sampleHeatmapMaterial;
+        private Material _vertexHeatmapMaterial;
         private Material _defaultHeatmapMaterial;
         private Material _segmentedObjectDepthMaterial;
 
         private T _visibleResult;
 
-        private readonly Dictionary<MeshSamplerResult, MaterialPropertyBlock[]> _cachedMeshSamplerResultPropertyBlocks =
-            new();
+        private readonly Dictionary<MeshHeatmapValues, MaterialPropertyBlock[]> _cachedMeshValuesPropertyBlocks = new();
 
         private readonly Dictionary<int, MaterialPropertyBlock> _cachedSegmentedObjectsDepthPropertyBlocks = new();
 
@@ -158,15 +166,25 @@ namespace PLUME.Viewer.Analysis
         protected virtual void Awake()
         {
             _sampleHeatmapMaterial = new Material(samplesHeatmapShader);
+            _vertexHeatmapMaterial = new Material(vertexHeatmapShader);
             _defaultHeatmapMaterial = new Material(defaultHeatmapShader);
             _segmentedObjectDepthMaterial = new Material(segmentedObjectDepthShader);
         }
 
+        // The shader and kernel projecting onto these sample points, and the material showing their values.
+        private (ComputeShader Shader, string Kernel, Material Material) ProjectionOf(
+            HeatmapSamplePoints samplePoints) =>
+            samplePoints == HeatmapSamplePoints.MeshVertices
+                ? (vertexProjectionShader, "project_eye_gaze_to_vertices", _vertexHeatmapMaterial)
+                : (projectionShader, "project_std_normal_distribution", _sampleHeatmapMaterial);
+
         /// <summary>Why a heatmap projected on receivers cannot be generated with these inputs, for the user, or null.
         /// </summary>
-        public static string CheckProjectionInputs(Record record, ulong startTime, ulong endTime,
-            IReadOnlyCollection<Guid> receivers, ComputeShader projectionShader, string kernel)
+        protected string CheckProjectionInputs(Record record, ulong startTime, ulong endTime,
+            IReadOnlyCollection<Guid> receivers, HeatmapSamplePoints samplePoints)
         {
+            var (projectionShader, kernel, _) = ProjectionOf(samplePoints);
+
             if (record == null)
                 return "No record is loaded.";
             if (endTime < startTime)
@@ -230,12 +248,15 @@ namespace PLUME.Viewer.Analysis
         }
 
         /// <summary>
-        /// Projects the samples of the receivers seen by <see cref="ProjectionCamera"/>, placed beforehand, into their
-        /// sampled meshes.
+        /// Projects onto the receivers seen by <see cref="ProjectionCamera"/>, placed beforehand, into the values of
+        /// <paramref name="result"/> on their meshes.
         /// </summary>
-        protected void Project(PlayerContext ctx, GameObject[] projectionReceiversGameObjects,
-            IDictionary<int, MeshSamplerResult> meshSamplerResults, int projectionKernel, float samplesPerSquareMeter)
+        /// <param name="samplesPerSquareMeter">The density of sample points uniform over surfaces.</param>
+        protected void Project(PlayerContext ctx, GameObject[] projectionReceiversGameObjects, T result,
+            int projectionKernel, float samplesPerSquareMeter)
         {
+            var projectionShader = ProjectionOf(result.SamplePoints).Shader;
+
             _receivers.Clear();
             _receivers.UnionWith(projectionReceiversGameObjects);
             _rendererStates.Clear();
@@ -287,16 +308,15 @@ namespace PLUME.Viewer.Analysis
                     if (mesh == null || mesh.vertexBufferCount == 0)
                         continue;
 
-                    var meshSamplerResult =
-                        GetOrCreateMeshSamplerResult(ctx, go, mesh, meshSamplerResults, samplesPerSquareMeter);
+                    var meshValues = GetOrCreateMeshValues(ctx, go, mesh, result, samplesPerSquareMeter);
 
-                    if (meshSamplerResult == null)
+                    if (meshValues == null)
                         continue;
 
                     // Default (static MeshFilter): rest-pose buffer, model_mtx carries T/R/S.
-                    var vertexBuffer = meshSamplerResult.VertexBuffer;
-                    var vertexBufferStride = meshSamplerResult.VertexBufferStride;
-                    var vertexBufferPositionOffset = meshSamplerResult.VertexBufferPositionOffset;
+                    var vertexBuffer = meshValues.VertexBuffer;
+                    var vertexBufferStride = meshValues.VertexBufferStride;
+                    var vertexBufferPositionOffset = meshValues.VertexBufferPositionOffset;
                     GraphicsBuffer bakedVertexBuffer = null;
 
                     // Skinned: bake the current pose so projection uses deformed positions.
@@ -306,8 +326,7 @@ namespace PLUME.Viewer.Analysis
                         if (SkippedSkinnedReceivers.Contains(go.GetInstanceID()))
                             continue;
 
-                        bakedVertexBuffer = TryBakeSkinnedMesh(go, smr, meshSamplerResult,
-                            out vertexBufferPositionOffset);
+                        bakedVertexBuffer = TryBakeSkinnedMesh(go, smr, meshValues, out vertexBufferPositionOffset);
 
                         if (bakedVertexBuffer == null)
                             continue;
@@ -320,28 +339,10 @@ namespace PLUME.Viewer.Analysis
                     // The transform's matrix, not the renderer's: BakeMesh writes vertices in the transform's space,
                     // while a SkinnedMeshRenderer's localToWorldMatrix may follow its root bone.
                     projectionShader.SetMatrix("model_mtx", go.transform.localToWorldMatrix);
-                    projectionShader.SetInt("n_triangles", (int)meshSamplerResult.NTriangles);
-                    projectionShader.SetBuffer(projectionKernel, "index_buffer",
-                        meshSamplerResult.IndexBuffer);
-                    projectionShader.SetInt("index_buffer_stride", meshSamplerResult.IndexBufferStride);
                     projectionShader.SetBuffer(projectionKernel, "vertex_buffer", vertexBuffer);
                     projectionShader.SetInt("vertex_buffer_stride", vertexBufferStride);
                     projectionShader.SetInt("vertex_buffer_position_offset", vertexBufferPositionOffset);
-                    projectionShader.SetBuffer(projectionKernel, "triangles_resolution_buffer",
-                        meshSamplerResult.TrianglesResolutionBuffer);
-                    projectionShader.SetBuffer(projectionKernel, "triangles_samples_index_offset_buffer",
-                        meshSamplerResult.TrianglesSamplesIndexOffsetBuffer);
-                    projectionShader.SetBuffer(projectionKernel, "samples_value_buffer",
-                        meshSamplerResult.SampleValuesBuffer);
-
-                    projectionShader.GetKernelThreadGroupSizes(projectionKernel, out var threadGroupSizeX,
-                        out var threadGroupSizeY, out _);
-                    var totalNumberOfGroupsNeededX =
-                        Mathf.CeilToInt(meshSamplerResult.NTriangles / (float)threadGroupSizeX);
-                    var totalNumberOfGroupsNeededY =
-                        Mathf.CeilToInt(meshSamplerResult.NSamplesMaxPerTriangle / (float)threadGroupSizeY);
-                    projectionShader.SplitDispatch(projectionKernel, totalNumberOfGroupsNeededX,
-                        totalNumberOfGroupsNeededY);
+                    meshValues.Project(projectionShader, projectionKernel);
 
                     bakedVertexBuffer?.Release();
                 }
@@ -350,22 +351,22 @@ namespace PLUME.Viewer.Analysis
 
         /// <summary>
         /// Bakes the current pose of a skinned receiver. Returns null, and skips the receiver for the rest of the
-        /// generation, when the pose cannot be baked or does not match the sampled mesh, so that one receiver does not
-        /// abort the whole heatmap.
+        /// generation, when the pose cannot be baked or does not match the mesh of its values, so that one receiver
+        /// does not abort the whole heatmap.
         /// </summary>
-        private GraphicsBuffer TryBakeSkinnedMesh(GameObject go, SkinnedMeshRenderer smr,
-            MeshSamplerResult meshSamplerResult, out int positionOffset)
+        private GraphicsBuffer TryBakeSkinnedMesh(GameObject go, SkinnedMeshRenderer smr, MeshHeatmapValues meshValues,
+            out int positionOffset)
         {
             positionOffset = 0;
             GraphicsBuffer bakedVertexBuffer = null;
-            var reason = "its baked pose does not match its sampled mesh.";
+            var reason = "its baked pose does not match the mesh of its heatmap.";
 
             try
             {
                 var baked = GetOrCreateBakedMesh(go.GetInstanceID());
                 smr.BakeMesh(baked, false);
 
-                if (baked.vertexCount == meshSamplerResult.NVertices)
+                if (baked.vertexCount == meshValues.NVertices)
                 {
                     bakedVertexBuffer = baked.GetVertexBuffer(0);
                     positionOffset = baked.GetVertexAttributeOffset(VertexAttribute.Position);
@@ -423,15 +424,15 @@ namespace PLUME.Viewer.Analysis
             if (_visibleResult == PendingResult)
                 SetVisibleResult(null);
 
-            foreach (var meshSamplerResult in PendingResult.SamplerResults.Values)
-                _cachedMeshSamplerResultPropertyBlocks.Remove(meshSamplerResult);
+            foreach (var meshValues in PendingResult.MeshValues.Values)
+                _cachedMeshValuesPropertyBlocks.Remove(meshValues);
 
             PendingResult.Dispose();
             PendingResult = null;
         }
 
-        private MeshSamplerResult GetOrCreateMeshSamplerResult(PlayerContext ctx, GameObject go, Mesh mesh,
-            IDictionary<int, MeshSamplerResult> meshSamplerResults, float samplesPerSquareMeter)
+        private MeshHeatmapValues GetOrCreateMeshValues(PlayerContext ctx, GameObject go, Mesh mesh, T result,
+            float samplesPerSquareMeter)
         {
             var gameObjectIdentifier = ctx.GetRecordIdentifier(go.GetInstanceID());
             var meshIdentifier = ctx.GetRecordIdentifier(mesh.GetInstanceID());
@@ -440,44 +441,51 @@ namespace PLUME.Viewer.Analysis
                 return null;
 
             // Two GameObjects might have the same sharedMesh. We add the gameObjectIdentifier as a discriminator.
-            var meshSamplerResultHash = HashCode.Combine(gameObjectIdentifier, meshIdentifier);
+            var meshValuesHash = HashCode.Combine(gameObjectIdentifier, meshIdentifier);
 
-            if (meshSamplerResults.TryGetValue(meshSamplerResultHash, out var result))
-                return result;
+            if (result.MeshValues.TryGetValue(meshValuesHash, out var existingMeshValues))
+                return existingMeshValues;
 
-            if (UnsampleableMeshes.Contains(meshSamplerResultHash))
+            if (UnsampleableMeshes.Contains(meshValuesHash))
                 return null;
 
-            MeshSamplerResult meshSamplerResult;
+            MeshHeatmapValues meshValues;
 
             try
             {
-                meshSamplerResult = meshSampler.Sample(mesh, samplesPerSquareMeter, go.transform.lossyScale);
+                meshValues = result.SamplePoints == HeatmapSamplePoints.MeshVertices
+                    ? MeshVertexValues.Of(mesh)
+                    : meshSampler.Sample(mesh, samplesPerSquareMeter, go.transform.lossyScale);
             }
             catch (MeshSamplingException e)
             {
                 // Skipped for the rest of the generation so the other receivers still get their heatmap.
-                UnsampleableMeshes.Add(meshSamplerResultHash);
+                UnsampleableMeshes.Add(meshValuesHash);
                 Debug.LogWarning($"{LogTag} Receiver '{go.name}' was skipped and gets no heatmap. " +
                                  $"{e.Message} {SamplingAdvice}");
                 return null;
             }
 
-            meshSamplerResult.Name = go.name + "_" + (uint)meshSamplerResultHash;
-            meshSamplerResults.Add(meshSamplerResultHash, meshSamplerResult);
-            return meshSamplerResult;
+            meshValues.Name = go.name + "_" + (uint)meshValuesHash;
+            result.MeshValues.Add(meshValuesHash, meshValues);
+            return meshValues;
         }
 
-        protected void PrepareProjectionShader(ComputeBuffer samplesMinValueBuffer, ComputeBuffer samplesMaxValueBuffer,
-            int projectionKernel, float nSigmas)
+        /// <summary>Binds what the projection into <paramref name="result"/> shares over its frames.</summary>
+        /// <returns>The kernel projecting into it.</returns>
+        protected int PrepareProjectionShader(T result, float nSigmas)
         {
+            var (projectionShader, kernel, _) = ProjectionOf(result.SamplePoints);
+            var projectionKernel = projectionShader.FindKernel(kernel);
             projectionShader.SetFloat("n_sigmas", nSigmas);
             projectionShader.SetTexture(projectionKernel, "segmented_object_depth_texture",
                 ProjectionCamera.targetTexture);
             projectionShader.SetMatrix("projection_mtx", ProjectionCamera.projectionMatrix);
             projectionShader.SetBool("is_projection_orthographic", ProjectionCamera.orthographic);
-            projectionShader.SetBuffer(projectionKernel, "samples_min_value", samplesMinValueBuffer);
-            projectionShader.SetBuffer(projectionKernel, "samples_max_value", samplesMaxValueBuffer);
+            // The vertex kernel tracks no minimum, and ignores it.
+            projectionShader.SetBuffer(projectionKernel, "samples_min_value", result.MinValueBuffer);
+            projectionShader.SetBuffer(projectionKernel, "samples_max_value", result.MaxValueBuffer);
+            return projectionKernel;
         }
 
         private void LateUpdate()
@@ -532,6 +540,7 @@ namespace PLUME.Viewer.Analysis
         private void ApplyHeatmapMaterials(PlayerContext ctx)
         {
             var gameObjects = ctx.GetAllGameObjects();
+            var heatmapMaterial = ProjectionOf(_visibleResult.SamplePoints).Material;
 
             foreach (var go in gameObjects)
             {
@@ -559,7 +568,7 @@ namespace PLUME.Viewer.Analysis
                 for (var materialIdx = 0; materialIdx < nSharedMaterials; ++materialIdx)
                     goRenderer.SetPropertyBlock(null, materialIdx);
 
-                var propertyBlocks = FindMeshSamplerResultPropertyBlocks(ctx, go);
+                var propertyBlocks = FindMeshValuesPropertyBlocks(ctx, go);
 
                 // One block per material: each submesh is drawn separately and needs its own triangle offset.
                 // Materials beyond the submesh count draw the last submesh again, as Unity does. Submeshes that were
@@ -567,7 +576,7 @@ namespace PLUME.Viewer.Analysis
                 for (var materialIdx = 0; materialIdx < nSharedMaterials; ++materialIdx)
                 {
                     var block = propertyBlocks?[Mathf.Min(materialIdx, propertyBlocks.Length - 1)];
-                    _materials[materialIdx] = block != null ? _sampleHeatmapMaterial : _defaultHeatmapMaterial;
+                    _materials[materialIdx] = block != null ? heatmapMaterial : _defaultHeatmapMaterial;
 
                     if (block != null)
                         goRenderer.SetPropertyBlock(block, materialIdx);
@@ -578,7 +587,7 @@ namespace PLUME.Viewer.Analysis
         }
 
         // The blocks of the visible result for the mesh of the GameObject, null if it has none.
-        private MaterialPropertyBlock[] FindMeshSamplerResultPropertyBlocks(PlayerContext ctx, GameObject go)
+        private MaterialPropertyBlock[] FindMeshValuesPropertyBlocks(PlayerContext ctx, GameObject go)
         {
             Mesh mesh = null;
 
@@ -600,53 +609,18 @@ namespace PLUME.Viewer.Analysis
             if (gameObjectIdentifier == Guid.Empty || meshRecordIdentifier == Guid.Empty)
                 return null;
 
-            var meshSamplerResultHash = HashCode.Combine(gameObjectIdentifier, meshRecordIdentifier);
+            var meshValuesHash = HashCode.Combine(gameObjectIdentifier, meshRecordIdentifier);
 
-            return _visibleResult.SamplerResults.TryGetValue(meshSamplerResultHash, out var meshSamplerResult)
-                ? GetOrCreateMeshSamplerResultPropertyBlocks(meshSamplerResult, mesh)
-                : null;
-        }
+            if (!_visibleResult.MeshValues.TryGetValue(meshValuesHash, out var meshValues))
+                return null;
 
-        private MaterialPropertyBlock[] GetOrCreateMeshSamplerResultPropertyBlocks(MeshSamplerResult meshSamplerResult,
-            Mesh mesh)
-        {
-            if (_cachedMeshSamplerResultPropertyBlocks.TryGetValue(meshSamplerResult, out var propertyBlocks))
+            if (!_cachedMeshValuesPropertyBlocks.TryGetValue(meshValues, out var propertyBlocks))
             {
-                return propertyBlocks;
+                propertyBlocks = meshValues.CreatePropertyBlocks(mesh, _visibleResult);
+                _cachedMeshValuesPropertyBlocks.Add(meshValues, propertyBlocks);
             }
 
-            var trianglesResolutionBuffer = Shader.PropertyToID("triangles_resolution_buffer");
-            var trianglesSamplesIndexOffsetBuffer = Shader.PropertyToID("triangles_samples_index_offset_buffer");
-            var samplesValueBuffer = Shader.PropertyToID("samples_value_buffer");
-            var samplesMinValue = Shader.PropertyToID("samples_min_value");
-            var samplesMaxValue = Shader.PropertyToID("samples_max_value");
-            var triangleOffset = Shader.PropertyToID("triangle_offset");
-
-            var nSubMeshes = Mathf.Max(1, mesh.subMeshCount);
-            var newPropertyBlocks = new MaterialPropertyBlock[nSubMeshes];
-
-            for (var subMeshIdx = 0; subMeshIdx < nSubMeshes; ++subMeshIdx)
-            {
-                var newPropertyBlock = new MaterialPropertyBlock();
-                newPropertyBlock.SetBuffer(samplesMinValue, _visibleResult.MinValueBuffer);
-                newPropertyBlock.SetBuffer(samplesMaxValue, _visibleResult.MaxValueBuffer);
-                newPropertyBlock.SetBuffer(trianglesResolutionBuffer, meshSamplerResult.TrianglesResolutionBuffer);
-                newPropertyBlock.SetBuffer(trianglesSamplesIndexOffsetBuffer,
-                    meshSamplerResult.TrianglesSamplesIndexOffsetBuffer);
-                newPropertyBlock.SetBuffer(samplesValueBuffer, meshSamplerResult.SampleValuesBuffer);
-                // Index of the submesh's first triangle in the sampled triangles. Submeshes that are not made of
-                // triangles were not sampled and get no block.
-                var firstTriangle = subMeshIdx < meshSamplerResult.SubMeshFirstTriangle.Length
-                    ? meshSamplerResult.SubMeshFirstTriangle[subMeshIdx]
-                    : 0;
-                if (firstTriangle < 0)
-                    continue;
-                newPropertyBlock.SetInteger(triangleOffset, firstTriangle);
-                newPropertyBlocks[subMeshIdx] = newPropertyBlock;
-            }
-
-            _cachedMeshSamplerResultPropertyBlocks.Add(meshSamplerResult, newPropertyBlocks);
-            return newPropertyBlocks;
+            return propertyBlocks;
         }
 
         public override void RemoveResult(T result)
@@ -655,28 +629,16 @@ namespace PLUME.Viewer.Analysis
 
             if (result == _visibleResult)
             {
-                foreach (var meshSamplerResult in result.SamplerResults.Values)
+                foreach (var meshValues in result.MeshValues.Values)
                 {
-                    _cachedMeshSamplerResultPropertyBlocks.Remove(meshSamplerResult);
+                    _cachedMeshValuesPropertyBlocks.Remove(meshValues);
                 }
 
                 SetVisibleResult(null);
             }
         }
 
-        private static Vector3 SampleIndexToBarycentricWeights(uint sampleIdx, uint triangleResolution)
-        {
-            var row = (uint)Math.Ceiling((-3 + Math.Sqrt(8.0 * sampleIdx + 9.0)) / 2.0);
-            var col = sampleIdx - row * (row + 1) / 2u;
-
-            var wi = col / (float)triangleResolution;
-            var wj = 1 - row / (float)triangleResolution;
-            var wk = 1 - (wi + wj);
-
-            return new Vector3(wi, wj, wk);
-        }
-
-        /// <summary>Writes the samples of each mesh of the result as a point cloud, in an ASCII PLY file.</summary>
+        /// <summary>Writes the values on each mesh of the result as a point cloud, in an ASCII PLY file.</summary>
         public void ExportResult(T result)
         {
             var resultIdx = GetResultIndex(result);
@@ -687,90 +649,27 @@ namespace PLUME.Viewer.Analysis
                 Directory.CreateDirectory(outputDir);
             }
 
-            foreach (var (hash, samplerResult) in result.SamplerResults)
+            foreach (var (hash, meshValues) in result.MeshValues)
             {
-                string filePath;
-
-                if (samplerResult.Name != null)
-                {
-                    filePath = $"{outputDir}/heatmap_{samplerResult.Name}.ply";
-                }
-                else
-                {
-                    filePath = $"{outputDir}/heatmap_{(uint)hash}.ply";
-                }
+                var filePath = $"{outputDir}/heatmap_{meshValues.Name ?? ((uint)hash).ToString()}.ply";
+                var points = meshValues.ReadPoints();
 
                 using (var w = File.CreateText(filePath))
                 {
                     // Write PLY file header for a point cloud
                     w.WriteLine("ply");
                     w.WriteLine("format ascii 1.0");
-                    w.WriteLine("element vertex " + samplerResult.NSamples);
+                    w.WriteLine("element vertex " + points.Length);
                     w.WriteLine("property float x");
                     w.WriteLine("property float y");
                     w.WriteLine("property float z");
                     w.WriteLine("property float value");
                     w.WriteLine("end_header");
 
-                    // Get the values from the GPU to the CPU
-                    var samplesValueArr = new float[samplerResult.NSamples];
-                    samplerResult.SampleValuesBuffer.GetData(samplesValueArr);
-
-                    // Extract unity VertexBuffer data
-                    var verticesArr = new byte[samplerResult.VertexBuffer.count * samplerResult.VertexBuffer.stride];
-                    samplerResult.VertexBuffer.GetData(verticesArr);
-                    // From the vertex buffer data, extract all vertices positions
-                    var verticesPositionsArr = new Vector3[samplerResult.VertexBuffer.count];
-                    for (var i = 0; i < samplerResult.VertexBuffer.count; ++i)
-                    {
-                        var vertex = new Vector3(
-                            BitConverter.ToSingle(verticesArr,
-                                i * samplerResult.VertexBuffer.stride + samplerResult.VertexBufferPositionOffset),
-                            BitConverter.ToSingle(verticesArr,
-                                i * samplerResult.VertexBuffer.stride + samplerResult.VertexBufferPositionOffset + 4),
-                            BitConverter.ToSingle(verticesArr,
-                                i * samplerResult.VertexBuffer.stride + samplerResult.VertexBufferPositionOffset + 8)
-                        );
-                        verticesPositionsArr[i] = vertex;
-                    }
-
-                    var indicesArr = samplerResult.ReadIndices();
-
-                    // For each triangle, get the triangle resolution
-                    var trianglesResolutionArr = new uint[samplerResult.NTriangles];
-                    samplerResult.TrianglesResolutionBuffer.GetData(trianglesResolutionArr);
-
-                    var trianglesSamplesIndexOffsetArr = new uint[samplerResult.NTriangles];
-                    samplerResult.TrianglesSamplesIndexOffsetBuffer.GetData(trianglesSamplesIndexOffsetArr);
-
-                    for (var triangleIdx = 0; triangleIdx < samplerResult.NTriangles; ++triangleIdx)
-                    {
-                        var triangleResolution = trianglesResolutionArr[triangleIdx];
-                        var sampleIndexOffset = trianglesSamplesIndexOffsetArr[triangleIdx];
-
-                        // nth triangle formula
-                        var nSamples = (triangleResolution + 1) * (triangleResolution + 2) / 2u;
-
-                        for (var sampleIdx = 0u; sampleIdx < nSamples; sampleIdx++)
-                        {
-                            var barycentricWeights = SampleIndexToBarycentricWeights(sampleIdx, triangleResolution);
-
-                            var v0 = verticesPositionsArr[indicesArr[triangleIdx * 3]];
-                            var v1 = verticesPositionsArr[indicesArr[triangleIdx * 3 + 1]];
-                            var v2 = verticesPositionsArr[indicesArr[triangleIdx * 3 + 2]];
-
-                            var samplePos =
-                                v0 * barycentricWeights.x +
-                                v1 * barycentricWeights.y +
-                                v2 * barycentricWeights.z;
-
-                            var sampleValue = samplesValueArr[sampleIndexOffset + sampleIdx];
-
-                            // Write the sample to the PLY file, whose numbers have a dot whatever the culture.
-                            w.WriteLine(string.Format(CultureInfo.InvariantCulture, "{0} {1} {2} {3}", samplePos.x,
-                                samplePos.y, samplePos.z, sampleValue));
-                        }
-                    }
+                    // The numbers have a dot whatever the culture.
+                    foreach (var (position, value) in points)
+                        w.WriteLine(string.Format(CultureInfo.InvariantCulture, "{0} {1} {2} {3}", position.x,
+                            position.y, position.z, value));
                 }
 
                 Debug.Log("PLY file exported to " + Path.GetFullPath(filePath));

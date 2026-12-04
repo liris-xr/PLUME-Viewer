@@ -31,13 +31,18 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         /// <summary>Why the source is not guaranteed, for the user; null otherwise.</summary>
         public readonly string Reason;
 
-        public EyeGazeSource(EyeGazeSourceVerdict verdict, string reason = null)
+        /// <summary>The reason in a few words, for summaries, e.g. "not tracked"; null when there is none.</summary>
+        public readonly string ShortReason;
+
+        public EyeGazeSource(EyeGazeSourceVerdict verdict, string reason = null, string shortReason = null)
         {
             Verdict = verdict;
             Reason = reason;
+            ShortReason = shortReason;
         }
 
-        public static EyeGazeSource NotGuaranteed(string reason) => new(EyeGazeSourceVerdict.NotGuaranteed, reason);
+        public static EyeGazeSource NotGuaranteed(string shortReason, string reason) =>
+            new(EyeGazeSourceVerdict.NotGuaranteed, reason, shortReason);
 
         /// <summary>The source of a gaze whose position and rotation come from these sources.</summary>
         public static EyeGazeSource Combine(EyeGazeSource position, EyeGazeSource rotation)
@@ -50,7 +55,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 return position;
             return rotation.Verdict == EyeGazeSourceVerdict.NotGuaranteed
                 ? rotation
-                : NotGuaranteed("the gaze position and rotation come from different devices");
+                : NotGuaranteed("mixed devices", "the gaze position and rotation come from different devices");
         }
     }
 
@@ -209,7 +214,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
             var controls = Latest(controlsHistory, time);
             if (controls == null)
-                return EyeGazeSource.NotGuaranteed("its bound controls are not recorded yet");
+                return EyeGazeSource.NotGuaranteed("controls not recorded", "its bound controls are not recorded yet");
 
             // As the fallback composite of the XR Interaction Toolkit: its first part when bound to a control, even
             // untracked, else its second part; or the controls of a binding outside a composite.
@@ -221,7 +226,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 source = controls.Controls.Where(c => c.Part == "").ToList();
 
             if (source.Count == 0)
-                return EyeGazeSource.NotGuaranteed("no control is bound");
+                return EyeGazeSource.NotGuaranteed("no control bound", "no control is bound");
 
             // The kind of source first (eye tracker, or headset in its place), then the conditions they share: the head
             // pose reaches the world through the same anchor as the gaze.
@@ -229,33 +234,37 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             {
                 // Looked up over the whole record: the controls can be bound a few ms before the device is recorded.
                 if (!_devices.TryGetValue(control.Device, out var device))
-                    return EyeGazeSource.NotGuaranteed("its device is not recorded");
+                    return EyeGazeSource.NotGuaranteed("device not recorded", "its device is not recorded");
 
                 if (fallback)
                 {
                     if (!IsBasedOn(device, "XRHMD"))
-                        return EyeGazeSource.NotGuaranteed("it falls back to a device other than the headset");
+                        return EyeGazeSource.NotGuaranteed("not the headset",
+                            "it falls back to a device other than the headset");
                     continue;
                 }
 
                 if (!device.Native)
-                    return EyeGazeSource.NotGuaranteed("its device is created by a script, not the XR runtime");
+                    return EyeGazeSource.NotGuaranteed("script device",
+                        "its device is created by a script, not the XR runtime");
                 if (!IsBasedOn(device, "EyeGaze"))
-                    return EyeGazeSource.NotGuaranteed($"its device is not an eye tracker ({device.Layout})");
+                    return EyeGazeSource.NotGuaranteed("not an eye tracker",
+                        $"its device is not an eye tracker ({device.Layout})");
                 if (control.Space != ControlSpace.Tracking)
-                    return EyeGazeSource.NotGuaranteed("its control is not in the XR tracking space");
+                    return EyeGazeSource.NotGuaranteed("not tracking space",
+                        "its control is not in the XR tracking space");
 
                 var tracking = _trackingStates.TryGetValue(device.Id, out var states) ? Latest(states, time) : null;
                 if (tracking is not { Position: true, Rotation: true })
-                    return EyeGazeSource.NotGuaranteed("eye tracker not tracked");
+                    return EyeGazeSource.NotGuaranteed("not tracked", "eye tracker not tracked");
             }
 
             if (ChangesNear(_originChanges, time))
-                return EyeGazeSource.NotGuaranteed("tracking origin changed (recenter)");
+                return EyeGazeSource.NotGuaranteed("recenter", "tracking origin changed (recenter)");
             if (_controlsChanges.TryGetValue(action, out var changes) && ChangesNear(changes, time))
-                return EyeGazeSource.NotGuaranteed("its bound controls changed");
+                return EyeGazeSource.NotGuaranteed("controls changed", "its bound controls changed");
 
-            return CheckRig(camera, time) is { } reason ? EyeGazeSource.NotGuaranteed(reason)
+            return CheckRig(camera, time) is { } reason ? EyeGazeSource.NotGuaranteed("non-standard rig", reason)
                 : fallback ? new EyeGazeSource(EyeGazeSourceVerdict.HeadPose)
                 : new EyeGazeSource(EyeGazeSourceVerdict.Guaranteed);
         }

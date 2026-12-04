@@ -2,7 +2,6 @@
 using System.Collections.Generic;
 using System.Linq;
 using PLUME.Sample.Unity;
-using UnityEngine;
 
 namespace PLUME.Viewer.Analysis.EyeGaze
 {
@@ -28,6 +27,9 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         public bool UseHeadPose;
         public float FovealVisionOpticalAxisAngle;
         public float NSigmas;
+        public HeatmapSamplePoints SamplePoints;
+
+        /// <summary>The density of the sample points uniform over surfaces.</summary>
         public float SamplesPerSquareMeter;
 
         /// <summary>Name of the input action of the gaze position, e.g. "XRI Head/Eye Gaze Position".</summary>
@@ -90,9 +92,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         /// <summary>The frame the gaze was read in, and the gaze left out.</summary>
         public EyeGazeFrameReport GazeFrame;
 
-        public EyeGazeAnalysisResult(EyeGazeAnalysisModuleParameters parameters, ComputeBuffer minValueBuffer,
-            ComputeBuffer maxValueBuffer, Dictionary<int, MeshSamplerResult> samplerResults)
-            : base(minValueBuffer, maxValueBuffer, samplerResults)
+        public EyeGazeAnalysisResult(EyeGazeAnalysisModuleParameters parameters) : base(parameters.SamplePoints)
         {
             Parameters = parameters;
         }

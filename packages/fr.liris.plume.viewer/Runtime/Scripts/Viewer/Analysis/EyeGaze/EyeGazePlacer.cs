@@ -24,14 +24,15 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         public readonly EyeGazeCoordinateSystem Frame;
         public readonly EyeGazeFrameProvenance Provenance;
 
-        /// <summary>Why gaze was left out, with how much, or null when none was.</summary>
-        public readonly string Excluded;
+        /// <summary>How much gaze was used, and why the rest was left out.</summary>
+        public readonly EyeGazeSourceTally Tally;
 
-        public EyeGazeFrameReport(EyeGazeCoordinateSystem frame, EyeGazeFrameProvenance provenance, string excluded)
+        public EyeGazeFrameReport(EyeGazeCoordinateSystem frame, EyeGazeFrameProvenance provenance,
+            EyeGazeSourceTally tally)
         {
             Frame = frame;
             Provenance = provenance;
-            Excluded = excluded;
+            Tally = tally;
         }
 
         public override string ToString()
@@ -43,7 +44,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 EyeGazeFrameProvenance.ChosenByUser => "chosen by the user",
                 _ => "head pose used as gaze"
             };
-            return Excluded == null ? $"{frame}, {provenance}" : $"{frame}, {provenance}; {Excluded}";
+            return $"{frame}, {provenance}";
         }
     }
 
@@ -58,14 +59,15 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         public int HeadPose { get; private set; }
         public int NoMetadata { get; private set; }
 
-        private readonly Dictionary<string, int> _excluded = new();
+        private readonly Dictionary<(string ShortReason, string Reason), int> _excluded = new();
 
         // Spans of consecutive samples left out for the same reason.
         private readonly List<(ulong Start, ulong End, string Reason)> _runs = new();
         private string _lastReason;
 
         /// <summary>The reason most samples are left out for, or null when none is.</summary>
-        public string MainReason => _excluded.OrderByDescending(e => e.Value).Select(e => e.Key).FirstOrDefault();
+        public string MainReason =>
+            _excluded.OrderByDescending(e => e.Value).Select(e => e.Key.Reason).FirstOrDefault();
 
         /// <param name="useHeadPose">Whether head pose samples are used as the gaze rather than left out.</param>
         public void Add(ulong time, EyeGazeSource source, bool useHeadPose)
@@ -75,12 +77,13 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             if (source.Verdict == EyeGazeSourceVerdict.HeadPose) HeadPose++;
             if (source.Verdict == EyeGazeSourceVerdict.NoMetadata) NoMetadata++;
 
-            var reason = source.Verdict switch
+            var (shortReason, reason) = source.Verdict switch
             {
-                EyeGazeSourceVerdict.Guaranteed => null,
-                EyeGazeSourceVerdict.HeadPose => useHeadPose ? null : HeadPoseReason,
-                EyeGazeSourceVerdict.NoMetadata => "the record does not tell where the gaze comes from",
-                _ => source.Reason
+                EyeGazeSourceVerdict.Guaranteed => (null, null),
+                EyeGazeSourceVerdict.HeadPose => useHeadPose ? (null, null) : ("head pose", HeadPoseReason),
+                EyeGazeSourceVerdict.NoMetadata =>
+                    ("no metadata", "the record does not tell where the gaze comes from"),
+                _ => (source.ShortReason, source.Reason)
             };
 
             if (reason == null)
@@ -90,7 +93,8 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 return;
             }
 
-            _excluded[reason] = _excluded.TryGetValue(reason, out var count) ? count + 1 : 1;
+            var key = (shortReason, reason);
+            _excluded[key] = _excluded.TryGetValue(key, out var count) ? count + 1 : 1;
 
             if (reason == _lastReason)
                 _runs[^1] = (_runs[^1].Start, time, reason);
@@ -99,23 +103,41 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             _lastReason = reason;
         }
 
-        /// <summary>How much gaze is left out and why, e.g. "12% excluded: eye tracker not tracked; from 31.2 s to
-        /// 45.0 s: gaze is the head pose, no eye tracker"; null when none is.</summary>
-        public string DescribeExclusions()
+        /// <summary>
+        /// How much gaze is used and the main reasons the rest is left out, in a line, e.g. "75% used · 20% not tracked
+        /// · 4% head pose · 1% other"; null when none is left out.
+        /// </summary>
+        public string Summarize()
         {
             if (_excluded.Count == 0)
                 return null;
 
-            var parts = _excluded.OrderByDescending(e => e.Value)
-                .Select(e => $"{Percent(e.Value)} excluded: {e.Key}")
-                .Concat(_runs.Where(r => r.End - r.Start >= 1_000_000_000UL).Take(3)
-                    .Select(r => FormattableString.Invariant($"from {r.Start / 1e9:0.0} s to {r.End / 1e9:0.0} s: {r.Reason}")));
-            return string.Join("; ", parts);
+            var shares = _excluded.GroupBy(e => e.Key.ShortReason, e => e.Value)
+                .Select(g => (ShortReason: g.Key, Count: g.Sum())).OrderByDescending(e => e.Count).ToList();
+            var parts = shares.Take(2).Select(e => $"{Percent(e.Count)} {e.ShortReason}")
+                .Prepend($"{Percent(Used)} used");
+            if (shares.Count > 2)
+                parts = parts.Append($"{Percent(shares.Skip(2).Sum(e => e.Count))} other");
+            return string.Join(" · ", parts);
         }
+
+        /// <summary>
+        /// How much gaze is left out for each reason, then the longest spans left out, e.g. "12% excluded: eye tracker
+        /// not tracked" and "31.2 s to 45.0 s: gaze is the head pose, no eye tracker"; none when none is.
+        /// </summary>
+        public IEnumerable<string> DescribeExclusionsByLine() =>
+            _excluded.OrderByDescending(e => e.Value).Select(e => $"{Percent(e.Value)} excluded: {e.Key.Reason}")
+                .Concat(_runs.Where(r => r.End - r.Start >= 1_000_000_000UL).Take(3)
+                    .Select(r => FormattableString.Invariant(
+                        $"{r.Start / 1e9:0.0} s to {r.End / 1e9:0.0} s: {r.Reason}")));
+
+        /// <summary><see cref="DescribeExclusionsByLine"/> in one sentence, or null when no gaze is left out.</summary>
+        public string DescribeExclusions() =>
+            _excluded.Count == 0 ? null : string.Join("; ", DescribeExclusionsByLine());
 
         // e.g. "12%", or "<1%" for a share under one percent but not none.
         private string Percent(int count) =>
-            100.0 * count / Total < 1 ? "<1%" : $"{(int)Math.Round(100.0 * count / Total)}%";
+            count > 0 && 100.0 * count / Total < 1 ? "<1%" : $"{(int)Math.Round(100.0 * count / Total)}%";
 
         /// <summary>
         /// The sources of the gaze of the actions over the time range, counted as the gaze analyses count them: the
@@ -187,8 +209,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
         public EyeGazeFrameReport Report => new(_chosenFrame ?? EyeGazeCoordinateSystem.TrackingSpace,
             _chosenFrame != null ? EyeGazeFrameProvenance.ChosenByUser
-            : _useHeadPose ? EyeGazeFrameProvenance.HeadPose : EyeGazeFrameProvenance.Recorded,
-            Tally.DescribeExclusions());
+            : _useHeadPose ? EyeGazeFrameProvenance.HeadPose : EyeGazeFrameProvenance.Recorded, Tally);
 
         /// <summary>
         /// Judges the gaze of a frame and counts it: whether it is placed. Read in the record's frame, gaze sampled
