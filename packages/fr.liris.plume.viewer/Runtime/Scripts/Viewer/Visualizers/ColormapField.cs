@@ -118,7 +118,13 @@ namespace PLUME.Viewer.Visualizers
                 item.style.alignItems = Align.Center;
                 var checkmark = new VisualElement();
                 checkmark.AddToClassList(GenericDropdownMenu.checkmarkUssClassName);
-                checkmark.style.visibility = colormap == value ? Visibility.Visible : Visibility.Hidden;
+                // As the dropdown style shows a checked item's, whose :checked state only Unity's own lists can set.
+                if (colormap == value)
+                {
+                    checkmark.style.display = DisplayStyle.Flex;
+                    item.style.paddingLeft = 0;
+                }
+
                 var swatch = Swatch();
                 swatch.style.backgroundImage = Texture(colormap);
                 var name = new Label(colormap.ToString());
