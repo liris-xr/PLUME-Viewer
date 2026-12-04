@@ -4,12 +4,10 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
-using PLUME.Sample.Unity;
 using PLUME.Viewer.Pickers;
 using PLUME.Viewer.Player;
 using UnityEngine;
 using UnityEngine.Rendering;
-using UnityEngine.UI;
 using Debug = UnityEngine.Debug;
 
 namespace PLUME.Viewer.Analysis
@@ -29,6 +27,12 @@ namespace PLUME.Viewer.Analysis
 
         /// <summary>The record identifiers of the receivers' GameObjects, also those that got no values.</summary>
         public readonly HashSet<Guid> Receivers = new();
+
+        private static readonly int MinValueProperty = Shader.PropertyToID("samples_min_value");
+        private static readonly int MaxValueProperty = Shader.PropertyToID("samples_max_value");
+
+        // The material of each submesh with values, and of the receivers without, under (null, 0).
+        private readonly Dictionary<(MeshHeatmapValues Values, int SubMesh), Material> _materials = new();
 
         protected MeshHeatmapResult(HeatmapSamplePoints samplePoints)
         {
@@ -59,8 +63,57 @@ namespace PLUME.Viewer.Analysis
             }
         }
 
+        /// <summary>The values of the mesh of a replayed receiver, null if it has none.</summary>
+        public MeshHeatmapValues ValuesOf(PlayerContext ctx, Renderer r)
+        {
+            var mesh = r switch
+            {
+                SkinnedMeshRenderer smr => smr.sharedMesh,
+                _ => r.TryGetComponent<MeshFilter>(out var meshFilter) ? meshFilter.sharedMesh : null
+            };
+
+            if (mesh == null)
+                return null;
+
+            var gameObjectIdentifier = ctx.GetRecordIdentifier(r.gameObject.GetInstanceID());
+            var meshIdentifier = ctx.GetRecordIdentifier(mesh.GetInstanceID());
+
+            if (gameObjectIdentifier == Guid.Empty || meshIdentifier == Guid.Empty)
+                return null;
+
+            // As the generation keys them.
+            return MeshValues.GetValueOrDefault(HashCode.Combine(gameObjectIdentifier, meshIdentifier));
+        }
+
+        /// <summary>
+        /// The material showing <paramref name="values"/> on a submesh, in the minimum color when the submesh has none
+        /// or <paramref name="values"/> is null.
+        /// </summary>
+        public Material MaterialOf(MeshHeatmapValues values, int subMesh)
+        {
+            var key = (values, values == null ? 0 : subMesh);
+
+            if (_materials.TryGetValue(key, out var material))
+                return material;
+
+            material = new Material(Resources.Load<Shader>("Shaders/MeshHeatmap"))
+                { hideFlags = HideFlags.HideAndDontSave };
+            material.SetBuffer(MinValueProperty, MinValueBuffer);
+            material.SetBuffer(MaxValueProperty, MaxValueBuffer);
+
+            if (values?.SetValues(material, subMesh) is { } keyword)
+                material.EnableKeyword(keyword);
+
+            _materials.Add(key, material);
+            return material;
+        }
+
         public void Dispose()
         {
+            foreach (var material in _materials.Values)
+                UnityEngine.Object.Destroy(material);
+            _materials.Clear();
+
             foreach (var meshValues in MeshValues.Values)
             {
                 meshValues.Dispose();
@@ -143,6 +196,7 @@ namespace PLUME.Viewer.Analysis
         private readonly List<Renderer> _renderers = new();
         private readonly List<Renderer> _receiverRenderers = new();
         private readonly HashSet<LODGroup> _lodGroups = new();
+        private readonly List<Material> _materials = new();
 
         /// <summary>Prefix of the module's log messages, e.g. "[EyeGaze]".</summary>
         protected abstract string LogTag { get; }
@@ -544,15 +598,37 @@ namespace PLUME.Viewer.Analysis
 
         public void SetVisibleResult(T result)
         {
-            var prevVisibleResult = _visibleResult;
+            if (_visibleResult != null)
+                HeatmapMaterials.Restore();
 
             _visibleResult = result;
+        }
 
-            // Drawn over the previews; another module's result is left shown.
-            if (result != null)
-                MeshHeatmapOverlay.Result = result;
-            else if (MeshHeatmapOverlay.Result == prevVisibleResult)
-                MeshHeatmapOverlay.Result = null;
+        // Every frame: the receivers may appear, get values or be given their recorded materials again by the replay.
+        // The other renderers keep their materials. The replay shown is the generation's while it runs.
+        private void LateUpdate()
+        {
+            var ctx = PlayerContext.GetActiveContext();
+
+            if (_visibleResult == null || ctx == null)
+                return;
+
+            foreach (var receiver in _visibleResult.Receivers)
+            {
+                var replayId = ctx.GetReplayInstanceId(receiver);
+                var go = replayId.HasValue ? ctx.FindGameObjectByInstanceId(replayId.Value) : null;
+
+                if (go == null || !go.TryGetComponent<Renderer>(out var r))
+                    continue;
+
+                // One material per submesh, as the renderer draws them.
+                var values = _visibleResult.ValuesOf(ctx, r);
+                r.GetSharedMaterials(_materials);
+                for (var subMesh = 0; subMesh < _materials.Count; subMesh++)
+                    _materials[subMesh] = _visibleResult.MaterialOf(values, subMesh);
+
+                HeatmapMaterials.Swap(r, _materials);
+            }
         }
 
         public T GetVisibleResult()
@@ -585,47 +661,6 @@ namespace PLUME.Viewer.Analysis
             foreach (var result in GetResults())
             {
                 result.Dispose();
-            }
-        }
-    }
-
-    public static class HeatmapMaterials
-    {
-        /// <summary>
-        /// Gives the replayed objects of <paramref name="ctx"/> back the materials and UI graphics a heatmap replaced,
-        /// by replaying the renderer and terrain samples up to the current time.
-        /// </summary>
-        public static void RestoreRecordMaterials(PlayerContext ctx, Player.Player player)
-        {
-            foreach (var go in ctx.GetAllGameObjects())
-            {
-                if (go.TryGetComponent<Graphic>(out var graphic))
-                {
-                    graphic.enabled = true;
-                }
-
-                if (!go.TryGetComponent<Renderer>(out var goRenderer))
-                    continue;
-                // Per-material blocks would otherwise outlive the heatmap and override other modules' blocks.
-                for (var materialIdx = 0; materialIdx < goRenderer.sharedMaterials.Length; ++materialIdx)
-                    goRenderer.SetPropertyBlock(null, materialIdx);
-                goRenderer.SetPropertyBlock(null);
-                goRenderer.SetSharedMaterials(new List<Material>());
-            }
-
-            var frames = player.Record.FramesToReplayUntil(player.GetCurrentPlayTimeInNanoseconds());
-            foreach (var frame in frames)
-            {
-                foreach (var sample in frame.Data)
-                {
-                    if (sample.Payload is not (TerrainUpdate or RendererUpdate))
-                        continue;
-
-                    foreach (var playerModule in player.PlayerModules)
-                    {
-                        playerModule.PlaySample(ctx, sample);
-                    }
-                }
             }
         }
     }

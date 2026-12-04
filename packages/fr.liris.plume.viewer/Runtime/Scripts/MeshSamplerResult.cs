@@ -1,7 +1,6 @@
 ﻿using System;
 using PLUME.Viewer.Analysis;
 using UnityEngine;
-using UnityEngine.Rendering;
 
 namespace PLUME
 {
@@ -86,7 +85,7 @@ namespace PLUME
                 Mathf.CeilToInt(NSamplesMaxPerTriangle / (float)threadGroupSizeY));
         }
 
-        public override int Bind(CommandBuffer cmd, int subMesh)
+        public override string SetValues(Material material, int subMesh)
         {
             // Index of the submesh's first triangle in the sampled triangles, -1 when it is not made of triangles and
             // was not sampled. Materials beyond the submesh count draw the last submesh again, as Unity does.
@@ -94,13 +93,13 @@ namespace PLUME
                 ? SubMeshFirstTriangle[Mathf.Min(subMesh, SubMeshFirstTriangle.Length - 1)]
                 : 0;
             if (firstTriangle < 0)
-                return 0;
+                return null;
 
-            cmd.SetGlobalBuffer(TrianglesResolutionProperty, TrianglesResolutionBuffer);
-            cmd.SetGlobalBuffer(TrianglesSamplesIndexOffsetProperty, TrianglesSamplesIndexOffsetBuffer);
-            cmd.SetGlobalBuffer(SamplesValueProperty, SampleValuesBuffer);
-            cmd.SetGlobalInteger(TriangleOffsetProperty, firstTriangle);
-            return 1;
+            material.SetBuffer(TrianglesResolutionProperty, TrianglesResolutionBuffer);
+            material.SetBuffer(TrianglesSamplesIndexOffsetProperty, TrianglesSamplesIndexOffsetBuffer);
+            material.SetBuffer(SamplesValueProperty, SampleValuesBuffer);
+            material.SetInteger(TriangleOffsetProperty, firstTriangle);
+            return "_SAMPLES";
         }
 
         public override (Vector3 Position, float Value)[] ReadPoints()

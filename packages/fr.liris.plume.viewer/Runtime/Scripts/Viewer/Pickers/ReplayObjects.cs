@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -109,16 +108,6 @@ namespace PLUME.Viewer.Pickers
                     CachedRenderers.Add(r);
                 else if (component is LODGroup lodGroup)
                     CachedLodGroups.Add(lodGroup);
-            }
-        }
-
-        /// <summary>The active terrains of the main replay: a terrain is not a <see cref="Renderer"/>.</summary>
-        public static IEnumerable<Terrain> Terrains
-        {
-            get
-            {
-                var ctx = Player.GetMainPlayerContext();
-                return Terrain.activeTerrains.Where(t => ctx.ContainsScene(t.gameObject.scene));
             }
         }
 
