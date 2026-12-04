@@ -15,7 +15,7 @@ namespace PLUME.Tests
     {
         // Passes of SurfaceIds.
         private const int BarycentricsPass = 2;
-        private const int TriangleIndexPass = 4;
+        private const int TriangleIndexPass = 5;
 
         private RenderPipelineAsset _defaultPipeline;
         private RenderPipelineAsset _qualityPipeline;
