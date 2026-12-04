@@ -10,9 +10,7 @@
 
         Pass
         {
-            // Nearest-surface depth must win so the rendered depth texture matches the projection
-            // test. Enforce explicitly since the pre-pass runs under the switched pipeline for HDRP
-            // records, whose default render state differs.
+            // Nearest-surface depth must win so the rendered depth texture matches the projection test.
             ZWrite On
             ZTest LEqual
             Cull Back
@@ -23,7 +21,13 @@
 
             #include "UnityCG.cginc"
 
-            int object_instance_id;
+            // Drawn by ObjectIdRenderer with explicit matrices, so that it works with any render pipeline.
+            float4x4 _PlumeObjectToWorld;
+            float4x4 _PlumeViewProjection;
+            float4x4 _PlumeView;
+            float _PlumeOrthographic;
+            // The bits of the GameObject's instance id in x.
+            float4 _PlumeObjectId;
 
             struct v2f
             {
@@ -34,9 +38,10 @@
             v2f vert(const float4 vertex : POSITION)
             {
                 v2f o;
-                o.vertex = UnityObjectToClipPos(vertex);
+                const float4 world = mul(_PlumeObjectToWorld, float4(vertex.xyz, 1));
+                o.vertex = mul(_PlumeViewProjection, world);
 
-                const bool orthographic_projection = unity_OrthoParams.w;
+                const bool orthographic_projection = _PlumeOrthographic;
 
                 if (orthographic_projection)
                 {
@@ -67,7 +72,7 @@
                     // compute shader uses). TEXCOORD interpolation is perspective-correct, which is
                     // exact for eye-space Z since it is linear in world space.
                     o.clip_pos = o.vertex;
-                    o.clip_pos.z = -UnityObjectToViewPos(vertex).z;
+                    o.clip_pos.z = -mul(_PlumeView, world).z;
                 }
                 return o;
             }
@@ -76,7 +81,7 @@
             {
                 // output depth in range [0; 1] with 0 corresponding to near and 1 to far
                 float depth = i.clip_pos.z;
-                return float4(depth, asfloat(object_instance_id), 0, 1);
+                return float4(depth, _PlumeObjectId.x, 0, 1);
             }
             ENDCG
         }
