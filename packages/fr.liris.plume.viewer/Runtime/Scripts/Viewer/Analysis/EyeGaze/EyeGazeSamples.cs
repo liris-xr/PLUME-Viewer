@@ -4,12 +4,10 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 {
     public static class EyeGazeSamples
     {
-        // Older than this, a gaze sample no longer tells where the user looks (eye trackers sample at 30 Hz or more).
-        private const ulong MaxAgeNanoseconds = 200_000_000;
-
         /// <summary>
-        /// The gaze sample in effect at <paramref name="time"/>, or null when there is none, when it is stale, or when
-        /// the action was canceled (e.g. tracking lost), whose value is a default one.
+        /// The gaze sample in effect at <paramref name="time"/>: the last one before it, which holds until the next one
+        /// since a value action only reports changes (e.g. a constant gaze origin is recorded once). Null when there is
+        /// none, or when the action was canceled (e.g. tracking lost), whose value is a default one.
         /// </summary>
         public static InputAction At(IReadOnlySamplesSortedList<RawSample<InputAction>> samples, ulong time)
         {
@@ -18,10 +16,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 return null;
 
             var sample = samples[idx];
-            if (sample.Payload.Phase == InputActionPhase.Canceled || time - sample.Timestamp > MaxAgeNanoseconds)
-                return null;
-
-            return sample.Payload;
+            return sample.Payload.Phase == InputActionPhase.Canceled ? null : sample.Payload;
         }
     }
 }
