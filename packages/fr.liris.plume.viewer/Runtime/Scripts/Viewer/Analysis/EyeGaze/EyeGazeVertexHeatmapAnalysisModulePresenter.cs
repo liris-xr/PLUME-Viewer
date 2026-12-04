@@ -16,8 +16,6 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         public float defaultFovealVisionOpticalAxisAngle = 2.5f;
         public float defaultNSigmas = 4f;
 
-        private Coroutine _generationCoroutine;
-
         protected override void Start()
         {
             base.Start();
@@ -38,9 +36,6 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
         private void OnClickGenerate()
         {
-            module.SetVisibleResult(null);
-            ui.GenerateButton.SetEnabled(false);
-
             var parameters = new EyeGazeAnalysisModuleParameters
             {
                 XrCameraIdentifier = ui.XrCameraField.References.FirstOrDefault(),
@@ -66,17 +61,12 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 ui.RefreshResults();
             });
 
-            _generationCoroutine = StartCoroutine(
-                module.GenerateHeatmap(player.Record, player.RecordAssetBundle, parameters, onFinish));
+            module.Generate(module.GenerateHeatmap(player.Record, player.RecordAssetBundle, parameters, onFinish));
         }
 
         private void OnClickCancel()
         {
-            if (_generationCoroutine == null) return;
-            StopCoroutine(_generationCoroutine);
-            module.CancelGenerate();
-            module.SetVisibleResult(null);
-            ui.RefreshResults();
+            module.CancelGeneration();
         }
 
         private void OnClickDeleteResult(EyeGazeVertexHeatmapResult result)

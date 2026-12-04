@@ -106,11 +106,13 @@ namespace PLUME.Viewer.Analysis
 
         public Shader defaultHeatmapShader;
 
-        public Player.Player player;
-
         public MeshSampler meshSampler;
 
         protected PlayerContext GenerationContext;
+
+        /// <summary>The result being generated, until it is handed over: discarded if the generation does not finish.
+        /// </summary>
+        protected T PendingResult;
 
         // Its own: the modules keep state that the main replay must not share.
         protected PlayerModule[] GenerationPlayerModules;
@@ -158,6 +160,23 @@ namespace PLUME.Viewer.Analysis
             _sampleHeatmapMaterial = new Material(samplesHeatmapShader);
             _defaultHeatmapMaterial = new Material(defaultHeatmapShader);
             _segmentedObjectDepthMaterial = new Material(segmentedObjectDepthShader);
+        }
+
+        /// <summary>Why a heatmap projected on receivers cannot be generated with these inputs, for the user, or null.
+        /// </summary>
+        public static string CheckProjectionInputs(Record record, ulong startTime, ulong endTime,
+            IReadOnlyCollection<Guid> receivers, ComputeShader projectionShader, string kernel)
+        {
+            if (record == null)
+                return "No record is loaded.";
+            if (endTime < startTime)
+                return "The time range ends before it starts.";
+            if (receivers == null || receivers.Count == 0)
+                return "No projection receivers selected.";
+            if (!SystemInfo.supportsComputeShaders || projectionShader == null || !projectionShader.HasKernel(kernel) ||
+                !projectionShader.IsSupported(projectionShader.FindKernel(kernel)))
+                return "The projection shader is missing, or not supported by this GPU.";
+            return null;
         }
 
         /// <summary>
@@ -387,25 +406,7 @@ namespace PLUME.Viewer.Analysis
             _bakedMeshes.Clear();
         }
 
-        /// <summary>
-        /// Ends a generation that threw, the way Cancel does, so the module does not stay stuck in its generating state
-        /// (which also blocks every other heatmap). The partial result is discarded.
-        /// </summary>
-        protected void AbortGeneration(T result, Exception e, string stage)
-        {
-            Debug.LogError($"{LogTag} Generation aborted while {stage}; the partial heatmap was discarded.\n{e}");
-
-            CancelGenerate();
-            SetVisibleResult(null);
-
-            foreach (var meshSamplerResult in result.SamplerResults.Values)
-                _cachedMeshSamplerResultPropertyBlocks.Remove(meshSamplerResult);
-
-            result.Dispose();
-        }
-
-        /// <summary>Ends the generation, finished or not: the main replay is shown again.</summary>
-        public void CancelGenerate()
+        protected override void OnGenerationEnded(bool completed)
         {
             if (GenerationContext != null)
             {
@@ -415,11 +416,18 @@ namespace PLUME.Viewer.Analysis
 
             DisposeBakedMeshes();
 
-            PlayerContext.Activate(player.GetMainPlayerContext());
-            IsGenerating = false;
+            if (PendingResult == null)
+                return;
 
-            if (player.GetModuleGenerating() == this)
-                player.SetModuleGenerating(null);
+            // The partial heatmap is discarded, and the record's materials shown again.
+            if (_visibleResult == PendingResult)
+                SetVisibleResult(null);
+
+            foreach (var meshSamplerResult in PendingResult.SamplerResults.Values)
+                _cachedMeshSamplerResultPropertyBlocks.Remove(meshSamplerResult);
+
+            PendingResult.Dispose();
+            PendingResult = null;
         }
 
         private MeshSamplerResult GetOrCreateMeshSamplerResult(PlayerContext ctx, GameObject go, Mesh mesh,
@@ -774,6 +782,14 @@ namespace PLUME.Viewer.Analysis
             SetVisibleResult(null);
         }
 
+        public override IEnumerable<T> VisibleResults =>
+            _visibleResult == null ? Array.Empty<T>() : new[] { _visibleResult };
+
+        public override void ShowResult(T result)
+        {
+            SetVisibleResult(result);
+        }
+
         public void SetVisibleResult(T result)
         {
             var prevVisibleResult = _visibleResult;
@@ -800,8 +816,9 @@ namespace PLUME.Viewer.Analysis
             return _visibleResult;
         }
 
-        protected virtual void OnDestroy()
+        protected override void OnDestroy()
         {
+            base.OnDestroy();
             DisposeBakedMeshes();
 
             foreach (var result in GetResults())

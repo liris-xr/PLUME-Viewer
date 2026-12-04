@@ -1,4 +1,5 @@
-﻿using UnityEngine;
+﻿using System.Collections.Generic;
+using UnityEngine;
 using UnityEngine.UIElements;
 
 namespace PLUME.Viewer.Analysis
@@ -11,6 +12,11 @@ namespace PLUME.Viewer.Analysis
         public Player.Player player;
         public TU module;
         public TW ui;
+
+        // The module generating, and the results of this one shown when it started.
+        private AnalysisModule _generatingModule;
+        private readonly List<TV> _shownBeforeGeneration = new();
+        private bool _visibleHeatmapBeforeGeneration;
 
         protected virtual void Start()
         {
@@ -36,9 +42,36 @@ namespace PLUME.Viewer.Analysis
             HideResultsFor(visibleModule);
         }
 
-        protected virtual void OnGeneratingModuleChanged(AnalysisModule generatingModule)
+        // Any generation hides the results, this module's too: they are shown again if it is cancelled or fails.
+        private void OnGeneratingModuleChanged(AnalysisModule generatingModule)
         {
-            HideResultsFor(generatingModule);
+            if (generatingModule != null)
+            {
+                _generatingModule = generatingModule;
+                _shownBeforeGeneration.Clear();
+                _shownBeforeGeneration.AddRange(module.VisibleResults);
+                _visibleHeatmapBeforeGeneration = player.GetVisibleHeatmapModule() == module;
+
+                module.HideResults();
+                ui.RefreshResults();
+                return;
+            }
+
+            if (_generatingModule == null || _generatingModule.LastGenerationCompleted)
+                return;
+
+            _generatingModule = null;
+
+            foreach (var result in _shownBeforeGeneration)
+            {
+                if (module.GetResultIndex(result) >= 0)
+                    module.ShowResult(result);
+            }
+
+            if (_visibleHeatmapBeforeGeneration && _shownBeforeGeneration.Count > 0)
+                player.SetVisibleHeatmapModule(module);
+
+            ui.RefreshResults();
         }
 
         private void HideResultsFor(AnalysisModule otherModule)
@@ -58,6 +91,7 @@ namespace PLUME.Viewer.Analysis
             var otherModuleGenerating = player.GetModuleGenerating() != null && player.GetModuleGenerating() != module;
             var receiversMissing = ui.ProjectionReceiversField is { References: { Count: 0 } };
             ui.GenerateButton.SetEnabled(!generating && !otherModuleGenerating && !receiversMissing);
+            ui.SetGenerationMessage(generating ? null : module.GenerationMessage);
 
             if (ui.GeneratingPanel == null)
                 return;

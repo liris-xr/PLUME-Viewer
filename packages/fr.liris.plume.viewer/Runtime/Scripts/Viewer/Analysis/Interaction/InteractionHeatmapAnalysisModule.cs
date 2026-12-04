@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using PLUME.Sample.Unity.XRITK;
@@ -10,8 +11,6 @@ namespace PLUME.Viewer.Analysis.Interaction
 {
     public class InteractionHeatmapAnalysisModule : AnalysisModuleWithResults<InteractionHeatmapAnalysisResult>
     {
-        public Player.Player player;
-
         public Shader interactionHeatmapShader;
         public Shader defaultHeatmapShader;
 
@@ -45,7 +44,9 @@ namespace PLUME.Viewer.Analysis.Interaction
             _interactionHeatmapMaterial.SetColor(EndColor, endColor);
         }
 
-        public void GenerateHeatmap(Record record,
+        /// <summary>Generates a heatmap, at once: run with <see cref="AnalysisModuleWithResults{T}.Generate"/>.
+        /// </summary>
+        public IEnumerator GenerateHeatmap(Record record,
             InteractionAnalysisModuleParameters parameters,
             Action<InteractionHeatmapAnalysisResult> finishCallback)
         {
@@ -54,10 +55,15 @@ namespace PLUME.Viewer.Analysis.Interaction
             var totalInteractionsCount = 0;
             var maxInteractionsCount = 0;
 
-            if (parameters.EndTime < parameters.StartTime)
+            var inputsFailure = record == null ? "No record is loaded."
+                : parameters.EndTime < parameters.StartTime ? "The time range ends before it starts."
+                : parameters.InteractorsIds == null || parameters.InteractorsIds.Length == 0 ? "No interactors selected."
+                : null;
+
+            if (inputsFailure != null)
             {
-                throw new Exception(
-                    $"{nameof(parameters.EndTime)} should be less or equal {nameof(parameters.StartTime)}.");
+                FailGeneration(inputsFailure);
+                yield break;
             }
 
             var interactionSamples = record.ObjectSamples.GetInTimeRange(parameters.StartTime, parameters.EndTime)
@@ -91,10 +97,18 @@ namespace PLUME.Viewer.Analysis.Interaction
                 totalInteractionsCount++;
             }
 
+            if (totalInteractionsCount == 0)
+            {
+                FailGeneration($"No {parameters.InteractionType.ToString().ToLowerInvariant()} interaction of these " +
+                               "interactors in this time range.");
+                yield break;
+            }
+
             var result = new InteractionHeatmapAnalysisResult(parameters, interactions, totalInteractionsCount,
                 maxInteractionsCount);
 
             finishCallback(result);
+            yield break;
         }
 
         private void LateUpdate()
@@ -208,6 +222,14 @@ namespace PLUME.Viewer.Analysis.Interaction
         public override void HideResults()
         {
             SetVisibleResult(null);
+        }
+
+        public override IEnumerable<InteractionHeatmapAnalysisResult> VisibleResults =>
+            _visibleResult == null ? Array.Empty<InteractionHeatmapAnalysisResult>() : new[] { _visibleResult };
+
+        public override void ShowResult(InteractionHeatmapAnalysisResult result)
+        {
+            SetVisibleResult(result);
         }
 
         public void SetVisibleResult(InteractionHeatmapAnalysisResult result)

@@ -1,24 +1,184 @@
 ﻿using System;
+using System.Collections;
 using System.Collections.Generic;
+using PLUME.Viewer.Player;
 using UnityEngine;
 
 namespace PLUME.Viewer.Analysis
 {
     public abstract class AnalysisModule : MonoBehaviour
     {
+        /// <summary>Whether the last generation finished, rather than being cancelled or failing.</summary>
+        public bool LastGenerationCompleted { get; protected set; }
+
+        /// <summary>Why the last generation did not finish, for the user, or null.</summary>
+        public string GenerationMessage { get; protected set; }
+
+        /// <summary>Forgets <see cref="GenerationMessage"/>, e.g. once the inputs changed.</summary>
+        public void ClearGenerationMessage()
+        {
+            GenerationMessage = null;
+        }
     }
 
     public abstract class AnalysisModuleWithResults<T> : AnalysisModule, IDisposable where T : AnalysisModuleResult
     {
+        public Player.Player player;
+
         private readonly List<T> _results = new();
 
+        private Coroutine _generation;
+
+        // Why the generation running did not finish, or null.
+        private string _failure;
+
         /// <summary>Whether a result is being generated, over several frames.</summary>
-        public bool IsGenerating { get; protected set; }
+        public bool IsGenerating { get; private set; }
 
         public float GenerationProgress { get; protected set; }
 
         /// <summary>Hides the results shown, e.g. while another module shows its own.</summary>
         public abstract void HideResults();
+
+        /// <summary>The results shown.</summary>
+        public abstract IEnumerable<T> VisibleResults { get; }
+
+        /// <summary>Shows a result, as its show button does.</summary>
+        public abstract void ShowResult(T result);
+
+        /// <summary>Starts a generation of the module, e.g. its GenerateHeatmap: see <see cref="RunGeneration"/>.
+        /// </summary>
+        public void Generate(IEnumerator generation)
+        {
+            if (player.GetModuleGenerating() != null)
+            {
+                GenerationMessage = "Another analysis is generating: wait for it to finish or cancel it.";
+                return;
+            }
+
+            _generation = StartCoroutine(RunGeneration(generation));
+        }
+
+        /// <summary>Stops the generation: the viewer is left as it was before it.</summary>
+        public void CancelGeneration()
+        {
+            if (!IsGenerating)
+                return;
+
+            if (_generation != null)
+                StopCoroutine(_generation);
+
+            _failure = "Generation cancelled.";
+            EndGeneration(false);
+        }
+
+        /// <summary>
+        /// Ends the generation running without a result, for a reason the user can act on (e.g. no gaze samples):
+        /// the generation then stops with <c>yield break</c>, and the message is shown in the module's panel.
+        /// </summary>
+        protected void FailGeneration(string message)
+        {
+            _failure = message;
+        }
+
+        /// <summary>
+        /// Runs a generation, however it ends: finished, failed with <see cref="FailGeneration"/>, cancelled, or
+        /// failed with an unexpected exception, reported once as a warning. <see cref="OnGenerationEnded"/> then
+        /// releases what it holds, once, and the generating state is left. The enumerators it yields are run here too,
+        /// for their exceptions to end it the same way.
+        /// </summary>
+        internal IEnumerator RunGeneration(IEnumerator generation)
+        {
+            IsGenerating = true;
+            GenerationProgress = 0;
+            LastGenerationCompleted = false;
+            GenerationMessage = null;
+            _failure = null;
+
+            if (player != null)
+                player.SetModuleGenerating(this);
+
+            var enumerators = new Stack<IEnumerator>();
+            enumerators.Push(generation);
+
+            while (enumerators.Count > 0)
+            {
+                object current;
+
+                try
+                {
+                    if (!enumerators.Peek().MoveNext())
+                    {
+                        enumerators.Pop();
+                        continue;
+                    }
+
+                    current = enumerators.Peek().Current;
+                }
+                catch (Exception e)
+                {
+                    // A bug: reported for it to be fixed, while the viewer goes on as before the generation.
+                    Debug.LogWarning($"{GetType().Name}: the generation failed (internal error) and was cancelled." +
+                                     $"\n{e}");
+                    _failure = "Generation failed (internal error).";
+                    EndGeneration(false);
+                    yield break;
+                }
+
+                if (current is IEnumerator nested)
+                    enumerators.Push(nested);
+                else
+                    yield return current;
+            }
+
+            EndGeneration(_failure == null);
+        }
+
+        // Once per generation, whichever way it ended.
+        private void EndGeneration(bool completed)
+        {
+            if (!IsGenerating)
+                return;
+
+            _generation = null;
+
+            try
+            {
+                OnGenerationEnded(completed);
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning($"{GetType().Name}: releasing the generation failed (internal error).\n{e}");
+            }
+
+            IsGenerating = false;
+            LastGenerationCompleted = completed;
+            GenerationMessage = completed ? null : _failure;
+
+            if (player == null)
+                return;
+
+            var mainContext = player.GetMainPlayerContext();
+            if (mainContext != null)
+                PlayerContext.Activate(mainContext);
+
+            if (player.GetModuleGenerating() == this)
+                player.SetModuleGenerating(null);
+        }
+
+        /// <summary>
+        /// Releases what a generation holds (its replay, buffers, and the result it did not hand over), once it
+        /// ended: <paramref name="completed"/> is false when it was cancelled or failed.
+        /// </summary>
+        protected virtual void OnGenerationEnded(bool completed)
+        {
+        }
+
+        // E.g. the record unloaded or play mode stopped during a generation.
+        protected virtual void OnDestroy()
+        {
+            CancelGeneration();
+        }
 
         public virtual void AddResult(T result)
         {

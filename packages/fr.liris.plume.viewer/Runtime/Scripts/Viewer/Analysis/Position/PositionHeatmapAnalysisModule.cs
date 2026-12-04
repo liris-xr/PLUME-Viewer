@@ -49,86 +49,50 @@ namespace PLUME.Viewer.Analysis.Position
             ProjectionCamera.targetTexture = segmentedObjectDepthTexture;
         }
 
+        /// <summary>Generates a heatmap: run with <see cref="AnalysisModuleWithResults{T}.Generate"/>.</summary>
         public IEnumerator GenerateHeatmap(Record record, RecordAssetBundle assets,
             PositionHeatmapAnalysisModuleParameters parameters,
             Action<PositionHeatmapAnalysisResult> finishCallback)
         {
-            if (parameters.EndTime < parameters.StartTime)
-            {
-                throw new Exception(
-                    $"{nameof(parameters.StartTime)} should be less or equal to {nameof(parameters.EndTime)}.");
-            }
+            const string kernelName = "project_std_normal_distribution";
+            var inputsFailure = CheckProjectionInputs(record, parameters.StartTime, parameters.EndTime,
+                parameters.ReceiversIdentifiers, projectionShader, kernelName);
 
-            if (player.GetModuleGenerating() != null)
+            if (inputsFailure == null && parameters.CasterIdentifier == Guid.Empty)
+                inputsFailure = "No projection caster selected.";
+
+            if (inputsFailure != null)
             {
-                Debug.LogWarning($"Cannot start generating {GetType().Name}: {player.GetModuleGenerating().GetType().Name} " +
-                                 "is already generating. Wait for it to finish or cancel it first.");
+                FailGeneration(inputsFailure);
                 yield break;
             }
-
-            GenerationProgress = 0;
-            IsGenerating = true;
-            player.SetModuleGenerating(this);
-
-            ComputeBuffer samplesMinValueBuffer = null;
-            ComputeBuffer samplesMaxValueBuffer = null;
-            PositionHeatmapAnalysisResult result;
-            int projectionKernel;
 
             // key: mesh record id, value: sampled mesh containing values
             var meshSamplerResults = new Dictionary<int, MeshSamplerResult>();
             UnsampleableMeshes.Clear();
             SkippedSkinnedReceivers.Clear();
 
-            try
-            {
-                samplesMinValueBuffer = new ComputeBuffer(1, Marshal.SizeOf(typeof(uint)));
-                samplesMaxValueBuffer = new ComputeBuffer(1, Marshal.SizeOf(typeof(uint)));
-                samplesMinValueBuffer.SetData(new[] { uint.MaxValue });
-                samplesMaxValueBuffer.SetData(new[] { uint.MinValue });
+            var samplesMinValueBuffer = new ComputeBuffer(1, Marshal.SizeOf(typeof(uint)));
+            var samplesMaxValueBuffer = new ComputeBuffer(1, Marshal.SizeOf(typeof(uint)));
+            var result = new PositionHeatmapAnalysisResult(parameters, samplesMinValueBuffer, samplesMaxValueBuffer,
+                meshSamplerResults);
+            PendingResult = result;
 
-                projectionKernel = projectionShader.FindKernel("project_std_normal_distribution");
+            samplesMinValueBuffer.SetData(new[] { uint.MaxValue });
+            samplesMaxValueBuffer.SetData(new[] { uint.MinValue });
 
-                GenerationContext = PlayerContext.CreatePlayerContext(record, assets);
-                GenerationPlayerModules ??= player.CreatePlayerModules();
+            var projectionKernel = projectionShader.FindKernel(kernelName);
 
-                result = new PositionHeatmapAnalysisResult(parameters, samplesMinValueBuffer, samplesMaxValueBuffer,
-                    meshSamplerResults);
+            GenerationContext = PlayerContext.CreatePlayerContext(record, assets);
+            GenerationPlayerModules ??= player.CreatePlayerModules();
 
-                SetVisibleResult(result);
+            SetVisibleResult(result);
 
-                PrepareProjectionShader(samplesMinValueBuffer, samplesMaxValueBuffer, projectionKernel, nSigmas);
-            }
-            catch (Exception e)
-            {
-                // Same as a failure during the replay: leave the generating state so other heatmaps stay usable.
-                Debug.LogError($"[PositionHeatmap] Generation aborted while setting up.\n{e}");
-                CancelGenerate();
-                SetVisibleResult(null);
-                samplesMinValueBuffer?.Release();
-                samplesMaxValueBuffer?.Release();
-                yield break;
-            }
-
-            Exception failure = null;
+            PrepareProjectionShader(samplesMinValueBuffer, samplesMaxValueBuffer, projectionKernel, nSigmas);
 
             var skippedFrames = record.FramesToReplayBefore(parameters.StartTime);
             yield return skippedFrames.WaitUntilDecoded();
-
-            try
-            {
-                GenerationContext.PlayFrames(GenerationPlayerModules, skippedFrames);
-            }
-            catch (Exception e)
-            {
-                failure = e;
-            }
-
-            if (failure != null)
-            {
-                AbortGeneration(result, failure, "replaying the frames before the start time");
-                yield break;
-            }
+            GenerationContext.PlayFrames(GenerationPlayerModules, skippedFrames);
 
             var stopwatch = Stopwatch.StartNew();
             var lastYieldTime = stopwatch.ElapsedMilliseconds;
@@ -156,53 +120,39 @@ namespace PLUME.Viewer.Analysis.Position
                 while (!frame.IsDecoded())
                     yield return null;
 
-                try
+                GenerationContext.PlayFrame(GenerationPlayerModules, frame);
+
+                var replayProjectionCasterId = GenerationContext.GetReplayInstanceId(parameters.CasterIdentifier);
+                var receivers = ResolveReceivers(parameters.ReceiversIdentifiers,
+                    parameters.IncludeReceiversChildren, receiversNeverResolved, ref unresolvedChildLookups);
+
+                if (replayProjectionCasterId.HasValue)
                 {
-                    GenerationContext.PlayFrame(GenerationPlayerModules, frame);
+                    projectionCasterNeverFound = false;
 
-                    var replayProjectionCasterId = GenerationContext.GetReplayInstanceId(parameters.CasterIdentifier);
-                    var receivers = ResolveReceivers(parameters.ReceiversIdentifiers,
-                        parameters.IncludeReceiversChildren, receiversNeverResolved, ref unresolvedChildLookups);
+                    var projectionCaster = receivers.Length > 0
+                        ? GenerationContext.FindTransformOf(replayProjectionCasterId.Value)
+                        : null;
 
-                    if (replayProjectionCasterId.HasValue)
+                    if (projectionCaster != null)
                     {
-                        projectionCasterNeverFound = false;
-
-                        var projectionCaster = receivers.Length > 0
-                            ? GenerationContext.FindTransformOf(replayProjectionCasterId.Value)
-                            : null;
-
-                        if (projectionCaster != null)
-                        {
-                            ProjectionCamera.transform.SetPositionAndRotation(
-                                projectionCaster.position + parameters.CasterOffset, Quaternion.Euler(90, 0, 0));
-                            Project(GenerationContext, receivers, meshSamplerResults, projectionKernel,
-                                samplesPerSquareMeter);
-                        }
-
-                        GenerationProgress = (float)frameIdx / nFrames;
+                        ProjectionCamera.transform.SetPositionAndRotation(
+                            projectionCaster.position + parameters.CasterOffset, Quaternion.Euler(90, 0, 0));
+                        Project(GenerationContext, receivers, meshSamplerResults, projectionKernel,
+                            samplesPerSquareMeter);
                     }
-                }
-                catch (Exception e)
-                {
-                    failure = e;
-                }
 
-                if (failure != null)
-                {
-                    AbortGeneration(result, failure, $"replaying the frame at {frame.Timestamp} ns");
-                    yield break;
+                    GenerationProgress = (float)frameIdx / nFrames;
                 }
             }
 
             GenerationProgress = 1;
 
-            CancelGenerate();
-
             if (projectionCasterNeverFound)
-                Debug.LogWarning($"[PositionHeatmap] The projection caster {parameters.CasterIdentifier} never " +
-                                 $"appeared in [{parameters.StartTime}, {parameters.EndTime}] over {nFrames} frames, " +
-                                 "so nothing was projected. Check the caster identifier and the time range.");
+            {
+                FailGeneration("The projection caster never appears in this time range.");
+                yield break;
+            }
 
             if (receiversNeverResolved.Count > 0)
                 Debug.LogWarning($"[PositionHeatmap] {receiversNeverResolved.Count} of " +
@@ -225,6 +175,7 @@ namespace PLUME.Viewer.Analysis.Position
             Debug.Log($"[PositionHeatmap] Generated {meshSamplerResults.Count} mesh heatmap(s) over {nFrames} frames " +
                       $"in {stopwatch.ElapsedMilliseconds} ms.");
 
+            PendingResult = null;
             finishCallback(result);
         }
     }
