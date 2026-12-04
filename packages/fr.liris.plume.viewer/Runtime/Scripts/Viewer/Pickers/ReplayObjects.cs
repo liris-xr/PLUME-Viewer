@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.UI;
 using UnityEngine.UIElements;
 
 namespace PLUME.Viewer.Pickers
@@ -89,6 +90,16 @@ namespace PLUME.Viewer.Pickers
             }
         }
 
+        /// <summary>The replayed UI graphics, which are not renderers, see <see cref="Renderers"/>.</summary>
+        public static IReadOnlyList<Graphic> Graphics
+        {
+            get
+            {
+                RefreshComponents();
+                return CachedGraphics;
+            }
+        }
+
         /// <summary>The replayed LOD groups, see <see cref="Renderers"/>.</summary>
         public static IReadOnlyList<LODGroup> LodGroups
         {
@@ -101,6 +112,7 @@ namespace PLUME.Viewer.Pickers
 
         private static readonly List<Renderer> CachedRenderers = new();
         private static readonly List<LODGroup> CachedLodGroups = new();
+        private static readonly List<Graphic> CachedGraphics = new();
         private static PLUME.Viewer.Player.PlayerContext _cachedContext;
         private static int _cachedVersion;
 
@@ -115,6 +127,7 @@ namespace PLUME.Viewer.Pickers
             _cachedVersion = ctx.ComponentsVersion;
             CachedRenderers.Clear();
             CachedLodGroups.Clear();
+            CachedGraphics.Clear();
 
             foreach (var component in ctx.GetAllComponents())
             {
@@ -122,6 +135,8 @@ namespace PLUME.Viewer.Pickers
                     CachedRenderers.Add(r);
                 else if (component is LODGroup lodGroup)
                     CachedLodGroups.Add(lodGroup);
+                else if (component is Graphic graphic)
+                    CachedGraphics.Add(graphic);
             }
         }
 

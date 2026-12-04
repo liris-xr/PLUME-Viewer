@@ -283,10 +283,12 @@ namespace PLUME.Viewer.Visualizers
             {
                 _describeTime = Time.unscaledTime;
                 var size = _preview.layout.size;
-                _tooltip.text = visualizer.Describe(camera, new Vector2(pointer.x / size.x, 1 - pointer.y / size.y));
+                visualizer.Describe(camera, new Vector2(pointer.x / size.x, 1 - pointer.y / size.y),
+                    text => _tooltip.text = text);
             }
 
-            _tooltip.style.display = DisplayStyle.Flex;
+            // None until the first description arrives.
+            _tooltip.style.display = string.IsNullOrEmpty(_tooltip.text) ? DisplayStyle.None : DisplayStyle.Flex;
             _tooltip.style.left = pointer.x + TooltipOffset.x;
             _tooltip.style.top = pointer.y + TooltipOffset.y;
         }

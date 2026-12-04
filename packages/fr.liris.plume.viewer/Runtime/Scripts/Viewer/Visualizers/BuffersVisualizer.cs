@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using PLUME.Viewer.Pickers;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.UI;
 
 namespace PLUME.Viewer.Visualizers
 {
@@ -96,6 +97,14 @@ namespace PLUME.Viewer.Visualizers
         private Material _idsMaterial;
         private readonly List<Renderer> _seen = new();
 
+        // What the address view drew last, and what was drawn to describe a point, as it was then.
+        private readonly List<Component> _drawn = new();
+        private readonly List<Component> _described = new();
+
+        // The object's and the triangle's ids at the point described, read back a frame or so late.
+        private RenderTexture _describedIds;
+        private bool _describing;
+
         // The vertex buffer holding the bind pose's positions of each skinned mesh, null when it cannot be read.
         // shortcut: kept for the session; release a mesh's when the replay destroys it if records get many meshes.
         private readonly Dictionary<Mesh, GraphicsBuffer> _restPositions = new();
@@ -115,6 +124,9 @@ namespace PLUME.Viewer.Visualizers
             Destroy(_normalsMaterial);
             Destroy(_idsMaterial);
             _noRestPositions?.Release();
+            if (_describedIds != null)
+                _describedIds.Release();
+            Destroy(_describedIds);
             foreach (var buffer in _restPositions.Values)
                 buffer?.Release();
         }
@@ -190,10 +202,24 @@ namespace PLUME.Viewer.Visualizers
 
             ObjectIdRenderer.Cull(ReplayObjects.Renderers, ReplayObjects.LodGroups, camera.worldToCameraMatrix,
                 camera.projectionMatrix, r => ObjectIdRenderer.IsDrawn(r, camera), _seen);
+            _drawn.Clear();
+            _drawn.AddRange(_seen);
+            foreach (var terrain in ReplayObjects.Terrains)
+            {
+                if (ObjectIdRenderer.IsDrawn(terrain, camera.cullingMask))
+                    _drawn.Add(terrain);
+            }
+
+            foreach (var graphic in ReplayObjects.Graphics)
+            {
+                if (ObjectIdRenderer.IsDrawn(graphic, camera))
+                    _drawn.Add(graphic);
+            }
+
             // In the order of SurfaceIds' passes.
             var pass = view - BufferView.ObjectId;
-            ObjectIdRenderer.Draw(target, camera.worldToCameraMatrix, camera.projectionMatrix, _seen,
-                _ => Vector4.zero, _idsMaterial, pass, ReplayObjects.Terrains, camera.cullingMask, SetUp);
+            ObjectIdRenderer.Draw(target, camera.worldToCameraMatrix, camera.projectionMatrix, _drawn,
+                _ => Vector4.zero, _idsMaterial, pass, SetUp);
 
             // Where no surface was drawn, the depth the clear left.
             var cmd = new CommandBuffer { name = "PLUME no surface" };
@@ -204,24 +230,58 @@ namespace PLUME.Viewer.Visualizers
             cmd.Release();
         }
 
-        /// <summary>The object at <paramref name="viewportPoint"/> of <paramref name="camera"/>, (0, 0) at bottom left,
-        /// and its triangle in the triangle view, for a tooltip.</summary>
-        // shortcut: picks with synchronous reads of a pixel, a stall a few times a second while hovering; read the
-        // drawn ids back asynchronously if it shows.
-        public string Describe(Camera camera, Vector2 viewportPoint)
+        /// <summary>
+        /// Gives <paramref name="described"/>, a frame or so later, the object at <paramref name="viewportPoint"/> of
+        /// <paramref name="camera"/>, (0, 0) at bottom left, among those the address view drew last, and its triangle
+        /// in the triangle view, for a tooltip. Read back without stalling the frame; nothing while a description is
+        /// pending.
+        /// </summary>
+        public void Describe(Camera camera, Vector2 viewportPoint, Action<string> described)
         {
-            var r = ObjectIdRenderer.Pick(camera, viewportPoint, ReplayObjects.Renderers);
-            if (r == null)
+            if (_describing || _idsMaterial == null)
+                return;
+
+            if (_describedIds == null)
+                _describedIds = new RenderTexture(2, 1, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear)
+                    { hideFlags = HideFlags.HideAndDontSave };
+
+            _described.Clear();
+            _described.AddRange(_drawn);
+            var triangles = view == BufferView.TriangleId;
+            var projection = ObjectIdRenderer.PixelProjection(camera, viewportPoint);
+            var pixel = RenderTexture.GetTemporary(
+                new RenderTextureDescriptor(1, 1, RenderTextureFormat.ARGB32, 24) { sRGB = false });
+            ObjectIdRenderer.Draw(pixel, camera.worldToCameraMatrix, projection, _described,
+                index => ObjectIdRenderer.EncodeId(index + 1), ObjectIdRenderer.IdMaterial, 0);
+            Graphics.CopyTexture(pixel, 0, 0, 0, 0, 1, 1, _describedIds, 0, 0, 0, 0);
+            if (triangles)
+            {
+                ObjectIdRenderer.Draw(pixel, camera.worldToCameraMatrix, projection, _described, _ => Vector4.zero,
+                    _idsMaterial, TriangleIndexPass);
+                Graphics.CopyTexture(pixel, 0, 0, 0, 0, 1, 1, _describedIds, 0, 0, 1, 0);
+            }
+
+            RenderTexture.ReleaseTemporary(pixel);
+            _describing = true;
+            AsyncGPUReadback.Request(_describedIds, 0, request =>
+            {
+                _describing = false;
+                if (!request.hasError && ReplayObjects.IsAvailable)
+                    described(Description(request.GetData<Color32>(), triangles));
+            });
+        }
+
+        private string Description(Unity.Collections.NativeArray<Color32> ids, bool triangles)
+        {
+            var index = ObjectIdRenderer.DecodeId(ids[0]) - 1;
+            var drawn = index >= 0 && index < _described.Count ? _described[index] : null;
+            if (drawn == null)
                 return "No surface";
 
-            var guid = ReplayObjects.GetRecordIdentifier(r.gameObject);
-            var name = ReplayObjects.Catalog.TryGet(guid, out var info) ? info.Name : r.gameObject.name;
-            if (view != BufferView.TriangleId)
-                return name;
-
-            var pixel = ObjectIdRenderer.ReadPixel(camera, viewportPoint, r, _idsMaterial, TriangleIndexPass);
-            var index = pixel.r | pixel.g << 8 | pixel.b << 16;
-            return index > 0 ? $"{name} · triangle {index - 1}" : name;
+            var guid = ReplayObjects.GetRecordIdentifier(drawn.gameObject);
+            var name = ReplayObjects.Catalog.TryGet(guid, out var info) ? info.Name : drawn.gameObject.name;
+            var triangle = ObjectIdRenderer.DecodeId(ids[1]);
+            return triangles && triangle > 0 ? $"{name} · triangle {triangle - 1}" : name;
         }
 
         // The object's seed, the same in every session; for its positions, its mesh's bounds and the bind pose of a
@@ -237,6 +297,7 @@ namespace PLUME.Viewer.Visualizers
             var bounds = drawn switch
             {
                 Terrain terrain => terrain.terrainData.bounds,
+                Graphic graphic => new Bounds(graphic.rectTransform.rect.center, graphic.rectTransform.rect.size),
                 SkinnedMeshRenderer { sharedMesh: { } skinned } => (mesh = skinned).bounds,
                 MeshRenderer when drawn.TryGetComponent<MeshFilter>(out var filter) && filter.sharedMesh != null =>
                     filter.sharedMesh.bounds,
