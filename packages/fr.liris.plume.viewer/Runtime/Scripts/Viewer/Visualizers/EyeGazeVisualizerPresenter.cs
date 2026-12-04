@@ -2,6 +2,7 @@ using System.Linq;
 using PLUME.Viewer.Analysis.EyeGaze;
 using PLUME.Viewer.Pickers;
 using UnityEngine;
+using UnityEngine.UIElements;
 
 namespace PLUME.Viewer.Visualizers
 {
@@ -9,8 +10,7 @@ namespace PLUME.Viewer.Visualizers
     {
         public string defaultXrCameraId = "";
         public float defaultFovealAngleDeg = 2.5f;
-        public float defaultNearOffset = 0.15f;
-        public float defaultConeLength = 2f;
+        public float defaultNSigmas = 4f;
 
         public EyeGazeVisualizer module;
         public EyeGazeVisualizerUI ui;
@@ -22,8 +22,7 @@ namespace PLUME.Viewer.Visualizers
             ui.GazePositionActionField.Hint = InputActionHints.BoundTo("<EyeGaze>/pose/position");
             ui.GazeRotationActionField.Hint = InputActionHints.BoundTo("<EyeGaze>/pose/rotation");
             ui.FovealAngleField.value = defaultFovealAngleDeg;
-            ui.NearOffsetField.value = defaultNearOffset;
-            ui.ConeLengthField.value = defaultConeLength;
+            ui.NSigmasField.value = defaultNSigmas;
         }
 
         private Record _sourceRecord;
@@ -52,8 +51,11 @@ namespace PLUME.Viewer.Visualizers
                     module.player.Record.Duration);
             }
             module.halfAngleDeg = ui.FovealAngleField.value;
-            module.nearOffset = ui.NearOffsetField.value;
-            module.coneLength = ui.ConeLengthField.value;
+            module.nSigmas = ui.NSigmasField.value;
+            ui.StatusLabel.text = module.Status;
+            ui.StatusLabel.style.display = module.isEnabled && module.Status != null
+                ? DisplayStyle.Flex
+                : DisplayStyle.None;
         }
     }
 }

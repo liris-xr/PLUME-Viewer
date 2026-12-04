@@ -6,7 +6,7 @@
         <PLUME.Viewer.Pickers.InputActionField label="Gaze rotation action:" value-type="Quaternion" name="gaze-rotation-action"/>
         <PLUME.Viewer.Analysis.EyeGaze.EyeGazeFrameField name="gaze-frame"/>
         <ui:FloatField label="Foveal angle (deg):" value="2.5" name="foveal-angle"/>
-        <ui:FloatField label="Near offset (m):" value="0.15" name="near-offset"/>
-        <ui:FloatField label="Cone length (m):" value="2" name="cone-length"/>
+        <ui:FloatField label="nSigmas:" value="4" name="n-sigmas"/>
+        <ui:Label name="status"/>
     </ui:VisualElement>
 </ui:UXML>
