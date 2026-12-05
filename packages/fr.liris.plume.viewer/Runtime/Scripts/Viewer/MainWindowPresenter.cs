@@ -24,6 +24,7 @@ namespace PLUME.Viewer
 
         private bool _loading = true;
         private bool _conversionAsked;
+        private bool _fileDialogShown;
 
         // Seconds the replay waits for frames before the previews show it.
         private const float BufferingIndicatorDelay = 1;
@@ -90,6 +91,13 @@ namespace PLUME.Viewer
         {
             _mainWindowUI.ConversionDialog.style.display = DisplayStyle.None;
             player.AnswerConversionRequest(convert);
+        }
+
+        // Cleared first: the answer may ask for the next file, e.g. the bundle after the record.
+        private void AnswerFileRequest(string path)
+        {
+            _fileDialogShown = false;
+            player.AnswerFileRequest(path);
         }
 
         private void OnPlayerFinishLoading()
@@ -336,6 +344,13 @@ namespace PLUME.Viewer
                 {
                     _mainWindowUI.ViewerPanel.style.display = DisplayStyle.None;
                     _mainWindowUI.LoadingPanel.style.display = DisplayStyle.Flex;
+
+                    if (player.FileRequest is { } fileRequest && !_fileDialogShown)
+                    {
+                        _fileDialogShown = true;
+                        FileDialog.Show(_mainWindowUI.LoadingPanel.panel.visualTree, fileRequest.Title,
+                            fileRequest.Extension, fileRequest.Folder, AnswerFileRequest, () => AnswerFileRequest(null));
+                    }
 
                     if (player.ConversionRequest is { } request && !_conversionAsked)
                     {

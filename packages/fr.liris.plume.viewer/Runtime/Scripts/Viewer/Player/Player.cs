@@ -9,11 +9,6 @@ using UnityEngine.Rendering;
 using UnityEngine.Rendering.HighDefinition;
 using Application = UnityEngine.Application;
 using Cysharp.Threading.Tasks;
-#if UNITY_EDITOR
-using UnityEditor;
-#elif UNITY_STANDALONE_WIN
-using System.Windows.Forms;
-#endif
 
 namespace PLUME.Viewer.Player
 {
@@ -78,6 +73,14 @@ namespace PLUME.Viewer.Player
         public float? ConversionProgress { get; private set; }
 
         private UniTaskCompletionSource<bool> _conversionAnswer;
+
+        /// <summary>
+        /// The file the user is asked for, e.g. the record, while no command line argument names it: see
+        /// <see cref="AnswerFileRequest"/>.
+        /// </summary>
+        public (string Title, string Extension, string Folder)? FileRequest { get; private set; }
+
+        private UniTaskCompletionSource<string> _fileAnswer;
 
         public event Action OnFinishLoading = delegate { };
 
@@ -186,9 +189,8 @@ namespace PLUME.Viewer.Player
 
             try
             {
-                // Runs before the first await, so the file dialogs still open during Awake.
-                recordPath = GetRecordPath();
-                bundlePath = GetBundlePath(recordPath);
+                recordPath = await GetRecordPathAsync(lifetime);
+                bundlePath = await GetBundlePathAsync(recordPath, lifetime);
 
                 stage = "opening the record and bundle files";
                 _bundleLoader = new BundleLoader(bundlePath);
@@ -244,6 +246,12 @@ namespace PLUME.Viewer.Player
                                $"{e.GetType().Name}: {e.Message}\n{e}");
                 LoadingError = $"{e.Message}\n\nFailed while {stage}.\nRecord: {recordPath}\nBundle: {bundlePath}";
             }
+        }
+
+        /// <summary>Answers <see cref="FileRequest"/> with the file picked, or null when cancelled.</summary>
+        public void AnswerFileRequest(string path)
+        {
+            _fileAnswer?.TrySetResult(path);
         }
 
         /// <summary>Converts the record or not, as asked by <see cref="ConversionRequest"/>.</summary>
@@ -321,7 +329,7 @@ namespace PLUME.Viewer.Player
             _diffusionProfileVolume.profile = profile;
         }
 
-        private static string GetRecordPath()
+        private async UniTask<string> GetRecordPathAsync(CancellationToken lifetime)
         {
             // Try to get the record file path from the command line arguments
             var arguments = Environment.GetCommandLineArgs();
@@ -346,16 +354,17 @@ namespace PLUME.Viewer.Player
                 return environmentPath;
             }
 
-            var filePath = AskForFile("Open record file", "plm");
+            var filePath = await AskForFileAsync("Open record", "plm", null, lifetime);
 
             if (filePath != null)
                 return filePath;
 
+            // Cancelled: like closing the viewer, which has nothing to replay.
             Application.Quit(127);
             throw new FileNotFoundException("Failed to open record file.");
         }
 
-        private static string GetBundlePath(string recordFilePath)
+        private async UniTask<string> GetBundlePathAsync(string recordFilePath, CancellationToken lifetime)
         {
             // Try to find the asset bundle file from the same directory as the record file
             var recordDirectory = Path.GetDirectoryName(recordFilePath);
@@ -371,7 +380,7 @@ namespace PLUME.Viewer.Player
             if (File.Exists(path))
                 return path;
 
-            path = AskForFile("Open asset bundle file", "zip");
+            path = await AskForFileAsync("Pick the asset bundle (.zip)", "zip", recordDirectory, lifetime);
 
             if (path != null)
                 return path;
@@ -380,22 +389,21 @@ namespace PLUME.Viewer.Player
             throw new FileNotFoundException("Failed to open bundle file.");
         }
 
-        /// <summary>The file the user picks, or null when none is picked or the platform has no file dialog.</summary>
-        private static string AskForFile(string title, string extension)
+        /// <summary>The file the user picks, or null when cancelled.</summary>
+        private async UniTask<string> AskForFileAsync(string title, string extension, string folder,
+            CancellationToken lifetime)
         {
-#if UNITY_EDITOR
-            var path = EditorUtility.OpenFilePanel(title, Application.dataPath, extension);
-            return string.IsNullOrEmpty(path) ? null : path;
-#elif UNITY_STANDALONE_WIN
-            using var fd = new OpenFileDialog
+            _fileAnswer = new UniTaskCompletionSource<string>();
+            FileRequest = (title, extension, folder);
+
+            try
             {
-                Title = title,
-                Filter = $"{extension} files (*.{extension})|*.{extension}"
-            };
-            return fd.ShowDialog() == DialogResult.OK ? fd.FileName : null;
-#else
-            return null;
-#endif
+                return await _fileAnswer.Task.AttachExternalCancellation(lifetime);
+            }
+            finally
+            {
+                FileRequest = null;
+            }
         }
 
         /// <summary>Cameras for a new preview: the scene's while no other preview uses them, clones otherwise.

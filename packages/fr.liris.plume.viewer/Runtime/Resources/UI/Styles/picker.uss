@@ -444,6 +444,180 @@
     background-color: rgb(54, 110, 158);
 }
 
+/* Window with a sidebar, e.g. the file dialog */
+
+.picker-window__body {
+    flex-direction: row;
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-height: 0;
+}
+
+.picker-window__sidebar {
+    width: 150px;
+    flex-shrink: 0;
+    margin-right: 8px;
+    padding: 2px 0;
+    border-width: 1px;
+    border-radius: 3px;
+    border-color: rgb(30, 30, 30);
+    background-color: rgb(38, 38, 38);
+}
+
+.picker-window__content {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+}
+
+.picker-window__toolbar {
+    flex-direction: row;
+    flex-shrink: 0;
+    align-items: center;
+    margin: 4px 0 8px 0;
+}
+
+/* File dialog */
+
+.file-dialog > .picker-window__dialog {
+    width: 960px;
+    height: 80%;
+}
+
+.file-dialog__nav {
+    width: 22px;
+    height: 22px;
+    margin: 0 2px 0 0;
+    padding: 0;
+    flex-shrink: 0;
+    border-width: 0;
+    border-radius: 3px;
+    background-color: rgba(0, 0, 0, 0);
+    background-size: 16px 16px;
+    -unity-background-image-tint-color: rgb(190, 190, 190);
+}
+
+.file-dialog__nav:hover {
+    background-color: rgba(255, 255, 255, 0.1);
+    -unity-background-image-tint-color: rgb(255, 255, 255);
+}
+
+.file-dialog__nav:disabled {
+    -unity-background-image-tint-color: rgb(90, 90, 90);
+}
+
+#back.file-dialog__nav {
+    background-image: resource("UI/Images/Dark/arrow-left");
+}
+
+#forward.file-dialog__nav {
+    background-image: resource("UI/Images/Dark/arrow-right");
+}
+
+#up.file-dialog__nav {
+    background-image: resource("UI/Images/Dark/arrow-up");
+}
+
+.file-dialog__breadcrumb {
+    flex-direction: row;
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+    height: 22px;
+    margin-left: 4px;
+    padding: 0 2px;
+    align-items: center;
+    overflow: hidden;
+    border-width: 1px;
+    border-radius: 3px;
+    border-color: var(--unity-colors-input_field-border);
+    background-color: var(--unity-colors-input_field-background);
+}
+
+.file-dialog__crumb {
+    margin: 0;
+    padding: 1px 5px;
+    flex-shrink: 1;
+    min-width: 20px;
+    border-width: 0;
+    border-radius: 2px;
+    background-color: rgba(0, 0, 0, 0);
+    color: rgb(200, 200, 200);
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.file-dialog__crumb--current {
+    flex-shrink: 0;
+    color: rgb(240, 240, 240);
+}
+
+.file-dialog__crumb:hover {
+    background-color: rgba(255, 255, 255, 0.1);
+    color: rgb(255, 255, 255);
+}
+
+.file-dialog__crumb-separator {
+    padding: 0 1px;
+    flex-shrink: 0;
+    color: rgb(110, 110, 110);
+}
+
+.file-dialog__section {
+    margin: 0;
+    padding: 8px 10px 3px 10px;
+    font-size: 10px;
+    -unity-font-style: bold;
+    color: rgb(125, 125, 125);
+}
+
+.file-dialog__place {
+    height: 22px;
+    margin: 0;
+    padding: 0 10px;
+    border-width: 0;
+    border-radius: 0;
+    background-color: rgba(0, 0, 0, 0);
+    -unity-text-align: middle-left;
+    color: rgb(210, 210, 210);
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.file-dialog__place:hover {
+    background-color: rgba(255, 255, 255, 0.08);
+    color: rgb(255, 255, 255);
+}
+
+.file-dialog__filters {
+    flex-direction: row;
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+    align-items: center;
+}
+
+.file-dialog__search {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+    margin: 0 6px 0 0;
+}
+
+.file-dialog__type {
+    padding: 0 4px;
+    flex-shrink: 0;
+    color: rgb(150, 150, 150);
+}
+
+.file-dialog .picker-window__status {
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 /* Preview picking */
 
 .picker-window__preview-banner {
