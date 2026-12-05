@@ -30,6 +30,7 @@ namespace PLUME.Viewer
         private const float BufferingIndicatorDelay = 1;
         private float? _bufferingSince;
         private bool _showedLoadingError;
+        private bool _showedNoRecord;
         private ViewerDockPanels _panels;
         private ProgressBar _progressBar;
 
@@ -63,6 +64,12 @@ namespace PLUME.Viewer
         // viewer panel having been set up.
         private void ShowLoadingError(string message)
         {
+            ShowLoadingMessage("loading-error", "Failed to load the record.\n\n" + message);
+        }
+
+        // In place of the progress, with a button to open a record, e.g. another one after a failure.
+        private void ShowLoadingMessage(string name, string text)
+        {
             _mainWindowUI.ViewerPanel.style.display = DisplayStyle.None;
             _mainWindowUI.LoadingPanel.style.display = DisplayStyle.Flex;
 
@@ -71,10 +78,21 @@ namespace PLUME.Viewer
             if (progressBar != null)
                 progressBar.style.display = DisplayStyle.None;
 
-            var errorLabel = new Label { name = "loading-error", text = "Failed to load the record.\n\n" + message };
-            errorLabel.style.whiteSpace = WhiteSpace.Normal;
-            errorLabel.style.unityTextAlign = TextAnchor.MiddleCenter;
-            _mainWindowUI.LoadingPanel.Add(errorLabel);
+            // Under the logo, where the progress was.
+            var content = _mainWindowUI.LoadingPanel.Q("content") ?? _mainWindowUI.LoadingPanel;
+            var label = new Label { name = name, text = text };
+            label.style.whiteSpace = WhiteSpace.Normal;
+            label.style.unityTextAlign = TextAnchor.MiddleCenter;
+            label.style.marginTop = 30;
+            content.Add(label);
+
+            var openButton = new Button(player.OpenRecord) { text = "Open record…" };
+            openButton.AddToClassList("dialog__btn--primary");
+            openButton.style.alignSelf = Align.Center;
+            openButton.style.marginTop = 12;
+            openButton.style.paddingLeft = openButton.style.paddingRight = 14;
+            openButton.style.paddingTop = openButton.style.paddingBottom = 4;
+            content.Add(openButton);
         }
 
         private void ShowConversionDialog(string convertedPath)
@@ -344,6 +362,12 @@ namespace PLUME.Viewer
                 {
                     _mainWindowUI.ViewerPanel.style.display = DisplayStyle.None;
                     _mainWindowUI.LoadingPanel.style.display = DisplayStyle.Flex;
+
+                    if (player.IsWaitingForRecord && !_showedNoRecord)
+                    {
+                        _showedNoRecord = true;
+                        ShowLoadingMessage("no-record", "No record open.");
+                    }
 
                     if (player.FileRequest is { } fileRequest && !_fileDialogShown)
                     {

@@ -7,6 +7,7 @@ using PLUME.Viewer.Analysis;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.HighDefinition;
+using UnityEngine.SceneManagement;
 using Application = UnityEngine.Application;
 using Cysharp.Threading.Tasks;
 
@@ -82,6 +83,16 @@ namespace PLUME.Viewer.Player
 
         private UniTaskCompletionSource<string> _fileAnswer;
 
+        /// <summary>Whether the user cancelled picking a record, the viewer then waiting for <see cref="OpenRecord"/>.
+        /// </summary>
+        public bool IsWaitingForRecord { get; private set; }
+
+        // Set when starting over to open another record: the one given on the command line is not opened again.
+        private static bool _ignoreGivenRecord;
+
+        // The viewer's scene, loaded again by OpenRecord: this object is moved out of it.
+        private string _scenePath;
+
         public event Action OnFinishLoading = delegate { };
 
         public FreeCamera freeCamera;
@@ -125,6 +136,7 @@ namespace PLUME.Viewer.Player
             }
 
             Instance = this;
+            _scenePath = gameObject.scene.path;
             transform.parent = null;
             DontDestroyOnLoad(gameObject);
             AudioListener.pause = true;
@@ -189,8 +201,25 @@ namespace PLUME.Viewer.Player
 
             try
             {
-                recordPath = await GetRecordPathAsync(lifetime);
-                bundlePath = await GetBundlePathAsync(recordPath, lifetime);
+                var givenPath = _ignoreGivenRecord ? null : GivenRecordPath();
+
+                // Cancelling the bundle asks for the record again.
+                while (true)
+                {
+                    recordPath = givenPath ?? await AskForFileAsync("Open record", "plm", null, lifetime);
+                    givenPath = null;
+
+                    if (recordPath == null)
+                    {
+                        IsWaitingForRecord = true;
+                        return;
+                    }
+
+                    bundlePath = await GetBundlePathAsync(recordPath, lifetime);
+
+                    if (bundlePath != null)
+                        break;
+                }
 
                 stage = "opening the record and bundle files";
                 _bundleLoader = new BundleLoader(bundlePath);
@@ -329,9 +358,10 @@ namespace PLUME.Viewer.Player
             _diffusionProfileVolume.profile = profile;
         }
 
-        private async UniTask<string> GetRecordPathAsync(CancellationToken lifetime)
+        /// <summary>The record named on the command line, or by PLUME_RECORD_PATH in development builds, if any.
+        /// </summary>
+        private static string GivenRecordPath()
         {
-            // Try to get the record file path from the command line arguments
             var arguments = Environment.GetCommandLineArgs();
 
             if (arguments.Length > 0)
@@ -354,39 +384,32 @@ namespace PLUME.Viewer.Player
                 return environmentPath;
             }
 
-            var filePath = await AskForFileAsync("Open record", "plm", null, lifetime);
-
-            if (filePath != null)
-                return filePath;
-
-            // Cancelled: like closing the viewer, which has nothing to replay.
-            Application.Quit(127);
-            throw new FileNotFoundException("Failed to open record file.");
+            return null;
         }
 
+        /// <summary>The bundle next to the record, else the one the user picks, or null when cancelled.</summary>
         private async UniTask<string> GetBundlePathAsync(string recordFilePath, CancellationToken lifetime)
         {
-            // Try to find the asset bundle file from the same directory as the record file
-            var recordDirectory = Path.GetDirectoryName(recordFilePath);
-
-            if (recordDirectory == null)
-            {
-                Application.Quit(127);
-                throw new DirectoryNotFoundException("Failed to find the directory of the record file.");
-            }
-
+            var recordDirectory = Path.GetDirectoryName(recordFilePath) ??
+                                  throw new DirectoryNotFoundException("The record file has no directory.");
             var path = Path.Combine(recordDirectory, "plume_bundle.zip");
 
-            if (File.Exists(path))
-                return path;
+            return File.Exists(path)
+                ? path
+                : await AskForFileAsync("Pick the asset bundle (.zip)", "zip", recordDirectory, lifetime);
+        }
 
-            path = await AskForFileAsync("Pick the asset bundle (.zip)", "zip", recordDirectory, lifetime);
-
-            if (path != null)
-                return path;
-
-            Application.Quit(127);
-            throw new FileNotFoundException("Failed to open bundle file.");
+        /// <summary>
+        /// Starts over to open a record from the file dialog, e.g. after cancelling it or failing to load one: the
+        /// player and its scene are loaded again, the player's destruction undoing whatever was loaded.
+        /// </summary>
+        public void OpenRecord()
+        {
+            _ignoreGivenRecord = true;
+            // Destroyed at the end of the frame, after the new player's Awake: which must not find this one.
+            Instance = null;
+            Destroy(gameObject);
+            SceneManager.LoadScene(_scenePath);
         }
 
         /// <summary>The file the user picks, or null when cancelled.</summary>
