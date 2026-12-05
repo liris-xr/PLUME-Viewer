@@ -108,6 +108,9 @@ namespace PLUME.Viewer.Pickers
 
         public string ConfirmText = "Select";
 
+        /// <summary>Whether a click on the dimmed background, outside the dialog, cancels.</summary>
+        public bool CancelsOnBackdropClick = true;
+
         /// <summary>Footer text for the keys of the items selected, instead of how many are shown and selected.
         /// </summary>
         public Func<IReadOnlyCollection<string>, string> Status;
@@ -284,10 +287,9 @@ namespace PLUME.Viewer.Pickers
             content.Add(footer);
 
             RegisterCallback<KeyDownEvent>(OnKeyDown);
-            // A click on the dimmed background, outside the dialog, cancels.
             RegisterCallback<PointerDownEvent>(evt =>
             {
-                if (evt.target == this) Cancel();
+                if (evt.target == this && request.CancelsOnBackdropClick) Cancel();
             });
 
             if (HasScope)

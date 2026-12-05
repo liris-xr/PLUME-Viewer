@@ -17,6 +17,7 @@ namespace PLUME.Viewer.Pickers
     public static class FileDialog
     {
         private const string RecentPrefsKey = "PLUME.Viewer.RecentFiles";
+        private const string LastFolderPrefsKey = "PLUME.Viewer.LastFolder";
         private const int MaxRecentFiles = 10;
         private const string FolderIcon = "UI/Images/Dark/Open";
 
@@ -34,7 +35,8 @@ namespace PLUME.Viewer.Pickers
 
         /// <summary>Opens the dialog over <paramref name="root"/>, the root of the panel.</summary>
         /// <param name="extension">Extension of the files offered, e.g. "plm" for records.</param>
-        /// <param name="folder">Folder shown first, or null for the last one a file was picked in.</param>
+        /// <param name="folder">Folder shown first, or null for the last one a file was picked in, else the
+        /// documents.</param>
         public static void Show(VisualElement root, string title, string extension, string folder,
             Action<string> picked, Action cancelled)
         {
@@ -53,6 +55,7 @@ namespace PLUME.Viewer.Pickers
             var upButton = NavButton("up", "Up (Backspace)");
             var breadcrumb = new VisualElement();
             breadcrumb.AddToClassList("file-dialog__breadcrumb");
+            breadcrumb.RegisterCallback<GeometryChangedEvent>(_ => FitBreadcrumb(breadcrumb));
             var toolbar = new VisualElement();
             toolbar.AddToClassList("file-dialog__toolbar");
             toolbar.Add(backButton);
@@ -182,6 +185,8 @@ namespace PLUME.Viewer.Pickers
                 Tooltip = entry => entry.Info.FullName,
                 EmptyText = $"No folder or .{extension} file here",
                 ConfirmText = "Open",
+                // Cancelling at startup leaves the viewer without a record: not on a stray click.
+                CancelsOnBackdropClick = false,
                 Status = Describe,
                 Toolbar = toolbar,
                 Filters = filters,
@@ -197,14 +202,19 @@ namespace PLUME.Viewer.Pickers
                 {
                     var path = picks[0].Info.FullName;
                     SaveRecentFiles(recentFiles.Prepend(path));
+                    PlayerPrefs.SetString(LastFolderPrefsKey, Path.GetDirectoryName(path));
+                    PlayerPrefs.Save();
                     picked(path);
                 },
                 Cancelled = cancelled
             };
 
-            current = new DirectoryInfo(folder ??
-                                        recentFiles.Select(Path.GetDirectoryName).FirstOrDefault(Directory.Exists) ??
-                                        RecordsFolder());
+            current = new DirectoryInfo(folder ?? new[]
+            {
+                PlayerPrefs.GetString(LastFolderPrefsKey, ""),
+                Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+                RecordsFolder()
+            }.First(path => !string.IsNullOrEmpty(path) && Directory.Exists(path)));
             Refresh();
             window = PickerWindow<Entry>.Show(root, request);
             window.AddToClassList("file-dialog");
@@ -233,15 +243,47 @@ namespace PLUME.Viewer.Pickers
             return (info.Attributes & (FileAttributes.Hidden | FileAttributes.System)) == 0;
         }
 
-        // The folders from the root to the current one, each going to its folder when clicked.
+        // A folder of the breadcrumb, after a separator unless it is the first.
+        private sealed class Crumb : VisualElement
+        {
+            public readonly DirectoryInfo Folder;
+
+            /// <summary>Its width when shown in full, once laid out.</summary>
+            public float Width;
+
+            public Crumb(string text, DirectoryInfo folder, bool separated, Action clicked)
+            {
+                Folder = folder;
+                AddToClassList("file-dialog__segment");
+
+                if (separated)
+                {
+                    var separator = new Label("›");
+                    separator.AddToClassList("file-dialog__crumb-separator");
+                    Add(separator);
+                }
+
+                var button = new Button(clicked) { text = text.Length > 0 ? text : "/" };
+                button.AddToClassList("file-dialog__crumb");
+                Add(button);
+            }
+        }
+
+        // The folders from the root to the current one, each going to its folder when clicked. Those that do not fit
+        // are collapsed, first to last, into an ellipsis going to the last of them.
         private static void RefreshBreadcrumb(VisualElement breadcrumb, DirectoryInfo current,
             Action<DirectoryInfo> goTo)
         {
             breadcrumb.Clear();
+            // Going to the last folder collapsed.
+            var ellipsis = new Crumb("…", null, false, () => goTo(breadcrumb.Children().OfType<Crumb>()
+                .Last(crumb => crumb.style.display == DisplayStyle.None).Folder));
+            breadcrumb.Add(ellipsis);
 
             if (current == null)
             {
-                breadcrumb.Add(Crumb("Recent", null));
+                ellipsis.style.display = DisplayStyle.None;
+                breadcrumb.Add(new Crumb("Recent", null, false, () => goTo(null)));
                 return;
             }
 
@@ -252,25 +294,53 @@ namespace PLUME.Viewer.Pickers
 
             foreach (var folder in folders)
             {
-                if (breadcrumb.childCount > 0)
-                {
-                    var separator = new Label("›");
-                    separator.AddToClassList("file-dialog__crumb-separator");
-                    breadcrumb.Add(separator);
-                }
-
-                breadcrumb.Add(Crumb(folder.Parent == null ? folder.FullName.TrimEnd('\\', '/') : folder.Name,
-                    folder));
+                var text = folder.Parent == null ? folder.FullName.TrimEnd('\\', '/') : folder.Name;
+                breadcrumb.Add(new Crumb(text, folder, folder.Parent != null, () => goTo(folder)));
             }
 
-            breadcrumb[breadcrumb.childCount - 1].AddToClassList("file-dialog__crumb--current");
+            var last = (Crumb)breadcrumb[breadcrumb.childCount - 1];
+            last.AddToClassList("file-dialog__segment--current");
 
-            Button Crumb(string text, DirectoryInfo folder)
+            // Every crumb is shown until measured, once laid out.
+            last.RegisterCallback<GeometryChangedEvent>(_ =>
             {
-                var crumb = new Button(() => goTo(folder)) { text = text.Length > 0 ? text : "/" };
-                crumb.AddToClassList("file-dialog__crumb");
-                return crumb;
+                if (ellipsis.Width > 0)
+                    return;
+
+                foreach (var crumb in breadcrumb.Children().OfType<Crumb>())
+                    crumb.Width = crumb.layout.width;
+
+                FitBreadcrumb(breadcrumb);
+            });
+        }
+
+        private static void FitBreadcrumb(VisualElement breadcrumb)
+        {
+            var crumbs = breadcrumb.Children().OfType<Crumb>().ToList();
+            var ellipsis = crumbs[0];
+
+            if (ellipsis.Width <= 0 || crumbs.Count < 2)
+                return;
+
+            var available = breadcrumb.contentRect.width;
+            var width = crumbs.Skip(1).Sum(crumb => crumb.Width);
+            var hidden = 0;
+
+            // Never the current folder.
+            while (width > available && hidden < crumbs.Count - 2)
+            {
+                width -= crumbs[1 + hidden].Width;
+
+                if (hidden == 0)
+                    width += ellipsis.Width;
+
+                hidden++;
             }
+
+            ellipsis.style.display = hidden > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+
+            for (var index = 1; index < crumbs.Count; index++)
+                crumbs[index].style.display = index <= hidden ? DisplayStyle.None : DisplayStyle.Flex;
         }
 
         private static void FillSidebar(VisualElement sidebar, IEnumerable<string> recentFiles,
