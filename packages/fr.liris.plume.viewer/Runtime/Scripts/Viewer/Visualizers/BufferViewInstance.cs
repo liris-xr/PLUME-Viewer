@@ -10,7 +10,8 @@ namespace PLUME.Viewer.Visualizers
     /// <summary>
     /// A buffer view shown in one viewport, over its render. A view of the camera's own buffers is drawn once the
     /// camera rendered the frame, from the buffers of the same frame, with a legend of its colors; an address view is
-    /// drawn again before the camera renders, with a tooltip naming what is under the pointer.
+    /// drawn again before the camera renders (see <see cref="ViewportRedraw"/>), with a tooltip naming what is under
+    /// the pointer.
     /// </summary>
     public sealed class BufferViewInstance : IViewportViewInstance, IRawExport
     {
@@ -39,6 +40,9 @@ namespace PLUME.Viewer.Visualizers
         private Vector2 _autoRange = new(0, 1);
         private Vector2? _describedPointer;
         private float _describeTime = float.NegativeInfinity;
+
+        // Changes with the settings: the address view is drawn again.
+        private int _settingsVersion;
 
         /// <param name="settings">The view's settings, its buffer included.</param>
         public BufferViewInstance(BufferViewSettings settings, ViewportSlots slots)
@@ -115,7 +119,8 @@ namespace PLUME.Viewer.Visualizers
                 return;
             }
 
-            _renderer.DrawIds(Target(_camera.pixelWidth, _camera.pixelHeight), _camera);
+            _renderer.DrawIds(Target(_camera.pixelWidth, _camera.pixelHeight), _camera, frame.ReplayVersion,
+                _settingsVersion);
             _image.MarkDirtyRepaint();
             PlaceTooltip(frame.Pointer);
         }
@@ -329,6 +334,7 @@ namespace PLUME.Viewer.Visualizers
                 field.RegisterValueChangedCallback(evt =>
                 {
                     set(evt.newValue);
+                    _settingsVersion++;
                     _slots.NotifyStateChanged();
                 });
                 parent.Add(field);

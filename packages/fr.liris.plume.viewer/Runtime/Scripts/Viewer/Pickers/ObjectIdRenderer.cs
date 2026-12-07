@@ -366,8 +366,17 @@ namespace PLUME.Viewer.Pickers
             IReadOnlyList<Component> drawn, Func<int, Vector4> color, Material material, int pass,
             Action<CommandBuffer, Component> setUp = null)
         {
-            var cmd = CommandBuffer;
-            cmd.Clear();
+            CommandBuffer.Clear();
+            Record(CommandBuffer, target, view, projection, drawn, color, material, pass, setUp);
+            Graphics.ExecuteCommandBuffer(CommandBuffer);
+        }
+
+        /// <summary>Records in <paramref name="cmd"/> what <see cref="Draw"/> draws, to execute at once: the quads of
+        /// the graphics are shared by every draw.</summary>
+        public static void Record(CommandBuffer cmd, RenderTexture target, Matrix4x4 view, Matrix4x4 projection,
+            IReadOnlyList<Component> drawn, Func<int, Vector4> color, Material material, int pass,
+            Action<CommandBuffer, Component> setUp = null)
+        {
             cmd.SetRenderTarget(target);
             cmd.ClearRenderTarget(true, true, Color.clear);
             cmd.SetGlobalMatrix(ViewProjectionProperty, GL.GetGPUProjectionMatrix(projection, true) * view);
@@ -422,8 +431,6 @@ namespace PLUME.Viewer.Pickers
                         break;
                 }
             }
-
-            Graphics.ExecuteCommandBuffer(cmd);
         }
 
         // The rectangle of the graphic in its space, clipped by its masks that are rectangles in that space, i.e. only
