@@ -529,6 +529,23 @@
     background-color: var(--unity-colors-input_field-background);
 }
 
+/* The breadcrumb as text, in its place. */
+.file-dialog__path {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+    height: 22px;
+    margin: 0 0 0 4px;
+}
+
+.file-dialog__path-error {
+    flex-shrink: 0;
+    margin-left: 6px;
+    padding: 0;
+    color: var(--unity-colors-error-text);
+    -unity-text-align: middle-left;
+}
+
 .file-dialog__segment {
     flex-direction: row;
     flex-shrink: 0;
