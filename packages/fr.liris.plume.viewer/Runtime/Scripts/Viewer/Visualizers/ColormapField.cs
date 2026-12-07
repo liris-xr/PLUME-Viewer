@@ -4,14 +4,19 @@ using UnityEngine.UIElements;
 
 namespace PLUME.Viewer.Visualizers
 {
-    /// <summary>Perceptually uniform color maps, from matplotlib's published tables, and Google's turbo.</summary>
+    /// <summary>Color maps, from matplotlib's published tables (Google's turbo and ColorBrewer's YlOrRd and Greys
+    /// among them), and Attention, a green, yellow, red ramp linear in sRGB.</summary>
     public enum Colormap
     {
         Viridis,
         Inferno,
         Magma,
         Plasma,
-        Turbo
+        Turbo,
+        Cividis,
+        YlOrRd,
+        Greys,
+        Attention
     }
 
     /// <summary>
@@ -70,14 +75,23 @@ namespace PLUME.Viewer.Visualizers
             Colormap.Inferno or Colormap.Magma => new Color32(0x00, 0x00, 0x04, 0xFF),
             Colormap.Plasma => new Color32(0x0D, 0x08, 0x87, 0xFF),
             Colormap.Turbo => new Color32(0x30, 0x12, 0x3B, 0xFF),
+            Colormap.Cividis => new Color32(0x00, 0x22, 0x4E, 0xFF),
+            Colormap.YlOrRd => new Color32(0xFF, 0xFF, 0xCC, 0xFF),
+            Colormap.Greys => new Color32(0xFF, 0xFF, 0xFF, 0xFF),
+            Colormap.Attention => new Color32(0x00, 0xC8, 0x00, 0xFF),
             _ => throw new ArgumentOutOfRangeException(nameof(colormap), colormap, null)
         };
+
+        private static string Tooltip(Colormap colormap) => colormap == Colormap.Attention
+            ? "Green → yellow → red, the classic gaze heatmap look; not perceptually uniform."
+            : null;
 
         public override void SetValueWithoutNotify(Colormap newValue)
         {
             base.SetValueWithoutNotify(newValue);
             _swatch.style.backgroundImage = Texture(newValue);
             _name.text = newValue.ToString();
+            tooltip = Tooltip(newValue);
         }
 
         // Unity's dropdown list under the field, closed by a choice or a click elsewhere.
@@ -114,6 +128,7 @@ namespace PLUME.Viewer.Visualizers
             {
                 var item = new VisualElement();
                 item.AddToClassList(GenericDropdownMenu.itemUssClassName);
+                item.tooltip = Tooltip(colormap);
                 item.style.flexDirection = FlexDirection.Row;
                 item.style.alignItems = Align.Center;
                 var checkmark = new VisualElement();
