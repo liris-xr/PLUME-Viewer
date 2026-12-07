@@ -282,6 +282,12 @@ namespace PLUME.Viewer.Analysis
         protected readonly HashSet<int> UnsampleableMeshes = new();
         protected readonly HashSet<int> SkippedSkinnedReceivers = new();
 
+        // The receivers projected on that cannot get heat during the current generation, by GameObject instance id.
+        private readonly Dictionary<int, (string Name, string Reason)> _receiversWithoutHeat = new();
+
+        // Receivers without heat named in a result's warnings, the others in the log only.
+        private const int ReceiversWithoutHeatShown = 5;
+
         private Material _segmentedObjectDepthMaterial;
 
         private readonly Dictionary<int, Mesh> _bakedMeshes = new();
@@ -332,7 +338,7 @@ namespace PLUME.Viewer.Analysis
 
         /// <summary>
         /// Tells, in the result and the log, what its projection left out: receivers absent from the time range,
-        /// children not looked up, meshes too large to sample, and no heat at all.
+        /// children not looked up, meshes too large to sample, receivers projected on without heat, and no heat at all.
         /// </summary>
         /// <param name="noHeatAdvice">What to check when no receiver got heat.</param>
         protected void WarnOfSkipped(T result, int receiversCount, IReadOnlyCollection<Guid> neverResolved,
@@ -362,6 +368,14 @@ namespace PLUME.Viewer.Analysis
                 result.Warnings.Add($"{UnsampleableMeshes.Count} receivers were skipped: their mesh is too large to " +
                                     $"sample. {SamplingAdvice}");
             }
+
+            foreach (var (name, reason) in _receiversWithoutHeat.Values)
+                Debug.LogWarning($"{LogTag} Receiver '{name}' was projected on but got no heat: {reason}.");
+            result.Warnings.AddRange(_receiversWithoutHeat.Values.Take(ReceiversWithoutHeatShown)
+                .Select(receiver => $"'{receiver.Name}' got no heat: {receiver.Reason}."));
+            if (_receiversWithoutHeat.Count > ReceiversWithoutHeatShown)
+                result.Warnings.Add($"{_receiversWithoutHeat.Count - ReceiversWithoutHeatShown} more receivers got " +
+                                    "no heat, listed in the log.");
 
             if (!(result.MaxValue > 0))
                 result.Warnings.Add($"No heat on any receiver. {noHeatAdvice}");
@@ -555,8 +569,19 @@ namespace PLUME.Viewer.Analysis
                         // Topology/resolution come from the rest pose; deformed positions are bound below.
                         mesh = smr.sharedMesh;
                     }
+                    else
+                    {
+                        continue;
+                    }
 
-                    if (mesh == null || mesh.vertexBufferCount == 0)
+                    if (mesh == null)
+                    {
+                        _receiversWithoutHeat.TryAdd(go.GetInstanceID(),
+                            (go.name, "it has no mesh, which the record's asset bundle lacks"));
+                        continue;
+                    }
+
+                    if (mesh.vertexBufferCount == 0)
                         continue;
 
                     var meshValues = GetOrCreateMeshValues(ctx, go, mesh, result, samplesPerSquareMeter);
@@ -668,6 +693,7 @@ namespace PLUME.Viewer.Analysis
                 GenerationContext = null;
             }
 
+            _receiversWithoutHeat.Clear();
             DisposeBakedMeshes();
         }
 
@@ -677,7 +703,14 @@ namespace PLUME.Viewer.Analysis
             var gameObjectIdentifier = ctx.GetRecordIdentifier(go.GetInstanceID());
             var meshIdentifier = ctx.GetRecordIdentifier(mesh.GetInstanceID());
 
-            if (gameObjectIdentifier == Guid.Empty || meshIdentifier == Guid.Empty)
+            if (meshIdentifier == Guid.Empty)
+            {
+                _receiversWithoutHeat.TryAdd(go.GetInstanceID(), (go.name,
+                    "its mesh has no identifier in the record, e.g. one combined by static batching"));
+                return null;
+            }
+
+            if (gameObjectIdentifier == Guid.Empty)
                 return null;
 
             // Two GameObjects might have the same sharedMesh. We add the gameObjectIdentifier as a discriminator.
