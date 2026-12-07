@@ -19,21 +19,21 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         {
         }
 
-        /// <summary>The names of the frames, by <see cref="EyeGazeCoordinateSystem"/>: what the gaze poses are relative to.
+        /// <summary>What the gaze poses are relative to, by <see cref="EyeGazeCoordinateSystem"/>.
         /// </summary>
-        public static readonly string[] FrameNames = { "Relative to XR rig", "Relative to world", "Relative to head" };
+        public static readonly string[] FrameNames = { "XR rig", "World", "Head" };
 
         private static readonly string[] FrameHints =
         {
-            "Relative to XR rig: poses in the XR tracking space, e.g. OpenXR eye gaze.",
-            "Relative to world: poses already in world coordinates.",
-            "Relative to head: poses relative to the camera, e.g. SRanipal GetGazeRay."
+            "XR rig: poses in the XR tracking space, e.g. OpenXR eye gaze.",
+            "World: poses already in world coordinates.",
+            "Head: poses relative to the camera, e.g. SRanipal GetGazeRay."
         };
 
         private const string Placeholder = "Choose…";
 
         private readonly VisualElement _recorded = new();
-        private readonly DropdownField _frame = new("Gaze frame:", FrameNames.ToList(), -1,
+        private readonly DropdownField _frame = new("Gaze relative to:", FrameNames.ToList(), -1,
             name => Array.IndexOf(FrameNames, name) >= 0 ? name : Placeholder);
         private readonly HelpBox _warning = new("", HelpBoxMessageType.Warning);
         private readonly Toggle _useHeadPose = new("Use head pose as gaze:");
@@ -55,10 +55,10 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
             // Read-only, as a field the record fills in.
             _recorded.AddToClassList(BaseField<string>.ussClassName);
-            var recordedLabel = new Label("Gaze frame:");
+            var recordedLabel = new Label("Gaze relative to:");
             recordedLabel.AddToClassList(BaseField<string>.labelUssClassName);
             _recorded.Add(recordedLabel);
-            _recorded.Add(new Label("Relative to XR rig · recorded (OpenXR)")
+            _recorded.Add(new Label("XR rig · recorded (OpenXR)")
                 { tooltip = "OpenXR eye gaze is in the XR tracking space; the record guarantees its source." });
 
             _frame.tooltip = string.Join("\n", FrameHints);

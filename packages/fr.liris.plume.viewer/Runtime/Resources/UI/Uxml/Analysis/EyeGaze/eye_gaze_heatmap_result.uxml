@@ -32,7 +32,7 @@
                 <ui:Label name="value" class="result-field__value"/>
             </ui:VisualElement>
             <ui:VisualElement name="gaze-frame" class="result-field">
-                <ui:Label text="Gaze frame" class="result-field__label"/>
+                <ui:Label text="Gaze relative to" class="result-field__label"/>
                 <ui:Label name="value" class="result-field__value"/>
             </ui:VisualElement>
             <ui:VisualElement name="projection-receivers" class="result-field">
