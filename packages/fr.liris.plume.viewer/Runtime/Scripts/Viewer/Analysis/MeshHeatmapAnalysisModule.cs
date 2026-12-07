@@ -440,8 +440,9 @@ namespace PLUME.Viewer.Analysis
             // The frame before the range, already replayed, then those in it.
             var heldBefore = timestamps.Count - frames.Count;
 
-            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-            var lastYieldTime = stopwatch.ElapsedMilliseconds;
+            // The time sliced in this viewer frame: restarted after each yield, the rest of the viewer frame then not
+            // taken from the slice.
+            var slice = System.Diagnostics.Stopwatch.StartNew();
             var heldTotal = 0UL;
 
             for (var i = 0; i < timestamps.Count; i++)
@@ -451,14 +452,17 @@ namespace PLUME.Viewer.Analysis
                     var frame = frames[i - heldBefore];
 
                     // Yields every 33 ms not to freeze the viewer.
-                    if (stopwatch.ElapsedMilliseconds - lastYieldTime > 33)
+                    if (slice.ElapsedMilliseconds > 33)
                     {
-                        lastYieldTime = stopwatch.ElapsedMilliseconds;
                         yield return null;
+                        slice.Restart();
                     }
 
                     while (!frame.IsDecoded())
+                    {
                         yield return null;
+                        slice.Restart();
+                    }
 
                     GenerationContext.PlayFrame(GenerationPlayerModules, frame);
                 }
