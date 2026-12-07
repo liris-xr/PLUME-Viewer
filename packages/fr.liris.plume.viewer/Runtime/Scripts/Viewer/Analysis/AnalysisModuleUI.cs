@@ -81,10 +81,8 @@ namespace PLUME.Viewer.Analysis
         protected Label ResultsEmptyLabel;
         protected Foldout ResultsFoldout;
 
-        protected static readonly Color WarningColor = new(1f, 0.76f, 0.3f);
-
         // Why the last generation did not finish, or what to know of its result, above the generate button.
-        private Label _generationMessage;
+        private HelpBox _generationMessage;
 
         protected new void Awake()
         {
@@ -109,10 +107,7 @@ namespace PLUME.Viewer.Analysis
             TimeRange = Options.Q<TimeRangeElement>("time-range");
             ProjectionReceiversField = Options.Q<ObjectPickerField>("projection-receivers");
 
-            _generationMessage = new Label { name = "generation-message" };
-            _generationMessage.AddToClassList("analysis-module__generation-message");
-            _generationMessage.style.whiteSpace = WhiteSpace.Normal;
-            _generationMessage.style.color = WarningColor;
+            _generationMessage = new HelpBox { name = "generation-message" };
             _generationMessage.style.display = DisplayStyle.None;
             GenerateButton.parent.Insert(GenerateButton.parent.IndexOf(GenerateButton), _generationMessage);
 
@@ -133,10 +128,14 @@ namespace PLUME.Viewer.Analysis
 
         /// <summary>Shows why the last generation did not finish, or what to know of its result, or nothing for null.
         /// </summary>
-        public void SetGenerationMessage(string message)
+        public void SetGenerationMessage((string Text, HelpBoxMessageType Type)? message)
         {
-            ((INotifyValueChanged<string>)_generationMessage).SetValueWithoutNotify(message ?? "");
             _generationMessage.style.display = message == null ? DisplayStyle.None : DisplayStyle.Flex;
+            if (message == null)
+                return;
+
+            _generationMessage.text = message.Value.Text;
+            _generationMessage.messageType = message.Value.Type;
         }
 
         protected new void Start()
@@ -202,12 +201,10 @@ namespace PLUME.Viewer.Analysis
                     : $"{o.Entity.GameObject.Path} ({o.Entity.Type}) (ID: {o.Guid:N})"));
         }
 
-        /// <summary>Shows a heatmap's maximum dwell, in seconds, with a warning when nothing was projected.</summary>
+        /// <summary>Shows a heatmap's maximum dwell, in seconds.</summary>
         protected static void ShowMaxDwell(Label label, float maxDwell)
         {
-            var projected = maxDwell > 0;
-            label.text = projected ? $"{maxDwell:0.###} s" : "0 s: nothing was projected";
-            label.style.color = projected ? new StyleColor(StyleKeyword.Null) : WarningColor;
+            label.text = $"{maxDwell:0.###} s";
         }
 
         protected static string FormatTime(ulong nanoseconds)

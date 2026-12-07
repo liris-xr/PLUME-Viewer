@@ -1836,13 +1836,13 @@
     background-color: rgb(63, 63, 63);
     margin-left: 3px;
     margin-right: 3px;
-    margin-top: 1px;
-    margin-bottom: 1px;
+    margin-top: 2px;
+    margin-bottom: 2px;
     padding: 2px;
 }
 
 .unity-help-box__label {
-    font-size: 10px;
+    font-size: 11px;
     white-space: normal;
     flex-shrink: 1;
     padding-left: 0;

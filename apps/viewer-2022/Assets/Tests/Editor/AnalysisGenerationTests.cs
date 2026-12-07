@@ -7,6 +7,7 @@ using NUnit.Framework;
 using PLUME.Viewer.Analysis;
 using UnityEngine;
 using UnityEngine.TestTools;
+using UnityEngine.UIElements;
 using Object = UnityEngine.Object;
 
 namespace PLUME.Tests
@@ -104,7 +105,7 @@ namespace PLUME.Tests
 
             Assert.IsFalse(_module.IsGenerating);
             Assert.IsFalse(_module.LastGenerationCompleted);
-            Assert.AreEqual("No XR camera selected.", _module.GenerationMessage);
+            Assert.AreEqual(("No XR camera selected.", HelpBoxMessageType.Error), _module.GenerationMessage);
             CollectionAssert.AreEqual(new[] { false }, _module.Ended);
             LogAssert.NoUnexpectedReceived();
         }
@@ -118,7 +119,8 @@ namespace PLUME.Tests
 
             Assert.IsFalse(_module.IsGenerating);
             Assert.IsFalse(_module.LastGenerationCompleted);
-            Assert.AreEqual("Generation failed (internal error).", _module.GenerationMessage);
+            Assert.AreEqual(("Generation failed (internal error).", HelpBoxMessageType.Error),
+                _module.GenerationMessage);
             CollectionAssert.AreEqual(new[] { false }, _module.Ended);
             LogAssert.NoUnexpectedReceived();
         }
@@ -145,7 +147,7 @@ namespace PLUME.Tests
 
             Assert.IsFalse(_module.IsGenerating);
             Assert.IsFalse(_module.LastGenerationCompleted);
-            Assert.AreEqual("Generation cancelled.", _module.GenerationMessage);
+            Assert.AreEqual(("Generation cancelled.", HelpBoxMessageType.Info), _module.GenerationMessage);
             CollectionAssert.AreEqual(new[] { false }, _module.Ended);
             LogAssert.NoUnexpectedReceived();
         }

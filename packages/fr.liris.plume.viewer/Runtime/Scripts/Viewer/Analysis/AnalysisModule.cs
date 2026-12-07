@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using PLUME.Viewer.Player;
 using UnityEngine;
+using UnityEngine.UIElements;
 
 namespace PLUME.Viewer.Analysis
 {
@@ -11,9 +12,11 @@ namespace PLUME.Viewer.Analysis
         /// <summary>Whether the last generation finished, rather than being cancelled or failing.</summary>
         public bool LastGenerationCompleted { get; protected set; }
 
-        /// <summary>Why the last generation did not finish, or what to know of its result, for the user, or null.
+        /// <summary>
+        /// Why the last generation did not finish, or what to know of its result, for the user, with how serious it
+        /// is, or null.
         /// </summary>
-        public string GenerationMessage { get; protected set; }
+        public (string Text, HelpBoxMessageType Type)? GenerationMessage { get; protected set; }
 
         /// <summary>Forgets <see cref="GenerationMessage"/>, e.g. once the inputs changed.</summary>
         public void ClearGenerationMessage()
@@ -31,7 +34,7 @@ namespace PLUME.Viewer.Analysis
         private Coroutine _generation;
 
         // Why the generation running did not finish, or null.
-        private string _failure;
+        private (string Text, HelpBoxMessageType Type)? _failure;
 
         // What to know of the result of the generation running, or null.
         private string _warning;
@@ -56,7 +59,8 @@ namespace PLUME.Viewer.Analysis
         {
             if (player.GetModuleGenerating() != null)
             {
-                GenerationMessage = "Another analysis is generating: wait for it to finish or cancel it.";
+                GenerationMessage = ("Another analysis is generating: wait for it to finish or cancel it.",
+                    HelpBoxMessageType.Info);
                 return;
             }
 
@@ -72,7 +76,7 @@ namespace PLUME.Viewer.Analysis
             if (_generation != null)
                 StopCoroutine(_generation);
 
-            _failure = "Generation cancelled.";
+            _failure = ("Generation cancelled.", HelpBoxMessageType.Info);
             EndGeneration(false);
         }
 
@@ -82,7 +86,7 @@ namespace PLUME.Viewer.Analysis
         /// </summary>
         protected void FailGeneration(string message)
         {
-            _failure = message;
+            _failure = (message, HelpBoxMessageType.Error);
         }
 
         /// <summary>
@@ -134,7 +138,7 @@ namespace PLUME.Viewer.Analysis
                     // A bug: reported for it to be fixed, while the viewer goes on as before the generation.
                     Debug.LogWarning($"{GetType().Name}: the generation failed (internal error) and was cancelled." +
                                      $"\n{e}");
-                    _failure = "Generation failed (internal error).";
+                    _failure = ("Generation failed (internal error).", HelpBoxMessageType.Error);
                     EndGeneration(false);
                     yield break;
                 }
@@ -167,7 +171,9 @@ namespace PLUME.Viewer.Analysis
 
             IsGenerating = false;
             LastGenerationCompleted = completed;
-            GenerationMessage = completed ? _warning : _failure;
+            GenerationMessage = !completed ? _failure
+                : _warning == null ? null
+                : (_warning, HelpBoxMessageType.Warning);
 
             if (player == null)
                 return;
