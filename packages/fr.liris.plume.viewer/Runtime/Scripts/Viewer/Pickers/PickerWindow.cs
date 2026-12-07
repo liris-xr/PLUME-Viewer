@@ -368,6 +368,7 @@ namespace PLUME.Viewer.Pickers
         {
             var header = new VisualElement { userData = column };
             header.AddToClassList("picker-window__column-header");
+            header.EnableInClassList("picker-window__column-header--right", column.AlignRight);
             header.Add(new Label(column.Title) { name = "title" });
 
             if (column.HasFilter)
