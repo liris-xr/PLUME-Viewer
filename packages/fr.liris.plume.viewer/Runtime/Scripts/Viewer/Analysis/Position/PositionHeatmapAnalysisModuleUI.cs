@@ -27,15 +27,22 @@ namespace PLUME.Viewer.Analysis.Position
             return module.GetVisibleResult() == result;
         }
 
+        protected override (ulong StartTime, ulong EndTime, string Outcome) SummaryOf(
+            PositionHeatmapAnalysisResult result) =>
+            (result.Parameters.StartTime, result.Parameters.EndTime, $"peak presence time {result.MaxValue:0.###} s");
+
         protected override void BindResultEntry(VisualElement resultEntry, PositionHeatmapAnalysisResult result)
         {
-            ShowObjects(resultEntry.Q("projection-caster").Q<Label>("value"), new[] { result.Parameters.CasterIdentifier });
-            resultEntry.Q("projection-caster-offset").Q<Label>("value").text =
-                result.Parameters.CasterOffset.ToString();
-            ShowObjects(resultEntry.Q("projection-receivers").Q<Label>("value"), result.Parameters.ReceiversIdentifiers);
-            resultEntry.Q("max-value").Q<Label>("value").text = $"{result.MaxValue:0.###} s";
-            resultEntry.Q("start-time").Q<Label>("value").text = FormatTime(result.Parameters.StartTime);
-            resultEntry.Q("end-time").Q<Label>("value").text = FormatTime(result.Parameters.EndTime);
+            var parameters = result.Parameters;
+            var caster = new[] { parameters.CasterIdentifier };
+            resultEntry.Q<Label>("result-summary").tooltip =
+                "Accumulated presence time at the most-occupied point, Gaussian-weighted.";
+            resultEntry.Q<Label>("result-source").text =
+                $"{Brief(caster, "objects")} → {Brief(parameters.ReceiversIdentifiers, "receivers")}";
+            ShowObjects(resultEntry.Q("projection-caster").Q<Label>("value"), caster);
+            resultEntry.Q("projection-caster-offset").Q<Label>("value").text = parameters.CasterOffset.ToString();
+            ShowObjects(resultEntry.Q("projection-receivers").Q<Label>("value"), parameters.ReceiversIdentifiers);
+            resultEntry.Q("include-children").Q<Label>("value").text = YesNo(parameters.IncludeReceiversChildren);
             resultEntry.Q<Button>("export-btn").clicked += () => clickedExportResult?.Invoke(result);
         }
 

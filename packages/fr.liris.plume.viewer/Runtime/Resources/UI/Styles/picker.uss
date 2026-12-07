@@ -139,6 +139,11 @@
     -unity-background-image-tint-color: rgb(255, 255, 255);
 }
 
+.picker-field__browse:focus {
+    -unity-background-image-tint-color: rgb(255, 255, 255);
+    border-color: var(--unity-colors-button-border_accent-focus);
+}
+
 .picker-field__pick {
     width: 20px;
     height: 20px;
@@ -157,6 +162,11 @@
 .picker-field__pick:hover {
     -unity-background-image-tint-color: rgb(255, 255, 255);
     background-color: rgba(255, 255, 255, 0.1);
+}
+
+.picker-field__pick:focus {
+    border-width: 1px;
+    border-color: var(--unity-colors-button-border_accent-focus);
 }
 
 /* Several references: a list like an array of the Unity inspector. */

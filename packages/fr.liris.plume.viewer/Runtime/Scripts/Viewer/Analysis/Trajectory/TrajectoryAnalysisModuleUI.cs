@@ -34,24 +34,28 @@ namespace PLUME.Viewer.Analysis.Trajectory
             return module.GetVisibleResults().Contains(result);
         }
 
+        protected override (ulong StartTime, ulong EndTime, string Outcome) SummaryOf(
+            TrajectoryAnalysisModuleResult result) =>
+            (result.GenerationParameters.StartTime, result.GenerationParameters.EndTime,
+                $"{result.Segments.Length} segments");
+
         protected override void BindResultEntry(VisualElement resultEntry, TrajectoryAnalysisModuleResult result)
         {
             var parameters = result.GenerationParameters;
-            var markersStr = string.Join(",", parameters.VisibleMarkers);
+            var markersStr = string.Join(", ", parameters.VisibleMarkers);
+            var trajectoryObject = new[] { parameters.ObjectIdentifier };
 
-            ShowObjects(resultEntry.Q("object-id").Q<Label>("value"), new[] { parameters.ObjectIdentifier });
+            resultEntry.Q<Label>("result-source").text = Brief(trajectoryObject, "objects");
+            ShowObjects(resultEntry.Q("object-id").Q<Label>("value"), trajectoryObject);
             resultEntry.Q("markers").Q<Label>("value").text = markersStr.Length > 0 ? markersStr : "None";
             resultEntry.Q("markers").Q<Label>("value").style.unityFontStyleAndWeight =
                 markersStr.Length > 0 ? FontStyle.Normal : FontStyle.Italic;
+            resultEntry.Q("include-rotations").Q<Label>("value").text = YesNo(parameters.IncludeRotations);
             resultEntry.Q("teleportation-tolerance").Q<Label>("value").text =
                 parameters.TeleportationTolerance.ToString(CultureInfo.InvariantCulture);
+            resultEntry.Q("teleportation-segments").Q<Label>("value").text = YesNo(parameters.TeleportationSegments);
             resultEntry.Q("decimation-tolerance").Q<Label>("value").text =
                 parameters.DecimationTolerance.ToString(CultureInfo.InvariantCulture);
-            resultEntry.Q("include-rotations").Q<Toggle>("value").value = parameters.IncludeRotations;
-            resultEntry.Q("include-rotations").Q<Toggle>("value").SetEnabled(false);
-            resultEntry.Q("start-time").Q<Label>("value").text = FormatTime(parameters.StartTime);
-            resultEntry.Q("end-time").Q<Label>("value").text = FormatTime(parameters.EndTime);
-            resultEntry.Q("segments-count").Q<Label>("value").text = result.Segments.Length.ToString();
         }
 
         public override string GetTitle()

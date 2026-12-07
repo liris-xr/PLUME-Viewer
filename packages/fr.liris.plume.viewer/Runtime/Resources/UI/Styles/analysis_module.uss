@@ -1,0 +1,106 @@
+@import url("dark_theme.uss");
+@import url("global.uss");
+
+/* A result card: summary and buttons, source, notes, then its parameters folded and its opacity. */
+.result-entry {
+    width: 100%;
+    background-color: var(--unity-theme-background-color-9);
+    margin-top: 2px;
+    margin-bottom: 2px;
+    padding: 3px 3px 4px 3px;
+}
+
+.result-header {
+    flex-direction: row;
+    align-items: center;
+}
+
+.result-summary {
+    flex-grow: 1;
+    flex-shrink: 1;
+    padding: 0 2px;
+    -unity-font-style: bold;
+    -unity-text-align: middle-left;
+    white-space: normal;
+}
+
+.result-source {
+    padding: 0 2px;
+    margin: 1px 0 2px 0;
+    white-space: normal;
+}
+
+.result-parameters > .unity-foldout__toggle {
+    margin: 0;
+}
+
+.result-controls {
+    flex-direction: row;
+    flex-shrink: 0;
+}
+
+.result-controls__btn {
+    width: 24px;
+    height: 24px;
+    margin: 0 0 0 2px;
+
+    flex-grow: 0;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+}
+
+.result-controls__btn .img {
+    width: 12px;
+    height: 12px;
+}
+
+.result-controls__btn:hover:enabled .img {
+    -unity-background-image-tint-color: var(--media-controller-btn-hover-color);
+}
+
+.result-controls__btn:focus {
+    border-color: var(--unity-colors-button-border_accent-focus);
+}
+
+#delete-btn {
+    background-color: rgb(211, 34, 34);
+}
+
+#delete-btn:hover {
+    background-color: rgb(234, 55, 55);
+}
+
+#show-btn.toggle-btn--state1 {
+    background-color: rgb(74, 74, 74);
+}
+
+#show-btn.toggle-btn--state1 .img {
+    background-image: resource("UI/Images/hide");
+    -unity-background-image-tint-color: rgb(130, 130, 130);
+}
+
+#show-btn.toggle-btn--state2 .img {
+    background-image: resource("UI/Images/show");
+}
+
+.result-field {
+    flex-direction: row;
+    margin: 2px 0;
+}
+
+.result-field Label {
+    white-space: normal;
+}
+
+.result-field__label {
+    min-width: 110px;
+    color: rgb(125, 125, 125);
+    margin-right: 5px;
+    -unity-text-align: middle-left;
+}
+
+.result-field__value {
+    flex-shrink: 1;
+    -unity-text-align: middle-left;
+}

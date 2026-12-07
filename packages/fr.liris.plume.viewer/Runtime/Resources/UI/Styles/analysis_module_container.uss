@@ -22,6 +22,10 @@
     background-color: var(--unity-colors-inspector_titlebar-background-hover);
 }
 
+.title-foldout > .unity-foldout__toggle > .unity-toggle__input:focus {
+    background-color: var(--unity-colors-inspector_titlebar-background-hover);
+}
+
 .title-foldout #container {
     background-color: var(--unity-colors-window-background);
 }

@@ -165,7 +165,9 @@ namespace PLUME.Viewer.Analysis
             foreach (var result in module.GetResults())
             {
                 var resultEntry = resultEntryTemplate.Instantiate();
-                resultEntry.Q<Label>("result-index").text = $"#{++resultIdx}";
+                var (startTime, endTime, outcome) = SummaryOf(result);
+                resultEntry.Q<Label>("result-summary").text = $"#{++resultIdx} · {TimeFieldElement.Format(startTime, true)}" +
+                                                              $" – {TimeFieldElement.Format(endTime, true)} · {outcome}";
                 resultEntry.Q<Button>("delete-btn").clicked += () => clickedDeleteResult?.Invoke(result);
 
                 var showButton = resultEntry.Q<ToggleButton>("show-btn");
@@ -174,13 +176,13 @@ namespace PLUME.Viewer.Analysis
 
                 BindResultEntry(resultEntry, result);
                 if (result.Warnings.Count > 0)
-                    resultEntry.Q("result-fields").Add(new HelpBox(string.Join("\n", result.Warnings),
+                    resultEntry.Q("result-notes").Add(new HelpBox(string.Join("\n", result.Warnings),
                         HelpBoxMessageType.Warning));
                 if (result is IHeatmapResult heatmap)
                 {
                     var opacity = new Slider("Opacity:", 0, 1) { showInputField = true, value = heatmap.Opacity };
                     opacity.RegisterValueChangedCallback(evt => heatmap.Opacity = evt.newValue);
-                    resultEntry.Q("result-fields").Add(opacity);
+                    resultEntry.Q(className: "result-entry").Add(opacity);
                 }
 
                 Results.Add(resultEntry);
@@ -189,7 +191,12 @@ namespace PLUME.Viewer.Analysis
 
         protected abstract bool IsShown(TV result);
 
-        /// <summary>Shows the parameters of the result in its entry, and binds the buttons of its own.</summary>
+        /// <summary>The time range of a result and its outcome, e.g. "peak presence time 19.2 s", for its summary line.
+        /// </summary>
+        protected abstract (ulong StartTime, ulong EndTime, string Outcome) SummaryOf(TV result);
+
+        /// <summary>Shows the source line and the parameters of the result in its entry, and binds the buttons of its
+        /// own.</summary>
         protected abstract void BindResultEntry(VisualElement resultEntry, TV result);
 
         /// <summary>Shows <paramref name="objects"/>, GameObjects or components, by the names the hierarchy shows,
@@ -199,7 +206,7 @@ namespace PLUME.Viewer.Analysis
             var catalog = RecordObjectCatalog.For(player.Record);
             var entities = objects.Select(guid => (Guid: guid, Entity: catalog.TryGetEntity(guid, out var e) ? e : null))
                 .ToList();
-            label.text = string.Join(", ", entities.Select(o => o.Entity?.GameObject.Name ?? o.Guid.ToString("N")));
+            label.text = string.Join(", ", entities.Select(o => NameOf(o.Guid, o.Entity)));
             label.tooltip = string.Join("\n", entities.Select(o => o.Entity == null
                 ? $"Missing object (ID: {o.Guid:N})"
                 : o.Entity.Component == null
@@ -207,9 +214,22 @@ namespace PLUME.Viewer.Analysis
                     : $"{o.Entity.GameObject.Path} ({o.Entity.Type}) (ID: {o.Guid:N})"));
         }
 
-        protected static string FormatTime(ulong nanoseconds)
+        /// <summary>
+        /// <paramref name="objects"/> in a few words, for a source line: their names up to two, else their count,
+        /// e.g. "22 receivers"; their details are in the parameters.
+        /// </summary>
+        protected string Brief(IReadOnlyCollection<Guid> objects, string plural)
         {
-            return TimeSpan.FromMilliseconds(nanoseconds / 1_000_000.0).ToString(@"hh\:mm\:ss\.fff");
+            if (objects.Count > 2)
+                return $"{objects.Count} {plural}";
+
+            var catalog = RecordObjectCatalog.For(player.Record);
+            return string.Join(", ", objects.Select(guid => NameOf(guid, catalog.TryGetEntity(guid, out var e) ? e : null)));
         }
+
+        private static string NameOf(Guid guid, RecordEntity entity) =>
+            entity?.GameObject.Name ?? guid.ToString("N");
+
+        protected static string YesNo(bool value) => value ? "Yes" : "No";
     }
 }

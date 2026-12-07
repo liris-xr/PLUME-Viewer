@@ -24,19 +24,25 @@ namespace PLUME.Viewer.Analysis.Interaction
             return module.GetVisibleResult() == result;
         }
 
+        protected override (ulong StartTime, ulong EndTime, string Outcome) SummaryOf(
+            InteractionHeatmapAnalysisResult result) =>
+            (result.GenerationParameters.StartTime, result.GenerationParameters.EndTime,
+                $"max {result.MaxInteractionCount} interactions");
+
         protected override void BindResultEntry(VisualElement resultEntry, InteractionHeatmapAnalysisResult result)
         {
             var parameters = result.GenerationParameters;
+            var allInteractables = parameters.InteractablesIds.Length == 0;
+            resultEntry.Q<Label>("result-source").text =
+                $"{Brief(parameters.InteractorsIds, "interactors")} → " +
+                (allInteractables ? "all interactables" : Brief(parameters.InteractablesIds, "interactables"));
             ShowObjects(resultEntry.Q("interactors").Q<Label>("value"), parameters.InteractorsIds);
             var interactables = resultEntry.Q("interactables").Q<Label>("value");
-            if (parameters.InteractablesIds.Length == 0)
+            if (allInteractables)
                 interactables.text = "All";
             else
                 ShowObjects(interactables, parameters.InteractablesIds);
             resultEntry.Q("interaction-type").Q<Label>("value").text = parameters.InteractionType.ToString();
-            resultEntry.Q("max-value").Q<Label>("value").text = $"{result.MaxInteractionCount} interactions";
-            resultEntry.Q("start-time").Q<Label>("value").text = FormatTime(parameters.StartTime);
-            resultEntry.Q("end-time").Q<Label>("value").text = FormatTime(parameters.EndTime);
         }
 
         public override string GetTitle()
