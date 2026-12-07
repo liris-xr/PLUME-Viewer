@@ -22,6 +22,15 @@ namespace PLUME.Tests
             Assert.AreEqual(expected, FileDialog.WithExtension(name, extension, Formats));
         }
 
+        [TestCase("view.exr", 2)]
+        [TestCase(" view.JPG ", 1)]
+        [TestCase("view", -1)]
+        [TestCase("v1.2", -1)]
+        public void FormatOfFindsTheFormatOfTheExtensionTyped(string name, int expected)
+        {
+            Assert.AreEqual(expected, FileDialog.FormatOf(name, Formats));
+        }
+
         [TestCase("view.png", true)]
         [TestCase("view", true)]
         [TestCase("", false)]
@@ -31,6 +40,27 @@ namespace PLUME.Tests
         public void IsValidFileName(string name, bool expected)
         {
             Assert.AreEqual(expected, FileDialog.IsValidFileName(name));
+        }
+
+        [TestCase("view.png", null)]
+        [TestCase("", "Type a file name")]
+        [TestCase("  ", "Type a file name")]
+        [TestCase(".png", "Type a file name")]
+        [TestCase("a/b.png", "A file name can't contain \\ / : * ? \" < > |")]
+        [TestCase("a<b", "A file name can't contain \\ / : * ? \" < > |")]
+        public void FileNameErrorSaysWhy(string name, string expected)
+        {
+            Assert.AreEqual(expected, FileDialog.FileNameError(name));
+        }
+
+        [Test]
+        public void FolderErrorSaysWhyInWords()
+        {
+            Assert.AreEqual("Can't open this folder: access denied.",
+                FileDialog.FolderError(new UnauthorizedAccessException("Access to the path 'C:\\x' is denied.")));
+            Assert.AreEqual("Can't open this folder: it no longer exists.",
+                FileDialog.FolderError(new DirectoryNotFoundException()));
+            Assert.AreEqual("Can't open this folder: it can't be read.", FileDialog.FolderError(new IOException()));
         }
 
         private static readonly string Home = Path.GetFullPath("/plume/home");
@@ -61,7 +91,7 @@ namespace PLUME.Tests
 
             CollectionAssert.AreEqual(new[]
             {
-                ("Desktop", Path.Combine(Home, "Desktop")), ("Downloads", Downloads), ("Documents", Home),
+                ("Home", Home), ("Desktop", Path.Combine(Home, "Desktop")), ("Downloads", Downloads),
                 ("Pictures", Path.Combine(Home, "Pictures"))
             }, places);
         }
@@ -71,7 +101,50 @@ namespace PLUME.Tests
         {
             var places = FileDialog.Places(FolderPath, path => path == Home);
 
-            CollectionAssert.AreEqual(new[] { ("Documents", Home) }, places);
+            CollectionAssert.AreEqual(new[] { ("Home", Home) }, places);
+        }
+
+        [TestCase("C:\\", "Windows", "Windows (C:)")]
+        [TestCase("D:\\", "", "D:")]
+        // Mono's label on Windows: the root itself.
+        [TestCase("D:\\", "D:\\", "D:")]
+        [TestCase("G:\\", null, "G:")]
+        [TestCase("/", "/", "/")]
+        [TestCase("/media/usb/", "USB", "USB (/media/usb)")]
+        public void DriveNameShowsItsLabel(string root, string label, string expected)
+        {
+            Assert.AreEqual(expected, FileDialog.DriveName(root, label));
+        }
+
+        private static readonly (string, string)[] Drives = { ("Windows (C:)", "C:\\") };
+
+        private static List<(string Title, List<(string Name, string Path)> Places)> Sections(
+            IReadOnlyCollection<string> recentFiles)
+        {
+            return FileDialog.SidebarSections(new[] { ("Home", Home) }, "/records", Drives, recentFiles,
+                folder => folder == Home);
+        }
+
+        [Test]
+        public void SidebarOffersRecentFilesRecordsAndRecentFoldersWhenOpening()
+        {
+            var sections = Sections(new[] { Record, Path.Combine(Home, "b.plm"), "/gone/c.plm" });
+
+            CollectionAssert.AreEqual(new[] { "PLACES", "DRIVES", "RECENT FOLDERS" },
+                sections.ConvertAll(section => section.Title));
+            CollectionAssert.AreEqual(new[] { ("Recent", (string)null), ("Records", "/records"), ("Home", Home) },
+                sections[0].Places);
+            CollectionAssert.AreEqual(Drives, sections[1].Places);
+            CollectionAssert.AreEqual(new[] { ("home", Home) }, sections[2].Places);
+        }
+
+        [Test]
+        public void SidebarOffersOnlyFoldersWhenSaving()
+        {
+            var sections = Sections(null);
+
+            CollectionAssert.AreEqual(new[] { "PLACES", "DRIVES" }, sections.ConvertAll(section => section.Title));
+            CollectionAssert.AreEqual(new[] { ("Home", Home) }, sections[0].Places);
         }
 
         private static (FileDialog.PathKind, string) Parse(string text, bool saving = false)

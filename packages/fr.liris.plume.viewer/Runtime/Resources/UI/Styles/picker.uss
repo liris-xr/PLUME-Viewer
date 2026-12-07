@@ -291,6 +291,18 @@
     padding: 2px 8px;
 }
 
+/* The title centred in the header, the sort arrow over its top edge rather than above it. */
+.picker-window__list .unity-multi-column-header__column {
+    justify-content: center;
+}
+
+.picker-window__list .unity-multi-column-header__column__sort-indicator {
+    position: absolute;
+    top: -3px;
+    left: 0;
+    right: 0;
+}
+
 .picker-window__column-header {
     flex-direction: row;
     align-items: center;
@@ -387,6 +399,32 @@
     background-color: rgb(38, 38, 38);
 }
 
+/* Replaced by the window's own, saying why. */
+.picker-window__list .unity-list-view__empty-label {
+    display: none;
+}
+
+.picker-window__empty {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    translate: -50% -50%;
+    max-width: 90%;
+    padding: 0;
+    color: rgb(150, 150, 150);
+    white-space: normal;
+    -unity-text-align: middle-center;
+}
+
+.picker-window__empty--error {
+    padding-left: 22px;
+    color: rgb(230, 200, 120);
+    background-image: resource("UI/Images/Dark/d_console.warnicon");
+    background-size: 16px 16px;
+    background-position-x: left 0;
+    background-repeat: no-repeat;
+}
+
 .picker-window__cell {
     padding: 0 6px;
     margin: 0;
@@ -406,6 +444,10 @@
     background-size: 16px 16px;
     background-position-x: left 6px;
     background-repeat: no-repeat;
+}
+
+.picker-window__cell--right {
+    -unity-text-align: middle-right;
 }
 
 .picker-window__cell.picker-window__cell--absent {
@@ -437,6 +479,11 @@
 
 .picker-window__confirm:hover {
     background-color: rgb(54, 110, 158);
+}
+
+/* Grey, as Unity's, rather than a dimmed blue reading as enabled. */
+.picker-window__confirm:disabled {
+    background-color: rgb(60, 60, 60);
 }
 
 /* Window with a sidebar, e.g. the file dialog */
@@ -552,11 +599,11 @@
     align-items: center;
 }
 
+/* Measured at their natural width: only the current folder may shrink, once measured. */
 .file-dialog__crumb {
     margin: 0;
     padding: 1px 5px;
-    flex-shrink: 1;
-    min-width: 0;
+    flex-shrink: 0;
     border-width: 0;
     border-radius: 2px;
     background-color: rgba(0, 0, 0, 0);
@@ -567,6 +614,12 @@
 
 .file-dialog__segment--current > .file-dialog__crumb {
     color: rgb(240, 240, 240);
+}
+
+.file-dialog__segment--measured.file-dialog__segment--current,
+.file-dialog__segment--measured.file-dialog__segment--current > .file-dialog__crumb {
+    flex-shrink: 1;
+    min-width: 0;
 }
 
 .file-dialog__crumb:hover {
@@ -606,25 +659,19 @@
     color: rgb(255, 255, 255);
 }
 
-.file-dialog__filters {
-    flex-direction: row;
-    flex-grow: 1;
-    flex-shrink: 1;
-    min-width: 0;
-    align-items: center;
+/* The list's selection color, quieter. */
+.file-dialog__place--current,
+.file-dialog__place--current:hover {
+    background-color: rgba(44, 93, 135, 0.35);
+    color: rgb(255, 255, 255);
 }
 
+/* Right of the path bar, as in Explorer and Finder. */
 .file-dialog__search {
-    flex-grow: 1;
-    flex-shrink: 1;
-    min-width: 0;
-    margin: 0 6px 0 0;
-}
-
-.file-dialog__type {
-    padding: 0 4px;
+    width: 180px;
+    height: 22px;
     flex-shrink: 0;
-    color: rgb(150, 150, 150);
+    margin: 0 0 0 6px;
 }
 
 /* Saving: the file's name and format, left of the buttons. */
@@ -649,6 +696,11 @@
     margin: 0 6px 0 0;
 }
 
+/* The refused red of the drop targets, over the hover and focus borders too. */
+.picker-window.file-dialog .file-dialog__name--invalid > .unity-base-text-field__input {
+    border-color: rgb(180, 70, 70);
+}
+
 .file-dialog__format {
     width: 70px;
     flex-shrink: 0;
@@ -656,12 +708,12 @@
 }
 
 /* Instead of the footer, before a file is replaced. */
-.file-dialog__overwrite-text {
-    flex-grow: 1;
+.file-dialog__overwrite-name {
     flex-shrink: 1;
     min-width: 0;
     padding: 0 0 0 20px;
-    color: rgb(230, 200, 120);
+    color: rgb(240, 240, 240);
+    -unity-font-style: bold;
     background-image: resource("UI/Images/Dark/d_console.warnicon");
     -unity-background-scale-mode: scale-to-fit;
     background-size: 16px 16px;
@@ -673,11 +725,21 @@
     text-overflow: ellipsis;
 }
 
+.file-dialog__overwrite-text {
+    flex-grow: 1;
+    flex-shrink: 0;
+    padding: 0 0 0 4px;
+    color: rgb(230, 200, 120);
+    -unity-text-align: middle-left;
+}
+
+/* The path selected, shortened in the middle to keep its name. */
 .file-dialog .picker-window__status {
     flex-shrink: 1;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+    -unity-text-overflow-position: middle;
     white-space: nowrap;
 }
 

@@ -400,7 +400,7 @@ namespace PLUME.Viewer.Player
 
             return File.Exists(path)
                 ? path
-                : await AskForFileAsync("Pick the asset bundle (.zip)", "zip", recordDirectory, lifetime);
+                : await AskForFileAsync("Open asset bundle", "zip", recordDirectory, lifetime);
         }
 
         /// <summary>
