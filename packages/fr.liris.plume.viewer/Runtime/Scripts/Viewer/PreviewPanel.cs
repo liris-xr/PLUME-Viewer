@@ -119,10 +119,10 @@ namespace PLUME.Viewer
             viewField.RegisterValueChangedCallback(_ =>
             {
                 _view.view = (BufferView)viewField.index;
-                _viewSettingsButton.SetEnabled(_view.view != BufferView.Rgb);
+                RefreshViewControls();
                 stateChanged();
             });
-            _viewSettingsButton.SetEnabled(_view.view != BufferView.Rgb);
+            RefreshViewControls();
             _viewSettingsButton.clicked += () => BufferViewPopover.Show(_viewSettingsButton, _view, stateChanged);
 
             Root.RegisterCallback<PointerEnterEvent>(_ => Activate());
@@ -282,6 +282,14 @@ namespace PLUME.Viewer
             Rig.Free.ResetView();
             _freeCameraPlaced = true;
             SetCamera(PreviewCameraType.Free);
+        }
+
+        // A buffer view has settings, and shows no outline over its data.
+        private void RefreshViewControls()
+        {
+            var buffer = _view.view != BufferView.Rgb;
+            _viewSettingsButton.SetEnabled(buffer);
+            Render.EnableInClassList(PreviewHighlight.HiddenClass, buffer);
         }
 
         private void RefreshCameraControls()
