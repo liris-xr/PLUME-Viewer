@@ -612,6 +612,8 @@ namespace PLUME.Viewer.Pickers
                 foreach (var crumb in breadcrumb.Children().OfType<Crumb>())
                     crumb.Width = crumb.layout.width;
 
+                // Shrinking before being measured would store its truncated width.
+                last.AddToClassList("file-dialog__segment--measured");
                 FitBreadcrumb(breadcrumb);
             });
         }

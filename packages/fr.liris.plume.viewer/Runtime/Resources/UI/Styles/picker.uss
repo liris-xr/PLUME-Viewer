@@ -552,11 +552,11 @@
     align-items: center;
 }
 
+/* Measured at their natural width: only the current folder may shrink, once measured. */
 .file-dialog__crumb {
     margin: 0;
     padding: 1px 5px;
-    flex-shrink: 1;
-    min-width: 0;
+    flex-shrink: 0;
     border-width: 0;
     border-radius: 2px;
     background-color: rgba(0, 0, 0, 0);
@@ -567,6 +567,12 @@
 
 .file-dialog__segment--current > .file-dialog__crumb {
     color: rgb(240, 240, 240);
+}
+
+.file-dialog__segment--measured.file-dialog__segment--current,
+.file-dialog__segment--measured.file-dialog__segment--current > .file-dialog__crumb {
+    flex-shrink: 1;
+    min-width: 0;
 }
 
 .file-dialog__crumb:hover {
