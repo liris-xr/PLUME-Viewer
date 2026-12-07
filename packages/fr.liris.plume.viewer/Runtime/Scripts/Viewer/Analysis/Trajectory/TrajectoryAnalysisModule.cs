@@ -15,16 +15,6 @@ namespace PLUME.Viewer.Analysis.Trajectory
 {
     public class TrajectoryAnalysisModule : AnalysisModuleWithResults<TrajectoryAnalysisModuleResult>
     {
-        public Material fullLineMaterial;
-        public Material dottedLineMaterial;
-        public GameObject rotationAxesPrefab;
-        public GameObject markerLabelPrefab;
-
-        private readonly List<TrajectoryAnalysisModuleResult> _visibleTrajectories = new();
-        private readonly List<Trajectory> _trajectories = new();
-
-        private Camera _lastPlayerCamera;
-
         private PlayerContext _generationContext;
 
         // Its own: the modules keep state that the main replay must not share.
@@ -234,94 +224,6 @@ namespace PLUME.Viewer.Analysis.Trajectory
 
             PlayerContext.Destroy(_generationContext, _playerModules);
             _generationContext = null;
-        }
-
-        public void SetResultVisibility(TrajectoryAnalysisModuleResult result, bool visible)
-        {
-            foreach (var trajectory in _trajectories)
-            {
-                if (trajectory.result == result)
-                {
-                    trajectory.gameObject.SetActive(visible);
-                }
-            }
-
-            if (_visibleTrajectories.Contains(result) && !visible)
-            {
-                _visibleTrajectories.Remove(result);
-            }
-            else if (!_visibleTrajectories.Contains(result) && visible)
-            {
-                _visibleTrajectories.Add(result);
-            }
-        }
-
-        public override void HideResults()
-        {
-            foreach (var result in GetResults())
-            {
-                SetResultVisibility(result, false);
-            }
-        }
-
-        public List<TrajectoryAnalysisModuleResult> GetVisibleResults()
-        {
-            return _visibleTrajectories;
-        }
-
-        public override IEnumerable<TrajectoryAnalysisModuleResult> VisibleResults => _visibleTrajectories;
-
-        public override void ShowResult(TrajectoryAnalysisModuleResult result)
-        {
-            SetResultVisibility(result, true);
-        }
-
-        public void FixedUpdate()
-        {
-            var camera = player.GetCurrentPreviewCamera().GetCamera();
-
-            if (camera == _lastPlayerCamera)
-                return;
-
-            _lastPlayerCamera = camera;
-
-            foreach (var trajectory in _trajectories)
-                trajectory.UpdateMarkersCamera(camera);
-        }
-
-        public override void AddResult(TrajectoryAnalysisModuleResult result)
-        {
-            base.AddResult(result);
-
-            var trajectoryGameObject = new GameObject("Trajectory Result");
-            var trajectory = trajectoryGameObject.AddComponent<Trajectory>();
-            trajectory.fullLineMaterial = fullLineMaterial;
-            trajectory.dottedLineMaterial = dottedLineMaterial;
-            trajectory.rotationAxesPrefab = rotationAxesPrefab;
-            trajectory.markerLabelPrefab = markerLabelPrefab;
-            trajectory.result = result;
-            trajectory.UpdateMarkersCamera(_lastPlayerCamera);
-            trajectoryGameObject.transform.parent = gameObject.transform;
-            _trajectories.Add(trajectory);
-        }
-
-        public override void RemoveResult(TrajectoryAnalysisModuleResult result)
-        {
-            base.RemoveResult(result);
-
-            _trajectories.RemoveAll(trajectory =>
-            {
-                if (trajectory.result != result)
-                    return false;
-
-                Destroy(trajectory.gameObject);
-                return true;
-            });
-
-            if (_visibleTrajectories.Contains(result))
-            {
-                _visibleTrajectories.Remove(result);
-            }
         }
     }
 }

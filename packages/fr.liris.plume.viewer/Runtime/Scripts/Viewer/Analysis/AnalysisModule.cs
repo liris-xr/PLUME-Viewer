@@ -57,22 +57,6 @@ namespace PLUME.Viewer.Analysis
         /// result is then among the results if it completed, else discarded right after.</summary>
         public event Action GeneratingResultChanged;
 
-        // shortcut: the results shown in the scene, for every viewport at once, by the modules whose cards have a show
-        // button (Interaction, Trajectory); step 4 shows them in viewports, as views, and deletes these.
-
-        /// <summary>Hides the results shown in the scene, e.g. while a generation replays it.</summary>
-        public virtual void HideResults()
-        {
-        }
-
-        /// <summary>The results shown in the scene.</summary>
-        public virtual IEnumerable<T> VisibleResults => Array.Empty<T>();
-
-        /// <summary>Shows a result in the scene, as its show button does.</summary>
-        public virtual void ShowResult(T result)
-        {
-        }
-
         /// <summary>A time range for the user, e.g. "between 0:00:01.000 and 0:00:05.000".</summary>
         protected static string Between(ulong startTime, ulong endTime) =>
             $"between {TimeFieldElement.Format(startTime, true)} and {TimeFieldElement.Format(endTime, true)}";

@@ -92,6 +92,19 @@
     bottom: 0;
 }
 
+/* A label a view pins to a point of the render, e.g. a marker's: its bottom centre at the point. */
+.viewport-label {
+    position: absolute;
+    translate: -50% -100%;
+    margin: 0 0 4px 0;
+    padding: 1px 4px;
+    border-radius: 3px;
+    background-color: rgba(0, 0, 0, 0.6);
+    color: rgb(255, 255, 255);
+    font-size: 11px;
+    white-space: nowrap;
+}
+
 /* What the viewport says of its view, e.g. why it closed it, atop the render. */
 .viewport-message {
     position: absolute;
@@ -267,8 +280,9 @@
     text-overflow: ellipsis;
 }
 
+/* Wider for long units, e.g. "6 interactions". */
 .colormap-legend__label {
-    width: 56px;
+    min-width: 56px;
     margin: 0;
     padding: 0;
     font-size: 11px;

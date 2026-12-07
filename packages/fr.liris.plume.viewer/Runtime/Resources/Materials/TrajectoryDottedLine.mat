@@ -7,7 +7,7 @@ Material:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_Name: DottedLineMaterial
+  m_Name: TrajectoryDottedLine
   m_Shader: {fileID: 4800000, guid: aa74593e92d2b7446a92e99a5442af04, type: 3}
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0

@@ -122,8 +122,6 @@ namespace PLUME.Viewer.Player
 
         private AnalysisModule _generatingModule;
 
-        public Action<AnalysisModule> onGeneratingModuleChanged;
-
         [RuntimeInitializeOnLoadMethod]
         public static void OnInitialize()
         {
@@ -737,7 +735,6 @@ namespace PLUME.Viewer.Player
         public void SetModuleGenerating(AnalysisModule module)
         {
             _generatingModule = module;
-            onGeneratingModuleChanged?.Invoke(module);
         }
 
         public AnalysisModule GetModuleGenerating()

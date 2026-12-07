@@ -1,4 +1,5 @@
 using System;
+using PLUME.Viewer.Analysis.Trajectory;
 
 namespace PLUME.Viewer.Analysis
 {
@@ -30,13 +31,13 @@ namespace PLUME.Viewer.Analysis
 
         public IViewportViewInstance Show(ViewportSlots slots, string savedState)
         {
-            if (Result is IHeatmapSource heatmap)
-                return new ShowingProgress(new HeatmapViewInstance(heatmap, slots, savedState), this, slots);
-
-            // shortcut: shows the render, the result's panel showing trajectories in the scene for every viewport with
-            // its show button; drawn per viewport in the next commit.
-            slots.HidesOutline = true;
-            return new RenderInstance();
+            IViewportViewInstance shown = Result switch
+            {
+                IHeatmapSource heatmap => new HeatmapViewInstance(heatmap, slots, savedState),
+                TrajectoryAnalysisModuleResult trajectory => new TrajectoryViewInstance(trajectory, slots, savedState),
+                _ => throw new NotSupportedException($"{Result.GetType().Name} can't be shown in a viewport.")
+            };
+            return new ShowingProgress(shown, this, slots);
         }
 
         // The view of a result, with how far the result is generated.
@@ -64,19 +65,6 @@ namespace PLUME.Viewer.Analysis
             public string SaveState() => _shown.SaveState();
 
             public void Dispose() => _shown.Dispose();
-        }
-
-        private sealed class RenderInstance : IViewportViewInstance
-        {
-            public void Update(in ViewportFrame frame)
-            {
-            }
-
-            public string SaveState() => null;
-
-            public void Dispose()
-            {
-            }
         }
     }
 }

@@ -48,11 +48,10 @@ namespace PLUME.Viewer.Analysis
     {
         public Player.Player player;
 
-        /// <summary>Entry of the results list, with an index, a delete button and a show button.</summary>
+        /// <summary>Entry of the results list, with an index and a delete button.</summary>
         public VisualTreeAsset resultEntryTemplate;
 
         public Action<TV> clickedDeleteResult;
-        public Action<TV, bool> toggledResultVisibility;
 
         public Button GenerateButton { get; private set; }
 
@@ -183,13 +182,6 @@ namespace PLUME.Viewer.Analysis
                     $"#{++resultIdx} · {TimeFieldElement.Format(startTime, true)} – {TimeFieldElement.Format(endTime, true)}";
                 resultEntry.Q<Label>("result-outcome").text = outcome;
                 resultEntry.Q<Button>("delete-btn").clicked += () => clickedDeleteResult?.Invoke(result);
-
-                // Of the results shown in the scene, for every viewport at once.
-                if (resultEntry.Q<ToggleButton>("show-btn") is { } showButton)
-                {
-                    showButton.SetStateWithoutNotify(IsShown(result));
-                    showButton.toggled += state => toggledResultVisibility?.Invoke(result, state);
-                }
 
                 AddShowIn(resultEntry, ViewOf(result, $"{GetTitle()} #{resultIdx}", added));
 
@@ -360,9 +352,6 @@ namespace PLUME.Viewer.Analysis
             note.Add(folder);
             return note;
         }
-
-        /// <summary>Whether a result is shown in the scene, by the modules whose cards have a show button.</summary>
-        protected virtual bool IsShown(TV result) => false;
 
         /// <summary>The time range of a result and its outcome, e.g. "Peak presence time: 19.2 s", atop its entry.
         /// </summary>
