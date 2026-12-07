@@ -99,7 +99,8 @@ Shader "Hidden/PLUME/SurfaceIds"
 
     SubShader
     {
-        Cull Off
+        // The drawn material's, set by ObjectIdRenderer.Draw: faces the render culls are not seen.
+        Cull [_PlumeCull]
         ZWrite On
         ZTest LEqual
 
@@ -184,6 +185,7 @@ Shader "Hidden/PLUME/SurfaceIds"
         // 4: where no surface is drawn, the depth buffer still cleared: a full screen triangle at the far plane.
         Pass
         {
+            Cull Off
             ZTest LEqual
             ZWrite Off
 
