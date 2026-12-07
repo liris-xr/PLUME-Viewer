@@ -94,16 +94,52 @@ namespace PLUME.Viewer.Pickers
 
             return new[]
             {
+                ("Home", home),
                 ("Desktop", folderPath(Environment.SpecialFolder.DesktopDirectory)),
+                ("Documents", folderPath(Environment.SpecialFolder.MyDocuments)),
                 // shortcut: a relocated Downloads folder isn't detected, it is not a SpecialFolder.
                 ("Downloads", string.IsNullOrEmpty(home) ? null : Path.Combine(home, "Downloads")),
-                ("Documents", folderPath(Environment.SpecialFolder.MyDocuments)),
                 ("Pictures", folderPath(Environment.SpecialFolder.MyPictures)),
                 ("Videos", folderPath(Environment.SpecialFolder.MyVideos)),
-                ("Music", folderPath(Environment.SpecialFolder.MyMusic)),
-                ("Home", home)
+                ("Music", folderPath(Environment.SpecialFolder.MyMusic))
             }.Where(place => !string.IsNullOrEmpty(place.Item2) && folderExists(place.Item2) &&
                              seen.Add(place.Item2.TrimEnd('\\', '/'))).ToList();
+        }
+
+        /// <summary>A drive as Explorer names it, e.g. "Windows (C:)", or its root alone without a label.</summary>
+        public static string DriveName(string root, string volumeLabel)
+        {
+            var trimmed = root.TrimEnd('\\', '/');
+            var name = trimmed.Length > 0 ? trimmed : "/";
+            // E.g. "/" labelled "/" on Linux.
+            return string.IsNullOrWhiteSpace(volumeLabel) || volumeLabel.TrimEnd('\\', '/') == trimmed
+                ? name
+                : $"{volumeLabel} ({name})";
+        }
+
+        /// <summary>
+        /// The sidebar's sections, the empty ones left out: the places, those to open from first, i.e. the recent
+        /// files and the records' folder, then the drives, then the folders of the recent files that still exist.
+        /// </summary>
+        /// <param name="recentFiles">Null when saving: no recent files nor records offered.</param>
+        /// <returns>Each section's title and places, a null path going to the recent files.</returns>
+        public static List<(string Title, List<(string Name, string Path)> Places)> SidebarSections(
+            IEnumerable<(string Name, string Path)> places, string recordsFolder,
+            IEnumerable<(string Name, string Path)> drives, IReadOnlyCollection<string> recentFiles,
+            Func<string, bool> folderExists)
+        {
+            var opening = recentFiles != null
+                ? new[] { ("Recent", (string)null), ("Records", recordsFolder) }
+                : Array.Empty<(string, string)>();
+            var recentFolders = (recentFiles ?? Array.Empty<string>()).Select(Path.GetDirectoryName).Distinct()
+                .Where(folderExists).Select(folder => (Path.GetFileName(folder.TrimEnd('\\', '/')), folder));
+
+            return new[]
+            {
+                ("PLACES", opening.Concat(places).ToList()),
+                ("DRIVES", drives.ToList()),
+                ("RECENT FOLDERS", recentFolders.ToList())
+            }.Where(section => section.Item2.Count > 0).ToList();
         }
 
         /// <summary>Why a folder cannot be listed, from the exception listing it, in words rather than the
@@ -397,6 +433,7 @@ namespace PLUME.Viewer.Pickers
                 forwardButton.SetEnabled(forward.Count > 0);
                 upButton.SetEnabled(current?.Parent != null);
                 RefreshBreadcrumb(breadcrumb, current, GoTo);
+                HighlightPlace(sidebar, current);
                 window?.Reload();
             }
 
@@ -674,48 +711,46 @@ namespace PLUME.Viewer.Pickers
                 crumbs[index].style.display = index <= hidden ? DisplayStyle.None : DisplayStyle.Flex;
         }
 
-        private static void FillSidebar(VisualElement sidebar, IEnumerable<string> recentFiles,
+        private static void FillSidebar(VisualElement sidebar, IReadOnlyCollection<string> recentFiles,
             Action<DirectoryInfo> goTo)
         {
-            void Section(string title)
+            var recordsFolder = RecordsFolder();
+            var drives = DriveInfo.GetDrives()
+                .Where(drive => drive.DriveType is DriveType.Fixed or DriveType.Removable or DriveType.Network &&
+                                drive.IsReady)
+                .Select(drive => (DriveName(drive.Name, drive.VolumeLabel), drive.RootDirectory.FullName));
+
+            foreach (var (title, places) in SidebarSections(Places(Environment.GetFolderPath, Directory.Exists),
+                         recordsFolder, drives, recentFiles, Directory.Exists))
             {
                 var label = new Label(title);
                 label.AddToClassList("file-dialog__section");
                 sidebar.Add(label);
+
+                foreach (var (text, path) in places)
+                {
+                    var place = new Button(() => goTo(path == null ? null : new DirectoryInfo(path)))
+                    {
+                        text = text, userData = path,
+                        tooltip = path == recordsFolder
+                            ? "Unity apps' data: records are under <Company>/<Product>"
+                            : path
+                    };
+                    place.AddToClassList("file-dialog__place");
+                    sidebar.Add(place);
+                }
             }
+        }
 
-            // The recent files for a null path.
-            void Place(string text, string path)
-            {
-                var place = new Button(() => goTo(path == null ? null : new DirectoryInfo(path)))
-                    { text = text, tooltip = path };
-                place.AddToClassList("file-dialog__place");
-                sidebar.Add(place);
-            }
+        // Marks the places going to the folder shown, or to the recent files for null.
+        private static void HighlightPlace(VisualElement sidebar, DirectoryInfo current)
+        {
+            var shown = current?.FullName.TrimEnd('\\', '/');
 
-            Section("PLACES");
-
-            foreach (var (text, path) in Places(Environment.GetFolderPath, Directory.Exists))
-                Place(text, path);
-
-            if (recentFiles != null)
-                Place("Recent", null);
-            Place("Records", RecordsFolder());
-
-            foreach (var drive in DriveInfo.GetDrives().Where(drive =>
-                         drive.DriveType is DriveType.Fixed or DriveType.Removable or DriveType.Network &&
-                         drive.IsReady))
-                Place(drive.Name.TrimEnd('\\', '/') is { Length: > 0 } name ? name : "/", drive.RootDirectory.FullName);
-
-            var recentFolders = (recentFiles ?? Enumerable.Empty<string>()).Select(Path.GetDirectoryName).Distinct().Where(Directory.Exists).ToList();
-
-            if (recentFolders.Count == 0)
-                return;
-
-            Section("RECENT");
-
-            foreach (var folder in recentFolders)
-                Place(Path.GetFileName(folder.TrimEnd('\\', '/')), folder);
+            sidebar.Query<Button>(className: "file-dialog__place").ForEach(place =>
+                place.EnableInClassList("file-dialog__place--current",
+                    string.Equals((place.userData as string)?.TrimEnd('\\', '/'), shown,
+                        StringComparison.OrdinalIgnoreCase)));
         }
 
         /// <summary>

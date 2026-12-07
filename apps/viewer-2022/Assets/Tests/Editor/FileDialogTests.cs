@@ -71,7 +71,7 @@ namespace PLUME.Tests
 
             CollectionAssert.AreEqual(new[]
             {
-                ("Desktop", Path.Combine(Home, "Desktop")), ("Downloads", Downloads), ("Documents", Home),
+                ("Home", Home), ("Desktop", Path.Combine(Home, "Desktop")), ("Downloads", Downloads),
                 ("Pictures", Path.Combine(Home, "Pictures"))
             }, places);
         }
@@ -81,7 +81,50 @@ namespace PLUME.Tests
         {
             var places = FileDialog.Places(FolderPath, path => path == Home);
 
-            CollectionAssert.AreEqual(new[] { ("Documents", Home) }, places);
+            CollectionAssert.AreEqual(new[] { ("Home", Home) }, places);
+        }
+
+        [TestCase("C:\\", "Windows", "Windows (C:)")]
+        [TestCase("D:\\", "", "D:")]
+        // Mono's label on Windows: the root itself.
+        [TestCase("D:\\", "D:\\", "D:")]
+        [TestCase("G:\\", null, "G:")]
+        [TestCase("/", "/", "/")]
+        [TestCase("/media/usb/", "USB", "USB (/media/usb)")]
+        public void DriveNameShowsItsLabel(string root, string label, string expected)
+        {
+            Assert.AreEqual(expected, FileDialog.DriveName(root, label));
+        }
+
+        private static readonly (string, string)[] Drives = { ("Windows (C:)", "C:\\") };
+
+        private static List<(string Title, List<(string Name, string Path)> Places)> Sections(
+            IReadOnlyCollection<string> recentFiles)
+        {
+            return FileDialog.SidebarSections(new[] { ("Home", Home) }, "/records", Drives, recentFiles,
+                folder => folder == Home);
+        }
+
+        [Test]
+        public void SidebarOffersRecentFilesRecordsAndRecentFoldersWhenOpening()
+        {
+            var sections = Sections(new[] { Record, Path.Combine(Home, "b.plm"), "/gone/c.plm" });
+
+            CollectionAssert.AreEqual(new[] { "PLACES", "DRIVES", "RECENT FOLDERS" },
+                sections.ConvertAll(section => section.Title));
+            CollectionAssert.AreEqual(new[] { ("Recent", (string)null), ("Records", "/records"), ("Home", Home) },
+                sections[0].Places);
+            CollectionAssert.AreEqual(Drives, sections[1].Places);
+            CollectionAssert.AreEqual(new[] { ("home", Home) }, sections[2].Places);
+        }
+
+        [Test]
+        public void SidebarOffersOnlyFoldersWhenSaving()
+        {
+            var sections = Sections(null);
+
+            CollectionAssert.AreEqual(new[] { "PLACES", "DRIVES" }, sections.ConvertAll(section => section.Title));
+            CollectionAssert.AreEqual(new[] { ("Home", Home) }, sections[0].Places);
         }
 
         private static (FileDialog.PathKind, string) Parse(string text, bool saving = false)

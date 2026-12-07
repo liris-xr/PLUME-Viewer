@@ -638,6 +638,13 @@
     color: rgb(255, 255, 255);
 }
 
+/* The list's selection color, quieter. */
+.file-dialog__place--current,
+.file-dialog__place--current:hover {
+    background-color: rgba(44, 93, 135, 0.35);
+    color: rgb(255, 255, 255);
+}
+
 /* Right of the path bar, as in Explorer and Finder. */
 .file-dialog__search {
     width: 180px;
