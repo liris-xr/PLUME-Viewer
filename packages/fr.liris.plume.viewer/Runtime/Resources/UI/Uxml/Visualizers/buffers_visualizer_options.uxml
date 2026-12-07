@@ -1,7 +1,7 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements" xmlns:uie="UnityEditor.UIElements" editor-extension-mode="False">
     <ui:VisualElement>
-        <ui:HelpBox name="unavailable" message-type="Warning" style="display: none;"/>
         <ui:Toggle label="Enabled:" name="enabled" value="false"/>
+        <ui:HelpBox name="unavailable" message-type="Warning" style="display: none;"/>
         <ui:EnumField label="View:" name="view"/>
         <ui:VisualElement name="depth-settings">
             <ui:EnumField label="Scale:" name="scale" tooltip="Inverse: detail near the camera (common in depth papers); Linear: read distances directly."/>

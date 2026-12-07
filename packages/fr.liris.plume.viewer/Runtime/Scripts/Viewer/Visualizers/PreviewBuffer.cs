@@ -53,8 +53,7 @@ namespace PLUME.Viewer.Visualizers
                 // A pipeline setting, not overridable per camera as the frame settings are.
                 if (GraphicsSettings.currentRenderPipeline is HDRenderPipelineAsset hdrp &&
                     !hdrp.currentPlatformRenderPipelineSettings.supportCustomPass)
-                    return "Custom passes are disabled in this record's HDRP asset; the camera's buffers can't be " +
-                           "shown.";
+                    return "Buffers can't be shown: custom passes are disabled in the HDRP asset.";
 #endif
                 return null;
             }

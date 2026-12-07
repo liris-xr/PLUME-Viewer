@@ -15,7 +15,7 @@ namespace PLUME.Viewer.Visualizers
         public FloatField NSigmasField { get; private set; }
 
         /// <summary>Why no gaze is shown, or that it lands on no surface.</summary>
-        public Label StatusLabel { get; private set; }
+        public HelpBox StatusBox { get; private set; }
 
         protected new void Awake()
         {
@@ -28,8 +28,7 @@ namespace PLUME.Viewer.Visualizers
             GazeFrameField = Options.Q<EyeGazeFrameField>("gaze-frame");
             FovealAngleField = Options.Q<FloatField>("foveal-angle");
             NSigmasField = Options.Q<FloatField>("n-sigmas");
-            StatusLabel = Options.Q<Label>("status");
-            StatusLabel.style.whiteSpace = WhiteSpace.Normal;
+            StatusBox = Options.Q<HelpBox>("status");
         }
 
         public override string GetTitle() => "Eye Gaze";

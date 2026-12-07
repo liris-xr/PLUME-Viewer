@@ -55,7 +55,7 @@ namespace PLUME.Viewer.Visualizers
 
         /// <summary>Why no gaze is shown, or that it lands on no surface; null when there is nothing to tell.</summary>
         public string Status => Gaze == null ? _hiddenReason
-            : HitDistance == null ? $"No surface within {Far:0} m." : null;
+            : HitDistance == null ? $"The gaze hits no surface within {Far:0} m." : null;
 
         private string _hiddenReason;
 
@@ -132,12 +132,12 @@ namespace PLUME.Viewer.Visualizers
             }
 
             if (_xrCameraGuid == Guid.Empty)
-                return "Choose the XR camera.";
+                return "Choose the XR camera to show the gaze.";
 
             var replayCameraId = ctx.GetReplayInstanceId(_xrCameraGuid);
             var xrCamera = replayCameraId.HasValue ? ctx.FindGameObjectByInstanceId(replayCameraId.Value) : null;
             if (xrCamera == null)
-                return "The XR camera is not in the scene at this time.";
+                return "The XR camera isn't in the scene at this time.";
 
             var currentTime = player.GetCurrentPlayTimeInNanoseconds();
             var positionSample = EyeGazeSamples.At(_positionSamples, currentTime);

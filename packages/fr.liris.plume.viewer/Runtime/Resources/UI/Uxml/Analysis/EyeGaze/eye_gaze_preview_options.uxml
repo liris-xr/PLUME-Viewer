@@ -1,12 +1,12 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements" xmlns:uie="UnityEditor.UIElements" editor-extension-mode="False">
     <ui:VisualElement>
         <ui:Toggle label="Enabled:" name="enabled" value="false"/>
+        <ui:HelpBox name="status" message-type="Info"/>
         <PLUME.Viewer.Pickers.ObjectPickerField label="XR Camera:" required-components="Camera" name="xr-camera"/>
         <PLUME.Viewer.Pickers.InputActionField label="Gaze position action:" value-type="Vector3" name="gaze-position-action"/>
         <PLUME.Viewer.Pickers.InputActionField label="Gaze rotation action:" value-type="Quaternion" name="gaze-rotation-action"/>
         <PLUME.Viewer.Analysis.EyeGaze.EyeGazeFrameField name="gaze-frame"/>
         <ui:FloatField label="Foveal angle (deg):" value="2.5" name="foveal-angle"/>
         <ui:FloatField label="nSigmas:" value="4" name="n-sigmas"/>
-        <ui:Label name="status"/>
     </ui:VisualElement>
 </ui:UXML>
