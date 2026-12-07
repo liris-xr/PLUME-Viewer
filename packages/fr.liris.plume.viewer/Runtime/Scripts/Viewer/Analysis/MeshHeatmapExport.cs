@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Text.RegularExpressions;
+using PLUME.Viewer.Pickers;
 
 namespace PLUME.Viewer.Analysis
 {
@@ -12,22 +12,14 @@ namespace PLUME.Viewer.Analysis
     /// </summary>
     public static class MeshHeatmapExport
     {
-        /// <summary><paramref name="name"/> made safe for a file name on every system: its runs of other characters
-        /// than letters, digits, '-' and '.' as one '_', e.g. "Position Heatmap #2" as "Position_Heatmap_2".</summary>
-        public static string SafeName(string name)
-        {
-            var safe = Regex.Replace(name ?? "", @"[^\w\-.]+", "_").Trim('_', '.');
-            return safe.Length > 0 ? safe : "heatmap";
-        }
-
         /// <summary>The file of each mesh of the result, in <paramref name="folder"/>, prefixed by
         /// <paramref name="resultName"/>.</summary>
         public static List<(MeshHeatmapValues Values, string Path)> Files(MeshHeatmapResult result, string folder,
             string resultName)
         {
-            var prefix = SafeName(resultName);
+            var prefix = FileDialog.SafeName(resultName, "heatmap");
             return result.MeshValues.Select(entry => (entry.Value, Path.Combine(folder,
-                    $"{prefix}_{SafeName(entry.Value.Name ?? ((uint)entry.Key).ToString())}.ply")))
+                    $"{prefix}_{FileDialog.SafeName(entry.Value.Name, ((uint)entry.Key).ToString())}.ply")))
                 .ToList();
         }
 

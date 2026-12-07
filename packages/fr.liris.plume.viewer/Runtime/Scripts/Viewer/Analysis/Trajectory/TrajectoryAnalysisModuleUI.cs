@@ -29,9 +29,10 @@ namespace PLUME.Viewer.Analysis.Trajectory
             IncludeRotations = Options.Q<Toggle>("include-rotations");
         }
 
-        protected override (ulong StartTime, ulong EndTime, string Outcome) SummaryOf(
+        protected override (ulong StartTime, ulong EndTime, string Source, string Outcome) SummaryOf(
             TrajectoryAnalysisModuleResult result) =>
             (result.GenerationParameters.StartTime, result.GenerationParameters.EndTime,
+                Brief(new[] { result.GenerationParameters.ObjectIdentifier }, "objects"),
                 $"Segments: {result.Segments.Count}");
 
         protected override void BindResultEntry(VisualElement resultEntry, TrajectoryAnalysisModuleResult result)
@@ -40,7 +41,6 @@ namespace PLUME.Viewer.Analysis.Trajectory
             var markersStr = string.Join(", ", parameters.VisibleMarkers);
             var trajectoryObject = new[] { parameters.ObjectIdentifier };
 
-            resultEntry.Q<Label>("result-source").text = Brief(trajectoryObject, "objects");
             ShowObjects(resultEntry.Q("object-id").Q<Label>("value"), trajectoryObject);
             resultEntry.Q("markers").Q<Label>("value").text = markersStr.Length > 0 ? markersStr : "None";
             resultEntry.Q("markers").Q<Label>("value").style.unityFontStyleAndWeight =

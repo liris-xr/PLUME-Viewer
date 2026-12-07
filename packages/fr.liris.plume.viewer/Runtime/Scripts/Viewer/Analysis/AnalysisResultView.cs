@@ -4,19 +4,22 @@ using PLUME.Viewer.Analysis.Trajectory;
 namespace PLUME.Viewer.Analysis
 {
     /// <summary>
-    /// An analysis' result, as a view the viewports list, named as its analysis' panel numbers it: the same view while
-    /// it is generated, filling, and once complete.
+    /// An analysis' result, as a view the viewports list, under the name the user gave it or the default one: the
+    /// same view while it is generated, filling, and once complete.
     /// </summary>
     public sealed class AnalysisResultView : IViewportView
     {
         private readonly Action _cancelGeneration;
+        private string _customName;
 
         /// <param name="cancelGeneration">Cancels the generation of the result, while it is generated.</param>
-        public AnalysisResultView(AnalysisModuleResult result, string name, Action cancelGeneration = null)
+        public AnalysisResultView(AnalysisModuleResult result, ResultDescription description,
+            Action cancelGeneration = null)
         {
             Result = result;
-            Name = name;
+            Description = description;
             _cancelGeneration = cancelGeneration;
+            Created = DateTime.Now;
             // Of this session only: results are not saved with the record.
             Id = $"analysis/{Guid.NewGuid():N}";
         }
@@ -24,8 +27,26 @@ namespace PLUME.Viewer.Analysis
         public AnalysisModuleResult Result { get; }
         public string Id { get; }
 
-        /// <summary>E.g. "Position Heatmap #2", numbered again as results are deleted.</summary>
-        public string Name { get; set; }
+        /// <summary>Updated by its analysis' panel, e.g. once results before it are deleted.</summary>
+        public ResultDescription Description { get; set; }
+
+        /// <summary>When the result started to be generated.</summary>
+        public DateTime Created { get; }
+
+        /// <summary>The name the user gave it, or null for <see cref="ResultDescription.DefaultName"/>; set empty, it
+        /// is null again.</summary>
+        public string CustomName
+        {
+            get => _customName;
+            set => _customName = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        }
+
+        /// <summary>E.g. "Position · Main → PB Ground · 0:00–0:19.7", or the name the user gave it.</summary>
+        public string Name => CustomName ?? Description.DefaultName;
+
+        /// <summary>Atop the viewports showing it: its name, followed by its default one when renamed, which says
+        /// what it is generated from.</summary>
+        public string Caption => CustomName == null ? Name : $"{CustomName} · {Description.DefaultName}";
 
         public string Category => ViewportViews.Analysis;
 
@@ -40,7 +61,7 @@ namespace PLUME.Viewer.Analysis
             return new ShowingProgress(shown, this, slots);
         }
 
-        // The view of a result, with how far the result is generated.
+        // The view of a result, with its caption and how far the result is generated.
         private sealed class ShowingProgress : IViewportViewInstance
         {
             private readonly IViewportViewInstance _shown;
@@ -56,6 +77,7 @@ namespace PLUME.Viewer.Analysis
 
             public void Update(in ViewportFrame frame)
             {
+                _slots.Caption = _view.Caption;
                 _slots.Progress = _view.Result.Progress is { } progress
                     ? new ViewportProgress(progress, _view._cancelGeneration)
                     : null;

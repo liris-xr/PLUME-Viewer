@@ -1,0 +1,132 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using PLUME.UI.Element;
+using PLUME.Viewer.Pickers;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+namespace PLUME.Viewer.Analysis
+{
+    /// <summary>
+    /// Field of the result a viewport shows, by the id of its view, chosen in a <see cref="PickerWindow{T}"/> that
+    /// lists the results grouped by analysis, searched by name and parameters, sorted on any column, e.g. by date.
+    /// </summary>
+    public sealed class ResultPickerField : BaseField<string>
+    {
+        private const string StyleSheetPath = "UI/Styles/picker";
+
+        private readonly PickerBox _box;
+        private List<AnalysisResultView> _results = new();
+
+        public ResultPickerField(string label) : base(label, new VisualElement())
+        {
+            styleSheets.Add(Resources.Load<StyleSheet>(StyleSheetPath));
+            AddToClassList("picker-field");
+            _box = new PickerBox(OpenWindow, null);
+            this.Q(className: inputUssClassName).Add(_box);
+            Refresh();
+        }
+
+        /// <summary>The results offered, e.g. once one was renamed, added or removed.</summary>
+        public void SetResults(IEnumerable<IViewportView> results)
+        {
+            _results = results.OfType<AnalysisResultView>().ToList();
+            Refresh();
+        }
+
+        public override void SetValueWithoutNotify(string newValue)
+        {
+            base.SetValueWithoutNotify(newValue);
+            Refresh();
+        }
+
+        private void Refresh()
+        {
+            if (_box == null)
+                return;
+
+            var shown = _results.FirstOrDefault(result => result.Id == value);
+            _box.Show(shown?.Name ?? "None", shown == null);
+            SetEnabled(_results.Count > 0);
+        }
+
+        // Grouped by analysis, as listed in each.
+        private void OpenWindow()
+        {
+            var search = new SearchFieldElement { Placeholder = "Search names, objects and times" };
+            var filter = "";
+            var grouped = _results.OrderBy(result => result.Description.Analysis).ToList();
+            PickerWindow<AnalysisResultView> window = null;
+            search.RegisterValueChangedCallback(evt =>
+            {
+                filter = evt.newValue ?? "";
+                window?.Reload();
+            });
+
+            window = PickerWindow<AnalysisResultView>.Show(panel.visualTree, new PickerRequest<AnalysisResultView>
+            {
+                Title = "Choose a result",
+                Items = () => grouped.Where(result => Matches(result, filter)).ToList(),
+                Key = result => result.Id,
+                Columns = new[]
+                {
+                    new PickerColumn<AnalysisResultView>
+                    {
+                        Title = "Name", Width = 260, Stretch = true, Text = result => result.Name,
+                        SortKey = result => result.Name
+                    },
+                    new PickerColumn<AnalysisResultView>
+                    {
+                        Title = "#", Width = 36, Text = result => result.Description.ShortId,
+                        SortKey = result => result.Description.ShortId
+                    },
+                    new PickerColumn<AnalysisResultView>
+                    {
+                        Title = "Analysis", Width = 130, Text = result => result.Description.Analysis,
+                        Values = result => new[] { result.Description.Analysis }, OfferValues = true,
+                        SortKey = result => result.Description.Analysis
+                    },
+                    new PickerColumn<AnalysisResultView>
+                    {
+                        Title = "Time range", Width = 120, Text = result => result.Description.TimeRange,
+                        Lifespan = result => (result.Description.StartTime, result.Description.EndTime),
+                        SortKey = result => result.Description.StartTime
+                    },
+                    new PickerColumn<AnalysisResultView>
+                    {
+                        Title = "Created", Width = 70, Text = result => result.Created.ToString("HH:mm:ss"),
+                        SortKey = result => result.Created
+                    },
+                    new PickerColumn<AnalysisResultView>
+                    {
+                        Title = "Status", Width = 100, Text = Status,
+                        SortKey = result => result.Result.Progress ?? 2
+                    }
+                },
+                Tooltip = result => result.Caption,
+                Duration = () => grouped.Max(result => result.Description.EndTime),
+                EmptyText = "No results. Generate one from Window ▸ Analysis.",
+                Selection = new[] { value },
+                Toolbar = search,
+                Confirmed = picked => value = picked.FirstOrDefault()?.Id ?? value
+            });
+            search.Focus();
+        }
+
+        private static string Status(AnalysisResultView result) => result.Result.Progress is { } progress
+            ? $"Generating {Mathf.FloorToInt(progress * 100)} %"
+            : "Complete";
+
+        /// <summary>Whether a result's name, analysis, short id, source or time range holds every word of
+        /// <paramref name="search"/>, whatever the case.</summary>
+        public static bool Matches(AnalysisResultView result, string search)
+        {
+            var description = result.Description;
+            var text = $"{result.Name} {description.Analysis} {description.ShortId} {description.Source} " +
+                       description.TimeRange;
+            return search.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                .All(word => text.IndexOf(word, StringComparison.OrdinalIgnoreCase) >= 0);
+        }
+    }
+}

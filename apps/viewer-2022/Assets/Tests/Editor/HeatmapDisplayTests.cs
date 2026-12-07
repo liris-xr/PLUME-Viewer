@@ -2,6 +2,7 @@ using NUnit.Framework;
 using PLUME.Viewer;
 using PLUME.Viewer.Analysis;
 using PLUME.Viewer.Analysis.Position;
+using PLUME.Viewer.Pickers;
 using PLUME.Viewer.Visualizers;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -141,10 +142,11 @@ namespace PLUME.Tests
         [TestCase("Position Heatmap #2", "Position_Heatmap_2")]
         [TestCase("a/b:c*d", "a_b_c_d")]
         [TestCase("Ground_12.5", "Ground_12.5")]
+        [TestCase("Position · Main → PB Ground · 0:00–0:19.7", "Position_Main_PB_Ground_0_00_0_19.7")]
         [TestCase("###", "heatmap")]
         public void ExportedFilesHaveSafeNames(string name, string expected)
         {
-            Assert.That(MeshHeatmapExport.SafeName(name), Is.EqualTo(expected));
+            Assert.That(FileDialog.SafeName(name, "heatmap"), Is.EqualTo(expected));
         }
 
         [Test]
@@ -152,7 +154,8 @@ namespace PLUME.Tests
         {
             var result = new PositionHeatmapAnalysisResult(new PositionHeatmapAnalysisModuleParameters
                 { EndTime = 10_000_000_000 });
-            var view = new AnalysisResultView(result, "Position Heatmap #1");
+            var view = new AnalysisResultView(result,
+                new ResultDescription("Position Heatmap", "Position", "#1", "", 0, 10_000_000_000));
             var views = new ViewportViews(new IViewportView[] { view });
             var overlays = new[] { new VisualElement(), new VisualElement() };
             var hosts = new[]

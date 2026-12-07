@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using Google.Protobuf;
 using PLUME.Sample;
 using PLUME.UI.Element;
@@ -109,6 +110,15 @@ namespace PLUME.Viewer.Pickers
         /// <summary>Whether <paramref name="name"/> can name a file: not empty, nor only its extension, and of
         /// valid characters.</summary>
         public static bool IsValidFileName(string name) => FileNameError(name) == null;
+
+        /// <summary><paramref name="name"/> made safe for a file name on every system: its runs of other characters
+        /// than letters, digits, '-' and '.' as one '_', e.g. "Position · 0:00–0:19.7" as "Position_0_00_0_19.7"; or
+        /// <paramref name="fallback"/> when none is left.</summary>
+        public static string SafeName(string name, string fallback)
+        {
+            var safe = Regex.Replace(name ?? "", @"[^\w\-.]+", "_").Trim('_', '.');
+            return safe.Length > 0 ? safe : fallback;
+        }
 
         /// <summary>Why <paramref name="name"/> cannot name a file, or null when it can.</summary>
         public static string FileNameError(string name)

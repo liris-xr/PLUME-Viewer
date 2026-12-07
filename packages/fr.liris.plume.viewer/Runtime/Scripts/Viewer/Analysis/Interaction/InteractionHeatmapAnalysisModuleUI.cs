@@ -19,18 +19,24 @@ namespace PLUME.Viewer.Analysis.Interaction
             InteractionTypeEnumField = Options.Q<EnumField>("interaction-type");
         }
 
-        protected override (ulong StartTime, ulong EndTime, string Outcome) SummaryOf(
-            InteractionHeatmapAnalysisResult result) =>
-            (result.GenerationParameters.StartTime, result.GenerationParameters.EndTime,
+        protected override string ResultKind => "Interaction";
+
+        protected override (ulong StartTime, ulong EndTime, string Source, string Outcome) SummaryOf(
+            InteractionHeatmapAnalysisResult result)
+        {
+            var parameters = result.GenerationParameters;
+            var interactables = parameters.InteractablesIds.Length == 0
+                ? "all interactables"
+                : Brief(parameters.InteractablesIds, "interactables");
+            return (parameters.StartTime, parameters.EndTime,
+                $"{Brief(parameters.InteractorsIds, "interactors")} → {interactables}",
                 $"Max interactions: {result.MaxInteractionCount}");
+        }
 
         protected override void BindResultEntry(VisualElement resultEntry, InteractionHeatmapAnalysisResult result)
         {
             var parameters = result.GenerationParameters;
             var allInteractables = parameters.InteractablesIds.Length == 0;
-            resultEntry.Q<Label>("result-source").text =
-                $"{Brief(parameters.InteractorsIds, "interactors")} → " +
-                (allInteractables ? "all interactables" : Brief(parameters.InteractablesIds, "interactables"));
             ShowObjects(resultEntry.Q("interactors").Q<Label>("value"), parameters.InteractorsIds);
             var interactables = resultEntry.Q("interactables").Q<Label>("value");
             if (allInteractables)

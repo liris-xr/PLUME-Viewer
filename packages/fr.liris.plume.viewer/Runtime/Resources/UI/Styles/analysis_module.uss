@@ -10,18 +10,48 @@
     padding: 3px 3px 4px 3px;
 }
 
+/* In a narrow panel, the buttons go under the name rather than squeezing it. */
 .result-header {
     flex-direction: row;
+    flex-wrap: wrap;
     align-items: center;
 }
 
-.result-summary {
+/* The result's name, renamed in place, then its short id, dimmed. */
+.result-name {
+    flex-direction: row;
     flex-grow: 1;
     flex-shrink: 1;
+    flex-basis: 140px;
+    min-width: 140px;
+    align-items: center;
+}
+
+.result-name__text {
+    flex-shrink: 1;
+    min-width: 0;
     padding: 0 2px;
     -unity-font-style: bold;
     -unity-text-align: middle-left;
     white-space: normal;
+}
+
+.result-name__text:focus {
+    background-color: rgba(58, 121, 187, 0.35);
+}
+
+.result-name__edit {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+    margin: 0;
+}
+
+.result-name__id {
+    flex-shrink: 0;
+    padding: 0 2px;
+    margin-right: 4px;
+    color: rgb(125, 125, 125);
 }
 
 .result-outcome {

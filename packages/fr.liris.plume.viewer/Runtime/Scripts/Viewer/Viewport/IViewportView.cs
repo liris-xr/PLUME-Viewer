@@ -95,6 +95,55 @@ namespace PLUME.Viewer
         }
     }
 
+    /// <summary>What a <see cref="ToolbarControlSpec"/> edits.</summary>
+    public enum ToolbarControlKind
+    {
+        Numeric,
+        Toggle
+    }
+
+    /// <summary>
+    /// The one control a view shows in its viewport's toolbar, as data: the viewport draws it, the same for every
+    /// view, and moves it into the settings popover when it is narrow. A toggle's value is 1 when on, 0 when off.
+    /// </summary>
+    public readonly struct ToolbarControlSpec
+    {
+        public string Label { get; }
+        public ToolbarControlKind Kind { get; }
+
+        /// <summary>The range a numeric value is clamped to.</summary>
+        public float Min { get; }
+
+        public float Max { get; }
+
+        /// <summary>Of a numeric value, e.g. "m"; empty for none.</summary>
+        public string Unit { get; }
+
+        public float Value { get; }
+
+        /// <summary>Called with the value the user set, clamped to the range.</summary>
+        public Action<float> Changed { get; }
+
+        private ToolbarControlSpec(string label, ToolbarControlKind kind, float min, float max, string unit,
+            float value, Action<float> changed)
+        {
+            Label = label;
+            Kind = kind;
+            Min = min;
+            Max = max;
+            Unit = unit;
+            Value = value;
+            Changed = changed;
+        }
+
+        public static ToolbarControlSpec Numeric(string label, float min, float max, string unit, float value,
+            Action<float> changed) =>
+            new(label, ToolbarControlKind.Numeric, min, max, unit, value, changed);
+
+        public static ToolbarControlSpec Toggle(string label, bool value, Action<bool> changed) =>
+            new(label, ToolbarControlKind.Toggle, 0, 1, "", value ? 1 : 0, v => changed(v != 0));
+    }
+
     /// <summary>A legend the viewport draws in its corner for a view, e.g. "Depth 0.4 m [gradient] 7.8 m".</summary>
     public readonly struct LegendSpec
     {

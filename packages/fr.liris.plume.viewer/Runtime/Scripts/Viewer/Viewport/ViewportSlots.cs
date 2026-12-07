@@ -30,8 +30,16 @@ namespace PLUME.Viewer
         /// </summary>
         public VisualElement Settings { get; set; }
 
+        /// <summary>The one control the viewport's toolbar shows for the view, after the view's fields, or null; in the
+        /// settings popover when the viewport is narrow.</summary>
+        public ToolbarControlSpec? ToolbarControl { get; set; }
+
         /// <summary>The legend in the viewport's corner, or null.</summary>
         public LegendSpec? Legend { get; set; }
+
+        /// <summary>What the view shows, atop the render and burned into its screenshots, e.g.
+        /// "Position · Main → PB Ground · 0:00–0:19.7"; or null.</summary>
+        public string Caption { get; set; }
 
         /// <summary>A message over the render, e.g. why the view shows nothing, or null.</summary>
         public (string Text, HelpBoxMessageType Type)? Message { get; set; }
@@ -75,7 +83,9 @@ namespace PLUME.Viewer
             _owned.Clear();
             Overlay.Clear();
             Settings = null;
+            ToolbarControl = null;
             Legend = null;
+            Caption = null;
             Message = null;
             Progress = null;
             CoversRender = false;

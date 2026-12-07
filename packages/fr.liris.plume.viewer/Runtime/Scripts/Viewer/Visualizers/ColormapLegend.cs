@@ -15,6 +15,7 @@ namespace PLUME.Viewer.Visualizers
     {
         private const int GradientWidth = 256;
 
+        private readonly Label _subject = new() { pickingMode = PickingMode.Ignore };
         private readonly Label _name = new() { pickingMode = PickingMode.Ignore };
         private readonly VisualElement _bar = new() { pickingMode = PickingMode.Ignore };
         private readonly Label _min = new() { pickingMode = PickingMode.Ignore };
@@ -25,20 +26,31 @@ namespace PLUME.Viewer.Visualizers
         {
             pickingMode = PickingMode.Ignore;
             AddToClassList("colormap-legend");
+            _subject.AddToClassList("colormap-legend__subject");
             _name.AddToClassList("colormap-legend__name");
             _bar.AddToClassList("colormap-legend__bar");
             _min.AddToClassList("colormap-legend__label");
             _max.AddToClassList("colormap-legend__label");
-            Add(_name);
-            Add(_min);
-            Add(_bar);
-            Add(_max);
+            var row = new VisualElement { pickingMode = PickingMode.Ignore };
+            row.AddToClassList("colormap-legend__row");
+            row.Add(_name);
+            row.Add(_min);
+            row.Add(_bar);
+            row.Add(_max);
+            Add(_subject);
+            Add(row);
             Hide();
         }
 
-        public void Show(LegendSpec legend)
+        /// <param name="subject">What shows the colors, e.g. a result's name, above them unless it is their title.
+        /// </param>
+        public void Show(LegendSpec legend, string subject)
         {
             style.display = DisplayStyle.Flex;
+            _subject.text = subject;
+            _subject.style.display = string.IsNullOrEmpty(subject) || subject == legend.Title
+                ? DisplayStyle.None
+                : DisplayStyle.Flex;
             _name.text = legend.Title;
             _bar.style.backgroundImage = legend.Gradient;
             _min.text = $"{Format(legend.Min)} {legend.Unit}".TrimEnd();

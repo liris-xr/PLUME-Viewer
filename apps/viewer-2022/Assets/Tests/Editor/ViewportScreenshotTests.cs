@@ -12,9 +12,11 @@ namespace PLUME.Tests
         public void DefaultNameHasTheRecordTimeAndView()
         {
             Assert.AreEqual("record_2026-12-04T08-55-31Z_t12.40s_depth", ViewportScreenshot.DefaultName(
-                "C:/records/record_2026-12-04T08-55-31Z.plm", 12_400_000_000, BufferView.Depth));
+                "C:/records/record_2026-12-04T08-55-31Z.plm", 12_400_000_000, "Depth"));
             Assert.AreEqual("viewport_t0.00s_world_position",
-                ViewportScreenshot.DefaultName(null, 0, BufferView.WorldPosition));
+                ViewportScreenshot.DefaultName(null, 0, "World Position"));
+            Assert.AreEqual("viewport_t0.00s_position_main_pb_ground_0_00_0_19.7",
+                ViewportScreenshot.DefaultName(null, 0, "Position · Main → PB Ground · 0:00–0:19.7"));
         }
 
         [Test]

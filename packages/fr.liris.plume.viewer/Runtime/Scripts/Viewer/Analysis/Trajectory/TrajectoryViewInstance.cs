@@ -29,6 +29,10 @@ namespace PLUME.Viewer.Analysis.Trajectory
     {
         private const float RotationAxesLength = 0.1f;
 
+        // In meters.
+        private const float MinLineWidth = 0.001f;
+        private const float MaxLineWidth = 1;
+
         // Teleportations are wider, half transparent and dotted.
         private const float TeleportationWidthFactor = 1.4f;
         private const float TeleportationAlpha = 0.5f;
@@ -98,6 +102,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
             slots.Legend = new LegendSpec("Time", _legendGradient, parameters.StartTime / 1e9f,
                 parameters.EndTime / 1e9f, "s");
             slots.Settings = CreateSettings();
+            slots.ToolbarControl = LineWidthControl();
         }
 
         public string SaveState() => JsonUtility.ToJson(_settings);
@@ -339,19 +344,32 @@ namespace PLUME.Viewer.Analysis.Trajectory
                 field.RegisterValueChangedCallback(evt =>
                 {
                     set(evt.newValue);
-                    _settingsVersion++;
-                    _slots.NotifyStateChanged();
+                    SettingsChanged();
                 });
                 fields.Add(field);
             }
 
-            Add(new FloatField("Line width (m):"), _settings.lineWidth, v => _settings.lineWidth = Mathf.Max(0.001f, v));
             Add(new Toggle("Markers:"), _settings.showMarkers, v => _settings.showMarkers = v,
                 "The labels of the markers, at the points of the trajectory at their time.");
             if (_result.GenerationParameters.IncludeRotations)
                 Add(new Toggle("Rotations:"), _settings.showRotations, v => _settings.showRotations = v,
                     "The axes of the object's rotation at each point: X red, Y green, Z blue.");
             return fields;
+        }
+
+        // The setting changed most while looking at a trajectory, to see it from afar or its detail up close.
+        private ToolbarControlSpec LineWidthControl() =>
+            ToolbarControlSpec.Numeric("Line width",MinLineWidth, MaxLineWidth, "m", _settings.lineWidth, width =>
+            {
+                _settings.lineWidth = width;
+                _slots.ToolbarControl = LineWidthControl();
+                SettingsChanged();
+            });
+
+        private void SettingsChanged()
+        {
+            _settingsVersion++;
+            _slots.NotifyStateChanged();
         }
     }
 
