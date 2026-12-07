@@ -291,6 +291,18 @@
     padding: 2px 8px;
 }
 
+/* The title centred in the header, the sort arrow over its top edge rather than above it. */
+.picker-window__list .unity-multi-column-header__column {
+    justify-content: center;
+}
+
+.picker-window__list .unity-multi-column-header__column__sort-indicator {
+    position: absolute;
+    top: -3px;
+    left: 0;
+    right: 0;
+}
+
 .picker-window__column-header {
     flex-direction: row;
     align-items: center;
@@ -467,6 +479,11 @@
 
 .picker-window__confirm:hover {
     background-color: rgb(54, 110, 158);
+}
+
+/* Grey, as Unity's, rather than a dimmed blue reading as enabled. */
+.picker-window__confirm:disabled {
+    background-color: rgb(60, 60, 60);
 }
 
 /* Window with a sidebar, e.g. the file dialog */

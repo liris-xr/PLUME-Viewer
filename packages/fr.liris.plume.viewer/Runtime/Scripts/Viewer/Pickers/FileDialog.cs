@@ -231,9 +231,9 @@ namespace PLUME.Viewer.Pickers
             // Null while the recent files are shown.
             DirectoryInfo current = null;
 
-            var backButton = NavButton("back", "Back");
-            var forwardButton = NavButton("forward", "Forward");
-            var upButton = NavButton("up", "Up (Backspace)");
+            var backButton = NavButton("back", "Back (Alt+Left)");
+            var forwardButton = NavButton("forward", "Forward (Alt+Right)");
+            var upButton = NavButton("up", "Up (Alt+Up, Backspace)");
             var breadcrumb = new VisualElement();
             breadcrumb.AddToClassList("file-dialog__breadcrumb");
             breadcrumb.RegisterCallback<GeometryChangedEvent>(_ => FitBreadcrumb(breadcrumb));
@@ -493,17 +493,23 @@ namespace PLUME.Viewer.Pickers
             // Null for the recent files.
             void GoTo(DirectoryInfo folder) => Navigate(folder);
 
-            backButton.clicked += () =>
+            void GoBack()
             {
                 forward.Push(current);
                 Navigate(back.Pop(), false);
-            };
-            forwardButton.clicked += () =>
+            }
+
+            void GoForward()
             {
                 back.Push(current);
                 Navigate(forward.Pop(), false);
-            };
-            upButton.clicked += () => Navigate(current.Parent);
+            }
+
+            void GoUp() => Navigate(current.Parent);
+
+            backButton.clicked += GoBack;
+            forwardButton.clicked += GoForward;
+            upButton.clicked += GoUp;
 
             search.RegisterValueChangedCallback(evt =>
             {
@@ -639,12 +645,24 @@ namespace PLUME.Viewer.Pickers
                     return;
                 }
 
-                // Not while typing in the filter.
-                if (evt.keyCode != KeyCode.Backspace || current?.Parent == null ||
-                    (evt.target as VisualElement)?.GetFirstOfType<TextField>() != null)
+                // As in Explorer; Backspace not while typing in a field.
+                (Button Button, Action Go) shortcut = evt.altKey
+                    ? evt.keyCode switch
+                    {
+                        KeyCode.LeftArrow => (backButton, GoBack),
+                        KeyCode.RightArrow => (forwardButton, GoForward),
+                        KeyCode.UpArrow => (upButton, GoUp),
+                        _ => (null, null)
+                    }
+                    : evt.keyCode == KeyCode.Backspace &&
+                      (evt.target as VisualElement)?.GetFirstOfType<TextField>() == null
+                        ? (upButton, GoUp)
+                        : (null, null);
+
+                if (shortcut.Button == null || !shortcut.Button.enabledSelf)
                     return;
 
-                Navigate(current.Parent);
+                shortcut.Go();
                 evt.StopPropagation();
             });
         }
@@ -681,7 +699,8 @@ namespace PLUME.Viewer.Pickers
                     Add(separator);
                 }
 
-                var button = new Button(clicked) { text = text.Length > 0 ? text : "/" };
+                // Not a tab stop on the way to the list: Ctrl+L types a path instead.
+                var button = new Button(clicked) { text = text.Length > 0 ? text : "/", focusable = false };
                 button.AddToClassList("file-dialog__crumb");
                 Add(button);
             }
