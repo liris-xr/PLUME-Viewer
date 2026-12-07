@@ -143,7 +143,12 @@ namespace PLUME.UI.Element.Docking
                     Add(icon);
                 }
 
-                Add(new Label(panel.Title) { pickingMode = PickingMode.Ignore });
+                var title = new Label(panel.Title) { pickingMode = PickingMode.Ignore };
+                Add(title);
+                // Only while shown: the tabs are built again whenever the layout changes.
+                void OnTitleChanged() => title.text = panel.Title;
+                RegisterCallback<AttachToPanelEvent>(_ => panel.titleChanged += OnTitleChanged);
+                RegisterCallback<DetachFromPanelEvent>(_ => panel.titleChanged -= OnTitleChanged);
 
                 RegisterCallback<PointerDownEvent>(evt =>
                 {

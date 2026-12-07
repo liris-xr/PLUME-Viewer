@@ -6,9 +6,9 @@
         <ui:VisualElement name="preview-toolbar">
             <PLUME.UI.Element.FittedDropdownField label="Camera:" name="camera-selection"/>
             <PLUME.UI.Element.FittedDropdownField label="Aspect:" name="aspect-selection"
-                              tooltip="Aspect ratio of the preview: the recorded application's screen, or a preset."/>
+                              tooltip="Aspect ratio of the viewport: the recorded application's screen, or a preset."/>
             <PLUME.UI.Element.FittedDropdownField label="View:" name="view-selection"
-                              tooltip="What the preview shows, as a draw mode: its render (RGB); the camera's depth, shading normals (normal maps included) and world positions; or the address heat is attached to: the object, its triangle, the barycentric coordinates in it, the position in its mesh."/>
+                              tooltip="What the viewport shows, as a draw mode: its render (RGB); the camera's depth, shading normals (normal maps included) and world positions; or the address heat is attached to: the object, its triangle, the barycentric coordinates in it, the position in its mesh."/>
             <ui:Button name="view-settings" class="preview-toolbar__btn" tooltip="Settings of the view">
                 <ui:VisualElement name="img" picking-mode="Ignore" class="img"/>
             </ui:Button>

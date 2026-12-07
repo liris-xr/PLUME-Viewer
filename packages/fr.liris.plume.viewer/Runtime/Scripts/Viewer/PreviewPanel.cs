@@ -163,6 +163,11 @@ namespace PLUME.Viewer
             public BufferViewSettings view = new();
         }
 
+        /// <summary>The title of its tab: "Viewport", followed by the view unless it shows the render.</summary>
+        public string Title => _view.view == BufferView.Rgb
+            ? "Viewport"
+            : $"Viewport · {BufferViewSettings.Name(_view.view)}";
+
         /// <summary>State saved with the layout: the aspect ratio and the view with its settings. A preview always
         /// opens on the main camera.</summary>
         public string SaveState()
