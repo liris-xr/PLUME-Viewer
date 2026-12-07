@@ -649,10 +649,14 @@
 .file-dialog__place {
     height: 22px;
     margin: 0;
-    padding: 0 10px;
+    /* The icon as in the file list's rows: 16px, 6px from the label. */
+    padding: 0 10px 0 32px;
     border-width: 0;
     border-radius: 0;
     background-color: rgba(0, 0, 0, 0);
+    background-size: 16px 16px;
+    background-position-x: left 10px;
+    background-repeat: no-repeat;
     -unity-text-align: middle-left;
     color: rgb(210, 210, 210);
     overflow: hidden;
