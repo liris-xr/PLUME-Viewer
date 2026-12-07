@@ -140,13 +140,14 @@ namespace PLUME.Viewer
             // The overlays render before every frame, also while the viewer tears the rig down.
             Camera OverlayCamera() => Rig != null && Rig.Current != null ? Rig.Current.GetCamera() : null;
             _eyeGaze = new EyeGazeOverlay(Render, OverlayCamera);
-            // The legend of each color map shown, in one corner, the analysis's first.
+            // The legend of each color map shown, in one corner of the viewport, the analysis's first: in the bars
+            // around the render when it is letterboxed.
             var buffersLegend = new ColormapLegend();
             var legends = new VisualElement { pickingMode = PickingMode.Ignore };
             legends.AddToClassList("colormap-legends");
             legends.Add(_heatmapLegend);
             legends.Add(buffersLegend);
-            Render.Add(legends);
+            Root.Q("render-container").Add(legends);
             _buffers = new BuffersOverlay(Render, OverlayCamera, buffersLegend, _view);
             _heatmap = new HeatmapOverlay(Render, OverlayCamera);
             ViewerSelection.changed += OnSelectionChanged;
