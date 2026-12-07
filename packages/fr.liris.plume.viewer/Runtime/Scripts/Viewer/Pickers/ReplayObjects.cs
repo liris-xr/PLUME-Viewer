@@ -99,17 +99,13 @@ namespace PLUME.Viewer.Pickers
             }
         }
 
-        /// <summary>The replayed terrains, which are not renderers.</summary>
-        public static IEnumerable<Terrain> Terrains
+        /// <summary>The replayed terrains, which are not renderers, see <see cref="Renderers"/>.</summary>
+        public static IReadOnlyList<Terrain> Terrains
         {
             get
             {
-                var ctx = Player.GetMainPlayerContext();
-                foreach (var terrain in Terrain.activeTerrains)
-                {
-                    if (ctx.ContainsScene(terrain.gameObject.scene))
-                        yield return terrain;
-                }
+                RefreshComponents();
+                return CachedTerrains;
             }
         }
 
@@ -136,6 +132,7 @@ namespace PLUME.Viewer.Pickers
         private static readonly List<Renderer> CachedRenderers = new();
         private static readonly List<LODGroup> CachedLodGroups = new();
         private static readonly List<Graphic> CachedGraphics = new();
+        private static readonly List<Terrain> CachedTerrains = new();
         private static PLUME.Viewer.Player.PlayerContext _cachedContext;
         private static int _cachedVersion;
 
@@ -151,6 +148,7 @@ namespace PLUME.Viewer.Pickers
             CachedRenderers.Clear();
             CachedLodGroups.Clear();
             CachedGraphics.Clear();
+            CachedTerrains.Clear();
 
             foreach (var component in ctx.GetAllComponents())
             {
@@ -160,6 +158,8 @@ namespace PLUME.Viewer.Pickers
                     CachedLodGroups.Add(lodGroup);
                 else if (component is Graphic graphic)
                     CachedGraphics.Add(graphic);
+                else if (component is Terrain terrain)
+                    CachedTerrains.Add(terrain);
             }
         }
 

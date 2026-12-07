@@ -97,10 +97,9 @@ namespace PLUME.Viewer
             _parameters.Release();
         }
 
-        // The renderers, terrains and graphics the camera sees, in _drawn. The renderers as the main replay shows them,
-        // also while a generation replays in its place: drawing a renderer needs it neither enabled nor active.
-        // shortcut: while a generation replays, the deactivated terrains and graphics are left out; draw them by the
-        // main replay's state too if previews of a generation must show them.
+        // The renderers, terrains and graphics the camera sees, in _drawn, as the main replay shows them, also while a
+        // generation replays in its place and the main replay's roots are deactivated: drawing them by explicit
+        // matrices needs them neither enabled nor active.
         private void Collect(Camera camera)
         {
             ObjectIdRenderer.Cull(ReplayObjects.Renderers, ReplayObjects.LodGroups, camera.worldToCameraMatrix,
@@ -111,13 +110,13 @@ namespace PLUME.Viewer
             _drawn.AddRange(_seen);
             foreach (var terrain in ReplayObjects.Terrains)
             {
-                if (ObjectIdRenderer.IsDrawn(terrain, camera.cullingMask))
+                if (ObjectIdRenderer.IsDrawn(terrain, camera.cullingMask, ReplayObjects.IsActiveInReplay))
                     _drawn.Add(terrain);
             }
 
             foreach (var graphic in ReplayObjects.Graphics)
             {
-                if (ObjectIdRenderer.IsDrawn(graphic, camera))
+                if (ObjectIdRenderer.IsDrawn(graphic, camera, ReplayObjects.IsActiveInReplay))
                     _drawn.Add(graphic);
             }
         }
