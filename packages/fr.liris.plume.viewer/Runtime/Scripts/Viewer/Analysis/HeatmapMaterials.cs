@@ -17,7 +17,7 @@ namespace PLUME.Viewer.Analysis
     /// Shows a heatmap on the replayed objects in place of their materials, only while a camera draws the heatmap: the
     /// render pipeline draws it as it draws them, the same in all of them, and the replay and the rest of the viewer
     /// keep seeing the recorded materials. At full opacity the preview cameras draw the heatmap, a camera given to
-    /// <see cref="Render"/> otherwise, to be blended over the preview; each draws the Buffers views' no surface style
+    /// <see cref="Render"/> otherwise, to be blended over the preview; each draws the buffer views' no surface style
     /// instead of the sky, with a quad of its own just inside its far plane, without the post-processing that would change its colors (e.g. tonemapping, bloom), and with
     /// HDRP at the exposure of the replay, which its dark background would otherwise brighten. The heatmap shown plans
     /// the materials again whenever the replay changes (see <see cref="IsSwappedFor"/>), and <see cref="Restore"/>

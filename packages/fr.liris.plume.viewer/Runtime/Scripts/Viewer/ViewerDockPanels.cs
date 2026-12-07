@@ -146,7 +146,7 @@ namespace PLUME.Viewer
         private DockPanel CreatePreview(string state)
         {
             DockPanel panel = null;
-            var preview = new PreviewPanel(_player, PreviewPanel.ParseState(state),
+            var preview = new PreviewPanel(_player, state,
                 () => _ui.Dock.ToggleMaximize(panel.Tabs), () => panel.Tabs != null && _ui.Dock.IsMaximized(panel.Tabs),
                 _ui.Dock.RequestSave);
             panel = new DockPanel(Preview, preview.Root) { SaveState = preview.SaveState };
