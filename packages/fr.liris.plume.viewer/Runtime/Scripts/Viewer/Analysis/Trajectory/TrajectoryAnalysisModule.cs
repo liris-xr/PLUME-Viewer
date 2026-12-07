@@ -158,7 +158,8 @@ namespace PLUME.Viewer.Analysis.Trajectory
             }
 
             pointsToKeep.AddRange(markersIndices);
-            pointsToKeep.Sort();
+            // Once each: a point kept for several reasons would be drawn, and labelled, several times.
+            pointsToKeep = pointsToKeep.Distinct().OrderBy(index => index).ToList();
 
             var nSegments = teleportationIndices.Count + 1;
             var segments = new List<TrajectorySegmentPoint>[nSegments];
