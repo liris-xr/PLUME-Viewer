@@ -48,6 +48,12 @@ namespace PLUME.Viewer.Inspector
         private GameObject _shownGameObject;
         private Guid? _lockedObject;
         private readonly Button _lockButton;
+        // Feedback of every copy, in the title row.
+        private readonly Label _copiedLabel;
+        private IVisualElementScheduledItem _hideCopied;
+        // The row under the pointer, which Ctrl+C copies.
+        private Component _hoveredComponent;
+        private ComponentProperty _hoveredRow;
 
         /// <summary>The GameObject inspected: the selected one, unless locked on another.</summary>
         public Guid Inspected => _lockedObject ?? ViewerSelection.GameObject;
@@ -102,6 +108,22 @@ namespace PLUME.Viewer.Inspector
             });
             _lockButton.AddToClassList("inspector__lock");
             _lockButton.tooltip = "Lock: keep showing this object";
+
+            _copiedLabel = new Label("Copied") { pickingMode = PickingMode.Ignore };
+            _copiedLabel.AddToClassList("inspector__copied");
+            _copiedLabel.style.display = DisplayStyle.None;
+
+            // Ctrl+C copies the value of the row under the pointer. Focused on click to receive the keys.
+            focusable = true;
+            RegisterCallback<PointerDownEvent>(_ => Focus());
+            RegisterCallback<KeyDownEvent>(evt =>
+            {
+                if (evt.keyCode != KeyCode.C || !evt.actionKey || _hoveredRow.Get == null)
+                    return;
+
+                Copy(ComponentProperties.FormatExact(ReadForCopy(_hoveredComponent, _hoveredRow)));
+                evt.StopPropagation();
+            });
 
             // The object scrolls whole, its header included, like in the Unity inspector.
             var body = new ScrollView();
@@ -224,8 +246,17 @@ namespace PLUME.Viewer.Inspector
                 title.Add(MakeIcon(Icons.GameObject));
                 title.Add(_activeToggle = new Toggle { name = "active", focusable = false, tooltip = "Active" });
                 title.Add(_nameLabel = new Label { name = "name" });
-                title.Add(new CopyReferenceButton(guid, "GameObject"));
+                title.Add(_copiedLabel);
                 title.Add(_lockButton);
+                var menuButton = MakeMenuButton("GameObject menu");
+                title.Add(menuButton);
+                AddContextMenu(title, menuButton, menu =>
+                {
+                    menu.AddItem("Copy name", false, () => Copy(_shownGameObject.name));
+                    menu.AddItem("Copy path", false, () => Copy(ObjectPath(_shownGameObject.transform)));
+                    // Accepted by the object fields (Ctrl+V).
+                    menu.AddItem("Copy GUID", false, () => Copy(GuidList.Format(new[] { guid })));
+                });
                 title.AddManipulator(new DragSource(() => DraggedEntity(guid), _ => _shownGameObject.name));
                 _header.Add(title);
                 _header.Add(_pathLabel = new Label { name = "path" });
@@ -279,7 +310,16 @@ namespace PLUME.Viewer.Inspector
                 _enabledToggles.Add((enabledToggle, component, enabled));
             }
 
-            toggle.Add(new CopyReferenceButton(reference, type.Name));
+            var menuButton = MakeMenuButton($"{type.Name} menu");
+            toggle.Add(menuButton);
+            AddContextMenu(toggle, menuButton, menu =>
+            {
+                menu.AddItem("Copy as TSV", false, () => CopyComponent(component, asJson: false));
+                menu.AddItem("Copy as JSON", false, () => CopyComponent(component, asJson: true));
+                menu.AddSeparator();
+                // Accepted by the object fields (Ctrl+V).
+                menu.AddItem("Copy GUID", false, () => Copy(GuidList.Format(new[] { reference })));
+            });
             // The component itself, when its GameObject has several that a field could take.
             toggle.AddManipulator(new DragSource(() => DraggedEntity(reference), _ => type.Name));
 
@@ -319,7 +359,86 @@ namespace PLUME.Viewer.Inspector
             var value = new InspectorValue();
             row.Add(value);
             _values.Add((value, component, property));
+
+            row.RegisterCallback<PointerEnterEvent>(_ => (_hoveredComponent, _hoveredRow) = (component, property));
+            row.RegisterCallback<PointerLeaveEvent>(_ =>
+            {
+                if (_hoveredComponent == component && _hoveredRow.Name == property.Name)
+                    (_hoveredComponent, _hoveredRow) = (null, default);
+            });
+            AddContextMenu(row, row, menu =>
+            {
+                var copied = ComponentProperties.FormatExact(ReadForCopy(component, property));
+                menu.AddItem("Copy value", false, () => Copy(copied));
+                menu.AddItem("Copy name and value", false, () => Copy($"{property.Label}\t{copied}"));
+                menu.AddItem("Copy property path", false,
+                    () => Copy($"{ObjectPath(component.transform)}/{component.GetType().Name}.{property.Name}"));
+            });
             return row;
+        }
+
+        // A right-click on the target, or a click on its menu button if any, opens the menu that fill makes.
+        private static void AddContextMenu(VisualElement target, VisualElement menuButton, Action<PopupMenu> fill)
+        {
+            void Open(Vector2 position)
+            {
+                var menu = new PopupMenu();
+                fill(menu);
+                menu.Show(target, position);
+            }
+
+            target.RegisterCallback<PointerDownEvent>(evt =>
+            {
+                if (evt.button != (int)MouseButton.RightMouse)
+                    return;
+
+                Open(evt.position);
+                evt.StopPropagation();
+            });
+
+            if (menuButton is Button button)
+                button.clicked += () => Open(new Vector2(button.worldBound.xMin, button.worldBound.yMax));
+        }
+
+        private static Button MakeMenuButton(string tooltip)
+        {
+            var button = new Button { tooltip = tooltip };
+            button.AddToClassList("inspector__menu");
+            return button;
+        }
+
+        private void Copy(string text)
+        {
+            GUIUtility.systemCopyBuffer = text;
+            _copiedLabel.style.display = DisplayStyle.Flex;
+            _hideCopied?.Pause();
+            _hideCopied = _copiedLabel.schedule.Execute(() => _copiedLabel.style.display = DisplayStyle.None)
+                .StartingIn(1200);
+        }
+
+        private void CopyComponent(Component component, bool asJson)
+        {
+            var go = component.gameObject;
+            var context = new CopyContext(go.name, ObjectPath(go.transform), component.GetType().Name,
+                ReplayObjects.GetRecordIdentifier(component), ReplayObjects.CurrentTime);
+            var values = ComponentProperties
+                .For(component.GetType(), ReplayObjects.GetRecordedUpdates(component).Keys)
+                .Select(property => new CopiedValue(property.Label, property.Name,
+                    ComponentProperties.FormatExact(ReadForCopy(component, property)), property.Recorded));
+            Copy(asJson ? ComponentProperties.ToJson(context, values) : ComponentProperties.ToTsv(context, values));
+        }
+
+        // The value, or null when the getter throws: copied empty.
+        private static object ReadForCopy(Component component, ComponentProperty property)
+        {
+            try
+            {
+                return component != null ? property.Get(component) : null;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
         }
 
         private static RecordEntity DraggedEntity(Guid guid)
@@ -346,6 +465,13 @@ namespace PLUME.Viewer.Inspector
         private static string ReplayTag(GameObject go)
         {
             return ReplayObjects.GetRecordedTag(go) ?? go.tag;
+        }
+
+        private static string ObjectPath(Transform t)
+        {
+            var names = ParentNames(t);
+            names.Add(t.name);
+            return string.Join("/", names);
         }
 
         private static List<string> ParentNames(Transform t)

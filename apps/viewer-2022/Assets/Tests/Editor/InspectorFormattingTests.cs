@@ -57,6 +57,49 @@ namespace PLUME.Tests
             CollectionAssert.IsSubsetOf(new[] { "collider.enabled", "collider.is_trigger", "center", "size" }, paths);
         }
 
+        private static readonly CopyContext Context = new("Main Camera", "XR Origin/Main Camera", "Camera",
+            System.Guid.Parse("199b9d0d8912472986dffd0aa33a3080"), 19_725_000_000);
+
+        private static readonly CopiedValue[] Values =
+        {
+            new("Field Of View", "fieldOfView", "50.5", true),
+            new("Sensor Size", "sensorSize", "36, 24", true),
+            new("Aperture", "aperture", "16", false)
+        };
+
+        [Test]
+        public void FormatExact_KeepsFullPrecision()
+        {
+            Assert.AreEqual("0.1, 5.5, -11", ComponentProperties.FormatExact(new Vector3(0.1f, 5.5f, -11)));
+            var third = 1 / 3f;
+            Assert.AreEqual(third, float.Parse(ComponentProperties.FormatExact(third),
+                System.Globalization.CultureInfo.InvariantCulture));
+            Assert.AreEqual("", ComponentProperties.FormatExact(ComponentProperties.NotRecordedYet));
+        }
+
+        [Test]
+        public void ToTsv_GivesTheContextThenOneRowPerValue()
+        {
+            var expected =
+                "# Main Camera / Camera\tt=00:00:19.725\ttime_ns=19725000000\tpath=XR Origin/Main Camera\t" +
+                "guid=199b9d0d8912472986dffd0aa33a3080\n" +
+                "name\tmember\tvalue\trecorded\n" +
+                "Field Of View\tfieldOfView\t50.5\tyes\n" +
+                "Sensor Size\tsensorSize\t36, 24\tyes\n" +
+                "Aperture\taperture\t16\tno";
+            Assert.AreEqual(expected, ComponentProperties.ToTsv(Context, Values));
+        }
+
+        [Test]
+        public void ToJson_SeparatesRecordedValuesAndKeepsNumbersAsNumbers()
+        {
+            var expected =
+                "{\"object\":\"Main Camera\",\"path\":\"XR Origin/Main Camera\",\"component\":\"Camera\"," +
+                "\"guid\":\"199b9d0d8912472986dffd0aa33a3080\",\"time_ns\":19725000000," +
+                "\"recorded\":{\"fieldOfView\":50.5,\"sensorSize\":\"36, 24\"},\"other\":{\"aperture\":16}}";
+            Assert.AreEqual(expected, ComponentProperties.ToJson(Context, Values));
+        }
+
         [Test]
         public void Format_ShowsRectAndRotationReadably()
         {

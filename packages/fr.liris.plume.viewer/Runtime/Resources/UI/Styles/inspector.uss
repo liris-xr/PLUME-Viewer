@@ -206,6 +206,32 @@
     border-color: var(--unity-colors-input_field-border-focus);
 }
 
+/* Menu of an object or component, also opened by a right-click: its copy actions. */
+.inspector__menu {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+    margin: 0 0 0 2px;
+    padding: 0;
+    border-width: 0;
+    background-color: rgba(0, 0, 0, 0);
+    background-image: resource("UI/Images/Dark/menu");
+    background-size: 14px 14px;
+    -unity-background-image-tint-color: rgb(160, 160, 160);
+}
+
+.inspector__menu:hover {
+    background-color: rgba(255, 255, 255, 0.08);
+    -unity-background-image-tint-color: rgb(220, 220, 220);
+}
+
+.inspector__copied {
+    padding: 0;
+    margin: 0 4px 0 0;
+    font-size: 11px;
+    color: rgb(160, 160, 160);
+}
+
 .inspector__lock:hover {
     background-color: rgba(255, 255, 255, 0.08);
     -unity-background-image-tint-color: rgb(220, 220, 220);

@@ -37,6 +37,42 @@ namespace PLUME.Viewer.Inspector
         }
     }
 
+    /// <summary>What copied values are of, so that a pasted value is never without its object and time.</summary>
+    public readonly struct CopyContext
+    {
+        public readonly string ObjectName;
+        public readonly string Path;
+        public readonly string Component;
+        public readonly Guid Guid;
+        public readonly ulong TimeNs;
+
+        public CopyContext(string objectName, string path, string component, Guid guid, ulong timeNs)
+        {
+            ObjectName = objectName;
+            Path = path;
+            Component = component;
+            Guid = guid;
+            TimeNs = timeNs;
+        }
+    }
+
+    /// <summary>A value as copied, see <see cref="ComponentProperties.FormatExact"/>.</summary>
+    public readonly struct CopiedValue
+    {
+        public readonly string Label;
+        public readonly string Name;
+        public readonly string Value;
+        public readonly bool Recorded;
+
+        public CopiedValue(string label, string name, string value, bool recorded)
+        {
+            Label = label;
+            Name = name;
+            Value = value;
+            Recorded = recorded;
+        }
+    }
+
     /// <summary>
     /// The values of a component that can be shown: first the fields of its record's update samples, with their
     /// recorded values, then the other public properties and fields of simple types of its Unity type, with the
@@ -305,6 +341,124 @@ namespace PLUME.Viewer.Inspector
                 IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
                 _ => value.ToString()
             };
+        }
+
+        /// <summary>
+        /// Full precision, culture invariant text of a value, as copied: "0, 5.5, -11". Empty for no value; rotations
+        /// as Euler angles, in degrees; masks as their number.
+        /// </summary>
+        public static string FormatExact(object value)
+        {
+            return value switch
+            {
+                null => "",
+                _ when value == NotRecordedYet => "",
+                Object o => o != null ? o.name : "",
+                Guid guid => guid.ToString("N"),
+                float f => f.ToString("R", CultureInfo.InvariantCulture),
+                double d => d.ToString("R", CultureInfo.InvariantCulture),
+                bool b => b ? "true" : "false",
+                Vector2 v => Join(v.x, v.y),
+                Vector3 v => Join(v.x, v.y, v.z),
+                Vector4 v => Join(v.x, v.y, v.z, v.w),
+                Quaternion q => Join(q.eulerAngles.x, q.eulerAngles.y, q.eulerAngles.z),
+                Color c => Join(c.r, c.g, c.b, c.a),
+                Rect r => Join(r.x, r.y, r.width, r.height),
+                Bounds b => Join(b.center.x, b.center.y, b.center.z, b.size.x, b.size.y, b.size.z),
+                Matrix4x4 m => Join(Enumerable.Range(0, 16).Select(i => (object)m[i / 4, i % 4]).ToArray()),
+                LayerMask m => m.value.ToString(CultureInfo.InvariantCulture),
+                IList list => $"[{Join(list.Cast<object>().ToArray())}]",
+                IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
+                _ => value.ToString()
+            };
+        }
+
+        private static string Join(params object[] values)
+        {
+            return string.Join(", ", values.Select(FormatExact));
+        }
+
+        /// <summary>
+        /// A component's values as tab separated rows under a commented line giving their context, to paste in a
+        /// spreadsheet or a dataframe: "# Main Camera / Camera  t=00:00:19.725 …", then name, member, value, recorded.
+        /// </summary>
+        public static string ToTsv(CopyContext context, IEnumerable<CopiedValue> values)
+        {
+            var lines = new List<string>
+            {
+                $"# {context.ObjectName} / {context.Component}\tt={FormatTime(context.TimeNs)}\t" +
+                $"time_ns={context.TimeNs}\tpath={context.Path}\tguid={context.Guid:N}",
+                "name\tmember\tvalue\trecorded"
+            };
+            lines.AddRange(values.Select(value =>
+                $"{TsvCell(value.Label)}\t{value.Name}\t{TsvCell(value.Value)}\t{(value.Recorded ? "yes" : "no")}"));
+            return string.Join("\n", lines);
+        }
+
+        /// <summary>
+        /// A component's values as a JSON object with their context, the recorded ones apart from the others, which
+        /// are the replayed object's.
+        /// </summary>
+        public static string ToJson(CopyContext context, IEnumerable<CopiedValue> values)
+        {
+            var copied = values.ToArray();
+            return "{" +
+                   $"\"object\":{JsonString(context.ObjectName)},\"path\":{JsonString(context.Path)}," +
+                   $"\"component\":{JsonString(context.Component)},\"guid\":\"{context.Guid:N}\"," +
+                   $"\"time_ns\":{context.TimeNs}," +
+                   $"\"recorded\":{JsonObject(copied.Where(value => value.Recorded))}," +
+                   $"\"other\":{JsonObject(copied.Where(value => !value.Recorded))}" +
+                   "}";
+        }
+
+        /// <summary>A time in nanoseconds as hours, minutes, seconds and milliseconds: "00:00:19.725".</summary>
+        public static string FormatTime(ulong timeNs)
+        {
+            return TimeSpan.FromTicks((long)(timeNs / 100)).ToString(@"hh\:mm\:ss\.fff", CultureInfo.InvariantCulture);
+        }
+
+        private static string TsvCell(string text)
+        {
+            return text.Replace('\t', ' ').Replace('\n', ' ').Replace('\r', ' ');
+        }
+
+        private static string JsonObject(IEnumerable<CopiedValue> values)
+        {
+            return "{" + string.Join(",", values.Select(value => $"{JsonString(value.Name)}:{JsonValue(value.Value)}")) +
+                   "}";
+        }
+
+        // Numbers and booleans as such, anything else as a string.
+        private static string JsonValue(string text)
+        {
+            if (text is "true" or "false")
+                return text;
+
+            return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) &&
+                   !double.IsNaN(number) && !double.IsInfinity(number)
+                ? text
+                : JsonString(text);
+        }
+
+        private static string JsonString(string text)
+        {
+            var json = new System.Text.StringBuilder("\"");
+
+            foreach (var c in text ?? "")
+            {
+                json.Append(c switch
+                {
+                    '"' => "\\\"",
+                    '\\' => "\\\\",
+                    '\n' => "\\n",
+                    '\r' => "\\r",
+                    '\t' => "\\t",
+                    < ' ' => $"\\u{(int)c:x4}",
+                    _ => c.ToString()
+                });
+            }
+
+            return json.Append('"').ToString();
         }
 
         /// <summary>The axes of a vector or rotation, shown in columns like the Unity inspector, else null.</summary>
