@@ -18,6 +18,7 @@ namespace PLUME.Viewer.Pickers
     {
         private const string RecentPrefsKey = "PLUME.Viewer.RecentFiles";
         private const string LastFolderPrefsKey = "PLUME.Viewer.LastFolder";
+        private const string LastSaveFolderPrefsKey = "PLUME.Viewer.LastSaveFolder";
         private const int MaxRecentFiles = 10;
         private const string FolderIcon = "UI/Images/Dark/Open";
 
@@ -40,8 +41,54 @@ namespace PLUME.Viewer.Pickers
         public static void Show(VisualElement root, string title, string extension, string folder,
             Action<string> picked, Action cancelled)
         {
-            var recentFiles = LoadRecentFiles();
+            Open(root, title, new[] { extension }, folder, null, picked, cancelled);
+        }
+
+        /// <summary>Opens the dialog over <paramref name="root"/> to choose where to save a file, in the last folder a
+        /// file was saved in, else the documents. Asks before replacing a file.</summary>
+        /// <param name="name">File name offered, given the extension of the first format.</param>
+        /// <param name="formats">Extensions of the formats offered, e.g. "png", the first chosen.</param>
+        /// <param name="saved">Called with the path of the file to write.</param>
+        public static void Save(VisualElement root, string title, string name, IReadOnlyList<string> formats,
+            Action<string> saved, Action cancelled)
+        {
+            Open(root, title, formats, null, name, saved, cancelled);
+        }
+
+        /// <summary>
+        /// <paramref name="name"/> with <paramref name="extension"/>, replacing the extension of any of the
+        /// <paramref name="formats"/> it ends with, e.g. "view.png" to "view.jpg", and keeping any other, e.g.
+        /// "v1.2" to "v1.2.jpg". Whitespace around the name is trimmed.
+        /// </summary>
+        public static string WithExtension(string name, string extension, IEnumerable<string> formats)
+        {
+            name = name.Trim();
+            var current = Path.GetExtension(name).TrimStart('.');
+
+            if (formats.Any(format => string.Equals(format, current, StringComparison.OrdinalIgnoreCase)))
+                name = name.Substring(0, name.Length - current.Length - 1);
+
+            return $"{name}.{extension}";
+        }
+
+        /// <summary>Whether <paramref name="name"/> can name a file: not empty, nor only its extension, and of
+        /// valid characters.</summary>
+        public static bool IsValidFileName(string name)
+        {
+            return !string.IsNullOrWhiteSpace(Path.GetFileNameWithoutExtension(name?.Trim() ?? "")) &&
+                   name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0;
+        }
+
+        // Opens files of the extensions, or saves one, under a name, when it is not null.
+        private static void Open(VisualElement root, string title, IReadOnlyList<string> extensions, string folder,
+            string name, Action<string> picked, Action cancelled)
+        {
+            var saving = name != null;
+            var extension = extensions[0];
+            // The records' own: none for the files saved.
+            var recentFiles = saving ? null : LoadRecentFiles();
             var isRecord = extension == "plm";
+            var folderPrefsKey = saving ? LastSaveFolderPrefsKey : LastFolderPrefsKey;
             var entries = new List<Entry>();
             var back = new Stack<DirectoryInfo>();
             var forward = new Stack<DirectoryInfo>();
@@ -74,6 +121,78 @@ namespace PLUME.Viewer.Pickers
 
             var sidebar = new ScrollView();
             PickerRequest<Entry> request = null;
+
+            // Saving: the file's name and format, beside the buttons, and the question replacing them before a file is
+            // overwritten.
+            VisualElement saveRow = null;
+            TextField nameField = null;
+            VisualElement footer = null;
+            VisualElement overwritePrompt = null;
+            Label overwriteText = null;
+            string overwritten = null;
+
+            string SavedPath() => Path.Combine(current.FullName,
+                WithExtension(nameField.value, extension, extensions));
+
+            if (saving)
+            {
+                nameField = new TextField { value = WithExtension(name, extension, extensions) };
+                nameField.AddToClassList("file-dialog__name");
+                var formatField = new DropdownField(extensions.Select(format => format.ToUpperInvariant()).ToList(), 0)
+                    { tooltip = "Format of the file" };
+                formatField.AddToClassList("file-dialog__format");
+                saveRow = new VisualElement();
+                saveRow.AddToClassList("file-dialog__save");
+                saveRow.Add(new Label("File name:"));
+                saveRow.Add(nameField);
+                saveRow.Add(formatField);
+
+                nameField.RegisterValueChangedCallback(_ => window?.RefreshStatus());
+                formatField.RegisterValueChangedCallback(_ =>
+                {
+                    extension = extensions[formatField.index];
+                    typeLabel.text = $"*.{extension}";
+                    nameField.value = WithExtension(nameField.value, extension, extensions);
+                    Refresh();
+                });
+
+                overwriteText = new Label();
+                overwriteText.AddToClassList("file-dialog__overwrite-text");
+                var keepButton = new Button(() => ShowOverwritePrompt(null)) { text = "Cancel" };
+                var replaceButton = new Button(() =>
+                {
+                    window.RemoveFromHierarchy();
+                    Remember(overwritten);
+                    picked(overwritten);
+                }) { text = "Replace" };
+                replaceButton.AddToClassList("picker-window__confirm");
+                overwritePrompt = new VisualElement();
+                overwritePrompt.AddToClassList("picker-window__footer");
+                overwritePrompt.AddToClassList("file-dialog__overwrite");
+                overwritePrompt.Add(overwriteText);
+                overwritePrompt.Add(keepButton);
+                overwritePrompt.Add(replaceButton);
+            }
+
+            // Asks whether to replace the file at the path, instead of the footer; back to the footer for null.
+            void ShowOverwritePrompt(string path)
+            {
+                overwritten = path;
+                overwriteText.text = $"{Path.GetFileName(path)} already exists. Replace?";
+                overwritePrompt.style.display = path != null ? DisplayStyle.Flex : DisplayStyle.None;
+                footer.style.display = path != null ? DisplayStyle.None : DisplayStyle.Flex;
+                (path != null ? overwritePrompt.Q<Button>(className: "picker-window__confirm") : (Focusable)nameField)
+                    .Focus();
+            }
+
+            void Remember(string path)
+            {
+                if (!saving)
+                    SaveRecentFiles(recentFiles.Prepend(path));
+
+                PlayerPrefs.SetString(folderPrefsKey, Path.GetDirectoryName(path));
+                PlayerPrefs.Save();
+            }
 
             void Refresh()
             {
@@ -184,13 +303,14 @@ namespace PLUME.Viewer.Pickers
                 }.Where(column => column != null).ToArray(),
                 Tooltip = entry => entry.Info.FullName,
                 EmptyText = $"No folder or .{extension} file here",
-                ConfirmText = "Open",
+                ConfirmText = saving ? "Save" : "Open",
                 // Cancelling at startup leaves the viewer without a record: not on a stray click.
                 CancelsOnBackdropClick = false,
                 Status = Describe,
                 Toolbar = toolbar,
                 Filters = filters,
                 Sidebar = sidebar,
+                Footer = saveRow,
                 OpenInPlace = entry =>
                 {
                     if (entry.IsFolder)
@@ -198,12 +318,31 @@ namespace PLUME.Viewer.Pickers
 
                     return entry.IsFolder;
                 },
+                CanConfirm = saving ? _ => current != null && IsValidFileName(nameField.value) : null,
+                // A file selected is the one to replace.
+                SelectionChanged = saving
+                    ? selection =>
+                    {
+                        if (selection.Count == 1 && File.Exists(selection.First()))
+                            nameField.value = Path.GetFileName(selection.First());
+                    }
+                    : null,
+                // Asked once: confirming again replaces it, e.g. Enter on the question.
+                Confirming = saving
+                    ? _ =>
+                    {
+                        var path = SavedPath();
+                        if (!File.Exists(path) || path == overwritten)
+                            return true;
+
+                        ShowOverwritePrompt(path);
+                        return false;
+                    }
+                    : null,
                 Confirmed = picks =>
                 {
-                    var path = picks[0].Info.FullName;
-                    SaveRecentFiles(recentFiles.Prepend(path));
-                    PlayerPrefs.SetString(LastFolderPrefsKey, Path.GetDirectoryName(path));
-                    PlayerPrefs.Save();
+                    var path = saving ? SavedPath() : picks[0].Info.FullName;
+                    Remember(path);
                     picked(path);
                 },
                 Cancelled = cancelled
@@ -211,13 +350,23 @@ namespace PLUME.Viewer.Pickers
 
             current = new DirectoryInfo(folder ?? new[]
             {
-                PlayerPrefs.GetString(LastFolderPrefsKey, ""),
+                PlayerPrefs.GetString(folderPrefsKey, ""),
                 Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
                 RecordsFolder()
             }.First(path => !string.IsNullOrEmpty(path) && Directory.Exists(path)));
             Refresh();
             window = PickerWindow<Entry>.Show(root, request);
             window.AddToClassList("file-dialog");
+
+            if (saving)
+            {
+                footer = window.Q(className: "picker-window__footer");
+                footer.parent.Add(overwritePrompt);
+                ShowOverwritePrompt(null);
+                // The name typed over, its extension kept.
+                nameField.schedule.Execute(() => nameField.SelectRange(0,
+                    Path.GetFileNameWithoutExtension(nameField.value).Length));
+            }
 
             window.RegisterCallback<KeyDownEvent>(evt =>
             {
@@ -363,7 +512,8 @@ namespace PLUME.Viewer.Pickers
             }
 
             Section("PLACES");
-            Place("Recent", null);
+            if (recentFiles != null)
+                Place("Recent", null);
             Place("Records", RecordsFolder());
 
             foreach (var (text, folder) in new[]
@@ -383,7 +533,7 @@ namespace PLUME.Viewer.Pickers
                          drive.IsReady))
                 Place(drive.Name.TrimEnd('\\', '/') is { Length: > 0 } name ? name : "/", drive.RootDirectory.FullName);
 
-            var recentFolders = recentFiles.Select(Path.GetDirectoryName).Distinct().Where(Directory.Exists).ToList();
+            var recentFolders = (recentFiles ?? Enumerable.Empty<string>()).Select(Path.GetDirectoryName).Distinct().Where(Directory.Exists).ToList();
 
             if (recentFolders.Count == 0)
                 return;

@@ -610,6 +610,52 @@
     color: rgb(150, 150, 150);
 }
 
+/* Saving: the file's name and format, left of the buttons. */
+.file-dialog__save {
+    flex-direction: row;
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+    align-items: center;
+}
+
+.file-dialog__save > Label {
+    padding: 0;
+    margin: 0 6px 0 0;
+    flex-shrink: 0;
+}
+
+.file-dialog__name {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+    margin: 0 6px 0 0;
+}
+
+.file-dialog__format {
+    width: 70px;
+    flex-shrink: 0;
+    margin: 0;
+}
+
+/* Instead of the footer, before a file is replaced. */
+.file-dialog__overwrite-text {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+    padding: 0 0 0 20px;
+    color: rgb(230, 200, 120);
+    background-image: resource("UI/Images/Dark/d_console.warnicon");
+    -unity-background-scale-mode: scale-to-fit;
+    background-size: 16px 16px;
+    background-position-x: left 0;
+    background-repeat: no-repeat;
+    -unity-text-align: middle-left;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
 .file-dialog .picker-window__status {
     flex-shrink: 1;
     min-width: 0;

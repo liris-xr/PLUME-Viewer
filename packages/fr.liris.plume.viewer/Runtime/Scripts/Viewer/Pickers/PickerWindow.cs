@@ -106,6 +106,18 @@ namespace PLUME.Viewer.Pickers
         /// </summary>
         public Func<T, bool> OpenInPlace;
 
+        /// <summary>Called with the items picked before the window closes; false keeps it open, e.g. to ask before
+        /// replacing a file.</summary>
+        public Func<IReadOnlyList<T>, bool> Confirming;
+
+        /// <summary>Whether the keys of the items selected can be confirmed, instead of one item, or any number when
+        /// <see cref="Multiple"/>: e.g. none, for a file name typed. <see cref="PickerWindow{T}.RefreshStatus"/>
+        /// applies it again.</summary>
+        public Func<IReadOnlyCollection<string>, bool> CanConfirm;
+
+        /// <summary>Called with the keys of the items selected when they change.</summary>
+        public Action<IReadOnlyCollection<string>> SelectionChanged;
+
         public string ConfirmText = "Select";
 
         /// <summary>Whether a click on the dimmed background, outside the dialog, cancels.</summary>
@@ -123,6 +135,9 @@ namespace PLUME.Viewer.Pickers
 
         /// <summary>Shown left of the list, its filters and its footer, e.g. places to go to.</summary>
         public VisualElement Sidebar;
+
+        /// <summary>Shown left of the footer's buttons instead of the status, e.g. a file name field.</summary>
+        public VisualElement Footer;
     }
 
     /// <summary>
@@ -271,7 +286,7 @@ namespace PLUME.Viewer.Pickers
             footer.AddToClassList("picker-window__footer");
             _status = new Label();
             _status.AddToClassList("picker-window__status");
-            footer.Add(_status);
+            footer.Add(request.Footer ?? _status);
 
             if (request.Multiple)
             {
@@ -488,15 +503,17 @@ namespace PLUME.Viewer.Pickers
                     _selection.Remove(_request.Key(_shown[index]));
             }
 
+            _request.SelectionChanged?.Invoke(_selection);
             RefreshStatus();
         }
 
-        private void RefreshStatus()
+        /// <summary>Shows the status of the selection, and whether it can be confirmed, again.</summary>
+        public void RefreshStatus()
         {
             _status.text = !_filteredReady ? "Indexing the record…"
                 : _request.Items().Count == 0 ? _request.EmptyText
                 : _request.Status?.Invoke(_selection) ?? $"{_shown.Count} shown · {_selection.Count} selected";
-            _confirm.SetEnabled(_request.Multiple || _selection.Count == 1);
+            _confirm.SetEnabled(_request.CanConfirm?.Invoke(_selection) ?? (_request.Multiple || _selection.Count == 1));
         }
 
         private void ClearSelection()
@@ -528,7 +545,8 @@ namespace PLUME.Viewer.Pickers
                 ? _request.Items().Where(item => _selection.Contains(_request.Key(item))).ToList()
                 : new List<T>();
 
-            if (picked.Count == 1 && _request.OpenInPlace?.Invoke(picked[0]) == true)
+            if (picked.Count == 1 && _request.OpenInPlace?.Invoke(picked[0]) == true ||
+                _request.Confirming?.Invoke(picked) == false)
                 return;
 
             Close();
