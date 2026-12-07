@@ -86,8 +86,8 @@ namespace PLUME.Viewer.Visualizers
     }
 
     /// <summary>
-    /// Draws the buffer view of a preview, which a <see cref="BuffersOverlay"/> shows over it. From the camera's own
-    /// buffers: the depth, in the colors of a color map, from <see cref="BufferViewSettings.near"/> to
+    /// Draws the buffer view of a viewport, which a <see cref="BufferViewInstance"/> shows over it. From the camera's
+    /// own buffers: the depth, in the colors of a color map, from <see cref="BufferViewSettings.near"/> to
     /// <see cref="BufferViewSettings.far"/> or the nearest and farthest surfaces in view; the shading normals; the world
     /// positions, in a grid of cells. Or, by drawing the surfaces as <see cref="ObjectIdRenderer"/> does, the address by
     /// which the heatmaps attach heat to a surface: its object, its triangle, the barycentric coordinates in it, each in

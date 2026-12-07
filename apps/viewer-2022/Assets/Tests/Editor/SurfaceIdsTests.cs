@@ -119,12 +119,12 @@ namespace PLUME.Tests
         {
             var range = new Vector2(1, 20);
 
-            var linear = BuffersOverlay.DepthTicks(range, DepthScale.Linear);
+            var linear = BufferViewInstance.DepthTicks(range, DepthScale.Linear);
             Assert.That(linear, Has.Count.GreaterThanOrEqualTo(2));
             for (var i = 0; i < linear.Count; i++)
                 Assert.That(linear[i].Position, Is.EqualTo((linear[i].Value - 1) / 19).Within(1e-5f));
 
-            var inverse = BuffersOverlay.DepthTicks(range, DepthScale.Inverse);
+            var inverse = BufferViewInstance.DepthTicks(range, DepthScale.Inverse);
             Assert.That(inverse, Has.Count.GreaterThanOrEqualTo(2));
             foreach (var (position, value) in inverse)
             {

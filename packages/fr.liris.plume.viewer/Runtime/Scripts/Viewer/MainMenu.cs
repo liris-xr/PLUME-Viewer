@@ -41,7 +41,7 @@ namespace PLUME.Viewer
                 evt => evt.keyCode == KeyCode.O && evt.actionKey && !evt.shiftKey, _ => ShowOpenDialog());
             _screenshotShortcut = new Shortcut("Ctrl+Shift+S", "Save a screenshot of the active viewport",
                 evt => evt.keyCode == KeyCode.S && evt.actionKey && evt.shiftKey && CanSaveScreenshot,
-                _ => PreviewPanel.Active.TakeScreenshot());
+                _ => Viewport.Active.TakeScreenshot());
 
             var viewerBar = new MenuBar();
             viewerBar.AddMenu("File", FillFile);
@@ -65,7 +65,7 @@ namespace PLUME.Viewer
             _panelRoot.UnregisterCallback<KeyDownEvent>(OnKeyDown);
         }
 
-        private bool CanSaveScreenshot => _player.IsRecordLoaded && PreviewPanel.Active != null;
+        private bool CanSaveScreenshot => _player.IsRecordLoaded && Viewport.Active != null;
 
         // Not over a dialog, e.g. the file dialog, which has keys of its own.
         private void OnKeyDown(KeyDownEvent evt)
@@ -96,7 +96,7 @@ namespace PLUME.Viewer
 
             menu.AddItem("Close Record", false, () => _player.OpenRecord(null), _player.IsRecordLoaded);
             menu.AddSeparator();
-            menu.AddItem("Save Screenshot…", false, () => PreviewPanel.Active.TakeScreenshot(), CanSaveScreenshot,
+            menu.AddItem("Save Screenshot…", false, () => Viewport.Active.TakeScreenshot(), CanSaveScreenshot,
                 _screenshotShortcut.Keys);
 
             // The editor's play mode is stopped from the editor.

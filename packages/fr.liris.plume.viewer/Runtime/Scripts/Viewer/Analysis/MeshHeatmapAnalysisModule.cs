@@ -15,13 +15,9 @@ using Debug = UnityEngine.Debug;
 namespace PLUME.Viewer.Analysis
 {
     /// <summary>A heatmap on the meshes of its receivers, at its sample points, with the range of its values.</summary>
-    public abstract class MeshHeatmapResult : AnalysisModuleResult, IDisposable, IHeatmapResult, IViewportResult
+    public abstract class MeshHeatmapResult : AnalysisModuleResult, IDisposable, IHeatmapResult
     {
         public float Opacity { get; set; } = 1;
-        // shortcut: no per-viewport display yet: the show button of its panel shows it in every viewport. Drawn per
-        // viewport once the rendering design is settled.
-        public IViewportDisplay CreateDisplay() => null;
-
 
         public HeatmapSamplePoints SamplePoints { get; }
         public ComputeBuffer MinValueBuffer { get; }
