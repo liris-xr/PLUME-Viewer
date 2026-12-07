@@ -41,6 +41,35 @@
     padding: 0;
 }
 
+/* A module's sections, in their task order, titled as the Unity inspector's headers. */
+.module-section__title {
+    -unity-font-style: bold;
+    font-size: 11px;
+    color: var(--unity-colors-default-text);
+    margin: 4px 3px 1px 3px;
+    padding: 0 2px;
+}
+
+.module-section__header {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: flex-end;
+}
+
+.module-section__hint {
+    flex-shrink: 1;
+    font-size: 11px;
+    color: rgb(125, 125, 125);
+    margin: 4px 3px 1px 3px;
+    padding: 0 2px;
+    -unity-text-align: lower-right;
+    white-space: normal;
+}
+
+#time-range {
+    padding: 2px;
+}
+
 /* The module's display settings, set apart from the results they apply to. */
 .results-display {
     margin-bottom: 2px;

@@ -2,11 +2,18 @@
     <ui:VisualElement>
         <ui:Toggle label="Enabled:" name="enabled" value="false"/>
         <ui:HelpBox name="status" message-type="Info"/>
+        <ui:VisualElement class="module-section__header">
+            <ui:Label text="Gaze source" class="module-section__title"/>
+            <ui:Label text="Shared with the Eye Gaze Heatmap" class="module-section__hint"/>
+        </ui:VisualElement>
         <PLUME.Viewer.Pickers.ObjectPickerField label="XR Camera:" required-components="Camera" name="xr-camera"/>
         <PLUME.Viewer.Pickers.InputActionField label="Gaze position action:" value-type="Vector3" name="gaze-position-action"/>
         <PLUME.Viewer.Pickers.InputActionField label="Gaze rotation action:" value-type="Quaternion" name="gaze-rotation-action"/>
         <PLUME.Viewer.Analysis.EyeGaze.EyeGazeFrameField name="gaze-frame"/>
+        <ui:Label text="Display" class="module-section__title"/>
         <ui:FloatField label="Foveal angle (deg):" value="2.5" name="foveal-angle"/>
-        <ui:FloatField label="nSigmas:" value="4" name="n-sigmas"/>
+        <ui:Foldout text="Advanced" value="false" class="module-advanced">
+            <ui:FloatField label="nSigmas:" value="4" name="n-sigmas"/>
+        </ui:Foldout>
     </ui:VisualElement>
 </ui:UXML>

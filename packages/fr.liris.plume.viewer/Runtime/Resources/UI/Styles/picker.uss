@@ -161,6 +161,11 @@
 
 /* Several references: a list like an array of the Unity inspector. */
 
+/* About five rows, scrolled beyond, for the fields below to stay in view. */
+.picker-field--multiple .unity-list-view__scroll-view {
+    max-height: 100px;
+}
+
 .picker-field--multiple .unity-list-view__footer {
     flex-direction: row;
     justify-content: flex-end;

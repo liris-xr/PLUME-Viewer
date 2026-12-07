@@ -2,6 +2,7 @@
     <ui:VisualElement>
         <ui:Toggle label="Enabled:" name="enabled" value="false"/>
         <ui:HelpBox name="unavailable" message-type="Warning" style="display: none;"/>
+        <ui:Label text="View" class="module-section__title"/>
         <ui:EnumField label="View:" name="view"/>
         <ui:VisualElement name="depth-settings">
             <ui:EnumField label="Scale:" name="scale" tooltip="Inverse: detail near the camera (common in depth papers); Linear: read distances directly."/>
@@ -18,6 +19,7 @@
         <ui:VisualElement name="local-position-settings">
             <ui:Toggle label="Metric stripes:" name="metric-stripes" value="false" tooltip="Stripes every 10 cm of the object's space, rather than its bounds from black to white."/>
         </ui:VisualElement>
+        <ui:Label text="Display" class="module-section__title"/>
         <ui:VisualElement name="colormap-slot"/>
         <ui:Slider label="Opacity:" name="opacity" low-value="0" high-value="1" value="1" show-input-field="true"/>
     </ui:VisualElement>
