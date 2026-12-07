@@ -93,9 +93,11 @@ namespace PLUME.Viewer.Analysis
             ResultsEmptyLabel = Container.Q<Label>("no-results-label");
             ResultsEmptyLabel.style.display = DisplayStyle.Flex;
 
+            // Of the module and its legend, above the results rather than in the first one.
             if (module is IHeatmapLegend heatmap)
             {
                 var colormap = new ColormapField("Color map:", heatmap.Colormap);
+                colormap.AddToClassList("results-display");
                 colormap.RegisterValueChangedCallback(evt => heatmap.Colormap = evt.newValue);
                 ResultsFoldout.Insert(0, colormap);
             }
@@ -153,6 +155,7 @@ namespace PLUME.Viewer.Analysis
         public void RefreshResults()
         {
             var hasResults = module.GetResultsCount() > 0;
+            ResultsFoldout.text = $"Results ({module.GetResultsCount()})";
             ResultsEmptyLabel.style.display = hasResults ? DisplayStyle.None : DisplayStyle.Flex;
             ResultsFoldout.style.display = hasResults ? DisplayStyle.Flex : DisplayStyle.None;
 
@@ -177,7 +180,7 @@ namespace PLUME.Viewer.Analysis
                 {
                     var opacity = new Slider("Opacity:", 0, 1) { showInputField = true, value = heatmap.Opacity };
                     opacity.RegisterValueChangedCallback(evt => heatmap.Opacity = evt.newValue);
-                    resultEntry.Add(opacity);
+                    resultEntry.Q("result-fields").Add(opacity);
                 }
 
                 Results.Add(resultEntry);

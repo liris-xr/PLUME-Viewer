@@ -40,3 +40,11 @@
     margin: 0;
     padding: 0;
 }
+
+/* The module's display settings, set apart from the results they apply to. */
+.results-display {
+    margin-bottom: 2px;
+    padding-bottom: 3px;
+    border-bottom-width: 1px;
+    border-color: var(--unity-colors-default-border);
+}
