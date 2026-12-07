@@ -76,7 +76,7 @@ namespace PLUME.Viewer.Analysis
             }
 #endif
             _heatmapCamera.targetTexture = Target(camera.targetTexture);
-            HeatmapMaterials.Render(_heatmapCamera);
+            HeatmapMaterials.Render(_heatmapCamera, camera);
             _overlay.style.opacity = opacity;
         }
 
