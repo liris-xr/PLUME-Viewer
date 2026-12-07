@@ -175,12 +175,34 @@ namespace PLUME.Viewer
             return JsonUtility.ToJson(new State { aspect = _aspectField.index, view = _view });
         }
 
+        // The view and color map of the states that saved them as numbers.
+        [Serializable]
+        private sealed class NumberedState
+        {
+            public NumberedView view = new();
+        }
+
+        [Serializable]
+        private sealed class NumberedView
+        {
+            public int view = -1;
+            public int colormap = -1;
+        }
+
         // Also the states saved before the view, as the aspect ratio index alone or after the camera
-        // ("camera;aspect"), which open on the render.
+        // ("camera;aspect"), which open on the render, and those with the view and color map as numbers.
         private static State ParseState(string state)
         {
             if (state != null && state.StartsWith("{"))
-                return JsonUtility.FromJson<State>(state);
+            {
+                var parsed = JsonUtility.FromJson<State>(state);
+                var numbered = JsonUtility.FromJson<NumberedState>(state).view;
+                if (Enum.IsDefined(typeof(BufferView), numbered.view))
+                    parsed.view.view = (BufferView)numbered.view;
+                if (Enum.IsDefined(typeof(Colormap), numbered.colormap))
+                    parsed.view.colormap = (Colormap)numbered.colormap;
+                return parsed;
+            }
 
             var parts = (state ?? "").Split(';');
             return new State { aspect = int.TryParse(parts[^1], out var aspect) ? aspect : 0 };
