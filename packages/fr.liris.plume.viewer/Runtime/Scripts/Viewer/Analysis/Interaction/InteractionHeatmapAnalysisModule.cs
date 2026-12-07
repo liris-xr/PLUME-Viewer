@@ -10,23 +10,13 @@ using UnityEngine.UI;
 
 namespace PLUME.Viewer.Analysis.Interaction
 {
-    public class InteractionHeatmapAnalysisModule : AnalysisModuleWithResults<InteractionHeatmapAnalysisResult>,
-        IHeatmapLegend
+    public class InteractionHeatmapAnalysisModule : AnalysisModuleWithResults<InteractionHeatmapAnalysisResult>
     {
+        // shortcut: fixed until step 4 shows the interaction heatmap in viewports, with their color map setting.
+        private const Colormap HeatmapColormap = Colormap.Turbo;
+
         public Shader interactionHeatmapShader;
         public Shader defaultHeatmapShader;
-
-        public Colormap Colormap
-        {
-            get => _colormap;
-            set
-            {
-                _colormap = value;
-                SetColormap();
-            }
-        }
-
-        private Colormap _colormap = Colormap.Turbo;
 
         private Material _interactionHeatmapMaterial;
         private Material _defaultHeatmapMaterial;
@@ -43,21 +33,14 @@ namespace PLUME.Viewer.Analysis.Interaction
         // Reused every LateUpdate.
         private readonly List<Material> _materials = new();
 
+        // The count materials are copies of the interaction one, with its color map.
         private void Awake()
         {
+            var texture = ColormapField.Texture(HeatmapColormap);
             _defaultHeatmapMaterial = new Material(defaultHeatmapShader);
             _interactionHeatmapMaterial = new Material(interactionHeatmapShader);
-            SetColormap();
-        }
-
-        // On the count materials too, copies of the interaction one.
-        private void SetColormap()
-        {
-            var texture = ColormapField.Texture(_colormap);
-            _defaultHeatmapMaterial?.SetTexture(HeatmapColormapProperty, texture);
-            _interactionHeatmapMaterial?.SetTexture(HeatmapColormapProperty, texture);
-            foreach (var material in _countMaterials.Values)
-                material.SetTexture(HeatmapColormapProperty, texture);
+            _defaultHeatmapMaterial.SetTexture(HeatmapColormapProperty, texture);
+            _interactionHeatmapMaterial.SetTexture(HeatmapColormapProperty, texture);
         }
 
         /// <summary>Generates a heatmap, at once: run with <see cref="AnalysisModuleWithResults{T}.Generate"/>.
@@ -138,18 +121,20 @@ namespace PLUME.Viewer.Analysis.Interaction
             if (_visibleResult == null || ctx == null)
                 return;
 
-            HeatmapMaterials.Show(_visibleResult.Opacity);
+            // Counts, as the name tells.
+            InteractionMaterialSwap.Show(new LegendSpec("Interactions", ColormapField.Texture(HeatmapColormap), 0,
+                _visibleResult.MaxInteractionCount, ""));
 
-            if (HeatmapMaterials.IsSwappedFor(ctx, _visibleResult, 0))
+            if (InteractionMaterialSwap.IsSwappedFor(ctx, _visibleResult))
                 return;
 
             foreach (var go in ctx.GetAllGameObjects())
             {
                 if (go.TryGetComponent<Terrain>(out var terrain))
-                    HeatmapMaterials.Swap(terrain, _defaultHeatmapMaterial);
+                    InteractionMaterialSwap.Swap(terrain, _defaultHeatmapMaterial);
 
                 if (go.TryGetComponent<Graphic>(out var graphic))
-                    HeatmapMaterials.Hide(graphic);
+                    InteractionMaterialSwap.Hide(graphic);
 
                 if (!go.TryGetComponent<Renderer>(out var r))
                     continue;
@@ -159,7 +144,7 @@ namespace PLUME.Viewer.Analysis.Interaction
                 for (var slot = 0; slot < _materials.Count; slot++)
                     _materials[slot] = material;
 
-                HeatmapMaterials.Swap(r, _materials);
+                InteractionMaterialSwap.Swap(r, _materials);
             }
         }
 
@@ -208,16 +193,6 @@ namespace PLUME.Viewer.Analysis.Interaction
             SetVisibleResult(null);
         }
 
-        public bool TryGetLegend(out string name, out Texture2D gradient, out Vector2 range, out string unit)
-        {
-            name = "Interactions";
-            gradient = ColormapField.Texture(Colormap);
-            range = new Vector2(0, _visibleResult?.MaxInteractionCount ?? 0);
-            // Counts, as the name tells.
-            unit = "";
-            return _visibleResult != null;
-        }
-
         public override IEnumerable<InteractionHeatmapAnalysisResult> VisibleResults =>
             _visibleResult == null ? Array.Empty<InteractionHeatmapAnalysisResult>() : new[] { _visibleResult };
 
@@ -229,7 +204,7 @@ namespace PLUME.Viewer.Analysis.Interaction
         public void SetVisibleResult(InteractionHeatmapAnalysisResult result)
         {
             if (_visibleResult != null)
-                HeatmapMaterials.Restore();
+                InteractionMaterialSwap.Restore();
 
             foreach (var material in _countMaterials.Values)
                 Destroy(material);

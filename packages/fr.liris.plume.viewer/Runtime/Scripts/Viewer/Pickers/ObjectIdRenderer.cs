@@ -373,9 +373,11 @@ namespace PLUME.Viewer.Pickers
 
         /// <summary>Records in <paramref name="cmd"/> what <see cref="Draw"/> draws, to execute at once: the quads of
         /// the graphics are shared by every draw.</summary>
+        /// <param name="materialOf">The material of a component's submesh, in place of <paramref name="material"/>,
+        /// or null for it.</param>
         public static void Record(CommandBuffer cmd, RenderTexture target, Matrix4x4 view, Matrix4x4 projection,
             IReadOnlyList<Component> drawn, Func<int, Vector4> color, Material material, int pass,
-            Action<CommandBuffer, Component> setUp = null)
+            Action<CommandBuffer, Component> setUp = null, Func<Component, int, Material> materialOf = null)
         {
             cmd.SetRenderTarget(target);
             cmd.ClearRenderTarget(true, true, Color.clear);
@@ -406,7 +408,7 @@ namespace PLUME.Viewer.Pickers
                                 : 0);
                             cmd.SetGlobalFloat(CullProperty,
                                 (float)CullOf(subMesh < Materials.Count ? Materials[subMesh] : null));
-                            cmd.DrawRenderer(r, material, subMesh, pass);
+                            cmd.DrawRenderer(r, materialOf?.Invoke(r, subMesh) ?? material, subMesh, pass);
                         }
 
                         break;
@@ -414,7 +416,8 @@ namespace PLUME.Viewer.Pickers
                         cmd.SetGlobalMatrix(ObjectToWorldProperty, Matrix4x4.Translate(terrain.GetPosition()));
                         cmd.SetGlobalFloat(CullProperty, (float)CullMode.Back);
                         setUp?.Invoke(cmd, terrain);
-                        cmd.DrawMesh(TerrainMesh(terrain.terrainData), Matrix4x4.identity, material, 0, pass);
+                        cmd.DrawMesh(TerrainMesh(terrain.terrainData), Matrix4x4.identity,
+                            materialOf?.Invoke(terrain, 0) ?? material, 0, pass);
                         break;
                     case Graphic graphic when ClippedRect(graphic) is { } rect:
                         // Coplanar, drawn without depth by the canvas in their order: each nearer than those before.
@@ -427,7 +430,8 @@ namespace PLUME.Viewer.Pickers
                         // UI shaders draw both sides.
                         cmd.SetGlobalFloat(CullProperty, (float)CullMode.Off);
                         setUp?.Invoke(cmd, graphic);
-                        cmd.DrawMesh(Quad(quads++, rect), Matrix4x4.identity, material, 0, pass);
+                        cmd.DrawMesh(Quad(quads++, rect), Matrix4x4.identity,
+                            materialOf?.Invoke(graphic, 0) ?? material, 0, pass);
                         break;
                 }
             }

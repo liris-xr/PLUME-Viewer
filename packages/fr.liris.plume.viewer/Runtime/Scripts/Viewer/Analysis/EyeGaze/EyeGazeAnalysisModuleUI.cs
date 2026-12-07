@@ -1,13 +1,10 @@
-﻿using System;
-using PLUME.Viewer.Pickers;
+﻿using PLUME.Viewer.Pickers;
 using UnityEngine.UIElements;
 
 namespace PLUME.Viewer.Analysis.EyeGaze
 {
     public class EyeGazeAnalysisModuleUI : AnalysisModuleWithResultsUI<EyeGazeAnalysisModule, EyeGazeAnalysisResult>
     {
-        public Action<EyeGazeAnalysisResult> clickedExportResult;
-
         public ObjectPickerField XrCameraField { get; private set; }
         public InputActionField GazePositionActionField { get; private set; }
         public InputActionField GazeRotationActionField { get; private set; }
@@ -45,11 +42,6 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                     : DisplayStyle.None;
         }
 
-        protected override bool IsShown(EyeGazeAnalysisResult result)
-        {
-            return module.GetVisibleResult() == result;
-        }
-
         protected override (ulong StartTime, ulong EndTime, string Outcome) SummaryOf(EyeGazeAnalysisResult result) =>
             (result.Parameters.StartTime, result.Parameters.EndTime, $"Peak gaze duration: {result.MaxValue:0.###} s");
 
@@ -80,7 +72,9 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 parameters.SamplePoints == HeatmapSamplePoints.UniformOverSurfaces
                     ? $"Uniform over surfaces ({parameters.SamplesPerSquareMeter:0.##}/m²)"
                     : "Mesh vertices";
-            resultEntry.Q<Button>("export-btn").clicked += () => clickedExportResult?.Invoke(result);
+            resultEntry.Q<Button>("export-btn").clicked += () => ExportToFolder(result,
+                (folder, name) => MeshHeatmapExport.Existing(result, folder, name),
+                (folder, name) => MeshHeatmapExport.Write(result, folder, name));
         }
 
         public override string GetTitle()

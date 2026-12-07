@@ -1,25 +1,16 @@
-// A receiver of a mesh heatmap, its values from blue to red, in place of its materials. A plain unlit pass, with no
-// LightMode, that every render pipeline draws, lit from the camera whatever lights the record has. _VERTICES draws
-// values at the mesh's vertices, none a receiver that got no values, in blue. Values at points over the triangles
-// are drawn by Hidden/PLUME/MeshHeatmapSamples, which needs a geometry shader.
+// A mesh heatmap as a viewport's redraw draws it (MeshHeatmapViewInstance), with explicit matrices: a receiver with
+// values at its mesh's vertices (_VERTICES), or an object with none, a receiver that got none or any other, as the
+// value 0 (pass 0); and the no surface style where nothing was drawn (pass 1). Values at points over the triangles are
+// drawn by Hidden/PLUME/MeshHeatmapSamples, which needs a geometry shader.
 Shader "Hidden/PLUME/MeshHeatmap"
 {
-    Properties
-    {
-        // Declared for the material to keep the color map it is given: an undeclared texture can be dropped,
-        // leaving the default grey.
-        _PlumeHeatmapColormap("Color map", 2D) = "white" {}
-    }
     SubShader
     {
-        Tags
-        {
-            "RenderType"="Opaque"
-        }
-
+        // 0: the values at the vertices, or none.
         Pass
         {
-            Cull Back
+            // The drawn material's, set by ObjectIdRenderer.Record: faces the render culls are not seen.
+            Cull [_PlumeCull]
             ZWrite On
             ZTest LEqual
 
@@ -39,17 +30,18 @@ Shader "Hidden/PLUME/MeshHeatmap"
             struct v2f
             {
                 float4 vertex : SV_POSITION;
-                float3 pos_view : TEXCOORD0;
-                float3 normal_view : TEXCOORD1;
+                float3 pos_world : TEXCOORD0;
+                float3 normal_world : TEXCOORD1;
                 float value : TEXCOORD2;
             };
 
             v2f vert(appdata v)
             {
+                const heatmap_vertex t = transform(v);
                 v2f o;
-                o.vertex = UnityObjectToClipPos(v.vertex);
-                o.pos_view = UnityObjectToViewPos(v.vertex);
-                o.normal_view = mul((float3x3)UNITY_MATRIX_V, UnityObjectToWorldNormal(v.normal));
+                o.vertex = t.clip;
+                o.pos_world = t.pos_world;
+                o.normal_world = t.normal_world;
                 #if defined(_VERTICES)
                 o.value = asfloat(vertex_value_buffer[v.vertex_id]);
                 #else
@@ -60,19 +52,44 @@ Shader "Hidden/PLUME/MeshHeatmap"
 
             float4 frag(v2f i) : SV_Target
             {
-                #if defined(_VERTICES)
-                // The vertex projection tracks no minimum.
-                const float3 color = value_to_color(i.value, 0, asfloat(samples_max_value[0]));
-                #else
-                const float3 color = value_to_color(0, 0, 1);
-                #endif
-                return shade(color, i.normal_view, i.pos_view);
+                return shade(value_to_color(i.value), i.normal_world, i.pos_world);
             }
             ENDCG
         }
 
-        UsePass "Hidden/PLUME/HeatmapDepth/SHADOWCASTER"
-        UsePass "Hidden/PLUME/HeatmapDepth/DEPTHONLY"
-        UsePass "Hidden/PLUME/HeatmapDepth/DEPTHFORWARDONLY"
+        // 1: where no surface is drawn, the depth buffer still cleared: a full screen triangle at the far plane.
+        Pass
+        {
+            Cull Off
+            ZTest LEqual
+            ZWrite Off
+
+            CGPROGRAM
+            #pragma vertex vert_far
+            #pragma fragment frag
+
+            #include "UnityCG.cginc"
+            #include "NoSurface.hlsl"
+
+            float4 _PlumeHeatmapMapping;
+            float _PlumeHeatmapOpacity;
+
+            float4 vert_far(uint id : SV_VertexID) : SV_POSITION
+            {
+                const float2 uv = float2((id << 1) & 2, id & 2);
+                #if UNITY_REVERSED_Z
+                return float4(uv * 2 - 1, 0, 1);
+                #else
+                return float4(uv * 2 - 1, 1, 1);
+                #endif
+            }
+
+            // None either while what is not heat is transparent.
+            float4 frag(float4 pos : SV_POSITION) : SV_Target
+            {
+                return no_surface(pos.xy, _PlumeHeatmapMapping.w > 0.5 ? 0 : _PlumeHeatmapOpacity);
+            }
+            ENDCG
+        }
     }
 }

@@ -39,14 +39,21 @@ namespace PLUME.Viewer.Analysis
 
         public float GenerationProgress { get; protected set; }
 
-        /// <summary>Hides the results shown, e.g. while another module shows its own.</summary>
-        public abstract void HideResults();
+        // shortcut: the results shown in the scene, for every viewport at once, by the modules whose cards have a show
+        // button (Interaction, Trajectory); step 4 shows them in viewports, as views, and deletes these.
 
-        /// <summary>The results shown.</summary>
-        public abstract IEnumerable<T> VisibleResults { get; }
+        /// <summary>Hides the results shown in the scene, e.g. while a generation replays it.</summary>
+        public virtual void HideResults()
+        {
+        }
 
-        /// <summary>Shows a result, as its show button does.</summary>
-        public abstract void ShowResult(T result);
+        /// <summary>The results shown in the scene.</summary>
+        public virtual IEnumerable<T> VisibleResults => Array.Empty<T>();
+
+        /// <summary>Shows a result in the scene, as its show button does.</summary>
+        public virtual void ShowResult(T result)
+        {
+        }
 
         /// <summary>A time range for the user, e.g. "between 0:00:01.000 and 0:00:05.000".</summary>
         protected static string Between(ulong startTime, ulong endTime) =>

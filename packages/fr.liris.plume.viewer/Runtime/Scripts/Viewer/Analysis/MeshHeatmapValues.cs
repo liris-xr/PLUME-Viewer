@@ -48,6 +48,9 @@ namespace PLUME.Viewer.Analysis
             _readableMesh = readableMesh;
         }
 
+        /// <summary>The value at each sample point, a float, in seconds.</summary>
+        public abstract ComputeBuffer ValuesBuffer { get; }
+
         /// <summary>
         /// Runs the projection kernel of the sample points over them, the mesh's vertices and transform being bound.
         /// </summary>
@@ -95,7 +98,7 @@ namespace PLUME.Viewer.Analysis
         /// <summary>
         /// The value of each vertex, as the bits of a float in a uint for the projection's atomic compare-and-swap.
         /// </summary>
-        public readonly ComputeBuffer ValuesBuffer;
+        public override ComputeBuffer ValuesBuffer { get; }
 
         private MeshVertexValues(uint nVertices, GraphicsBuffer vertexBuffer, int vertexBufferPositionOffset,
             Mesh readableMesh) : base(nVertices, vertexBuffer, vertexBuffer.stride, vertexBufferPositionOffset,

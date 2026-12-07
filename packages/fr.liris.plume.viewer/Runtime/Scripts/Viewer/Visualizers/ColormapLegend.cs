@@ -36,20 +36,14 @@ namespace PLUME.Viewer.Visualizers
             Hide();
         }
 
-        /// <param name="name">What the colors show, e.g. "Depth".</param>
-        /// <param name="gradient">The colors from <paramref name="min"/> to <paramref name="max"/>, in a texture one
-        /// texel high.</param>
-        /// <param name="unit">Of the values, e.g. "m"; empty for counts.</param>
-        /// <param name="ticks">Values marked under the bar, each at its position along it, 0 at
-        /// <paramref name="min"/>, 1 at <paramref name="max"/>.</param>
-        public void Show(string name, Texture2D gradient, float min, float max, string unit,
-            IReadOnlyList<(float Position, float Value)> ticks = null)
+        public void Show(LegendSpec legend)
         {
             style.display = DisplayStyle.Flex;
-            _name.text = name;
-            _bar.style.backgroundImage = gradient;
-            _min.text = $"{Format(min)} {unit}".TrimEnd();
-            _max.text = $"{Format(max)} {unit}".TrimEnd();
+            _name.text = legend.Title;
+            _bar.style.backgroundImage = legend.Gradient;
+            _min.text = $"{Format(legend.Min)} {legend.Unit}".TrimEnd();
+            _max.text = $"{Format(legend.Max)} {legend.Unit}{(legend.ClipsAbove ? " ▲" : "")}".TrimEnd();
+            var ticks = legend.Ticks;
 
             var count = ticks?.Count ?? 0;
             EnableInClassList("colormap-legend--ticks", count > 0);

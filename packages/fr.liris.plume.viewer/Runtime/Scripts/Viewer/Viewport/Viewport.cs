@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using PLUME.UI.Element;
-using PLUME.Viewer.Analysis;
+using PLUME.Viewer.Analysis.Interaction;
 using PLUME.Viewer.Pickers;
 using PLUME.Viewer.Player;
 using PLUME.Viewer.Visualizers;
@@ -97,8 +97,7 @@ namespace PLUME.Viewer
         private readonly Func<bool> _isMaximized;
         private readonly PreviewHighlight _selection;
         private readonly EyeGazeOverlay _eyeGaze;
-        private readonly HeatmapOverlay _heatmap;
-        private readonly ColormapLegend _heatmapLegend = new();
+        private readonly ColormapLegend _sceneHeatmapLegend = new();
         private readonly ColormapLegend _viewLegend = new();
         private Vector2Int _aspect;
 
@@ -193,14 +192,13 @@ namespace PLUME.Viewer
             // The overlays render before every frame, also while the viewer tears the rig down.
             Camera OverlayCamera() => Rig != null && Rig.Current != null ? Rig.Current.GetCamera() : null;
             _eyeGaze = new EyeGazeOverlay(Render, OverlayCamera);
-            // The legend of each color map shown, in one corner of the viewport, the analysis's first: in the bars
+            // The legend of each color map shown, in one corner of the viewport, the scene's first: in the bars
             // around the render when it is letterboxed.
             var legends = new VisualElement { pickingMode = PickingMode.Ignore };
             legends.AddToClassList("colormap-legends");
-            legends.Add(_heatmapLegend);
+            legends.Add(_sceneHeatmapLegend);
             legends.Add(_viewLegend);
             Root.Q("render-container").Add(legends);
-            _heatmap = new HeatmapOverlay(Render, OverlayCamera);
             ViewerSelection.changed += OnSelectionChanged;
             OnSelectionChanged(ViewerSelection.GameObject);
             RefreshCameraControls();
@@ -359,11 +357,11 @@ namespace PLUME.Viewer
             if (_screenshotButton.tooltip != tooltip)
                 _screenshotButton.tooltip = tooltip;
 
-            if (_player.GetVisibleHeatmapModule() is IHeatmapLegend heatmap &&
-                heatmap.TryGetLegend(out var name, out var gradient, out var range, out var unit))
-                _heatmapLegend.Show(name, gradient, range.x, range.y, unit);
+            // shortcut: the interaction heatmap, shown in the scene for every viewport; a view of its own in step 4.
+            if (InteractionMaterialSwap.Legend is { } sceneHeatmap)
+                _sceneHeatmapLegend.Show(sceneHeatmap);
             else
-                _heatmapLegend.Hide();
+                _sceneHeatmapLegend.Hide();
 
             RefreshViewSlots();
         }
@@ -374,7 +372,6 @@ namespace PLUME.Viewer
             ViewerSelection.changed -= OnSelectionChanged;
             _selection.Hide();
             _eyeGaze.Dispose();
-            _heatmap.Dispose();
             _host.Closed -= OnViewClosed;
             _host.Dispose();
             _views.Changed -= OnViewsChanged;
@@ -511,7 +508,7 @@ namespace PLUME.Viewer
             }
 
             // In the order the viewport draws them.
-            var layers = _overlay.Children().Prepend(_heatmap.Layer).Append(_eyeGaze.Layer).ToList();
+            var layers = _overlay.Children().Append(_eyeGaze.Layer).ToList();
             ViewportScreenshot.CaptureImage(Rig.Texture, Render, layers, _eyeGaze.Cursor, captured =>
                 {
                     image = captured;
@@ -642,7 +639,7 @@ namespace PLUME.Viewer
             Render.EnableInClassList(PreviewHighlight.HiddenClass, slots.HidesOutline || ShowsNoView);
 
             if (slots.Legend is { } legend)
-                _viewLegend.Show(legend.Title, legend.Gradient, legend.Min, legend.Max, legend.Unit, legend.Ticks);
+                _viewLegend.Show(legend);
             else
                 _viewLegend.Hide();
 

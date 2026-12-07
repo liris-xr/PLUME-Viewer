@@ -29,10 +29,6 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         public Transform projectionCameraTransform;
 
         protected override string LogTag => "[EyeGaze]";
-        protected override string LegendName => "Gaze duration";
-
-        protected override string ExportFolder => "EyeGazeHeatmaps";
-
         protected override string SamplingAdvice => "Lower the density (samples/m²) or use smaller receiver meshes.";
 
         protected override void Awake()
@@ -93,8 +89,6 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
             GenerationContext = PlayerContext.CreatePlayerContext(record, assets);
             GenerationPlayerModules ??= player.CreatePlayerModules();
-
-            SetVisibleResult(result);
 
             ProjectionCamera.projectionMatrix = Matrix4x4.Perspective(
                 parameters.FovealVisionOpticalAxisAngle * 2, 1.0f,

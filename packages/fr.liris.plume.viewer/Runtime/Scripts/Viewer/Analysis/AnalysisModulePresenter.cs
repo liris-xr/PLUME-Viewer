@@ -16,14 +16,12 @@ namespace PLUME.Viewer.Analysis
         // The module generating, and the results of this one shown when it started.
         private AnalysisModule _generatingModule;
         private readonly List<TV> _shownBeforeGeneration = new();
-        private bool _visibleHeatmapBeforeGeneration;
 
         protected virtual void Start()
         {
             ui.RefreshTimeRangeLimits();
             ui.TimeRange.Reset();
 
-            player.onVisibleHeatmapModuleChanged += OnVisibleHeatmapModuleChanged;
             player.onGeneratingModuleChanged += OnGeneratingModuleChanged;
         }
 
@@ -32,17 +30,11 @@ namespace PLUME.Viewer.Analysis
             if (player == null)
                 return;
 
-            player.onVisibleHeatmapModuleChanged -= OnVisibleHeatmapModuleChanged;
             player.onGeneratingModuleChanged -= OnGeneratingModuleChanged;
         }
 
-        // The heatmap of another module, shown or being generated, would mix with the results of this one.
-        protected virtual void OnVisibleHeatmapModuleChanged(AnalysisModule visibleModule)
-        {
-            HideResultsFor(visibleModule);
-        }
-
-        // Any generation hides the results, this module's too: they are shown again if it is cancelled or fails.
+        // Any generation hides the results shown in the scene, this module's too: they are shown again if it is
+        // cancelled or fails.
         private void OnGeneratingModuleChanged(AnalysisModule generatingModule)
         {
             if (generatingModule != null)
@@ -50,7 +42,6 @@ namespace PLUME.Viewer.Analysis
                 _generatingModule = generatingModule;
                 _shownBeforeGeneration.Clear();
                 _shownBeforeGeneration.AddRange(module.VisibleResults);
-                _visibleHeatmapBeforeGeneration = player.GetVisibleHeatmapModule() == module;
 
                 module.HideResults();
                 ui.RefreshResults();
@@ -68,18 +59,6 @@ namespace PLUME.Viewer.Analysis
                     module.ShowResult(result);
             }
 
-            if (_visibleHeatmapBeforeGeneration && _shownBeforeGeneration.Count > 0)
-                player.SetVisibleHeatmapModule(module);
-
-            ui.RefreshResults();
-        }
-
-        private void HideResultsFor(AnalysisModule otherModule)
-        {
-            if (otherModule == null || otherModule == module)
-                return;
-
-            module.HideResults();
             ui.RefreshResults();
         }
 
