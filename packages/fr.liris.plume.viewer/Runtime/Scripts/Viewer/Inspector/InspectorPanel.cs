@@ -28,7 +28,7 @@ namespace PLUME.Viewer.Inspector
         private readonly VisualElement _components;
 
         // Value labels of the shown components, updated in place while the structure stays the same.
-        private readonly List<(Label Label, Component Component, ComponentProperty Property)> _values = new();
+        private readonly List<(InspectorValue Value, Component Component, ComponentProperty Property)> _values = new();
         private readonly List<(Toggle Toggle, Component Component, ComponentProperty Property)> _enabledToggles = new();
 
         // Whether the sections of each component type, and their other members, are unfolded: kept for the session,
@@ -169,30 +169,20 @@ namespace PLUME.Viewer.Inspector
                     : $"Enabled (recorded): {ComponentProperties.Format(value)}";
             }
 
-            foreach (var (label, component, property) in _values)
+            foreach (var (value, component, property) in _values)
             {
+                // Destroyed since the last rebuild.
                 if (component == null)
-                {
-                    label.text = "";
                     continue;
-                }
 
                 try
                 {
-                    var value = property.Get(component);
-                    label.text = ComponentProperties.Format(value, ComponentProperties.IsMask(property.Name));
-                    label.tooltip = value == ComponentProperties.NotRecordedYet
-                        ? "Not recorded yet at the current time"
-                        : label.text;
-                    label.EnableInClassList("inspector__value--unavailable",
-                        value == ComponentProperties.NotRecordedYet);
+                    value.Show(property.Get(component), ComponentProperties.IsMask(property.Name));
                 }
                 catch (Exception e)
                 {
                     // Some getters throw when unsupported by the pipeline or platform replayed.
-                    label.text = "—";
-                    label.tooltip = $"Not available in the replay: {(e.InnerException ?? e).Message}";
-                    label.EnableInClassList("inspector__value--unavailable", true);
+                    value.ShowUnavailable($"Not available in the replay: {(e.InnerException ?? e).Message}");
                 }
             }
         }
@@ -326,7 +316,7 @@ namespace PLUME.Viewer.Inspector
             var origin = property.Recorded ? "recorded" : "value of the replayed object, not in the record";
             row.Add(new Label(property.Label)
                 { name = "name", tooltip = $"{property.Label} ({property.Name}), {origin}" });
-            var value = new Label { name = "value" };
+            var value = new InspectorValue();
             row.Add(value);
             _values.Add((value, component, property));
             return row;

@@ -31,7 +31,8 @@ namespace PLUME.Tests
         {
             Assert.AreEqual("Everything", ComponentProperties.Format(-1, isMask: true));
             Assert.AreEqual("Nothing", ComponentProperties.Format(0, isMask: true));
-            Assert.AreEqual("0, 3", ComponentProperties.Format(9, isMask: true));
+            Assert.AreEqual("Layers 0, 3", ComponentProperties.Format(9, isMask: true));
+            Assert.AreEqual("Layer 0", ComponentProperties.Format(1u, isMask: true));
             Assert.AreEqual("9", ComponentProperties.Format(9));
         }
 

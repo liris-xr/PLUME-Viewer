@@ -307,6 +307,32 @@ namespace PLUME.Viewer.Inspector
             };
         }
 
+        /// <summary>The axes of a vector or rotation, shown in columns like the Unity inspector, else null.</summary>
+        public static (string Name, string Text)[] Axes(object value)
+        {
+            return value switch
+            {
+                Vector2 v => new[] { ("X", Format(v.x)), ("Y", Format(v.y)) },
+                Vector3 v => new[] { ("X", Format(v.x)), ("Y", Format(v.y)), ("Z", Format(v.z)) },
+                Vector4 v => new[] { ("X", Format(v.x)), ("Y", Format(v.y)), ("Z", Format(v.z)), ("W", Format(v.w)) },
+                Vector2Int v => new[] { ("X", Format(v.x)), ("Y", Format(v.y)) },
+                Vector3Int v => new[] { ("X", Format(v.x)), ("Y", Format(v.y)), ("Z", Format(v.z)) },
+                Quaternion q => new[]
+                {
+                    ("X", Format(q.eulerAngles.x) + "°"), ("Y", Format(q.eulerAngles.y) + "°"),
+                    ("Z", Format(q.eulerAngles.z) + "°")
+                },
+                _ => null
+            };
+        }
+
+        /// <summary>A color as hexadecimal RGB, with its alpha when not opaque: "#FFF4D6  α 0.5".</summary>
+        public static string FormatColor(Color color)
+        {
+            var hex = "#" + ColorUtility.ToHtmlStringRGB(color);
+            return color.a < 1 ? $"{hex}  α {Format(color.a)}" : hex;
+        }
+
         // Huge and tiny values in scientific notation, which "0.###" would show as long digit runs or 0.
         private static string FormatNumber(double value)
         {
@@ -323,7 +349,8 @@ namespace PLUME.Viewer.Inspector
             if (bits == uint.MaxValue)
                 return "Everything";
 
-            return string.Join(", ", Enumerable.Range(0, 32).Where(bit => (bits & (1u << bit)) != 0));
+            var layers = Enumerable.Range(0, 32).Where(bit => (bits & (1u << bit)) != 0).ToArray();
+            return (layers.Length == 1 ? "Layer " : "Layers ") + string.Join(", ", layers);
         }
     }
 }

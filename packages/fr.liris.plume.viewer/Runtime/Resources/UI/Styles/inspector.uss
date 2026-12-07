@@ -117,9 +117,46 @@
 }
 
 .inspector__property > #value {
+    flex-direction: row;
+    align-items: center;
     flex-grow: 1;
     flex-shrink: 1;
     min-width: 0;
+    overflow: hidden;
+}
+
+.inspector__value Label {
+    padding: 0;
+    margin: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex-shrink: 1;
+    min-width: 0;
+}
+
+/* X/Y/Z columns of equal width, aligned from one row to the next. */
+.inspector__axis {
+    flex-direction: row;
+    flex-grow: 1;
+    flex-basis: 0;
+    min-width: 0;
+    margin-right: 4px;
+}
+
+.inspector__axis > #axis-name {
+    flex-shrink: 0;
+    margin-right: 4px;
+    color: rgb(160, 160, 160);
+}
+
+.inspector__swatch {
+    width: 24px;
+    height: 12px;
+    flex-shrink: 0;
+    margin-right: 6px;
+    border-width: 1px;
+    border-color: rgb(25, 25, 25);
+    border-radius: 2px;
 }
 
 /* Values of the replayed object, not in the record: collapsed and dimmed under the recorded ones. */
