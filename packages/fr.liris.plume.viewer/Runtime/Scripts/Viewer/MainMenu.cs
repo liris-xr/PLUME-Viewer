@@ -27,7 +27,6 @@ namespace PLUME.Viewer
 
         private readonly MainWindowUI _ui;
         private readonly Player.Player _player;
-        private readonly ViewerDockPanels _panels;
         private readonly AnalysisModulesListUI _analyses;
         private readonly IReadOnlyList<Shortcut> _playbackShortcuts;
         private readonly Shortcut _openShortcut;
@@ -39,7 +38,6 @@ namespace PLUME.Viewer
         {
             _ui = ui;
             _player = player;
-            _panels = panels;
             _analyses = analyses;
             _playbackShortcuts = playbackShortcuts;
 
@@ -123,8 +121,7 @@ namespace PLUME.Viewer
         // The same panels as the tabs' Add Tab menu.
         private void FillWindow(PopupMenu menu)
         {
-            foreach (var kind in _panels.Kinds)
-                menu.AddItem(kind.Title ?? kind.Name, false, () => _ui.Dock.Open(kind.Name));
+            _ui.Dock.AddPanelItems(menu, _ui.Dock.Open);
 
             menu.AddSeparator();
             menu.AddItem("Reset Layout", false, _ui.Dock.ResetLayout);

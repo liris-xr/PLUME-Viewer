@@ -84,6 +84,10 @@ namespace PLUME.UI.Element.Docking
         /// <summary>Resource path of the icon, e.g. "UI/Images/Dark/inspector".</summary>
         public string Icon;
 
+        /// <summary>Submenu listing the kind in the menus of panels, e.g. "Analysis"; null for the menu itself.
+        /// </summary>
+        public string Menu;
+
         /// <summary>Several panels of the kind can be open at once, e.g. previews.</summary>
         public bool Multiple;
 
