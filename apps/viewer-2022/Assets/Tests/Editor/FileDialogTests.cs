@@ -33,6 +33,17 @@ namespace PLUME.Tests
             Assert.AreEqual(expected, FileDialog.IsValidFileName(name));
         }
 
+        [TestCase("view.png", null)]
+        [TestCase("", "Type a file name")]
+        [TestCase("  ", "Type a file name")]
+        [TestCase(".png", "Type a file name")]
+        [TestCase("a/b.png", "A file name can't contain \\ / : * ? \" < > |")]
+        [TestCase("a<b", "A file name can't contain \\ / : * ? \" < > |")]
+        public void FileNameErrorSaysWhy(string name, string expected)
+        {
+            Assert.AreEqual(expected, FileDialog.FileNameError(name));
+        }
+
         [Test]
         public void FolderErrorSaysWhyInWords()
         {

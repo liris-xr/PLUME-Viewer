@@ -73,10 +73,18 @@ namespace PLUME.Viewer.Pickers
 
         /// <summary>Whether <paramref name="name"/> can name a file: not empty, nor only its extension, and of
         /// valid characters.</summary>
-        public static bool IsValidFileName(string name)
+        public static bool IsValidFileName(string name) => FileNameError(name) == null;
+
+        /// <summary>Why <paramref name="name"/> cannot name a file, or null when it can.</summary>
+        public static string FileNameError(string name)
         {
-            return !string.IsNullOrWhiteSpace(Path.GetFileNameWithoutExtension(name?.Trim() ?? "")) &&
-                   name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0;
+            // Checked first: Mono's Path methods may throw on them.
+            if (name != null && name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+                return "A file name can't contain \\ / : * ? \" < > |";
+
+            return string.IsNullOrWhiteSpace(Path.GetFileNameWithoutExtension(name?.Trim() ?? ""))
+                ? "Type a file name"
+                : null;
         }
 
         /// <summary>
@@ -266,7 +274,14 @@ namespace PLUME.Viewer.Pickers
                 saveRow.Add(nameField);
                 saveRow.Add(formatField);
 
-                nameField.RegisterValueChangedCallback(_ => window?.RefreshStatus());
+                nameField.RegisterValueChangedCallback(evt =>
+                {
+                    // Saying why Save is disabled.
+                    var error = FileNameError(evt.newValue);
+                    nameField.EnableInClassList("file-dialog__name--invalid", error != null);
+                    nameField.tooltip = error;
+                    window?.RefreshStatus();
+                });
                 formatField.RegisterValueChangedCallback(_ =>
                 {
                     extension = extensions[formatField.index];

@@ -675,6 +675,11 @@
     margin: 0 6px 0 0;
 }
 
+/* The refused red of the drop targets, over the hover and focus borders too. */
+.picker-window.file-dialog .file-dialog__name--invalid > .unity-base-text-field__input {
+    border-color: rgb(180, 70, 70);
+}
+
 .file-dialog__format {
     width: 70px;
     flex-shrink: 0;
