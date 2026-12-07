@@ -35,12 +35,17 @@ namespace PLUME.Viewer.Analysis
         private static readonly int MinValueProperty = Shader.PropertyToID("samples_min_value");
         private static readonly int MaxValueProperty = Shader.PropertyToID("samples_max_value");
         private static readonly int ColormapProperty = Shader.PropertyToID("_PlumeHeatmapColormap");
+        private static readonly int LowestColorProperty = Shader.PropertyToID("_PlumeHeatmapLowestColor");
 
         // The material of each submesh with values, and of the receivers without, under (null, 0).
         private readonly Dictionary<(MeshHeatmapValues Values, int SubMesh), Material> _materials = new();
 
+        // Of the objects that are not receivers, shared by all of them.
+        private Material _lowestMaterial;
+
         private Vector2 _range;
-        private Texture _colormap;
+        private Colormap? _colormap;
+        private Texture _colormapTexture;
         private int _rangeReadsPending;
 
         protected MeshHeatmapResult(HeatmapSamplePoints samplePoints)
@@ -127,8 +132,8 @@ namespace PLUME.Viewer.Analysis
             return MeshValues.GetValueOrDefault(HashCode.Combine(gameObjectIdentifier, meshIdentifier));
         }
 
-        /// <summary>The colors of the values, from the lowest one's, in a texture one texel high.</summary>
-        public Texture Colormap
+        /// <summary>The color map of the values, from the lowest one's color.</summary>
+        public Colormap Colormap
         {
             set
             {
@@ -136,8 +141,28 @@ namespace PLUME.Viewer.Analysis
                     return;
 
                 _colormap = value;
+                _colormapTexture = ColormapField.Texture(value);
                 foreach (var material in _materials.Values)
-                    material.SetTexture(ColormapProperty, value);
+                    material.SetTexture(ColormapProperty, _colormapTexture);
+                if (_lowestMaterial != null)
+                    _lowestMaterial.SetColor(LowestColorProperty, ColormapField.LowestColor(value));
+            }
+        }
+
+        /// <summary>The material of the objects that are not receivers, as if they got no value: in the lowest color.
+        /// </summary>
+        public Material LowestMaterial
+        {
+            get
+            {
+                if (_lowestMaterial != null)
+                    return _lowestMaterial;
+
+                _lowestMaterial = new Material(Resources.Load<Shader>("Shaders/HeatmapLowest"))
+                    { hideFlags = HideFlags.HideAndDontSave };
+                if (_colormap is { } colormap)
+                    _lowestMaterial.SetColor(LowestColorProperty, ColormapField.LowestColor(colormap));
+                return _lowestMaterial;
             }
         }
 
@@ -157,7 +182,7 @@ namespace PLUME.Viewer.Analysis
             values?.SetValues(material, subMesh);
             material.SetBuffer(MinValueProperty, MinValueBuffer);
             material.SetBuffer(MaxValueProperty, MaxValueBuffer);
-            material.SetTexture(ColormapProperty, _colormap);
+            material.SetTexture(ColormapProperty, _colormapTexture);
 
             _materials.Add(key, material);
             return material;
@@ -168,6 +193,7 @@ namespace PLUME.Viewer.Analysis
             foreach (var material in _materials.Values)
                 UnityEngine.Object.Destroy(material);
             _materials.Clear();
+            UnityEngine.Object.Destroy(_lowestMaterial);
 
             foreach (var meshValues in MeshValues.Values)
             {
@@ -746,7 +772,8 @@ namespace PLUME.Viewer.Analysis
         }
 
         // Whenever the receivers may appear, get values or be given their recorded materials again by the replay.
-        // The other renderers keep their materials. The replay shown is the generation's while it runs.
+        // The other objects are drawn as receivers without values, for the receivers to stand out from them, and
+        // them from the background. The replay shown is the generation's while it runs.
         private void LateUpdate()
         {
             var ctx = PlayerContext.GetActiveContext();
@@ -755,10 +782,28 @@ namespace PLUME.Viewer.Analysis
                 return;
 
             HeatmapMaterials.Show(_visibleResult.Opacity);
-            _visibleResult.Colormap = ColormapField.Texture(Colormap);
+            _visibleResult.Colormap = Colormap;
 
             if (HeatmapMaterials.IsSwappedFor(ctx, _visibleResult, _visibleResult.MeshValues.Count))
                 return;
+
+            var lowest = _visibleResult.LowestMaterial;
+            foreach (var go in ctx.GetAllGameObjects())
+            {
+                if (go.TryGetComponent<Terrain>(out var terrain))
+                    HeatmapMaterials.Swap(terrain, lowest);
+
+                if (!go.TryGetComponent<Renderer>(out var r))
+                    continue;
+
+                r.GetSharedMaterials(_materials);
+                for (var slot = 0; slot < _materials.Count; slot++)
+                    _materials[slot] = lowest;
+
+                HeatmapMaterials.Swap(r, _materials);
+            }
+
+            // Their own materials, in place of the lowest one.
 
             foreach (var receiver in _visibleResult.Receivers)
             {
