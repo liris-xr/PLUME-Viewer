@@ -106,6 +106,19 @@ namespace PLUME.Viewer.Pickers
                              seen.Add(place.Item2.TrimEnd('\\', '/'))).ToList();
         }
 
+        /// <summary>Why a folder cannot be listed, from the exception listing it, in words rather than the
+        /// exception's message.</summary>
+        public static string FolderError(Exception exception)
+        {
+            return exception switch
+            {
+                UnauthorizedAccessException or System.Security.SecurityException =>
+                    "Can't open this folder: access denied.",
+                DirectoryNotFoundException => "Can't open this folder: it no longer exists.",
+                _ => "Can't open this folder: it can't be read."
+            };
+        }
+
         public enum PathKind
         {
             Invalid,
@@ -376,12 +389,13 @@ namespace PLUME.Viewer.Pickers
                     request.EmptyText = filter.Length > 0 ? "Nothing matches the filter"
                         : current == null ? $"No recent .{extension} file"
                         : $"No folder or .{extension} file here";
+                    request.ErrorText = null;
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException or
                                               System.Security.SecurityException)
                 {
                     entries.Clear();
-                    request.EmptyText = $"Cannot open this folder: {e.Message}";
+                    request.ErrorText = FolderError(e);
                 }
 
                 backButton.SetEnabled(back.Count > 0);

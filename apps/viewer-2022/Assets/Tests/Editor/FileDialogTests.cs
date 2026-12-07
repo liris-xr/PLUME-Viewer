@@ -33,6 +33,16 @@ namespace PLUME.Tests
             Assert.AreEqual(expected, FileDialog.IsValidFileName(name));
         }
 
+        [Test]
+        public void FolderErrorSaysWhyInWords()
+        {
+            Assert.AreEqual("Can't open this folder: access denied.",
+                FileDialog.FolderError(new UnauthorizedAccessException("Access to the path 'C:\\x' is denied.")));
+            Assert.AreEqual("Can't open this folder: it no longer exists.",
+                FileDialog.FolderError(new DirectoryNotFoundException()));
+            Assert.AreEqual("Can't open this folder: it can't be read.", FileDialog.FolderError(new IOException()));
+        }
+
         private static readonly string Home = Path.GetFullPath("/plume/home");
         private static readonly string Downloads = Path.Combine(Home, "Downloads");
         private static readonly string Record = Path.Combine(Home, "a.plm");

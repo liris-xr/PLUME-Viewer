@@ -94,6 +94,10 @@ namespace PLUME.Viewer.Pickers
         /// <summary>Shown when nothing is offered at all, e.g. "The record has no markers".</summary>
         public string EmptyText = "Nothing to choose from";
 
+        /// <summary>Shown with a warning instead of <see cref="EmptyText"/> when the items could not be listed, e.g.
+        /// a folder that cannot be opened; null otherwise.</summary>
+        public string ErrorText;
+
         /// <summary>Keys of the items selected when the window opens.</summary>
         public IEnumerable<string> Selection = Array.Empty<string>();
 
@@ -160,6 +164,9 @@ namespace PLUME.Viewer.Pickers
         private readonly Button _clearFiltersButton;
         private readonly VisualElement _dialog;
         private readonly MultiColumnListView _list;
+
+        // Over the list while it shows nothing, saying why.
+        private readonly Label _empty;
         private readonly Label _status;
         private readonly Button _confirm;
 
@@ -280,6 +287,9 @@ namespace PLUME.Viewer.Pickers
             _list.selectionChanged += _ => OnListSelectionChanged();
             _list.itemsChosen += _ => Confirm();
             _list.AddToClassList("picker-window__list");
+            _empty = new Label { pickingMode = PickingMode.Ignore };
+            _empty.AddToClassList("picker-window__empty");
+            _list.hierarchy.Add(_empty);
             content.Add(_list);
 
             var footer = new VisualElement();
@@ -510,9 +520,11 @@ namespace PLUME.Viewer.Pickers
         /// <summary>Shows the status of the selection, and whether it can be confirmed, again.</summary>
         public void RefreshStatus()
         {
-            _status.text = !_filteredReady ? "Indexing the record…"
-                : _request.Items().Count == 0 ? _request.EmptyText
-                : _request.Status?.Invoke(_selection) ?? $"{_shown.Count} shown · {_selection.Count} selected";
+            _empty.text = !_filteredReady ? "Indexing the record…"
+                : _request.ErrorText ?? (_request.Items().Count == 0 ? _request.EmptyText : "Nothing matches the filters");
+            _empty.style.display = _shown.Count == 0 ? DisplayStyle.Flex : DisplayStyle.None;
+            _empty.EnableInClassList("picker-window__empty--error", _filteredReady && _request.ErrorText != null);
+            _status.text = _request.Status?.Invoke(_selection) ?? $"{_shown.Count} shown · {_selection.Count} selected";
             _confirm.SetEnabled(_request.CanConfirm?.Invoke(_selection) ?? (_request.Multiple || _selection.Count == 1));
         }
 

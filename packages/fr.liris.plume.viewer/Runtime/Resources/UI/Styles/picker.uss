@@ -387,6 +387,32 @@
     background-color: rgb(38, 38, 38);
 }
 
+/* Replaced by the window's own, saying why. */
+.picker-window__list .unity-list-view__empty-label {
+    display: none;
+}
+
+.picker-window__empty {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    translate: -50% -50%;
+    max-width: 90%;
+    padding: 0;
+    color: rgb(150, 150, 150);
+    white-space: normal;
+    -unity-text-align: middle-center;
+}
+
+.picker-window__empty--error {
+    padding-left: 22px;
+    color: rgb(230, 200, 120);
+    background-image: resource("UI/Images/Dark/d_console.warnicon");
+    background-size: 16px 16px;
+    background-position-x: left 0;
+    background-repeat: no-repeat;
+}
+
 .picker-window__cell {
     padding: 0 6px;
     margin: 0;
