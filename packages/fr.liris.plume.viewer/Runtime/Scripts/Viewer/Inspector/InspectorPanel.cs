@@ -29,6 +29,12 @@ namespace PLUME.Viewer.Inspector
 
         // Value labels of the shown components, updated in place while the structure stays the same.
         private readonly List<(Label Label, Component Component, ComponentProperty Property)> _values = new();
+        private readonly List<(Toggle Toggle, Component Component, ComponentProperty Property)> _enabledToggles = new();
+
+        // Whether the sections of each component type, and their other members, are unfolded: kept for the session,
+        // like the Unity inspector's.
+        private static readonly Dictionary<Type, bool> SectionFoldStates = new();
+        private static readonly Dictionary<Type, bool> OtherMembersFoldStates = new();
         private readonly List<Component> _shownComponents = new();
         // Number of update sample types recorded so far for each shown component: their fields are its rows.
         private readonly List<int> _shownUpdateTypeCounts = new();
@@ -158,6 +164,15 @@ namespace PLUME.Viewer.Inspector
             if (go != null)
                 RefreshHeader(guid, go);
 
+            foreach (var (toggle, component, property) in _enabledToggles)
+            {
+                var value = component != null ? property.Get(component) : null;
+                toggle.SetValueWithoutNotify(value is true);
+                toggle.tooltip = value == ComponentProperties.NotRecordedYet
+                    ? "Enabled: not recorded yet at the current time"
+                    : $"Enabled (recorded): {ComponentProperties.Format(value)}";
+            }
+
             foreach (var (label, component, property) in _values)
             {
                 if (component == null)
@@ -194,6 +209,7 @@ namespace PLUME.Viewer.Inspector
             _shownUpdateTypeCounts.Clear();
             _shownUpdateTypeCounts.AddRange(_currentUpdateTypeCounts);
             _values.Clear();
+            _enabledToggles.Clear();
             _components.Clear();
             _header.Clear();
             _header.style.display = go != null ? DisplayStyle.Flex : DisplayStyle.None;
@@ -240,35 +256,77 @@ namespace PLUME.Viewer.Inspector
         private VisualElement MakeComponentSection(Component component)
         {
             var type = component.GetType();
-            var section = new Foldout { text = type.Name, value = true };
+            var properties = ComponentProperties.For(type, ReplayObjects.GetRecordedUpdates(component).Keys);
+            var enabled = properties.FirstOrDefault(property => property.Recorded && property.Name == "enabled");
+            var rows = properties.Where(property => property.Name != "enabled").ToArray();
+            var recordedCount = rows.Count(property => property.Recorded);
+
+            // Folded like the last component of its type, else when the record holds none of its values.
+            var section = new Foldout
+                { text = type.Name, value = SectionFoldStates.GetValueOrDefault(type, recordedCount > 0) };
             section.AddToClassList("inspector__component");
+            section.RegisterValueChangedCallback(evt =>
+            {
+                if (evt.target == section)
+                    SectionFoldStates[type] = evt.newValue;
+            });
 
             var reference = ReplayObjects.GetRecordIdentifier(component);
             var toggle = section.Q<Toggle>();
+            var toggleInput = toggle.Q(className: Toggle.inputUssClassName);
             // Between the foldout arrow and the name, like the Unity inspector.
-            toggle.Q(className: Toggle.inputUssClassName).Insert(1, MakeIcon(Icons.ForComponent(type.Name)));
+            toggleInput.Insert(1, MakeIcon(Icons.ForComponent(type.Name)));
+
+            // The recorded state, which the replayed component may not have (e.g. the cameras are disabled).
+            if (enabled.Get != null)
+            {
+                var enabledToggle = new Toggle { name = "enabled", focusable = false, tooltip = "Enabled (recorded)" };
+                enabledToggle.SetEnabled(false);
+                toggleInput.Insert(2, enabledToggle);
+                _enabledToggles.Add((enabledToggle, component, enabled));
+            }
+
             toggle.Add(new CopyReferenceButton(reference, type.Name));
             // The component itself, when its GameObject has several that a field could take.
             toggle.AddManipulator(new DragSource(() => DraggedEntity(reference), _ => type.Name));
 
-            var properties =
-                ComponentProperties.For(type, ReplayObjects.GetRecordedUpdates(component).Keys);
+            foreach (var property in rows.Where(property => property.Recorded))
+                section.Add(MakeRow(component, property));
 
-            foreach (var property in properties)
+            if (recordedCount == rows.Length)
+                return section;
+
+            var others = new Foldout
             {
-                var row = new VisualElement();
-                row.AddToClassList("inspector__property");
-                row.EnableInClassList("inspector__property--not-recorded", !property.Recorded);
-                var origin = property.Recorded ? "recorded" : "value of the replayed object, not in the record";
-                row.Add(new Label(property.Label)
-                    { name = "name", tooltip = $"{property.Label} ({property.Name}), {origin}" });
-                var value = new Label { name = "value" };
-                row.Add(value);
-                section.Add(row);
-                _values.Add((value, component, property));
-            }
+                text = $"Other members ({rows.Length - recordedCount})",
+                value = OtherMembersFoldStates.GetValueOrDefault(type, false),
+                tooltip = "Values of the replayed object in the viewer: the record does not hold them"
+            };
+            others.AddToClassList("inspector__other-members");
+            others.RegisterValueChangedCallback(evt =>
+            {
+                if (evt.target == others)
+                    OtherMembersFoldStates[type] = evt.newValue;
+            });
 
+            foreach (var property in rows.Where(property => !property.Recorded))
+                others.Add(MakeRow(component, property));
+
+            section.Add(others);
             return section;
+        }
+
+        private VisualElement MakeRow(Component component, ComponentProperty property)
+        {
+            var row = new VisualElement();
+            row.AddToClassList("inspector__property");
+            var origin = property.Recorded ? "recorded" : "value of the replayed object, not in the record";
+            row.Add(new Label(property.Label)
+                { name = "name", tooltip = $"{property.Label} ({property.Name}), {origin}" });
+            var value = new Label { name = "value" };
+            row.Add(value);
+            _values.Add((value, component, property));
+            return row;
         }
 
         private static RecordEntity DraggedEntity(Guid guid)

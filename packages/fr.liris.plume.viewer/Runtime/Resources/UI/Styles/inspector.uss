@@ -122,8 +122,28 @@
     min-width: 0;
 }
 
-.inspector__property--not-recorded {
+/* Values of the replayed object, not in the record: collapsed and dimmed under the recorded ones. */
+.inspector__other-members {
+    margin: 2px 0 0 0;
+}
+
+.inspector__other-members > Toggle {
+    margin: 0;
+}
+
+.inspector__other-members > Toggle .unity-foldout__text {
+    color: rgb(160, 160, 160);
+}
+
+.inspector__other-members > #unity-content {
+    margin-left: 0;
+    padding-left: 12px;
     opacity: 0.6;
+}
+
+/* The recorded enabled state, read-only: between the icon and the name, like the Unity inspector's. */
+.inspector__component > Toggle #enabled {
+    margin: 0 4px 0 0;
 }
 
 .inspector__value--unavailable {
