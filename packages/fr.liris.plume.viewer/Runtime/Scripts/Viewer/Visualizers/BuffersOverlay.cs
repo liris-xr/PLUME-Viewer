@@ -160,20 +160,28 @@ namespace PLUME.Viewer.Visualizers
             cmd.Release();
         }
 
-        // The target the overlay shows, of that size, with a depth buffer for the address views.
+        // The target the overlay shows, of that size, with a depth buffer for the address views and no multisampling.
+        // Ids are discrete: shown pixel for pixel when scaled, never blended with their neighbors'.
         private RenderTexture Target(int width, int height)
         {
-            if (_target != null && _target.width == width && _target.height == height)
-                return _target;
-
-            if (_target != null)
+            if (_target == null || _target.width != width || _target.height != height)
             {
-                _target.Release();
-                CoreUtils.Destroy(_target);
+                if (_target != null)
+                {
+                    _target.Release();
+                    CoreUtils.Destroy(_target);
+                }
+
+                _target = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32);
+                _overlay.style.backgroundImage = Background.FromRenderTexture(_target);
             }
 
-            _target = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32);
-            _overlay.style.backgroundImage = Background.FromRenderTexture(_target);
+            var filter = _settings.view is BufferView.ObjectId or BufferView.TriangleId
+                ? FilterMode.Point
+                : FilterMode.Bilinear;
+            if (_target.filterMode != filter)
+                _target.filterMode = filter;
+
             return _target;
         }
 
