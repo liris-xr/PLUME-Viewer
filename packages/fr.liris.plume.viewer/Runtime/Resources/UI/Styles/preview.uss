@@ -116,6 +116,43 @@
     white-space: normal;
 }
 
+/* How far the view's data is generated, along the bottom of the render, as tall as the generation label. */
+.viewport-progress {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 20px;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    background-color: rgba(0, 0, 0, 0.6);
+}
+
+.viewport-progress__fill {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    height: 3px;
+    background-color: rgb(0, 143, 255);
+}
+
+.viewport-progress__label {
+    margin: 0;
+    padding: 0;
+    font-size: 12px;
+    color: rgb(255, 255, 255);
+}
+
+.viewport-progress__cancel {
+    position: absolute;
+    right: 4px;
+    height: 16px;
+    margin: 0;
+    padding: 0 6px;
+    font-size: 11px;
+}
+
 .view-settings__overlay {
     position: absolute;
     left: 0;

@@ -36,6 +36,9 @@ namespace PLUME.Viewer
         /// <summary>A message over the render, e.g. why the view shows nothing, or null.</summary>
         public (string Text, HelpBoxMessageType Type)? Message { get; set; }
 
+        /// <summary>How far the data shown is generated, null once complete.</summary>
+        public ViewportProgress? Progress { get; set; }
+
         /// <summary>Whether the view covers the whole render, which the camera can then skip.</summary>
         public bool CoversRender { get; set; }
 
@@ -74,6 +77,7 @@ namespace PLUME.Viewer
             Settings = null;
             Legend = null;
             Message = null;
+            Progress = null;
             CoversRender = false;
             HidesOutline = false;
         }

@@ -1,4 +1,4 @@
-﻿﻿using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.IO;
 
 namespace PLUME.Viewer.Analysis
@@ -7,6 +7,16 @@ namespace PLUME.Viewer.Analysis
     {
         /// <summary>What to know of the result before using it, e.g. that it is empty, for the user.</summary>
         public readonly List<string> Warnings = new();
+
+        /// <summary>Changes whenever values are added to the result as it is generated: its views draw it again.
+        /// </summary>
+        public int Version { get; private set; }
+
+        /// <summary>How much of it is generated, from 0 to 1, while it is; null once complete.</summary>
+        public float? Progress { get; internal set; }
+
+        /// <summary>Tells the views of the result that values were added to it.</summary>
+        public void NotifyValuesAdded() => Version++;
 
         public abstract void Save(Stream outputStream);
 

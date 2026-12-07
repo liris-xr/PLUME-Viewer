@@ -103,9 +103,9 @@ namespace PLUME.Viewer.Analysis
             _slots.Legend = Legend();
 
             var target = Target(camera.pixelWidth, camera.pixelHeight);
-            var settings = HashCode.Combine(_mapping.ShaderParameters, _settings.opacity, _settings.colormap,
-                _settingsVersion);
-            _redraw.Draw(target, camera, frame.ReplayVersion, settings, (cmd, drawn) => Record(cmd, target, camera,
+            var viewVersion = HashCode.Combine(_mapping.ShaderParameters, _settings.opacity, _settings.colormap,
+                _settingsVersion, _result.Version);
+            _redraw.Draw(target, camera, frame.ReplayVersion, viewVersion, (cmd, drawn) => Record(cmd, target, camera,
                 drawn));
             _image.MarkDirtyRepaint();
         }

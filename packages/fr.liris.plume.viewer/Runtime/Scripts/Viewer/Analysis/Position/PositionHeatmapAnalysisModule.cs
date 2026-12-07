@@ -65,7 +65,7 @@ namespace PLUME.Viewer.Analysis.Position
             SkippedSkinnedReceivers.Clear();
 
             var result = new PositionHeatmapAnalysisResult(parameters);
-            PendingResult = result;
+            BeginResult(result);
 
             GenerationContext = PlayerContext.CreatePlayerContext(record, assets);
             GenerationPlayerModules ??= player.CreatePlayerModules();
@@ -116,7 +116,6 @@ namespace PLUME.Viewer.Analysis.Position
             Debug.Log($"[PositionHeatmap] Generated {result.MeshValues.Count} mesh heatmap(s) " +
                       $"in {stopwatch.ElapsedMilliseconds} ms.");
 
-            PendingResult = null;
             finishCallback(result);
         }
     }

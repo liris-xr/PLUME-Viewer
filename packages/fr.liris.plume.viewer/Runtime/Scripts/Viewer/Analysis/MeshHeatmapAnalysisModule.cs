@@ -31,8 +31,10 @@ namespace PLUME.Viewer.Analysis
         // The material of each submesh with values, and of the objects without, under (null, 0).
         private readonly Dictionary<(MeshHeatmapValues Values, int SubMesh), Material> _materials = new();
 
-        private Vector2 _range;
-        private bool _rangeRequested;
+        // The range last read, and the one being read, of the version last asked for.
+        private Vector2? _range;
+        private Vector2 _rangeRead;
+        private int _rangeReadVersion = -1;
         private int _rangeReadsPending;
 
         // The values above 0 in increasing order, once read back; the values read so far meanwhile.
@@ -81,35 +83,38 @@ namespace PLUME.Viewer.Analysis
 
         /// <summary>
         /// The range of the values, read a few frames late once asked for (a synchronous read stalls the frame): null
-        /// until then. A result does not change once generated. From 0 at vertices, whose projection tracks no minimum.
+        /// until then. Read again once values were added, one read at a time, the last range read meanwhile. From 0 at
+        /// vertices, whose projection tracks no minimum.
         /// </summary>
         public Vector2? Range
         {
             get
             {
-                if (!_rangeRequested)
+                if (_rangeReadsPending == 0 && _rangeReadVersion != Version)
                 {
-                    _rangeRequested = true;
+                    _rangeReadVersion = Version;
                     _rangeReadsPending = 2;
                     AsyncGPUReadback.Request(MinValueBuffer, request => OnRangeRead(request, 0));
                     AsyncGPUReadback.Request(MaxValueBuffer, request => OnRangeRead(request, 1));
                 }
 
-                return _rangeReadsPending == 0 ? _range : null;
+                return _range;
             }
         }
 
         private void OnRangeRead(AsyncGPUReadbackRequest request, int end)
         {
-            _rangeReadsPending--;
-            if (request.hasError)
-                return;
+            if (!request.hasError)
+            {
+                var value = request.GetData<float>()[0];
+                // NaN, from the cleared bits, until a value is projected.
+                _rangeRead[end] = float.IsNaN(value) || end == 0 && SamplePoints == HeatmapSamplePoints.MeshVertices
+                    ? 0
+                    : value;
+            }
 
-            var value = request.GetData<float>()[0];
-            // NaN, from the cleared bits, until a value is projected.
-            _range[end] = float.IsNaN(value) || end == 0 && SamplePoints == HeatmapSamplePoints.MeshVertices
-                ? 0
-                : value;
+            if (--_rangeReadsPending == 0)
+                _range = _rangeRead;
         }
 
         /// <summary>The values of the mesh of a receiver the main replay shows, null if it has none.</summary>
@@ -136,13 +141,14 @@ namespace PLUME.Viewer.Analysis
 
         /// <summary>
         /// The values above 0 in increasing order, e.g. for percentiles, read a few frames late (a synchronous read
-        /// stalls the frame) once asked for: null until then. A result does not change once generated.
+        /// stalls the frame) once asked for: null until then, and while the result is generated, as reading every
+        /// value would slow the generation down.
         /// </summary>
         public IReadOnlyList<float> SortedValues
         {
             get
             {
-                if (_sortedValues != null || _valuesRead != null)
+                if (Progress != null || _sortedValues != null || _valuesRead != null)
                     return _sortedValues;
 
                 _valuesRead = new List<float>();
@@ -254,10 +260,6 @@ namespace PLUME.Viewer.Analysis
         public MeshSampler meshSampler;
 
         protected PlayerContext GenerationContext;
-
-        /// <summary>The result being generated, until it is handed over: discarded if the generation does not finish.
-        /// </summary>
-        protected T PendingResult;
 
         // Its own: the modules keep state that the main replay must not share.
         protected PlayerModule[] GenerationPlayerModules;
@@ -405,7 +407,7 @@ namespace PLUME.Viewer.Analysis
                 .ToArray();
 
             foreach (var go in receivers)
-                PendingResult?.Receivers.Add(GenerationContext.GetRecordIdentifier(go.GetInstanceID()));
+                GeneratingResult?.Receivers.Add(GenerationContext.GetRecordIdentifier(go.GetInstanceID()));
 
             return receivers;
         }
@@ -582,6 +584,8 @@ namespace PLUME.Viewer.Analysis
                     bakedVertexBuffer?.Release();
                 }
             }
+
+            result.NotifyValuesAdded();
         }
 
         /// <summary>
@@ -651,13 +655,6 @@ namespace PLUME.Viewer.Analysis
             }
 
             DisposeBakedMeshes();
-
-            if (PendingResult == null)
-                return;
-
-            // The partial heatmap is discarded.
-            PendingResult.Dispose();
-            PendingResult = null;
         }
 
         private MeshHeatmapValues GetOrCreateMeshValues(PlayerContext ctx, GameObject go, Mesh mesh, T result,

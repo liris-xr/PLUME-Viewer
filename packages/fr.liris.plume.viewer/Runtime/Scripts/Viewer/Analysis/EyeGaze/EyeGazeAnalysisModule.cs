@@ -85,7 +85,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             SkippedSkinnedReceivers.Clear();
 
             var result = new EyeGazeAnalysisResult(parameters);
-            PendingResult = result;
+            BeginResult(result);
 
             GenerationContext = PlayerContext.CreatePlayerContext(record, assets);
             GenerationPlayerModules ??= player.CreatePlayerModules();
@@ -167,7 +167,6 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             Debug.Log($"[EyeGaze] Generated {result.MeshValues.Count} mesh heatmap(s) in " +
                       $"{stopwatch.ElapsedMilliseconds} ms.");
 
-            PendingResult = null;
             finishCallback(result);
         }
     }
