@@ -174,8 +174,12 @@
 
 .inspector__other-members > #unity-content {
     margin-left: 0;
-    padding-left: 12px;
     opacity: 0.6;
+}
+
+/* Indented by the names only, so that the values stay aligned with the recorded ones. */
+.inspector__other-members .inspector__property > #name {
+    padding-left: 12px;
 }
 
 /* The recorded enabled state, read-only: between the icon and the name, like the Unity inspector's. */

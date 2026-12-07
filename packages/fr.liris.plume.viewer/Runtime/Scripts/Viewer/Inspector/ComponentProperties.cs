@@ -321,7 +321,7 @@ namespace PLUME.Viewer.Inspector
             {
                 null => "None",
                 _ when value == NotRecordedYet => "—",
-                Object o => o != null ? o.name : "None",
+                Object o => o != null ? ObjectName(o) : "None",
                 Guid guid => guid.ToString("N"),
                 Matrix4x4 m => string.Join(", ", Enumerable.Range(0, 16).Select(i => Format(m[i / 4, i % 4]))),
                 IList list => $"[{string.Join(", ", list.Cast<object>().Select(item => Format(item)))}]",
@@ -353,7 +353,7 @@ namespace PLUME.Viewer.Inspector
             {
                 null => "",
                 _ when value == NotRecordedYet => "",
-                Object o => o != null ? o.name : "",
+                Object o => o != null ? ObjectName(o) : "",
                 Guid guid => guid.ToString("N"),
                 float f => f.ToString("R", CultureInfo.InvariantCulture),
                 double d => d.ToString("R", CultureInfo.InvariantCulture),
@@ -371,6 +371,12 @@ namespace PLUME.Viewer.Inspector
                 IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
                 _ => value.ToString()
             };
+        }
+
+        // Assets made at runtime, e.g. ProBuilder meshes, often have no name.
+        private static string ObjectName(Object o)
+        {
+            return string.IsNullOrEmpty(o.name) ? $"Unnamed {o.GetType().Name}" : o.name;
         }
 
         private static string Join(params object[] values)
