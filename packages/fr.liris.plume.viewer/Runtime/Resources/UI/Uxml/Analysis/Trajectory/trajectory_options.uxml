@@ -10,8 +10,8 @@
                            tooltip="A move longer than this between two frames is a teleport."/>
             <ui:Toggle label="Teleport segments:" value="true" name="teleportation-segments"
                        tooltip="Splits the trajectory at teleports rather than drawing them."/>
-            <ui:FloatField label="Decimation tolerance (m):" value="0.01" is-delayed="true" name="decimation-tolerance"
-                           tooltip="Points closer than this to the simplified line are dropped."/>
+            <ui:FloatField label="Decimation (m):" value="0.01" is-delayed="true" name="decimation-tolerance"
+                           tooltip="Decimation tolerance: points closer than this to the simplified line are dropped."/>
         </ui:Foldout>
         <ui:Label text="Time range" class="module-section__title"/>
         <PLUME.UI.Element.TimeRangeElement name="time-range"/>
