@@ -30,7 +30,6 @@ namespace PLUME.Viewer.Visualizers
             NSigmasField = Options.Q<FloatField>("n-sigmas");
             StatusLabel = Options.Q<Label>("status");
             StatusLabel.style.whiteSpace = WhiteSpace.Normal;
-            StatusLabel.style.color = EyeGazeFrameField.WarningColor;
         }
 
         public override string GetTitle() => "Eye Gaze";

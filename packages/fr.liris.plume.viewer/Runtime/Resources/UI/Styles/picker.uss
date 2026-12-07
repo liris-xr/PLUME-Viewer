@@ -654,3 +654,9 @@
 .picker-field.drop-target--refused .unity-list-view {
     background-color: rgba(180, 70, 70, 0.15);
 }
+
+/* A dropdown with nothing chosen yet shows its placeholder as the pickers show "required". */
+.dropdown--placeholder .unity-base-popup-field__text {
+    -unity-font-style: italic;
+    color: rgb(125, 125, 125);
+}

@@ -3,19 +3,22 @@ using UnityEngine.UIElements;
 namespace PLUME.Viewer.Analysis.EyeGaze
 {
     /// <summary>
-    /// How much of the gaze is used, in one line, unfolding to why the rest is left out, by reason and by span: alike
-    /// in the gaze frame field and in the results.
+    /// How much of the gaze is usable, in an Info box, unfolding to why the rest is left out, by reason and by span:
+    /// alike in the gaze frame field and in the results.
     /// </summary>
-    public class EyeGazeExclusionsFoldout : Foldout
+    public class EyeGazeExclusionsBox : HelpBox
     {
         private readonly Label _details = new();
 
-        public EyeGazeExclusionsFoldout()
+        public EyeGazeExclusionsBox() : base("", HelpBoxMessageType.Info)
         {
-            value = false;
-            style.color = EyeGazeFrameField.WarningColor;
+            // The details unfold under the summary, across the box.
+            style.flexWrap = Wrap.Wrap;
+            var foldout = new Foldout { text = "Details", value = false };
+            foldout.style.width = Length.Percent(100);
             _details.style.whiteSpace = WhiteSpace.Normal;
-            Add(_details);
+            foldout.Add(_details);
+            Add(foldout);
             Show(null);
         }
 
@@ -23,7 +26,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         public void Show(EyeGazeSourceTally tally)
         {
             var summary = tally?.Summarize();
-            text = summary;
+            text = summary ?? "";
             _details.text = summary == null ? "" : string.Join("\n", tally.DescribeExclusionsByLine());
             style.display = summary == null ? DisplayStyle.None : DisplayStyle.Flex;
         }

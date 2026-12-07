@@ -63,7 +63,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             resultEntry.Q("start-time").Q<Label>("value").text = FormatTime(parameters.StartTime);
             resultEntry.Q("end-time").Q<Label>("value").text = FormatTime(parameters.EndTime);
             resultEntry.Q("gaze-frame").Q<Label>("value").text = result.GazeFrame?.ToString() ?? "";
-            var exclusions = new EyeGazeExclusionsFoldout();
+            var exclusions = new EyeGazeExclusionsBox();
             exclusions.Show(result.GazeFrame?.Tally);
             resultEntry.Q("gaze-frame").Q("frame").Add(exclusions);
             resultEntry.Q<Button>("export-btn").clicked += () => clickedExportResult?.Invoke(result);
