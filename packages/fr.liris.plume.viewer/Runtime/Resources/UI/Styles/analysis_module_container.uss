@@ -61,24 +61,17 @@
 }
 
 /* Expert settings, folded: the theme pulls nested toggles into an inspector's indent, which modules have not. */
-.analysis-window .module-advanced > .unity-foldout__toggle {
+.analysis-panel .module-advanced > .unity-foldout__toggle {
     margin-left: 3px;
 }
 
-.analysis-window .floating-window__content {
-    padding: 2px 0 4px 0;
-}
-
-/* The generation running, atop the analysis' results. */
-.results-generation {
-    flex-direction: row;
-    align-items: center;
-    padding: 2px 3px;
-}
-
-.results-generation > ProgressBar {
-    flex-grow: 1;
-    margin: 0 4px 0 0;
+/* Atop an analysis' panel, the result it shows in the viewports. */
+.analysis-panel__shown {
+    margin: 0;
+    padding: 3px 5px;
+    background-color: rgba(58, 121, 187, 0.25);
+    border-bottom-width: 1px;
+    border-color: var(--unity-colors-default-border);
 }
 
 #time-range {

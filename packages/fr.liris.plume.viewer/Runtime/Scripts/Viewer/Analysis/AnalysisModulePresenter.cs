@@ -104,7 +104,6 @@ namespace PLUME.Viewer.Analysis
             ui.SetGenerationMessage(generating ? null
                 : missingInput != null ? (missingInput, HelpBoxMessageType.Error)
                 : module.GenerationMessage);
-            ui.RefreshGeneration();
 
             if (ui.GeneratingPanel == null)
                 return;

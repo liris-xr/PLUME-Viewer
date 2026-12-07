@@ -3,7 +3,6 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using PLUME.UI.Element;
-using PLUME.Viewer.Analysis;
 using PLUME.Viewer.Pickers;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -154,8 +153,7 @@ namespace PLUME.Viewer
             _panels = new ViewerDockPanels(_mainWindowUI, player);
             _mainWindowUI.Dock.Initialize(_panels, ViewerDockPanels.DefaultLayout, LayoutPrefsKey);
             _playbackShortcuts = CreatePlaybackShortcuts();
-            _menu = new MainMenu(_mainWindowUI, player, _panels, analysisModulesUI.GetComponent<AnalysisModulesListUI>(),
-                _playbackShortcuts);
+            _menu = new MainMenu(_mainWindowUI, player, _playbackShortcuts);
 
             // Wherever the focus is, e.g. in a preview after clicking it: key events bubble up to the panel's root.
             _panelRoot = _mainWindowUI.ViewerPanel.panel.visualTree;

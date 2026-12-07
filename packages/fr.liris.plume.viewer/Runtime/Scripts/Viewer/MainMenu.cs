@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using PLUME.UI.Element;
-using PLUME.Viewer.Analysis;
 using PLUME.Viewer.Pickers;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -27,18 +26,15 @@ namespace PLUME.Viewer
 
         private readonly MainWindowUI _ui;
         private readonly Player.Player _player;
-        private readonly AnalysisModulesListUI _analyses;
         private readonly IReadOnlyList<Shortcut> _playbackShortcuts;
         private readonly Shortcut _openShortcut;
         private readonly Shortcut _screenshotShortcut;
         private readonly VisualElement _panelRoot;
 
-        public MainMenu(MainWindowUI ui, Player.Player player, ViewerDockPanels panels, AnalysisModulesListUI analyses,
-            IReadOnlyList<Shortcut> playbackShortcuts)
+        public MainMenu(MainWindowUI ui, Player.Player player, IReadOnlyList<Shortcut> playbackShortcuts)
         {
             _ui = ui;
             _player = player;
-            _analyses = analyses;
             _playbackShortcuts = playbackShortcuts;
 
             _openShortcut = new Shortcut("Ctrl+O", "Open a record",
@@ -49,7 +45,6 @@ namespace PLUME.Viewer
 
             var viewerBar = new MenuBar();
             viewerBar.AddMenu("File", FillFile);
-            viewerBar.AddMenu("Analysis", FillAnalysis);
             viewerBar.AddMenu("Window", FillWindow);
             viewerBar.AddMenu("Help", FillHelp);
             _ui.ViewerPanel.Q("navbar").Insert(1, viewerBar);
@@ -112,13 +107,7 @@ namespace PLUME.Viewer
             menu.AddItem("Quit", false, Application.Quit);
         }
 
-        private void FillAnalysis(PopupMenu menu)
-        {
-            foreach (var (title, open) in _analyses.Analyses)
-                menu.AddItem(title + "…", false, open);
-        }
-
-        // The same panels as the tabs' Add Tab menu.
+        // The same panels as the tabs' Add Tab menu, the analyses in their submenu.
         private void FillWindow(PopupMenu menu)
         {
             _ui.Dock.AddPanelItems(menu, _ui.Dock.Open);

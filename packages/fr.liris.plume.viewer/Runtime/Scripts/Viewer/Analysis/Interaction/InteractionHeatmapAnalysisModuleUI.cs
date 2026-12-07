@@ -47,7 +47,7 @@ namespace PLUME.Viewer.Analysis.Interaction
 
         public override string GetTitle()
         {
-            return "Interaction Heatmap";
+            return ViewerDockPanels.InteractionHeatmap;
         }
     }
 }

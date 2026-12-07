@@ -338,7 +338,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   module: {fileID: 4331296388567707955}
   modulesListUI: {fileID: 8530944816231792193}
-  containerTemplate: {fileID: 9197481963319205126, guid: 17a4b2957c4762d4299b2cc528d5c41c, type: 3}
   optionsTemplate: {fileID: 9197481963319205126, guid: 0046be5576cc3b24ba6b673a860d684a, type: 3}
   player: {fileID: 1041767726375591474}
   resultEntryTemplate: {fileID: 9197481963319205126, guid: d2a7c48c48845e94cbcd565b44928040, type: 3}
@@ -450,7 +449,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   module: {fileID: 8640656389747226445}
   modulesListUI: {fileID: 8530944816231792193}
-  containerTemplate: {fileID: 9197481963319205126, guid: 17a4b2957c4762d4299b2cc528d5c41c, type: 3}
   optionsTemplate: {fileID: 9197481963319205126, guid: e360b0d2ffbce7144a41eae6b15cccc1, type: 3}
   player: {fileID: 1041767726375591474}
   resultEntryTemplate: {fileID: 9197481963319205126, guid: 424f1fe9d2ead094988ec2b09b0cc715, type: 3}
@@ -913,7 +911,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   module: {fileID: 2728483317540770746}
   modulesListUI: {fileID: 8530944816231792193}
-  containerTemplate: {fileID: 9197481963319205126, guid: 17a4b2957c4762d4299b2cc528d5c41c, type: 3}
   optionsTemplate: {fileID: 9197481963319205126, guid: f37ad0d84c5ed0a4787aefab661380c1, type: 3}
   player: {fileID: 1041767726375591474}
   resultEntryTemplate: {fileID: 9197481963319205126, guid: 85e58189d5b29a243b91eecb52241ba1, type: 3}
@@ -2680,7 +2677,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   module: {fileID: 871839542513580591}
   modulesListUI: {fileID: 8530944816231792193}
-  containerTemplate: {fileID: 9197481963319205126, guid: 17a4b2957c4762d4299b2cc528d5c41c, type: 3}
   optionsTemplate: {fileID: 9197481963319205126, guid: aca77b222484e534f8d0b3da17cf8661, type: 3}
   player: {fileID: 1041767726375591474}
   resultEntryTemplate: {fileID: 9197481963319205126, guid: c457bc613f12fd74db8ad8269efaa65b, type: 3}
