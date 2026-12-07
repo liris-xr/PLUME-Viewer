@@ -61,10 +61,10 @@ namespace PLUME.Viewer.Inspector
             return new[]
             {
                 new ComponentProperty("Position", c => ((Transform)c).localPosition),
-                new ComponentProperty("Rotation", c => ((Transform)c).localEulerAngles),
+                new ComponentProperty("Rotation", c => ((Transform)c).localRotation),
                 new ComponentProperty("Scale", c => ((Transform)c).localScale),
                 new ComponentProperty("World Position", c => ((Transform)c).position),
-                new ComponentProperty("World Rotation", c => ((Transform)c).eulerAngles)
+                new ComponentProperty("World Rotation", c => ((Transform)c).rotation)
             };
         }
 
@@ -91,40 +91,74 @@ namespace PLUME.Viewer.Inspector
 
             for (var i = 0; i < memberName.Length; i++)
             {
-                // A word starts at a capital after a lower case letter, or at the last capital of an acronym.
-                var startsWord = i > 0 && char.IsUpper(memberName[i]) && char.IsLetterOrDigit(memberName[i - 1]) &&
-                                 (!char.IsUpper(memberName[i - 1]) ||
-                                  i + 1 < memberName.Length && char.IsLower(memberName[i + 1]));
+                var c = memberName[i];
+                var previous = i > 0 ? memberName[i - 1] : ' ';
+                // A word starts at a capital after a lower case letter, at the last capital of an acronym, or at the
+                // digits after a letter: "cookieSize2D" gives "Cookie Size 2D".
+                var startsWord = i > 0 &&
+                                 (char.IsUpper(c) && char.IsLower(previous) ||
+                                  char.IsUpper(c) && char.IsUpper(previous) && i + 1 < memberName.Length &&
+                                  char.IsLower(memberName[i + 1]) ||
+                                  char.IsDigit(c) && char.IsLetter(previous));
 
                 if (startsWord)
                     chars.Add(' ');
 
-                chars.Add(i == 0 ? char.ToUpperInvariant(memberName[i]) : memberName[i]);
+                chars.Add(i == 0 ? char.ToUpperInvariant(c) : c);
             }
 
             return new string(chars.ToArray());
         }
 
-        /// <summary>Short, culture invariant text of a value.</summary>
-        public static string Format(object value)
+        /// <summary>Whether a member holds layer bits, shown as the layers set rather than as a number.</summary>
+        public static bool IsMask(string memberName)
+        {
+            return memberName.EndsWith("Mask", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>Short, culture invariant text of a value, as shown.</summary>
+        /// <param name="isMask">Whether an integer value is a layer mask, see <see cref="IsMask"/>.</param>
+        public static string Format(object value, bool isMask = false)
         {
             return value switch
             {
                 null => "None",
                 Object o => o != null ? o.name : "None",
-                float f => f.ToString("0.###", CultureInfo.InvariantCulture),
-                double d => d.ToString("0.###", CultureInfo.InvariantCulture),
+                int i when isMask => FormatMask(unchecked((uint)i)),
+                uint u when isMask => FormatMask(u),
+                LayerMask m => FormatMask(unchecked((uint)m.value)),
+                float f => FormatNumber(f),
+                double d => FormatNumber(d),
                 bool b => b ? "true" : "false",
                 Vector2 v => $"({Format(v.x)}, {Format(v.y)})",
                 Vector3 v => $"({Format(v.x)}, {Format(v.y)}, {Format(v.z)})",
                 Vector4 v => $"({Format(v.x)}, {Format(v.y)}, {Format(v.z)}, {Format(v.w)})",
-                Quaternion q => Format(q.eulerAngles) + "°",
+                Quaternion q => $"({Format(q.eulerAngles.x)}°, {Format(q.eulerAngles.y)}°, {Format(q.eulerAngles.z)}°)",
                 Color c => $"RGBA({Format(c.r)}, {Format(c.g)}, {Format(c.b)}, {Format(c.a)})",
+                Rect r => $"x {Format(r.x)}  y {Format(r.y)}  w {Format(r.width)}  h {Format(r.height)}",
                 Bounds b => $"center {Format(b.center)}, size {Format(b.size)}",
-                LayerMask m => m.value.ToString(CultureInfo.InvariantCulture),
                 IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
                 _ => value.ToString()
             };
+        }
+
+        // Huge and tiny values in scientific notation, which "0.###" would show as long digit runs or 0.
+        private static string FormatNumber(double value)
+        {
+            var magnitude = Math.Abs(value);
+            var format = magnitude >= 1e7 || magnitude > 0 && magnitude < 1e-3 ? "0.###e+0" : "0.###";
+            return value.ToString(format, CultureInfo.InvariantCulture);
+        }
+
+        private static string FormatMask(uint bits)
+        {
+            if (bits == 0)
+                return "Nothing";
+
+            if (bits == uint.MaxValue)
+                return "Everything";
+
+            return string.Join(", ", Enumerable.Range(0, 32).Where(bit => (bits & (1u << bit)) != 0));
         }
     }
 }

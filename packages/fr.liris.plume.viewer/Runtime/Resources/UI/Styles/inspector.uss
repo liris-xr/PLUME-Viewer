@@ -122,6 +122,10 @@
     min-width: 0;
 }
 
+.inspector__value--unavailable {
+    color: rgb(128, 128, 128);
+}
+
 .inspector__toolbar {
     flex-direction: row;
     justify-content: flex-end;

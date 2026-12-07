@@ -150,7 +150,28 @@ namespace PLUME.Viewer.Inspector
                 RefreshHeader(guid, go);
 
             foreach (var (label, component, property) in _values)
-                label.text = component != null ? ReadValue(component, property) : "";
+            {
+                if (component == null)
+                {
+                    label.text = "";
+                    continue;
+                }
+
+                try
+                {
+                    label.text = ComponentProperties.Format(property.Get(component),
+                        ComponentProperties.IsMask(property.Name));
+                    label.tooltip = label.text;
+                    label.EnableInClassList("inspector__value--unavailable", false);
+                }
+                catch (Exception e)
+                {
+                    // Some getters throw when unsupported by the pipeline or platform replayed.
+                    label.text = "—";
+                    label.tooltip = $"Not available in the replay: {(e.InnerException ?? e).Message}";
+                    label.EnableInClassList("inspector__value--unavailable", true);
+                }
+            }
         }
 
         private void Rebuild(Guid guid, GameObject go, List<Component> components)
@@ -220,8 +241,8 @@ namespace PLUME.Viewer.Inspector
             {
                 var row = new VisualElement();
                 row.AddToClassList("inspector__property");
-                row.Add(new Label(ComponentProperties.DisplayName(property.Name))
-                    { name = "name", tooltip = property.Name });
+                var displayName = ComponentProperties.DisplayName(property.Name);
+                row.Add(new Label(displayName) { name = "name", tooltip = $"{displayName} ({property.Name})" });
                 var value = new Label { name = "value" };
                 row.Add(value);
                 section.Add(row);
@@ -249,19 +270,6 @@ namespace PLUME.Viewer.Inspector
             // The viewer adds components of its own (e.g. proxies), which the record does not have.
             components.RemoveAll(component =>
                 component == null || ReplayObjects.GetRecordIdentifier(component) == Guid.Empty);
-        }
-
-        private static string ReadValue(Component component, ComponentProperty property)
-        {
-            try
-            {
-                return ComponentProperties.Format(property.Get(component));
-            }
-            catch (Exception)
-            {
-                // Some getters throw when unsupported by the pipeline or platform replayed.
-                return "—";
-            }
         }
 
         // The tag of the replayed object is only set when known to the viewer's project, unlike the recorded one.
