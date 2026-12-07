@@ -15,11 +15,11 @@ namespace PLUME.Viewer.Analysis
 
         public AnalysisModulesListUI modulesListUI;
 
-        /// <summary>
-        /// Visual element that will wrap a module inside a foldout element with a title.
+        /// <summary>Foldout titled with the module's name, wrapping its results in the Analysis Results panel.
         /// </summary>
         public VisualTreeAsset containerTemplate;
 
+        /// <summary>The module's inputs and generate button, shown in its parameter window.</summary>
         public VisualTreeAsset optionsTemplate;
 
         protected VisualElement Container;
@@ -29,25 +29,14 @@ namespace PLUME.Viewer.Analysis
         {
             Container = containerTemplate.Instantiate();
             Options = optionsTemplate.Instantiate();
-            var titleLabel = Container.Q<Toggle>().Q<Label>();
-            var optionsContainer = Container.Q<VisualElement>("options-container");
-            optionsContainer.Add(Options);
-            titleLabel.text = GetTitle();
-
-            var resultsFoldout = Container.Q<Foldout>("results-foldout");
-            resultsFoldout.style.display = DisplayStyle.None;
-            var resultsEmptyLabel = Container.Q<Label>("no-results-label");
-            resultsEmptyLabel.style.display = DisplayStyle.None;
+            var section = Container.Q<Foldout>();
+            section.text = GetTitle();
+            section.value = true;
         }
 
         protected void Start()
         {
-            modulesListUI.Add(GetRootElement());
-        }
-
-        public VisualElement GetRootElement()
-        {
-            return Container;
+            modulesListUI.Add(GetTitle(), Container, Options);
         }
 
         public abstract string GetTitle();
@@ -78,8 +67,10 @@ namespace PLUME.Viewer.Analysis
         public ObjectPickerField ProjectionReceiversField { get; private set; }
 
         protected VisualElement Results;
-        protected Label ResultsEmptyLabel;
-        protected Foldout ResultsFoldout;
+
+        // Above the results, the generation running in the module, if any.
+        private VisualElement _generation;
+        private ProgressBar _generationProgress;
 
         // Why the last generation did not finish, or what to know of its result, above the generate button.
         private HelpBox _generationMessage;
@@ -87,11 +78,7 @@ namespace PLUME.Viewer.Analysis
         protected new void Awake()
         {
             base.Awake();
-            Results = Container.Q<VisualElement>("results-container");
-            ResultsFoldout = Container.Q<Foldout>("results-foldout");
-            ResultsFoldout.style.display = DisplayStyle.Flex;
-            ResultsEmptyLabel = Container.Q<Label>("no-results-label");
-            ResultsEmptyLabel.style.display = DisplayStyle.Flex;
+            Results = Container.Q<VisualElement>("content");
 
             // Of the module and its legend, above the results rather than in the first one.
             if (module is IHeatmapLegend heatmap)
@@ -99,8 +86,15 @@ namespace PLUME.Viewer.Analysis
                 var colormap = new ColormapField("Color map:", heatmap.Colormap);
                 colormap.AddToClassList("results-display");
                 colormap.RegisterValueChangedCallback(evt => heatmap.Colormap = evt.newValue);
-                ResultsFoldout.Insert(0, colormap);
+                Results.parent.Insert(0, colormap);
             }
+
+            _generation = new VisualElement();
+            _generation.AddToClassList("results-generation");
+            _generationProgress = new ProgressBar { title = "Generating…", highValue = 1 };
+            _generation.Add(_generationProgress);
+            _generation.Add(new Button(module.CancelGeneration) { text = "Cancel" });
+            Results.parent.Insert(0, _generation);
 
             GenerateButton = Options.Q<Button>("generate-btn");
             GeneratingPanel = Options.Q("generating");
@@ -152,13 +146,23 @@ namespace PLUME.Viewer.Analysis
             TimeRange.HighLimit = player.Record.Duration;
         }
 
+        /// <summary>Shows the generation running, if any, with its progress; the module's section is shown while it
+        /// generates or has results.</summary>
+        public void RefreshGeneration()
+        {
+            var generating = module.IsGenerating;
+            _generation.style.display = generating ? DisplayStyle.Flex : DisplayStyle.None;
+            if (generating)
+                _generationProgress.value = module.GenerationProgress;
+
+            Container.style.display =
+                generating || module.GetResultsCount() > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+        }
+
         public void RefreshResults()
         {
-            var hasResults = module.GetResultsCount() > 0;
-            ResultsFoldout.text = $"Results ({module.GetResultsCount()})";
-            ResultsEmptyLabel.style.display = hasResults ? DisplayStyle.None : DisplayStyle.Flex;
-            ResultsFoldout.style.display = hasResults ? DisplayStyle.Flex : DisplayStyle.None;
-
+            Container.Q<Foldout>().text = $"{GetTitle()} ({module.GetResultsCount()})";
+            RefreshGeneration();
             Results.Clear();
 
             var resultIdx = 0;

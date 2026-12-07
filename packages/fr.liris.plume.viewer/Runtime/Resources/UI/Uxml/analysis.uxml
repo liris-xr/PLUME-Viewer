@@ -2,6 +2,8 @@
     <Style src="project://database/Packages/fr.liris.plume/Runtime/Resources/UI/Styles/global.uss?fileID=7433441132597879392&amp;guid=ab73a4b1d27dd8b4f9ec2a5bd75e9cbf&amp;type=3#global"/>
     <ui:VisualElement style="flex-grow: 1;">
         <!-- Scrolled by the dock. -->
-        <ui:VisualElement name="analysis-modules" class="panel-container-primary" style="flex-grow: 1;"/>
+        <ui:VisualElement name="analysis-modules" class="panel-container-primary" style="flex-grow: 1;">
+            <ui:Label name="no-results" text="No results yet.&#10;Generate one from the Analysis menu." class="gray-label" style="-unity-text-align: middle-center; white-space: normal; margin-top: 24px;"/>
+        </ui:VisualElement>
     </ui:VisualElement>
 </ui:UXML>

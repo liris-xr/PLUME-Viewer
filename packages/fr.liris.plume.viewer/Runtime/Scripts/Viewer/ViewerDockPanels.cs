@@ -17,6 +17,7 @@ namespace PLUME.Viewer
         public const string Inspector = "Inspector";
         public const string Preview = "Preview";
         public const string Analysis = "Analysis";
+        private const string AnalysisTitle = "Analysis Results";
         public const string Visualizers = "Visualizers";
         public const string Markers = "Markers";
         public const string Timeline = "Timeline";
@@ -29,7 +30,8 @@ namespace PLUME.Viewer
             new DockPanelKind { Name = Inspector, Icon = IconsPath + "inspector", Multiple = true },
             // Named "Preview" in saved layouts.
             new DockPanelKind { Name = Preview, Title = "Viewport", Icon = IconsPath + "preview", Multiple = true },
-            new DockPanelKind { Name = Analysis, Icon = IconsPath + "analysis", Scrollable = true },
+            // Named "Analysis" in saved layouts, from when it held the analyses' parameters too.
+            new DockPanelKind { Name = Analysis, Title = AnalysisTitle, Icon = IconsPath + "analysis", Scrollable = true },
             new DockPanelKind { Name = Visualizers, Icon = IconsPath + "visualizers", Scrollable = true },
             new DockPanelKind { Name = Markers, Icon = IconsPath + "marker" },
             new DockPanelKind { Name = Timeline, Icon = IconsPath + "timeline" }
@@ -91,7 +93,7 @@ namespace PLUME.Viewer
             var panel = kind switch
             {
                 Hierarchy => _hierarchy = new DockPanel(kind, _ui.HierarchyContainer),
-                Analysis => new DockPanel(kind, _ui.AnalysisContainer),
+                Analysis => new DockPanel(kind, _ui.AnalysisContainer) { Title = AnalysisTitle },
                 Visualizers => new DockPanel(kind, _ui.VisualizersContainer),
                 Markers => new DockPanel(kind, _ui.MarkersContainer),
                 Timeline => new DockPanel(kind, _ui.TimelineContainer),
