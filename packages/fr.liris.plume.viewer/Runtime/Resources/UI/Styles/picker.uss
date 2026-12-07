@@ -320,6 +320,11 @@
     -unity-font-style: bold;
 }
 
+.picker-window__column-header--right > #title {
+    padding: 0 6px 0 0;
+    -unity-text-align: middle-right;
+}
+
 .picker-window__funnel {
     width: 18px;
     height: 18px;
