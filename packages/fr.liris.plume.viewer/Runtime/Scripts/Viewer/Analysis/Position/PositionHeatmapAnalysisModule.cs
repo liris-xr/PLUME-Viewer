@@ -133,6 +133,9 @@ namespace PLUME.Viewer.Analysis.Position
                                      ? ", so the heatmap is empty."
                                      : ". See the earlier warnings for which ones."));
 
+            if (!(result.MaxValue > 0))
+                WarnGeneration("Nothing was projected onto the receivers: check the caster offset or the receivers.");
+
             Debug.Log($"[PositionHeatmap] Generated {result.MeshValues.Count} mesh heatmap(s) " +
                       $"in {stopwatch.ElapsedMilliseconds} ms.");
 

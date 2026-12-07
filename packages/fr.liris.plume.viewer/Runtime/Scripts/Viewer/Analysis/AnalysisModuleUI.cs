@@ -81,7 +81,9 @@ namespace PLUME.Viewer.Analysis
         protected Label ResultsEmptyLabel;
         protected Foldout ResultsFoldout;
 
-        // Why the last generation did not finish, above the generate button.
+        protected static readonly Color WarningColor = new(1f, 0.76f, 0.3f);
+
+        // Why the last generation did not finish, or what to know of its result, above the generate button.
         private Label _generationMessage;
 
         protected new void Awake()
@@ -110,7 +112,7 @@ namespace PLUME.Viewer.Analysis
             _generationMessage = new Label { name = "generation-message" };
             _generationMessage.AddToClassList("analysis-module__generation-message");
             _generationMessage.style.whiteSpace = WhiteSpace.Normal;
-            _generationMessage.style.color = new Color(1f, 0.76f, 0.3f);
+            _generationMessage.style.color = WarningColor;
             _generationMessage.style.display = DisplayStyle.None;
             GenerateButton.parent.Insert(GenerateButton.parent.IndexOf(GenerateButton), _generationMessage);
 
@@ -129,7 +131,8 @@ namespace PLUME.Viewer.Analysis
                 module.ClearGenerationMessage();
         }
 
-        /// <summary>Shows why the last generation did not finish, or nothing for null.</summary>
+        /// <summary>Shows why the last generation did not finish, or what to know of its result, or nothing for null.
+        /// </summary>
         public void SetGenerationMessage(string message)
         {
             ((INotifyValueChanged<string>)_generationMessage).SetValueWithoutNotify(message ?? "");
@@ -197,6 +200,14 @@ namespace PLUME.Viewer.Analysis
                 : o.Entity.Component == null
                     ? $"{o.Entity.GameObject.Path} (ID: {o.Guid:N})"
                     : $"{o.Entity.GameObject.Path} ({o.Entity.Type}) (ID: {o.Guid:N})"));
+        }
+
+        /// <summary>Shows a heatmap's maximum dwell, in seconds, with a warning when nothing was projected.</summary>
+        protected static void ShowMaxDwell(Label label, float maxDwell)
+        {
+            var projected = maxDwell > 0;
+            label.text = projected ? $"{maxDwell:0.###} s" : "0 s: nothing was projected";
+            label.style.color = projected ? new StyleColor(StyleKeyword.Null) : WarningColor;
         }
 
         protected static string FormatTime(ulong nanoseconds)
