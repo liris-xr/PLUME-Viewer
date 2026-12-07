@@ -101,11 +101,12 @@ namespace PLUME.Tests
         [Test]
         public void GenerationFailingForAReason_ShowsItWithoutLogging()
         {
-            RunToEnd(_module.RunGeneration(_module.FailingAfterOneStep("No XR camera selected.")));
+            RunToEnd(_module.RunGeneration(_module.FailingAfterOneStep("Choose the XR camera to generate.")));
 
             Assert.IsFalse(_module.IsGenerating);
             Assert.IsFalse(_module.LastGenerationCompleted);
-            Assert.AreEqual(("No XR camera selected.", HelpBoxMessageType.Error), _module.GenerationMessage);
+            Assert.AreEqual(("Choose the XR camera to generate.", HelpBoxMessageType.Error),
+                _module.GenerationMessage);
             CollectionAssert.AreEqual(new[] { false }, _module.Ended);
             LogAssert.NoUnexpectedReceived();
         }
@@ -119,7 +120,8 @@ namespace PLUME.Tests
 
             Assert.IsFalse(_module.IsGenerating);
             Assert.IsFalse(_module.LastGenerationCompleted);
-            Assert.AreEqual(("Generation failed (internal error).", HelpBoxMessageType.Error),
+            Assert.AreEqual(("Generation failed because of an internal error. Details are in the log.",
+                    HelpBoxMessageType.Error),
                 _module.GenerationMessage);
             CollectionAssert.AreEqual(new[] { false }, _module.Ended);
             LogAssert.NoUnexpectedReceived();
@@ -147,7 +149,8 @@ namespace PLUME.Tests
 
             Assert.IsFalse(_module.IsGenerating);
             Assert.IsFalse(_module.LastGenerationCompleted);
-            Assert.AreEqual(("Generation cancelled.", HelpBoxMessageType.Info), _module.GenerationMessage);
+            Assert.AreEqual(("Generation cancelled. Earlier results are unchanged.", HelpBoxMessageType.Info),
+                _module.GenerationMessage);
             CollectionAssert.AreEqual(new[] { false }, _module.Ended);
             LogAssert.NoUnexpectedReceived();
         }

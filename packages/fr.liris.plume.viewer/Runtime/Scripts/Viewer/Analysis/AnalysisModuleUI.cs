@@ -201,12 +201,6 @@ namespace PLUME.Viewer.Analysis
                     : $"{o.Entity.GameObject.Path} ({o.Entity.Type}) (ID: {o.Guid:N})"));
         }
 
-        /// <summary>Shows a heatmap's maximum dwell, in seconds.</summary>
-        protected static void ShowMaxDwell(Label label, float maxDwell)
-        {
-            label.text = $"{maxDwell:0.###} s";
-        }
-
         protected static string FormatTime(ulong nanoseconds)
         {
             return TimeSpan.FromMilliseconds(nanoseconds / 1_000_000.0).ToString(@"hh\:mm\:ss\.fff");

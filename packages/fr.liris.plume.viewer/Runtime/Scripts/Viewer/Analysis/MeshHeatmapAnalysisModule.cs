@@ -268,7 +268,7 @@ namespace PLUME.Viewer.Analysis
         protected abstract string ExportFolder { get; }
 
         /// <summary>What to change when a receiver mesh is too large to be sampled.</summary>
-        protected virtual string SamplingAdvice => "Use a smaller receiver mesh.";
+        protected virtual string SamplingAdvice => "Use smaller receiver meshes.";
 
         protected virtual void Awake()
         {
@@ -289,14 +289,14 @@ namespace PLUME.Viewer.Analysis
             var (projectionShader, kernel) = ProjectionOf(samplePoints);
 
             if (record == null)
-                return "No record is loaded.";
+                return "Open a record to generate.";
             if (endTime < startTime)
-                return "The time range ends before it starts.";
+                return "The time range ends before it starts. Move the end after the start.";
             if (receivers == null || receivers.Count == 0)
-                return "No projection receivers selected.";
+                return "Add at least one receiver to generate.";
             if (!SystemInfo.supportsComputeShaders || projectionShader == null || !projectionShader.HasKernel(kernel) ||
                 !projectionShader.IsSupported(projectionShader.FindKernel(kernel)))
-                return "The projection shader is missing, or not supported by this GPU.";
+                return "This GPU can't run the heatmap projection (compute shader missing or unsupported).";
             return null;
         }
 

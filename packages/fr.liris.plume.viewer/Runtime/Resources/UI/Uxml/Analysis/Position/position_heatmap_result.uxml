@@ -16,8 +16,8 @@
                 <ui:Label text="Value" name="value" class="result-field__value"
                           style="overflow: hidden; max-height: 100px; text-overflow: ellipsis; flex-shrink: 1;"/>
             </ui:VisualElement>
-            <ui:VisualElement name="max-value" class="result-field">
-                <ui:Label text="Max dwell" class="result-field__label"/>
+            <ui:VisualElement name="max-value" class="result-field" tooltip="Accumulated presence time at the most-occupied point, Gaussian-weighted.">
+                <ui:Label text="Peak presence time" class="result-field__label"/>
                 <ui:Label text="Value" name="value" class="result-field__value"/>
             </ui:VisualElement>
             <ui:VisualElement name="start-time" class="result-field">

@@ -34,9 +34,10 @@ namespace PLUME.Viewer.Analysis.Trajectory
         public IEnumerator GenerateTrajectory(Record record, RecordAssetBundle recordAssetBundle,
             TrajectoryAnalysisModuleParameters parameters, Action<TrajectoryAnalysisModuleResult> finishCallback)
         {
-            var inputsFailure = record == null ? "No record is loaded."
-                : parameters.EndTime < parameters.StartTime ? "The time range ends before it starts."
-                : parameters.ObjectIdentifier == Guid.Empty ? "No object selected."
+            var inputsFailure = record == null ? "Open a record to generate."
+                : parameters.EndTime < parameters.StartTime
+                    ? "The time range ends before it starts. Move the end after the start."
+                : parameters.ObjectIdentifier == Guid.Empty ? "Choose an object to generate."
                 : null;
 
             if (inputsFailure != null)
@@ -121,7 +122,8 @@ namespace PLUME.Viewer.Analysis.Trajectory
 
             if (objectNeverFound)
             {
-                FailGeneration("The object never appears in this time range.");
+                FailGeneration($"The object isn't in the scene {Between(parameters.StartTime, parameters.EndTime)}. " +
+                               "Choose another object or widen the time range.");
                 yield break;
             }
 

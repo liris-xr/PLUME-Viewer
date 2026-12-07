@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections;
 using System.Collections.Generic;
+using PLUME.UI.Element;
 using PLUME.Viewer.Player;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -53,13 +54,17 @@ namespace PLUME.Viewer.Analysis
         /// <summary>Shows a result, as its show button does.</summary>
         public abstract void ShowResult(T result);
 
+        /// <summary>A time range for the user, e.g. "between 0:00:01.000 and 0:00:05.000".</summary>
+        protected static string Between(ulong startTime, ulong endTime) =>
+            $"between {TimeFieldElement.Format(startTime, true)} and {TimeFieldElement.Format(endTime, true)}";
+
         /// <summary>Starts a generation of the module, e.g. its GenerateHeatmap: see <see cref="RunGeneration"/>.
         /// </summary>
         public void Generate(IEnumerator generation)
         {
             if (player.GetModuleGenerating() != null)
             {
-                GenerationMessage = ("Another analysis is generating: wait for it to finish or cancel it.",
+                GenerationMessage = ("Another analysis is generating. Wait for it or cancel it.",
                     HelpBoxMessageType.Info);
                 return;
             }
@@ -76,7 +81,7 @@ namespace PLUME.Viewer.Analysis
             if (_generation != null)
                 StopCoroutine(_generation);
 
-            _failure = ("Generation cancelled.", HelpBoxMessageType.Info);
+            _failure = ("Generation cancelled. Earlier results are unchanged.", HelpBoxMessageType.Info);
             EndGeneration(false);
         }
 
@@ -138,7 +143,8 @@ namespace PLUME.Viewer.Analysis
                     // A bug: reported for it to be fixed, while the viewer goes on as before the generation.
                     Debug.LogWarning($"{GetType().Name}: the generation failed (internal error) and was cancelled." +
                                      $"\n{e}");
-                    _failure = ("Generation failed (internal error).", HelpBoxMessageType.Error);
+                    _failure = ("Generation failed because of an internal error. Details are in the log.",
+                        HelpBoxMessageType.Error);
                     EndGeneration(false);
                     yield break;
                 }

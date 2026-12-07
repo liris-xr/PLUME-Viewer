@@ -18,7 +18,7 @@ namespace PLUME.Viewer.Analysis.Position
         public float radius = 0.5f;
 
         protected override string LogTag => "[PositionHeatmap]";
-        protected override string LegendName => "Position";
+        protected override string LegendName => "Presence time";
 
         protected override string ExportFolder => "PositionHeatmaps";
 
@@ -57,7 +57,7 @@ namespace PLUME.Viewer.Analysis.Position
                 parameters.ReceiversIdentifiers, HeatmapSamplePoints.UniformOverSurfaces);
 
             if (inputsFailure == null && parameters.CasterIdentifier == Guid.Empty)
-                inputsFailure = "No projection caster selected.";
+                inputsFailure = "Choose a caster to generate.";
 
             if (inputsFailure != null)
             {
@@ -111,7 +111,8 @@ namespace PLUME.Viewer.Analysis.Position
 
             if (projectionCasterNeverFound)
             {
-                FailGeneration("The projection caster never appears in this time range.");
+                FailGeneration($"The caster isn't in the scene {Between(parameters.StartTime, parameters.EndTime)}. " +
+                               "Choose another object or widen the time range.");
                 yield break;
             }
 

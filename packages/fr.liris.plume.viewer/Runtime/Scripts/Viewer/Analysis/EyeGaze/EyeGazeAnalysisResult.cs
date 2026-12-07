@@ -48,11 +48,11 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             IEnumerable<RawSample<InputAction>> rotationSamples, string rotationAction)
         {
             if (!positionSamples.Any())
-                return "This record has no eye gaze position samples of this action. " +
+                return "No gaze position samples for this action. " +
                        DescribeActionMismatch(inputActionSamples, positionAction, InputAction.ValueOneofCase.Vector3);
 
             if (!rotationSamples.Any())
-                return "This record has no eye gaze rotation samples of this action. " +
+                return "No gaze rotation samples for this action. " +
                        DescribeActionMismatch(inputActionSamples, rotationAction,
                            InputAction.ValueOneofCase.Quaternion);
 
@@ -69,19 +69,25 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             var candidates = samples.Where(s => s.Payload.ValueCase == expectedValueCase)
                 .Select(s => s.Payload.Name).Distinct().OrderBy(name => name).ToList();
             var choose = candidates.Count == 0
-                ? $"The record has no action of {expectedValueCase} values."
-                : $"Recorded actions of {expectedValueCase} values: {string.Join(", ", candidates)}";
+                ? $"The record has no {expectedValueCase} actions."
+                : $"{expectedValueCase} actions in this record: {string.Join(", ", candidates)}.";
 
             if (string.IsNullOrWhiteSpace(action))
-                return "No action is chosen. " + choose;
+                return "Choose an action. " + choose;
 
             var recorded = samples.Where(s => s.Payload.Name == action).Select(s => s.Payload.ValueCase)
                 .Where(c => c != InputAction.ValueOneofCase.None).Distinct().ToList();
 
-            return recorded.Count == 0
-                ? $"No action '{action}' is recorded. {choose}"
-                : $"The action '{action}' records {string.Join("/", recorded)} values where {expectedValueCase} is " +
-                  $"required. {choose}";
+            if (recorded.Count == 0)
+                return $"\"{action}\" isn't in this record. {choose}";
+
+            // A position action holds a Vector3, a rotation one a Quaternion: the other one's type hints at a swap.
+            var otherFieldCase = expectedValueCase == InputAction.ValueOneofCase.Vector3
+                ? InputAction.ValueOneofCase.Quaternion
+                : InputAction.ValueOneofCase.Vector3;
+            var swapped = recorded.Contains(otherFieldCase) ? "Are position and rotation swapped? " : "";
+            return $"\"{action}\" records {string.Join("/", recorded)} values, and this needs {expectedValueCase}. " +
+                   $"{swapped}{choose}";
         }
     }
 

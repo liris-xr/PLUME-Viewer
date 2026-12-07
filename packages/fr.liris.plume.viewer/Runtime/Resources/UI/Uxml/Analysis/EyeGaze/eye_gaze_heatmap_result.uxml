@@ -16,8 +16,8 @@
                 <ui:Label text="Value" name="value" class="result-field__value"
                           style="flex-shrink: 1; max-height: 100px; overflow: hidden;"/>
             </ui:VisualElement>
-            <ui:VisualElement name="max-value" class="result-field">
-                <ui:Label text="Max dwell" class="result-field__label"/>
+            <ui:VisualElement name="max-value" class="result-field" tooltip="Accumulated gaze duration at the most-viewed point, Gaussian-weighted (like an absolute-duration heatmap, computed from raw gaze rather than fixations).">
+                <ui:Label text="Peak gaze duration" class="result-field__label"/>
                 <ui:Label text="Value" name="value" class="result-field__value"/>
             </ui:VisualElement>
             <ui:VisualElement name="start-time" class="result-field">
