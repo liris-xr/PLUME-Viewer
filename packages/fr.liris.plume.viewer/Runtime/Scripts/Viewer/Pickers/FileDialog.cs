@@ -71,6 +71,15 @@ namespace PLUME.Viewer.Pickers
             return $"{name}.{extension}";
         }
 
+        /// <summary>The index of the format among <paramref name="formats"/> whose extension
+        /// <paramref name="name"/> ends with, e.g. 1 for "view.jpg" in png, jpg, or -1 for none.</summary>
+        public static int FormatOf(string name, IReadOnlyList<string> formats)
+        {
+            var extension = Path.GetExtension(name.Trim()).TrimStart('.');
+            return formats.ToList().FindIndex(format =>
+                string.Equals(format, extension, StringComparison.OrdinalIgnoreCase));
+        }
+
         /// <summary>Whether <paramref name="name"/> can name a file: not empty, nor only its extension, and of
         /// valid characters.</summary>
         public static bool IsValidFileName(string name) => FileNameError(name) == null;
@@ -280,6 +289,12 @@ namespace PLUME.Viewer.Pickers
                     var error = FileNameError(evt.newValue);
                     nameField.EnableInClassList("file-dialog__name--invalid", error != null);
                     nameField.tooltip = error;
+
+                    // E.g. "view.exr" typed while PNG is chosen saves an EXR.
+                    if (error == null && FormatOf(evt.newValue, extensions) is var format and >= 0 &&
+                        format != formatField.index)
+                        formatField.index = format;
+
                     window?.RefreshStatus();
                 });
                 formatField.RegisterValueChangedCallback(_ =>

@@ -22,6 +22,15 @@ namespace PLUME.Tests
             Assert.AreEqual(expected, FileDialog.WithExtension(name, extension, Formats));
         }
 
+        [TestCase("view.exr", 2)]
+        [TestCase(" view.JPG ", 1)]
+        [TestCase("view", -1)]
+        [TestCase("v1.2", -1)]
+        public void FormatOfFindsTheFormatOfTheExtensionTyped(string name, int expected)
+        {
+            Assert.AreEqual(expected, FileDialog.FormatOf(name, Formats));
+        }
+
         [TestCase("view.png", true)]
         [TestCase("view", true)]
         [TestCase("", false)]
