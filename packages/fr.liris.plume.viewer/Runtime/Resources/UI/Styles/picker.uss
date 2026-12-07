@@ -682,12 +682,12 @@
 }
 
 /* Instead of the footer, before a file is replaced. */
-.file-dialog__overwrite-text {
-    flex-grow: 1;
+.file-dialog__overwrite-name {
     flex-shrink: 1;
     min-width: 0;
     padding: 0 0 0 20px;
-    color: rgb(230, 200, 120);
+    color: rgb(240, 240, 240);
+    -unity-font-style: bold;
     background-image: resource("UI/Images/Dark/d_console.warnicon");
     -unity-background-scale-mode: scale-to-fit;
     background-size: 16px 16px;
@@ -697,6 +697,14 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+}
+
+.file-dialog__overwrite-text {
+    flex-grow: 1;
+    flex-shrink: 0;
+    padding: 0 0 0 4px;
+    color: rgb(230, 200, 120);
+    -unity-text-align: middle-left;
 }
 
 .file-dialog .picker-window__status {

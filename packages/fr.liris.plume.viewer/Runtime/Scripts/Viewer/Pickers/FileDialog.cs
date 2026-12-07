@@ -247,7 +247,7 @@ namespace PLUME.Viewer.Pickers
             TextField nameField = null;
             VisualElement footer = null;
             VisualElement overwritePrompt = null;
-            Label overwriteText = null;
+            Label overwrittenName = null;
             string overwritten = null;
 
             string SavedPath() => Path.Combine(current.FullName,
@@ -275,15 +275,20 @@ namespace PLUME.Viewer.Pickers
                     Refresh();
                 });
 
-                overwriteText = new Label();
-                overwriteText.AddToClassList("file-dialog__overwrite-text");
-                var keepButton = new Button(() => ShowOverwritePrompt(null)) { text = "Cancel" };
+                // The name shortened rather than the question.
+                overwrittenName = new Label();
+                overwrittenName.AddToClassList("file-dialog__overwrite-name");
+                var question = new Label("already exists. Replace?");
+                question.AddToClassList("file-dialog__overwrite-text");
+                var keepButton = new Button(() => ShowOverwritePrompt(null))
+                    { text = "Back", tooltip = "Back to the file name (Esc)" };
                 var replaceButton = new Button(() => Pick(overwritten)) { text = "Replace" };
                 replaceButton.AddToClassList("picker-window__confirm");
                 overwritePrompt = new VisualElement();
                 overwritePrompt.AddToClassList("picker-window__footer");
                 overwritePrompt.AddToClassList("file-dialog__overwrite");
-                overwritePrompt.Add(overwriteText);
+                overwritePrompt.Add(overwrittenName);
+                overwritePrompt.Add(question);
                 overwritePrompt.Add(keepButton);
                 overwritePrompt.Add(replaceButton);
             }
@@ -292,7 +297,7 @@ namespace PLUME.Viewer.Pickers
             void ShowOverwritePrompt(string path)
             {
                 overwritten = path;
-                overwriteText.text = $"{Path.GetFileName(path)} already exists. Replace?";
+                overwrittenName.text = Path.GetFileName(path);
                 overwritePrompt.style.display = path != null ? DisplayStyle.Flex : DisplayStyle.None;
                 footer.style.display = path != null ? DisplayStyle.None : DisplayStyle.Flex;
                 (path != null ? overwritePrompt.Q<Button>(className: "picker-window__confirm") : (Focusable)nameField)
@@ -573,6 +578,15 @@ namespace PLUME.Viewer.Pickers
                 footer = window.Q(className: "picker-window__footer");
                 footer.parent.Add(overwritePrompt);
                 ShowOverwritePrompt(null);
+                // Esc dismisses the question only, before the window's own handler closes it.
+                window.RegisterCallback<KeyDownEvent>(evt =>
+                {
+                    if (evt.keyCode != KeyCode.Escape || overwritten == null)
+                        return;
+
+                    ShowOverwritePrompt(null);
+                    evt.StopPropagation();
+                }, TrickleDown.TrickleDown);
                 // The name typed over, its extension kept.
                 nameField.schedule.Execute(() => nameField.SelectRange(0,
                     Path.GetFileNameWithoutExtension(nameField.value).Length));
