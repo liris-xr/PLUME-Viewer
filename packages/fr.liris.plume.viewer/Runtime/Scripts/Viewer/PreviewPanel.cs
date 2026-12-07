@@ -368,7 +368,7 @@ namespace PLUME.Viewer
                 ? new[] { "png", "jpg", ViewportScreenshot.DataFormat }
                 : new[] { "png", "jpg" };
             var name = ViewportScreenshot.DefaultName(record, time, view);
-            FileDialog.Save(Root.panel.visualTree, "Save a screenshot", name, formats, chosen =>
+            FileDialog.Save(Root.panel.visualTree, "Save screenshot", name, formats, chosen =>
                 {
                     path = chosen;
                     SaveWhenReady();
