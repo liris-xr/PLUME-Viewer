@@ -150,20 +150,12 @@
     color: rgb(128, 128, 128);
 }
 
-.inspector__toolbar {
-    flex-direction: row;
-    justify-content: flex-end;
-    flex-shrink: 0;
-    padding: 3px 4px;
-    border-bottom-width: 1px;
-    border-color: var(--unity-colors-default-border);
-}
-
 /* Padlock, like the Unity inspector's: locked, the inspector keeps its object whatever is selected. */
 .inspector__lock {
     width: 18px;
     height: 18px;
-    margin: 0;
+    flex-shrink: 0;
+    margin: 0 0 0 2px;
     padding: 0;
     border-width: 0;
     background-color: rgba(0, 0, 0, 0);

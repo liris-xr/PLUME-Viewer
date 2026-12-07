@@ -92,9 +92,7 @@ namespace PLUME.Viewer.Inspector
             styleSheets.Add(Resources.Load<StyleSheet>("UI/Styles/inspector"));
             AddToClassList("inspector");
 
-            // At the top right, like the Unity inspector's.
-            var toolbar = new VisualElement();
-            toolbar.AddToClassList("inspector__toolbar");
+            // In the object's title row, rather than in a toolbar of its own.
             _lockButton = new Button(() =>
             {
                 if (IsLocked)
@@ -104,10 +102,8 @@ namespace PLUME.Viewer.Inspector
             });
             _lockButton.AddToClassList("inspector__lock");
             _lockButton.tooltip = "Lock: keep showing this object";
-            toolbar.Add(_lockButton);
-            Add(toolbar);
 
-            // Under the toolbar, the object scrolls whole, its header included, like in the Unity inspector.
+            // The object scrolls whole, its header included, like in the Unity inspector.
             var body = new ScrollView();
             body.AddToClassList("inspector__body");
             Add(body);
@@ -239,6 +235,7 @@ namespace PLUME.Viewer.Inspector
                 title.Add(_activeToggle = new Toggle { name = "active", focusable = false, tooltip = "Active" });
                 title.Add(_nameLabel = new Label { name = "name" });
                 title.Add(new CopyReferenceButton(guid, "GameObject"));
+                title.Add(_lockButton);
                 title.AddManipulator(new DragSource(() => DraggedEntity(guid), _ => _shownGameObject.name));
                 _header.Add(title);
                 _header.Add(_pathLabel = new Label { name = "path" });
@@ -248,7 +245,13 @@ namespace PLUME.Viewer.Inspector
 
             _activeToggle.SetValueWithoutNotify(go.activeSelf);
             _nameLabel.text = go.name;
-            _pathLabel.text = GetPath(go.transform);
+            var parents = ParentNames(go.transform);
+            // A root object shows its recorded scene instead, so that the line is never blank.
+            _pathLabel.text = parents.Count > 0
+                ? string.Join("  ›  ", parents)
+                : ReplayObjects.Catalog.TryGet(guid, out var info) && info.SceneName != null
+                    ? $"Scene {info.SceneName}"
+                    : "";
             // The recorded layer number: the viewer's own layer names say nothing of the recorded application.
             _detailsLabel.text = $"Tag {ReplayTag(go)}   ·   Layer {go.layer}";
         }
@@ -355,7 +358,7 @@ namespace PLUME.Viewer.Inspector
             return ReplayObjects.GetRecordedTag(go) ?? go.tag;
         }
 
-        private static string GetPath(Transform t)
+        private static List<string> ParentNames(Transform t)
         {
             var names = new List<string>();
 
@@ -363,7 +366,7 @@ namespace PLUME.Viewer.Inspector
                 names.Add(parent.name);
 
             names.Reverse();
-            return string.Join("/", names);
+            return names;
         }
     }
 }
