@@ -232,13 +232,16 @@ namespace PLUME.Viewer.Pickers
         /// </summary>
         /// <param name="view">World to view matrix, looking along -Z.</param>
         /// <param name="projection">Projection matrix, in OpenGL convention.</param>
+        /// <param name="isActive">Whether a LOD group's GameObject is active, as the hierarchy says when null.
+        /// </param>
         public static void Cull(IEnumerable<Renderer> renderers, IEnumerable<LODGroup> lodGroups, Matrix4x4 view,
-            Matrix4x4 projection, Predicate<Renderer> isDrawn, List<Renderer> seen)
+            Matrix4x4 projection, Predicate<Renderer> isDrawn, List<Renderer> seen,
+            Predicate<GameObject> isActive = null)
         {
             LodHidden.Clear();
             Vector3 eye = view.inverse.GetColumn(3);
             foreach (var lodGroup in lodGroups)
-                AddHiddenLods(lodGroup, eye, projection);
+                AddHiddenLods(lodGroup, eye, projection, isActive);
 
             GeometryUtility.CalculateFrustumPlanes(projection * view, Frustum);
             seen.Clear();
@@ -251,10 +254,12 @@ namespace PLUME.Viewer.Pickers
 
         // Unity's rule: the first level whose screen relative transition height the group's height on screen reaches,
         // none past the last one.
-        private static void AddHiddenLods(LODGroup lodGroup, Vector3 eye, Matrix4x4 projection)
+        private static void AddHiddenLods(LODGroup lodGroup, Vector3 eye, Matrix4x4 projection,
+            Predicate<GameObject> isActive)
         {
             // A disabled group shows all of its levels.
-            if (lodGroup == null || !lodGroup.enabled || !lodGroup.gameObject.activeInHierarchy)
+            if (lodGroup == null || !lodGroup.enabled ||
+                !(isActive?.Invoke(lodGroup.gameObject) ?? lodGroup.gameObject.activeInHierarchy))
                 return;
 
             var t = lodGroup.transform;

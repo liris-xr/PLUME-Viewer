@@ -99,13 +99,14 @@ namespace PLUME.Viewer
 
         // The renderers, terrains and graphics the camera sees, in _drawn. The renderers as the main replay shows them,
         // also while a generation replays in its place: drawing a renderer needs it neither enabled nor active.
-        // shortcut: while a generation replays, the deactivated terrains, graphics and LOD groups are left out or show
-        // all of their levels; draw them by the main replay's state too if previews of a generation must show them.
+        // shortcut: while a generation replays, the deactivated terrains and graphics are left out; draw them by the
+        // main replay's state too if previews of a generation must show them.
         private void Collect(Camera camera)
         {
             ObjectIdRenderer.Cull(ReplayObjects.Renderers, ReplayObjects.LodGroups, camera.worldToCameraMatrix,
                 camera.projectionMatrix, r => r != null && r.enabled && ReplayObjects.IsActiveInReplay(r.gameObject) &&
-                                              (camera.cullingMask & (1 << r.gameObject.layer)) != 0, _seen);
+                                              (camera.cullingMask & (1 << r.gameObject.layer)) != 0, _seen,
+                ReplayObjects.IsActiveInReplay);
             _drawn.Clear();
             _drawn.AddRange(_seen);
             foreach (var terrain in ReplayObjects.Terrains)
