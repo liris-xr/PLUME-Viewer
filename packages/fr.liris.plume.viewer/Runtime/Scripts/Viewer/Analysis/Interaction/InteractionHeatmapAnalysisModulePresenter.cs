@@ -16,6 +16,7 @@ namespace PLUME.Viewer.Analysis.Interaction
             base.Start();
 
             ui.GenerateButton.clicked += OnClickGenerate;
+            ui.CancelButton.clicked += module.CancelGeneration;
             ui.InteractorsField.Hint = ObjectHints.Guids(defaultInteractorsIds);
             ui.InteractablesField.Hint = ObjectHints.Guids(defaultInteractablesIds);
             ui.InteractionTypeEnumField.value = defaultInteractionType;

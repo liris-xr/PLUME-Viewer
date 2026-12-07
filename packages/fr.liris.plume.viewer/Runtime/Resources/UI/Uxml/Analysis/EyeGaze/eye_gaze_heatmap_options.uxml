@@ -5,17 +5,17 @@
             <ui:Label text="Gaze source" class="module-section__title"/>
             <ui:Label text="Shared with the Eye Gaze visualizer" class="module-section__hint"/>
         </ui:VisualElement>
-        <PLUME.Viewer.Pickers.ObjectPickerField label="XR Camera:" required-components="Camera" name="xr-camera"/>
-        <PLUME.Viewer.Pickers.InputActionField label="Gaze position action:" value-type="Vector3" name="gaze-position-action"/>
-        <PLUME.Viewer.Pickers.InputActionField label="Gaze rotation action:" value-type="Quaternion" name="gaze-rotation-action"/>
+        <PLUME.Viewer.Pickers.ObjectPickerField label="XR camera:" required-components="Camera" name="xr-camera"/>
+        <PLUME.Viewer.Pickers.InputActionField label="Position action:" value-type="Vector3" name="gaze-position-action"/>
+        <PLUME.Viewer.Pickers.InputActionField label="Rotation action:" value-type="Quaternion" name="gaze-rotation-action"/>
         <PLUME.Viewer.Analysis.EyeGaze.EyeGazeFrameField name="gaze-frame"/>
         <ui:Label text="Targets" class="module-section__title"/>
-        <PLUME.Viewer.Pickers.ObjectPickerField label="Projection receivers:" multiple="true" empty-text="required" name="projection-receivers"/>
+        <PLUME.Viewer.Pickers.ObjectPickerField label="Receivers:" multiple="true" empty-text="required" name="projection-receivers"/>
         <ui:Toggle label="Include children:" name="include-receivers-children" value="true"/>
         <ui:Label text="Settings" class="module-section__title"/>
-        <ui:FloatField label="Foveal angle (deg):" value="2.5" name="foveal-angle"/>
+        <ui:FloatField label="Foveal angle (°):" value="2.5" name="foveal-angle"/>
         <ui:Foldout text="Advanced" value="false" class="module-advanced">
-            <ui:FloatField label="nSigmas:" value="4" name="n-sigmas"/>
+            <ui:FloatField label="Spread (σ):" value="4" name="n-sigmas" tooltip="Gaussian footprint width, in standard deviations"/>
             <PLUME.UI.Element.FittedEnumField label="Sample points:" type="PLUME.Viewer.Analysis.HeatmapSamplePoints, PLUME.Viewer" value="UniformOverSurfaces" name="sample-points"
                                               tooltip="Uniform over surfaces: evenly spaced points over every triangle: same resolution everywhere, independent of the mesh.&#10;Mesh vertices: the mesh's own vertices: lighter and exports per vertex, but only as fine as the mesh. Coarse on large low-poly faces."/>
             <ui:FloatField label="Density (samples/m²):" value="1000" name="samples-per-sqm"/>

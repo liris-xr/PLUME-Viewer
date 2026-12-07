@@ -1,8 +1,6 @@
 ﻿using System;
-using System.Globalization;
 using System.Linq;
 using PLUME.Viewer.Pickers;
-using UnityEngine;
 
 namespace PLUME.Viewer.Analysis.Trajectory
 {
@@ -25,9 +23,9 @@ namespace PLUME.Viewer.Analysis.Trajectory
             ui.CancelButton.clicked += OnClickCancel;
             ui.ObjectField.Hint = ObjectHints.FirstOf(ObjectHints.Guids(defaultObjectId), ObjectHints.Tagged("MainCamera"));
             ui.MarkersField.value = string.Join("\n", defaultMarkers.Split(',').Select(marker => marker.Trim()));
-            ui.TeleportationToleranceTextField.value = defaultTeleportationTolerance.ToString(CultureInfo.InvariantCulture);
+            ui.TeleportationToleranceField.value = defaultTeleportationTolerance;
             ui.TeleportationSegments.value = defaultTeleportationSegments;
-            ui.DecimationToleranceTextField.value = defaultDecimationTolerance.ToString(CultureInfo.InvariantCulture);
+            ui.DecimationToleranceField.value = defaultDecimationTolerance;
             ui.IncludeRotations.value = defaultIncludeRotations;
 
             ui.clickedDeleteResult += OnClickDeleteResult;
@@ -44,15 +42,6 @@ namespace PLUME.Viewer.Analysis.Trajectory
 
         private void OnClickGenerate()
         {
-            if (!float.TryParse(ui.TeleportationToleranceTextField.value, NumberStyles.Float,
-                    CultureInfo.InvariantCulture, out var teleportationTolerance) ||
-                !float.TryParse(ui.DecimationToleranceTextField.value, NumberStyles.Float,
-                    CultureInfo.InvariantCulture, out var decimationTolerance))
-            {
-                Debug.LogWarning("[Trajectory] The teleportation and decimation tolerances must be numbers, e.g. 0.1.");
-                return;
-            }
-
             var objectId = ui.ObjectField.References.FirstOrDefault();
             var markers = ui.MarkersField.Labels.ToArray();
             var teleportationSegments = ui.TeleportationSegments.value;
@@ -72,8 +61,8 @@ namespace PLUME.Viewer.Analysis.Trajectory
             parameters.VisibleMarkers = markers;
             parameters.IncludeRotations = includeRotations;
             parameters.TeleportationSegments = teleportationSegments;
-            parameters.TeleportationTolerance = teleportationTolerance;
-            parameters.DecimationTolerance = decimationTolerance;
+            parameters.TeleportationTolerance = ui.TeleportationToleranceField.value;
+            parameters.DecimationTolerance = ui.DecimationToleranceField.value;
             parameters.StartTime = startTime;
             parameters.EndTime = endTime;
 

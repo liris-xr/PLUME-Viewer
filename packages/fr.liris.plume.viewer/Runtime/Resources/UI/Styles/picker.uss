@@ -586,7 +586,7 @@
 .file-dialog__section {
     margin: 0;
     padding: 8px 10px 3px 10px;
-    font-size: 10px;
+    font-size: 11px;
     -unity-font-style: bold;
     color: rgb(125, 125, 125);
 }

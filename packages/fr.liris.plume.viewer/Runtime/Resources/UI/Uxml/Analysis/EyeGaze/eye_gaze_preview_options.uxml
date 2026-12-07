@@ -6,14 +6,14 @@
             <ui:Label text="Gaze source" class="module-section__title"/>
             <ui:Label text="Shared with the Eye Gaze Heatmap" class="module-section__hint"/>
         </ui:VisualElement>
-        <PLUME.Viewer.Pickers.ObjectPickerField label="XR Camera:" required-components="Camera" name="xr-camera"/>
-        <PLUME.Viewer.Pickers.InputActionField label="Gaze position action:" value-type="Vector3" name="gaze-position-action"/>
-        <PLUME.Viewer.Pickers.InputActionField label="Gaze rotation action:" value-type="Quaternion" name="gaze-rotation-action"/>
+        <PLUME.Viewer.Pickers.ObjectPickerField label="XR camera:" required-components="Camera" name="xr-camera"/>
+        <PLUME.Viewer.Pickers.InputActionField label="Position action:" value-type="Vector3" name="gaze-position-action"/>
+        <PLUME.Viewer.Pickers.InputActionField label="Rotation action:" value-type="Quaternion" name="gaze-rotation-action"/>
         <PLUME.Viewer.Analysis.EyeGaze.EyeGazeFrameField name="gaze-frame"/>
         <ui:Label text="Display" class="module-section__title"/>
-        <ui:FloatField label="Foveal angle (deg):" value="2.5" name="foveal-angle"/>
+        <ui:FloatField label="Foveal angle (°):" value="2.5" name="foveal-angle"/>
         <ui:Foldout text="Advanced" value="false" class="module-advanced">
-            <ui:FloatField label="nSigmas:" value="4" name="n-sigmas"/>
+            <ui:FloatField label="Spread (σ):" value="4" name="n-sigmas" tooltip="Gaussian footprint width, in standard deviations"/>
         </ui:Foldout>
     </ui:VisualElement>
 </ui:UXML>

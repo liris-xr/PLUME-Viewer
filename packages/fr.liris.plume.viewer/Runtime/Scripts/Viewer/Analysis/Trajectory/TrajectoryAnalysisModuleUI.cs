@@ -13,8 +13,8 @@ namespace PLUME.Viewer.Analysis.Trajectory
         public ObjectPickerField ObjectField { get; private set; }
         public MarkerPickerField MarkersField { get; private set; }
         public Toggle TeleportationSegments { get; private set; }
-        public TextField TeleportationToleranceTextField { get; private set; }
-        public TextField DecimationToleranceTextField { get; private set; }
+        public FloatField TeleportationToleranceField { get; private set; }
+        public FloatField DecimationToleranceField { get; private set; }
         public Toggle IncludeRotations { get; private set; }
 
         protected new void Awake()
@@ -24,8 +24,8 @@ namespace PLUME.Viewer.Analysis.Trajectory
             ObjectField = Options.Q<ObjectPickerField>("object-id");
             MarkersField = Options.Q<MarkerPickerField>("markers");
             TeleportationSegments = Options.Q<Toggle>("teleportation-segments");
-            TeleportationToleranceTextField = Options.Q<TextField>("teleportation-tolerance");
-            DecimationToleranceTextField = Options.Q<TextField>("decimation-tolerance");
+            TeleportationToleranceField = Options.Q<FloatField>("teleportation-tolerance");
+            DecimationToleranceField = Options.Q<FloatField>("decimation-tolerance");
             IncludeRotations = Options.Q<Toggle>("include-rotations");
         }
 

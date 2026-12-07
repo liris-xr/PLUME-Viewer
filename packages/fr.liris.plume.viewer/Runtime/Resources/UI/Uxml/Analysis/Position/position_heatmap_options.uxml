@@ -2,10 +2,10 @@
     <Style src="project://database/Packages/fr.liris.plume.viewer/Runtime/Resources/UI/Styles/analysis_module.uss?fileID=7433441132597879392&amp;guid=5bdf89c930640cf429376d6e120cb9e3&amp;type=3#analysis_module"/>
     <ui:VisualElement>
         <ui:Label text="Source" class="module-section__title"/>
-        <PLUME.Viewer.Pickers.ObjectPickerField label="Projection caster:" required-components="Transform" reference="Component" name="projection-caster"/>
-        <ui:Vector3Field label="Caster offset:" name="projection-caster-offset" tooltip="Added to the caster's position, in world space: e.g. Y = 1 to project from above an object at floor level"/>
+        <PLUME.Viewer.Pickers.ObjectPickerField label="Caster:" empty-text="required" required-components="Transform" reference="Component" name="projection-caster"/>
+        <ui:Vector3Field label="Caster offset (m):" name="projection-caster-offset" tooltip="Added to the caster's position, in world space. Y = 1 projects from 1 m above it."/>
         <ui:Label text="Targets" class="module-section__title"/>
-        <PLUME.Viewer.Pickers.ObjectPickerField label="Projection receivers:" multiple="true" empty-text="required" name="projection-receivers"/>
+        <PLUME.Viewer.Pickers.ObjectPickerField label="Receivers:" multiple="true" empty-text="required" name="projection-receivers"/>
         <ui:Toggle label="Include children:" name="include-receivers-children" value="true"/>
         <ui:Label text="Time range" class="module-section__title"/>
         <PLUME.UI.Element.TimeRangeElement name="time-range"/>
