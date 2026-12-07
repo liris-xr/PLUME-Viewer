@@ -528,6 +528,11 @@ namespace PLUME.Viewer.Player
             foreach (var rig in _clonedRigs)
                 rig.Dispose();
 
+            // Forgotten with its scenes, e.g. when starting over to open another record: the next player's context
+            // would otherwise deactivate them, unloaded by then.
+            if (_mainPlayerContext != null)
+                PlayerContext.Destroy(_mainPlayerContext);
+
             Record?.Dispose();
             _recordLoader?.Dispose();
             _bundleLoader?.Dispose();
