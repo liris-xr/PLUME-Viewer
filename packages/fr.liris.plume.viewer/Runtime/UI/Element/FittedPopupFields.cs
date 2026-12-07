@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using UnityEngine;
 using UnityEngine.Scripting;
 using UnityEngine.UIElements;
@@ -69,26 +70,30 @@ namespace PLUME.UI.Element
     /// </summary>
     internal static class PopupFitting
     {
+        // The choices each input is fitted to.
+        private static readonly ConditionalWeakTable<VisualElement, IReadOnlyCollection<string>> Fitted = new();
+
         public static void FitInput(VisualElement field, IReadOnlyCollection<string> choices)
         {
             var input = field.Q(className: BaseField<string>.inputUssClassName);
             if (input == null || choices == null || choices.Count == 0)
                 return;
 
+            // Fitted again whenever laid out: the font, padding and arrow around the text are only known then, and
+            // change with the styles of the panel, e.g. when a viewport is docked by dragging. Once fitted, the same
+            // width changes nothing.
+            if (!Fitted.TryGetValue(input, out _))
+                input.RegisterCallback<GeometryChangedEvent>(_ => Fit(input));
+
+            Fitted.AddOrUpdate(input, choices);
+            Fit(input);
+        }
+
+        private static void Fit(VisualElement input)
+        {
             var text = input.Q<TextElement>();
-
-            // The padding, border and arrow around the text are only known once laid out.
-            if (!(input.layout.width > 0))
-            {
-                void OnLaidOut(GeometryChangedEvent _)
-                {
-                    input.UnregisterCallback<GeometryChangedEvent>(OnLaidOut);
-                    FitInput(field, choices);
-                }
-
-                input.RegisterCallback<GeometryChangedEvent>(OnLaidOut);
+            if (!(input.layout.width > 0) || !Fitted.TryGetValue(input, out var choices))
                 return;
-            }
 
             var widest = choices.Max(choice => text.MeasureTextSize(choice, 0, VisualElement.MeasureMode.Undefined, 0,
                 VisualElement.MeasureMode.Undefined).x);
