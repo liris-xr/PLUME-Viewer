@@ -198,14 +198,9 @@ namespace PLUME.Viewer.Pickers
             toolbar.Add(pathField);
             toolbar.Add(pathError);
 
-            var search = new SearchFieldElement { Placeholder = "Filter…" };
+            var search = new SearchFieldElement { Placeholder = $"Filter .{extension} files" };
             search.AddToClassList("file-dialog__search");
-            var typeLabel = new Label($"*.{extension}");
-            typeLabel.AddToClassList("file-dialog__type");
-            var filters = new VisualElement();
-            filters.AddToClassList("file-dialog__filters");
-            filters.Add(search);
-            filters.Add(typeLabel);
+            toolbar.Add(search);
 
             var sidebar = new ScrollView();
             PickerRequest<Entry> request = null;
@@ -239,7 +234,7 @@ namespace PLUME.Viewer.Pickers
                 formatField.RegisterValueChangedCallback(_ =>
                 {
                     extension = extensions[formatField.index];
-                    typeLabel.text = $"*.{extension}";
+                    search.Placeholder = $"Filter .{extension} files";
                     nameField.value = WithExtension(nameField.value, extension, extensions);
                     Refresh();
                 });
@@ -415,6 +410,9 @@ namespace PLUME.Viewer.Pickers
                 }
 
                 current = folder;
+                // Filtering another folder would hide its subfolders too.
+                filter = "";
+                search.SetValueWithoutNotify("");
                 Refresh();
                 window?.Q<MultiColumnListView>().Focus();
             }
@@ -438,6 +436,22 @@ namespace PLUME.Viewer.Pickers
             {
                 filter = evt.newValue ?? "";
                 Refresh();
+            });
+            // Down goes to the first item; Enter opens the only one, the window confirming it.
+            search.RegisterCallback<KeyDownEvent>(evt =>
+            {
+                var list = window.Q<MultiColumnListView>();
+                var enter = evt.keyCode is KeyCode.Return or KeyCode.KeypadEnter;
+
+                if (evt.keyCode == KeyCode.DownArrow && entries.Count > 0)
+                {
+                    list.Focus();
+                    list.SetSelection(0);
+                }
+                else if (enter && entries.Count == 1)
+                    list.SetSelection(0);
+                else if (enter)
+                    evt.StopPropagation();
             });
 
             FillSidebar(sidebar, recentFiles, GoTo);
@@ -479,7 +493,6 @@ namespace PLUME.Viewer.Pickers
                 CancelsOnBackdropClick = false,
                 Status = Describe,
                 Toolbar = toolbar,
-                Filters = filters,
                 Sidebar = sidebar,
                 Footer = saveRow,
                 OpenInPlace = entry =>

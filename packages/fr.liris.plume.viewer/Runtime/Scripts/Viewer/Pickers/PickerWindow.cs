@@ -134,9 +134,6 @@ namespace PLUME.Viewer.Pickers
         /// <summary>Shown under the title instead of the hint, e.g. a path bar.</summary>
         public VisualElement Toolbar;
 
-        /// <summary>Shown left of the filters' buttons, e.g. a search field.</summary>
-        public VisualElement Filters;
-
         /// <summary>Shown left of the list, its filters and its footer, e.g. places to go to.</summary>
         public VisualElement Sidebar;
 
@@ -261,13 +258,13 @@ namespace PLUME.Viewer.Pickers
                 toolbar.Add(scope);
             }
 
-            if (request.Filters != null)
-                toolbar.Add(request.Filters);
-
             _clearFiltersButton = new Button(ClearFilters) { text = "Clear filters" };
             _clearFiltersButton.AddToClassList("picker-window__clear-filters");
             toolbar.Add(_clearFiltersButton);
-            content.Add(toolbar);
+
+            // Not an empty row, e.g. for the file dialog, searching from its toolbar.
+            if (HasScope || request.Columns.Any(column => column.HasFilter))
+                content.Add(toolbar);
 
             _list = new MultiColumnListView
             {

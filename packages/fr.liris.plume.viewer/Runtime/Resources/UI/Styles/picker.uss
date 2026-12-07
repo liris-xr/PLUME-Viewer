@@ -638,25 +638,12 @@
     color: rgb(255, 255, 255);
 }
 
-.file-dialog__filters {
-    flex-direction: row;
-    flex-grow: 1;
-    flex-shrink: 1;
-    min-width: 0;
-    align-items: center;
-}
-
+/* Right of the path bar, as in Explorer and Finder. */
 .file-dialog__search {
-    flex-grow: 1;
-    flex-shrink: 1;
-    min-width: 0;
-    margin: 0 6px 0 0;
-}
-
-.file-dialog__type {
-    padding: 0 4px;
+    width: 180px;
+    height: 22px;
     flex-shrink: 0;
-    color: rgb(150, 150, 150);
+    margin: 0 0 0 6px;
 }
 
 /* Saving: the file's name and format, left of the buttons. */
