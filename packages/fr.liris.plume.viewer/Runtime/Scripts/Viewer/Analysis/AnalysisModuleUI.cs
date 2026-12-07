@@ -205,9 +205,7 @@ namespace PLUME.Viewer.Analysis
             // The viewports showing a deleted or discarded result hide it.
             foreach (var deleted in _views.Keys.Where(result => !listed.Contains(result)).ToList())
             {
-                player.Views.Remove(_views[deleted], deleted == _generating
-                    ? module.GenerationMessage?.Text ?? "Generation cancelled."
-                    : null);
+                player.Views.Remove(_views[deleted], deleted == _generating ? DiscardReason(_views[deleted]) : null);
                 _views.Remove(deleted);
                 _exports.Remove(deleted);
             }
@@ -256,6 +254,12 @@ namespace PLUME.Viewer.Analysis
             if (player.Views.Viewports.All(viewport => viewport.View != view))
                 player.Views.OpenNewViewport(view);
         }
+
+        // Why the viewports that showed a result being generated no longer do, e.g. "Position Heatmap #2 was cancelled."
+        private string DiscardReason(AnalysisResultView view) =>
+            module.GenerationMessage is { Type: HelpBoxMessageType.Error } failure
+                ? $"{view.Name} failed: {failure.Text}"
+                : $"{view.Name} was cancelled.";
 
         // The viewports a discarded result was shown in instead of other results show them again, if they show
         // nothing else since.

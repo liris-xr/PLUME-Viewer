@@ -129,12 +129,12 @@
     white-space: normal;
 }
 
-/* How far the view's data is generated, along the bottom of the render, as tall as the generation label. */
+/* How far the view's data is generated, along the top of the render: the legend is at the bottom. */
 .viewport-progress {
     position: absolute;
     left: 0;
     right: 0;
-    bottom: 0;
+    top: 0;
     height: 20px;
     flex-direction: row;
     align-items: center;
