@@ -115,6 +115,41 @@ namespace PLUME.Tests
             Assert.IsNull(ComponentProperties.Parts(new Rect(0, 0, 1, 1)));
         }
 
+        [System.Flags]
+        private enum Views
+        {
+            Game = 1,
+            SceneView = 2,
+            Preview = 4
+        }
+
+        [Test]
+        public void AsEnum_NamesDefinedValues()
+        {
+            var value = ComponentProperties.AsEnum(1, typeof(CameraClearFlags));
+            Assert.AreEqual(CameraClearFlags.Skybox, value);
+            Assert.AreEqual("Skybox", ComponentProperties.Format(value));
+            Assert.AreEqual("Skybox", ComponentProperties.FormatCopiedValue(value));
+            Assert.AreEqual("Skybox (1)", ComponentProperties.FormatExact(value));
+        }
+
+        [Test]
+        public void AsEnum_CombinesFlags()
+        {
+            Assert.AreEqual("Game, SceneView", ComponentProperties.Format(ComponentProperties.AsEnum(3, typeof(Views))));
+            Assert.AreEqual(9u, ComponentProperties.AsEnum(9u, typeof(Views)));
+        }
+
+        [Test]
+        public void AsEnum_KeepsUndefinedValuesAndUnresolvedMembersAsNumbers()
+        {
+            Assert.AreEqual(7, ComponentProperties.AsEnum(7, typeof(CameraClearFlags)));
+            Assert.AreEqual("7", ComponentProperties.Format(ComponentProperties.AsEnum(7, typeof(CameraClearFlags))));
+            Assert.AreEqual(3, ComponentProperties.AsEnum(3, null));
+            Assert.AreEqual(3, ComponentProperties.AsEnum(3, typeof(float)));
+            Assert.AreEqual(-1, ComponentProperties.AsEnum(-1, typeof(Views)));
+        }
+
         [Test]
         public void Format_ShowsRectAndRotationReadably()
         {

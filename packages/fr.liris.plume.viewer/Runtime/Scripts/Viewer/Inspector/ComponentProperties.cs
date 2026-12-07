@@ -124,8 +124,13 @@ namespace PLUME.Viewer.Inspector
                     var order = Array.IndexOf(memberNames, memberName);
                     var name = memberName ?? path[^1].JsonName;
                     var label = order >= 0 ? members[order].Label : DisplayName(name);
+                    // Recorded as a number when the member is an enum, e.g. Camera.clearFlags.
+                    var memberType = memberName == null
+                        ? null
+                        : type.GetProperty(memberName)?.PropertyType ?? type.GetField(memberName)?.FieldType;
                     recorded.Add((order >= 0 ? order : int.MaxValue,
-                        new ComponentProperty(name, label, true, c => RecordedValue(c, update, path))));
+                        new ComponentProperty(name, label, true,
+                            c => AsEnum(RecordedValue(c, update, path), memberType))));
 
                     if (memberName != null)
                         recordedMembers.Add(memberName);
@@ -172,6 +177,51 @@ namespace PLUME.Viewer.Inspector
                     yield return new[] { field };
                 }
             }
+        }
+
+        /// <summary>
+        /// An integer as a value of <paramref name="enumType"/> when it is one, every bit being a defined flag for a
+        /// [Flags] enum; else unchanged, e.g. a value the Unity version replaying does not define.
+        /// </summary>
+        public static object AsEnum(object value, Type enumType)
+        {
+            if (enumType is not { IsEnum: true } ||
+                value is not (sbyte or byte or short or ushort or int or uint or long or ulong))
+                return value;
+
+            try
+            {
+                var bits = value is ulong u ? u : unchecked((ulong)Convert.ToInt64(value));
+                var candidate = Enum.ToObject(enumType, bits);
+
+                if (!enumType.IsDefined(typeof(FlagsAttribute), false))
+                    return Enum.IsDefined(enumType, candidate) ? candidate : value;
+
+                var definedBits = Enum.GetValues(enumType).Cast<object>()
+                    .Aggregate(0UL, (all, flag) => all | ToBits(flag));
+                return (ToBits(candidate) & ~definedBits) == 0 && (bits != 0 || Enum.IsDefined(enumType, candidate))
+                    ? candidate
+                    : value;
+            }
+            catch (Exception e) when (e is ArgumentException or OverflowException or InvalidCastException)
+            {
+                return value;
+            }
+        }
+
+        // Of the enum's own width: an int enum's -1 is 32 bits set, not 64.
+        private static ulong ToBits(object enumValue)
+        {
+            var number = Convert.ChangeType(enumValue, Enum.GetUnderlyingType(enumValue.GetType()));
+            return number switch
+            {
+                ulong u => u,
+                long l => unchecked((ulong)l),
+                int i => unchecked((uint)i),
+                short s => unchecked((ushort)s),
+                sbyte b => unchecked((byte)b),
+                _ => Convert.ToUInt64(number)
+            };
         }
 
         // The recorded value at the replayed time, converted to its Unity type.
@@ -368,10 +418,18 @@ namespace PLUME.Viewer.Inspector
                 Bounds b => Join(b.center.x, b.center.y, b.center.z, b.extents.x, b.extents.y, b.extents.z),
                 Matrix4x4 m => Join(Enumerable.Range(0, 16).Select(i => (object)m[i / 4, i % 4]).ToArray()),
                 LayerMask m => m.value.ToString(CultureInfo.InvariantCulture),
+                // The number too, which stays exact whatever the names of the Unity version reading it.
+                Enum e => $"{e} ({Convert.ChangeType(e, Enum.GetUnderlyingType(e.GetType()), CultureInfo.InvariantCulture)})",
                 IList list => $"[{Join(list.Cast<object>().ToArray())}]",
                 IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
                 _ => value.ToString()
             };
+        }
+
+        /// <summary>A value as "Copy value" copies it: as <see cref="FormatExact"/>, but an enum by its name only.</summary>
+        public static string FormatCopiedValue(object value)
+        {
+            return value is Enum ? Format(value) : FormatExact(value);
         }
 
         // Assets made at runtime, e.g. ProBuilder meshes, often have no name.

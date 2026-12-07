@@ -120,7 +120,7 @@ namespace PLUME.Viewer.Inspector
                 if (evt.keyCode != KeyCode.C || !evt.actionKey || _hoveredRow?.panel == null)
                     return;
 
-                Copy(ComponentProperties.FormatExact(_hoveredRow.Value));
+                Copy(ComponentProperties.FormatCopiedValue(_hoveredRow.Value));
                 evt.StopPropagation();
             });
 
@@ -368,7 +368,7 @@ namespace PLUME.Viewer.Inspector
             });
             AddContextMenu(line, null, menu =>
             {
-                var copied = ComponentProperties.FormatExact(row.Value);
+                var copied = ComponentProperties.FormatCopiedValue(row.Value);
                 menu.AddItem("Copy value", false, () => Copy(copied));
                 menu.AddItem("Copy name and value", false, () => Copy($"{row.Label}\t{copied}"));
                 menu.AddItem("Copy property path", false,
