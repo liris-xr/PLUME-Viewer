@@ -806,6 +806,10 @@ namespace PLUME.Viewer.Analysis
                 HeatmapMaterials.Restore();
 
             _visibleResult = result;
+
+            // Before any of its materials is made, whichever path shows it (a generation or the show button).
+            if (result != null)
+                result.Colormap = Colormap;
         }
 
         // Whenever the receivers may appear, get values or be given their recorded materials again by the replay.
