@@ -148,6 +148,7 @@ namespace PLUME.Viewer
 
             // Wherever the focus is, e.g. in a preview after clicking it: key events bubble up to the panel's root.
             _mainWindowUI.ViewerPanel.panel.visualTree.RegisterCallback<KeyDownEvent>(OnPlaybackKeyDown);
+            DropdownMenuFitting.Install(_mainWindowUI.ViewerPanel.panel.visualTree);
 
             _mainWindowUI.PlayPauseButton.toggled += OnTogglePlayPause;
             _mainWindowUI.TimeIndicator.timeChanged += evt => JumpToClamped(evt.newValue);
