@@ -29,13 +29,13 @@ namespace PLUME.Viewer.Analysis.Position
 
         protected override (ulong StartTime, ulong EndTime, string Outcome) SummaryOf(
             PositionHeatmapAnalysisResult result) =>
-            (result.Parameters.StartTime, result.Parameters.EndTime, $"peak presence time {result.MaxValue:0.###} s");
+            (result.Parameters.StartTime, result.Parameters.EndTime, $"Peak presence time: {result.MaxValue:0.###} s");
 
         protected override void BindResultEntry(VisualElement resultEntry, PositionHeatmapAnalysisResult result)
         {
             var parameters = result.Parameters;
             var caster = new[] { parameters.CasterIdentifier };
-            resultEntry.Q<Label>("result-summary").tooltip =
+            resultEntry.Q<Label>("result-outcome").tooltip =
                 "Accumulated presence time at the most-occupied point, Gaussian-weighted.";
             resultEntry.Q<Label>("result-source").text =
                 $"{Brief(caster, "objects")} → {Brief(parameters.ReceiversIdentifiers, "receivers")}";

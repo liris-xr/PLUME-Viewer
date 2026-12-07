@@ -51,13 +51,13 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         }
 
         protected override (ulong StartTime, ulong EndTime, string Outcome) SummaryOf(EyeGazeAnalysisResult result) =>
-            (result.Parameters.StartTime, result.Parameters.EndTime, $"peak gaze duration {result.MaxValue:0.###} s");
+            (result.Parameters.StartTime, result.Parameters.EndTime, $"Peak gaze duration: {result.MaxValue:0.###} s");
 
         protected override void BindResultEntry(VisualElement resultEntry, EyeGazeAnalysisResult result)
         {
             var parameters = result.Parameters;
             var camera = new[] { parameters.XrCameraIdentifier };
-            resultEntry.Q<Label>("result-summary").tooltip =
+            resultEntry.Q<Label>("result-outcome").tooltip =
                 "Accumulated gaze duration at the most-viewed point, Gaussian-weighted (like an absolute-duration " +
                 "heatmap, computed from raw gaze rather than fixations).";
             resultEntry.Q<Label>("result-source").text =

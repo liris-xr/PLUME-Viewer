@@ -141,7 +141,7 @@
 }
 
 .colormap-legend__name {
-    width: 76px;
+    width: 96px;
     margin: 0;
     padding: 0;
     font-size: 11px;

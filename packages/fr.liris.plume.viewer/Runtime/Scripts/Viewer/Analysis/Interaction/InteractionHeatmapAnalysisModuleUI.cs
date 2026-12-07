@@ -27,7 +27,7 @@ namespace PLUME.Viewer.Analysis.Interaction
         protected override (ulong StartTime, ulong EndTime, string Outcome) SummaryOf(
             InteractionHeatmapAnalysisResult result) =>
             (result.GenerationParameters.StartTime, result.GenerationParameters.EndTime,
-                $"max {result.MaxInteractionCount} interactions");
+                $"Max interactions: {result.MaxInteractionCount}");
 
         protected override void BindResultEntry(VisualElement resultEntry, InteractionHeatmapAnalysisResult result)
         {

@@ -166,8 +166,9 @@ namespace PLUME.Viewer.Analysis
             {
                 var resultEntry = resultEntryTemplate.Instantiate();
                 var (startTime, endTime, outcome) = SummaryOf(result);
-                resultEntry.Q<Label>("result-summary").text = $"#{++resultIdx} · {TimeFieldElement.Format(startTime, true)}" +
-                                                              $" – {TimeFieldElement.Format(endTime, true)} · {outcome}";
+                resultEntry.Q<Label>("result-summary").text =
+                    $"#{++resultIdx} · {TimeFieldElement.Format(startTime, true)} – {TimeFieldElement.Format(endTime, true)}";
+                resultEntry.Q<Label>("result-outcome").text = outcome;
                 resultEntry.Q<Button>("delete-btn").clicked += () => clickedDeleteResult?.Invoke(result);
 
                 var showButton = resultEntry.Q<ToggleButton>("show-btn");
@@ -191,7 +192,7 @@ namespace PLUME.Viewer.Analysis
 
         protected abstract bool IsShown(TV result);
 
-        /// <summary>The time range of a result and its outcome, e.g. "peak presence time 19.2 s", for its summary line.
+        /// <summary>The time range of a result and its outcome, e.g. "Peak presence time: 19.2 s", atop its entry.
         /// </summary>
         protected abstract (ulong StartTime, ulong EndTime, string Outcome) SummaryOf(TV result);
 
