@@ -309,7 +309,7 @@ namespace PLUME.Viewer.Analysis
 
         /// <summary>Why a heatmap projected on receivers cannot be generated with these inputs, for the user, or null.
         /// </summary>
-        protected string CheckProjectionInputs(Record record, ulong startTime, ulong endTime,
+        public string CheckProjectionInputs(Record record, ulong startTime, ulong endTime,
             IReadOnlyCollection<Guid> receivers, HeatmapSamplePoints samplePoints)
         {
             var (projectionShader, kernel) = ProjectionOf(samplePoints);

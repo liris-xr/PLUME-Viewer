@@ -24,6 +24,9 @@ namespace PLUME.Viewer.Analysis.Interaction
             ui.toggledResultVisibility += OnToggleResultVisibility;
         }
 
+        protected override string MissingInput() =>
+            ui.InteractorsField.References.Count == 0 ? "Add at least one interactor to generate." : null;
+
         private void OnClickGenerate()
         {
             var interactorsIds = ui.InteractorsField.References.ToArray();

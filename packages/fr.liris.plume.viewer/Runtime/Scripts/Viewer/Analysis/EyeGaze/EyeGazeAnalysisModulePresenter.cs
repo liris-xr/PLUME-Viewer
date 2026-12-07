@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Linq;
+using PLUME.Sample.Unity;
 using PLUME.Viewer.Pickers;
 using UnityEngine;
 
@@ -53,9 +54,32 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             ui.GazeFrameField.Refresh(player.Record, ui.XrCameraField.References.FirstOrDefault(),
                 ui.GazePositionActionField.ActionName, ui.GazeRotationActionField.ActionName, ui.TimeRange.StartTime,
                 ui.TimeRange.EndTime);
+        }
 
-            if (!ui.GazeFrameField.ReadyToGenerate)
-                ui.GenerateButton.SetEnabled(false);
+        protected override string MissingInput() =>
+            ui.XrCameraField.References.Count == 0 ? "Choose the XR camera to generate."
+            : MissingSamples(ui.GazePositionActionField.ActionName, ui.GazeRotationActionField.ActionName)
+              ?? ui.GazeFrameField.MissingInput
+              ?? module.CheckProjectionInputs(player.Record, ui.TimeRange.StartTime, ui.TimeRange.EndTime,
+                  ui.ProjectionReceiversField.References, (HeatmapSamplePoints)ui.SamplePointsField.value);
+
+        // The samples are read again only once the actions change, the record's samples being many.
+        private (Record Record, string Position, string Rotation) _checkedActions;
+        private string _missingSamples;
+
+        private string MissingSamples(string positionAction, string rotationAction)
+        {
+            var actions = (player.Record, positionAction, rotationAction);
+            if (actions == _checkedActions)
+                return _missingSamples;
+
+            _checkedActions = actions;
+            var inputActions = player.Record.InputActions;
+            _missingSamples = EyeGazeDiagnostics.DescribeMissingSamples(inputActions,
+                EyeGazeSamples.Of(inputActions, positionAction, InputAction.ValueOneofCase.Vector3), positionAction,
+                EyeGazeSamples.Of(inputActions, rotationAction, InputAction.ValueOneofCase.Quaternion),
+                rotationAction);
+            return _missingSamples;
         }
 
         private void OnClickGenerate()

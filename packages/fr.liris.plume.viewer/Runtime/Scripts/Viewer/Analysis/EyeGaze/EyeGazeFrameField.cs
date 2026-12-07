@@ -109,6 +109,11 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             _ => true
         };
 
+        /// <summary>What to do before generating, for the user, or null when <see cref="ReadyToGenerate"/>.</summary>
+        public string MissingInput => ReadyToGenerate ? null
+            : _state == State.Choice ? "Choose the gaze frame to generate."
+            : "Tick \"Use head pose as gaze\" to generate without an eye tracker.";
+
         /// <summary>Shows how the gaze of these bindings is read over the time range, once they change.</summary>
         public void Refresh(Record record, Guid camera, string positionAction, string rotationAction,
             ulong startTime, ulong endTime)

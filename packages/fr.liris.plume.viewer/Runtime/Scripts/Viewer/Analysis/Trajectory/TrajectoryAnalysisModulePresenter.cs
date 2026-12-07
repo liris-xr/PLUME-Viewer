@@ -39,6 +39,9 @@ namespace PLUME.Viewer.Analysis.Trajectory
         {
         }
 
+        protected override string MissingInput() =>
+            ui.ObjectField.References.Count == 0 ? "Choose an object to generate." : null;
+
         private void OnClickGenerate()
         {
             if (!float.TryParse(ui.TeleportationToleranceTextField.value, NumberStyles.Float,
