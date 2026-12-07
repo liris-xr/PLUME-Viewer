@@ -27,6 +27,7 @@ namespace PLUME.Tests
             public string ValueName => "Test";
             public string Unit => "s";
             public (string Name, float Value) Total => ("the test", 1);
+            public int MaterialsVersion => 0;
             public Vector2? Range => null;
             public IReadOnlyList<float> SortedValues => null;
             public float ValueOf(Component drawn) => 0;

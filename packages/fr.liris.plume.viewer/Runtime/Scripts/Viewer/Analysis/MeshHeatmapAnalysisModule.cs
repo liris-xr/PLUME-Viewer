@@ -183,6 +183,9 @@ namespace PLUME.Viewer.Analysis
             _sortedValues = _valuesRead;
         }
 
+        // A receiver gets its values once first projected on.
+        public int MaterialsVersion => MeshValues.Count;
+
         // The values are on the receivers' surfaces only.
         public float ValueOf(Component drawn) => 0;
 

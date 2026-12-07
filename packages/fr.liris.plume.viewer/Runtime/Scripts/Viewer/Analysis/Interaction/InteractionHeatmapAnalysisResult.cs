@@ -75,6 +75,8 @@ namespace PLUME.Viewer.Analysis.Interaction
             return 0;
         }
 
+        public int MaterialsVersion => 0;
+
         // One value for the whole object.
         public Material MaterialOf(Component drawn, int subMesh) => null;
 

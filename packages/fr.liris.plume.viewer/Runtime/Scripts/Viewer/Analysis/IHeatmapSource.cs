@@ -22,6 +22,10 @@ namespace PLUME.Viewer.Analysis
         /// <summary>Changes whenever values are added, see <see cref="AnalysisModuleResult.Version"/>.</summary>
         int Version { get; }
 
+        /// <summary>Changes whenever <see cref="MaterialOf"/> may give another material, e.g. once a receiver got its
+        /// first values.</summary>
+        int MaterialsVersion { get; }
+
         /// <summary>The lowest and highest values, null until known.</summary>
         Vector2? Range { get; }
 

@@ -42,9 +42,6 @@ namespace PLUME.Viewer.Analysis
         private readonly Material _objectValues = new(Shader) { hideFlags = HideFlags.HideAndDontSave };
         private RenderTexture _target;
 
-        // Changes with the settings: the heatmap is drawn again.
-        private int _settingsVersion;
-
         // The mapping last drawn, which Manual starts from.
         private HeatmapMapping _mapping;
 
@@ -101,13 +98,15 @@ namespace PLUME.Viewer.Analysis
                 : null;
             _mapping = HeatmapMapping.Of(_settings, range.Value.y, percentiles);
             _slots.CoversRender = _settings.opacity >= 1 && !_mapping.Transparent;
-            _slots.Legend = Legend();
+            // None until the auto range has values, rather than an empty one.
+            _slots.Legend = _settings.manualRange || range.Value.y > 0 ? Legend() : null;
 
             var target = Target(camera.pixelWidth, camera.pixelHeight);
-            var viewVersion = HashCode.Combine(_mapping.ShaderParameters, _settings.opacity, _settings.colormap,
-                _settingsVersion, _source.Version);
-            _redraw.Draw(target, camera, frame.ReplayVersion, viewVersion, (cmd, drawn) => Record(cmd, target, camera,
-                drawn));
+            // While the result fills, only the values and the range change: the draws are executed again, unrecorded.
+            var imageVersion = HashCode.Combine(_mapping.ShaderParameters, _settings.opacity, _settings.colormap,
+                _source.Version);
+            _redraw.Draw(target, camera, frame.ReplayVersion, _source.MaterialsVersion,
+                (cmd, drawn) => Record(cmd, target, camera, drawn), cmd => SetParameters(cmd, camera), imageVersion);
             _image.MarkDirtyRepaint();
         }
 
@@ -123,8 +122,8 @@ namespace PLUME.Viewer.Analysis
             _target = null;
         }
 
-        // The objects with their values, then the no surface style behind them.
-        private void Record(CommandBuffer cmd, RenderTexture target, Camera camera, IReadOnlyList<Component> drawn)
+        // The colors of this viewport, read by the draws.
+        private void SetParameters(CommandBuffer cmd, Camera camera)
         {
             var eye = camera.orthographic
                 ? (Vector4)(-camera.transform.forward)
@@ -133,7 +132,11 @@ namespace PLUME.Viewer.Analysis
             cmd.SetGlobalVector(MappingProperty, _mapping.ShaderParameters);
             cmd.SetGlobalFloat(OpacityProperty, _settings.opacity);
             cmd.SetGlobalTexture(ColormapProperty, ColormapField.Texture(_settings.colormap));
+        }
 
+        // The objects with their values, then the no surface style behind them.
+        private void Record(CommandBuffer cmd, RenderTexture target, Camera camera, IReadOnlyList<Component> drawn)
+        {
             // The value of each draw is the object's, as MeshHeatmap.cginc reads it.
             ObjectIdRenderer.Record(cmd, target, camera.worldToCameraMatrix, camera.projectionMatrix, drawn,
                 i => new Vector4(_source.ValueOf(drawn[i]), 0, 0, 0), _objectValues, ValuesPass,
@@ -188,7 +191,6 @@ namespace PLUME.Viewer.Analysis
                 field.RegisterValueChangedCallback(evt =>
                 {
                     set(evt.newValue);
-                    _settingsVersion++;
                     RefreshSettings();
                     PlayerPrefs.SetString(DefaultsKey, SaveState());
                     _slots.NotifyStateChanged();
