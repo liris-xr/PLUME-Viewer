@@ -434,6 +434,10 @@
     background-repeat: no-repeat;
 }
 
+.picker-window__cell--right {
+    -unity-text-align: middle-right;
+}
+
 .picker-window__cell.picker-window__cell--absent {
     color: rgb(95, 95, 95);
 }
@@ -712,11 +716,13 @@
     -unity-text-align: middle-left;
 }
 
+/* The path selected, shortened in the middle to keep its name. */
 .file-dialog .picker-window__status {
     flex-shrink: 1;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+    -unity-text-overflow-position: middle;
     white-space: nowrap;
 }
 

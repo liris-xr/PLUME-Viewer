@@ -19,6 +19,9 @@ namespace PLUME.Viewer.Pickers
 
         /// <summary>Whether the column takes the width the others leave, e.g. a long path.</summary>
         public bool Stretch;
+
+        /// <summary>Whether its text is aligned right, e.g. sizes.</summary>
+        public bool AlignRight;
         public Func<T, string> Text;
 
         /// <summary>Values filtered on with a text, or null.</summary>
@@ -339,6 +342,7 @@ namespace PLUME.Viewer.Pickers
                     cell.AddToClassList("picker-window__cell");
                     cell.EnableInClassList("picker-window__cell--name", column == _request.Columns[0]);
                     cell.EnableInClassList("picker-window__cell--icon", column.Icon != null);
+                    cell.EnableInClassList("picker-window__cell--right", column.AlignRight);
                     return cell;
                 },
                 bindCell = (cell, index) =>

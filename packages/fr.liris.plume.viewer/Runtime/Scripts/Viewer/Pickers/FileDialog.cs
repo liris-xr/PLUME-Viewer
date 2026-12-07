@@ -20,7 +20,8 @@ namespace PLUME.Viewer.Pickers
         private const string LastFolderPrefsKey = "PLUME.Viewer.LastFolder";
         private const string LastSaveFolderPrefsKey = "PLUME.Viewer.LastSaveFolder";
         private const int MaxRecentFiles = 10;
-        private const string FolderIcon = "UI/Images/Dark/Open";
+        private const string FolderIcon = "UI/Images/Dark/folder";
+        private const string FileIcon = "UI/Images/Dark/file";
 
         private sealed class Entry
         {
@@ -538,7 +539,7 @@ namespace PLUME.Viewer.Pickers
                     new PickerColumn<Entry>
                     {
                         Title = "Name", Width = 300, Stretch = true, Text = entry => entry.Info.Name,
-                        Icon = entry => entry.IsFolder ? FolderIcon : null,
+                        Icon = entry => entry.IsFolder ? FolderIcon : FileIcon,
                         SortKey = entry => entry.Key(entry.Info.Name)
                     },
                     isRecord
@@ -551,6 +552,13 @@ namespace PLUME.Viewer.Pickers
                             SortKey = entry => entry.Key(entry.Duration ?? 0)
                         }
                         : null,
+                    // Predicting how long a record takes to load.
+                    new PickerColumn<Entry>
+                    {
+                        Title = "Size", Width = 70, AlignRight = true,
+                        Text = entry => entry.Info is FileInfo file ? FormatSize(file.Length) : "",
+                        SortKey = entry => entry.Key(entry.Info is FileInfo file ? file.Length : 0)
+                    },
                     new PickerColumn<Entry>
                     {
                         Title = "Modified", Width = 130,
@@ -824,17 +832,10 @@ namespace PLUME.Viewer.Pickers
             }
         }
 
-        // The file or folder selected, its size and where it is.
+        // The path of the file or folder selected: where it is, in the recent files.
         private static string Describe(IReadOnlyCollection<string> selection)
         {
-            if (selection.Count != 1)
-                return "";
-
-            var path = selection.First();
-            var folder = Path.GetDirectoryName(path);
-            return File.Exists(path)
-                ? $"{Path.GetFileName(path)} · {FormatSize(new FileInfo(path).Length)} · {folder}"
-                : $"{Path.GetFileName(path)} · {folder}";
+            return selection.Count == 1 ? selection.First() : "";
         }
 
         private static string FormatSize(long bytes)
