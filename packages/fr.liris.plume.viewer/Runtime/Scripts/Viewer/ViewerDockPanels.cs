@@ -81,7 +81,7 @@ namespace PLUME.Viewer
             var right = Tabs(Inspector, Analysis, Visualizers, Markers);
             right.Active = 1;
 
-            var top = new DockSplit(false, 0, 280, Tabs(Hierarchy), new DockSplit(false, 1, 360, Tabs(Preview), right));
+            var top = new DockSplit(false, 0, 280, Tabs(Hierarchy), new DockSplit(false, 1, 400, Tabs(Preview), right));
             return new DockSplit(true, 1, 260, top, Tabs(Timeline));
         }
 
