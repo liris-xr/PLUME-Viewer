@@ -396,7 +396,7 @@ namespace PLUME.Viewer.Pickers
             void Remember(string path)
             {
                 if (mode == Mode.Open)
-                    SaveRecentFiles(recentFiles.Prepend(path));
+                    AddRecentFile(path);
 
                 PlayerPrefs.SetString(folderPrefsKey, choosingFolder ? path : Path.GetDirectoryName(path));
                 PlayerPrefs.Save();
@@ -952,9 +952,11 @@ namespace PLUME.Viewer.Pickers
                 .Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries).ToList();
         }
 
-        private static void SaveRecentFiles(IEnumerable<string> files)
+        /// <summary>Moves <paramref name="path"/> to the top of <see cref="RecentFiles"/>.</summary>
+        public static void AddRecentFile(string path)
         {
-            PlayerPrefs.SetString(RecentPrefsKey, string.Join("\n", files.Distinct().Take(MaxRecentFiles)));
+            var files = RecentFiles().Prepend(path).Distinct().Take(MaxRecentFiles);
+            PlayerPrefs.SetString(RecentPrefsKey, string.Join("\n", files));
             PlayerPrefs.Save();
         }
     }

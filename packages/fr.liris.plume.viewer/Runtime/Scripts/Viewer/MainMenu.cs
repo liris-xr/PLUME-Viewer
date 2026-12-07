@@ -90,7 +90,11 @@ namespace PLUME.Viewer
                 .Where(path => path.EndsWith(".plm", StringComparison.OrdinalIgnoreCase) && File.Exists(path))
                 .ToList();
             foreach (var path in records)
-                recent.AddItem(path, false, () => _player.OpenRecord(path));
+                recent.AddItem(path, false, () =>
+                {
+                    FileDialog.AddRecentFile(path);
+                    _player.OpenRecord(path);
+                });
             if (records.Count == 0)
                 recent.AddItem("No recent records", false, null, false);
 
