@@ -19,11 +19,16 @@ namespace PLUME.Viewer.Player
 
         private LoadingStatus _loadingStatus;
 
-        public BundleLoader(string bundlePath)
+        private readonly BuiltinAssets _builtinAssets;
+
+        /// <param name="builtinAssets">Unity's built-in assets, which the record references but the bundle lacks.
+        /// </param>
+        public BundleLoader(string bundlePath, BuiltinAssets builtinAssets)
         {
             _loadingStatus = LoadingStatus.NotLoading;
             _bundlePath = bundlePath;
-            
+            _builtinAssets = builtinAssets;
+
             if (!bundlePath.EndsWith(".zip"))
                 throw new System.Exception("Bundle path should be a zip file");
         }
@@ -73,7 +78,7 @@ namespace PLUME.Viewer.Player
             // load, whose scripts it lacks (e.g. timelines).
             _loadingStatus = LoadingStatus.Done;
 
-            return new RecordAssetBundle(assetBundle, diffusionProfileHashManifest);
+            return new RecordAssetBundle(assetBundle, _builtinAssets, diffusionProfileHashManifest);
         }
 
         /// <summary>Unloads the bundles and deletes their extracted files.</summary>

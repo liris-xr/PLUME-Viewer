@@ -155,7 +155,8 @@ namespace PLUME.Viewer.Player
             _primaryRig.SetCurrent(PreviewCameraType.Main);
             ActivePreviewRig = _primaryRig;
 
-            PlayerModules = FindObjectsByType<PlayerModule>(FindObjectsSortMode.None);
+            // Its own: the player of the record opened before may not be destroyed yet.
+            PlayerModules = playerModulesRoot.GetComponentsInChildren<PlayerModule>();
 
             Load().Forget();
         }
@@ -235,7 +236,7 @@ namespace PLUME.Viewer.Player
                 }
 
                 stage = "opening the record and bundle files";
-                _bundleLoader = new BundleLoader(bundlePath);
+                _bundleLoader = new BundleLoader(bundlePath, GetComponentInChildren<BuiltinAssets>(true));
 
                 var assetBundleLoadTask = _bundleLoader.LoadAsync().ContinueWith(recordAssetBundle =>
                 {
