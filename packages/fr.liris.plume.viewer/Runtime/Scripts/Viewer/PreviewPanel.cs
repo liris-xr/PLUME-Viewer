@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using PLUME.UI.Element;
 using PLUME.Viewer.Analysis;
@@ -51,6 +52,8 @@ namespace PLUME.Viewer
         private readonly Button _viewSettingsButton;
         private readonly BufferViewSettings _view;
         private readonly Button _alignButton;
+        private readonly Button _screenshotButton;
+        private const string ScreenshotTooltip = "Save a screenshot of this viewport";
         private readonly ToggleButton _maximizeButton;
         private readonly VisualElement _bufferingIndicator;
         private readonly VisualElement _bufferingSpinner;
@@ -124,6 +127,8 @@ namespace PLUME.Viewer
             });
             RefreshViewControls();
             _viewSettingsButton.clicked += () => BufferViewPopover.Show(_viewSettingsButton, _view, stateChanged);
+            _screenshotButton = Root.Q<Button>("screenshot");
+            _screenshotButton.clicked += TakeScreenshot;
 
             Root.RegisterCallback<PointerEnterEvent>(_ => Activate());
             Render.RegisterCallback<FocusInEvent>(_ => Activate());
@@ -230,6 +235,12 @@ namespace PLUME.Viewer
                 _bufferingSpinner.style.rotate = new Rotate(new Angle(Time.unscaledTime * SpinnerDegreesPerSecond % 360));
             UpdateAspect();
 
+            var tooltip = _buffers.RawUnavailability is { } reason
+                ? $"{ScreenshotTooltip}\nEXR unavailable: {reason}"
+                : ScreenshotTooltip;
+            if (_screenshotButton.tooltip != tooltip)
+                _screenshotButton.tooltip = tooltip;
+
             if (_player.GetVisibleHeatmapModule() is IHeatmapLegend heatmap &&
                 heatmap.TryGetLegend(out var name, out var gradient, out var range, out var unit))
                 _heatmapLegend.Show(name, gradient, range.x, range.y, unit);
@@ -282,6 +293,90 @@ namespace PLUME.Viewer
             Rig.Free.ResetView();
             _freeCameraPlaced = true;
             SetCamera(PreviewCameraType.Free);
+        }
+
+        // Captured at once, the image and the view's data, then saved where chosen once read back: the replay may move
+        // meanwhile.
+        private void TakeScreenshot()
+        {
+            var view = _view.view;
+            var time = _player.GetCurrentPlayTimeInNanoseconds();
+            var record = _player.RecordPath;
+            Texture2D image = null;
+            RawView raw = null;
+            string imageError = null;
+            var rawError = _buffers.RawUnavailability;
+            string path = null;
+            var done = false;
+
+            void SaveWhenReady()
+            {
+                var data = Path.GetExtension(path ?? "").Equals("." + ViewportScreenshot.DataFormat,
+                    StringComparison.OrdinalIgnoreCase);
+                var reading = data ? raw == null && rawError == null : image == null && imageError == null;
+                if (done || path == null || reading)
+                    return;
+
+                done = true;
+                try
+                {
+                    if (data && raw != null)
+                        ViewportScreenshot.WriteData(raw, path, record, time, view);
+                    else if (!data && image != null)
+                        ViewportScreenshot.WriteImage(image, path);
+                    else
+                        throw new IOException(data ? rawError : imageError);
+
+                    Debug.Log($"Saved the screenshot of the viewport to {path}");
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    Debug.LogError($"The screenshot of the viewport can't be saved to {path}: {e.Message}");
+                }
+                finally
+                {
+                    UnityEngine.Object.Destroy(image);
+                }
+            }
+
+            // In the order the preview draws them.
+            var layers = new[] { _heatmap.Layer, _buffers.Layer, _eyeGaze.Layer };
+            ViewportScreenshot.CaptureImage(Rig.Texture, Render, layers, _eyeGaze.Cursor, captured =>
+                {
+                    image = captured;
+                    if (done)
+                        UnityEngine.Object.Destroy(image);
+                    SaveWhenReady();
+                }, error =>
+                {
+                    imageError = error;
+                    SaveWhenReady();
+                });
+
+            if (rawError == null)
+                _buffers.ReadRaw(read =>
+                {
+                    raw = read;
+                    SaveWhenReady();
+                }, error =>
+                {
+                    rawError = error;
+                    SaveWhenReady();
+                });
+
+            var formats = rawError == null
+                ? new[] { "png", "jpg", ViewportScreenshot.DataFormat }
+                : new[] { "png", "jpg" };
+            var name = ViewportScreenshot.DefaultName(record, time, view);
+            FileDialog.Save(Root.panel.visualTree, "Save a screenshot", name, formats, chosen =>
+                {
+                    path = chosen;
+                    SaveWhenReady();
+                }, () =>
+                {
+                    done = true;
+                    UnityEngine.Object.Destroy(image);
+                });
         }
 
         // A buffer view has settings, and shows no outline over its data.

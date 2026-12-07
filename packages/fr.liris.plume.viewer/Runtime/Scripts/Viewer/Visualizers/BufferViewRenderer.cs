@@ -118,6 +118,8 @@ namespace PLUME.Viewer.Visualizers
         private const int NormalsColorsPass = 4;
         private const int NoSurfacePass = 4;
         private const int TriangleIndexPass = 5;
+        private const int RawPass = 6;
+        private static readonly int RawModeProperty = Shader.PropertyToID("_PlumeRawMode");
 
         private readonly BufferViewSettings _settings;
         private Material _depthMaterial;
@@ -219,6 +221,46 @@ namespace PLUME.Viewer.Visualizers
         /// cleared, with a depth buffer.</summary>
         public void DrawIds(RenderTexture target, Camera camera)
         {
+            CollectDrawn(camera);
+
+            // In the order of SurfaceIds' passes.
+            var pass = _settings.view - BufferView.ObjectId;
+            ObjectIdRenderer.Draw(target, camera.worldToCameraMatrix, camera.projectionMatrix, _drawn,
+                _ => Vector4.zero, _idsMaterial, pass, SetUp);
+
+            // Where no surface was drawn, the depth the clear left.
+            var cmd = new CommandBuffer { name = "PLUME no surface" };
+            cmd.SetRenderTarget(target);
+            cmd.SetGlobalVector(ObjectIdProperty, new Vector4(0, _settings.opacity));
+            cmd.DrawProcedural(Matrix4x4.identity, _idsMaterial, NoSurfacePass, MeshTopology.Triangles, 3);
+            Graphics.ExecuteCommandBuffer(cmd);
+            cmd.Release();
+        }
+
+        /// <summary>
+        /// Draws the address view of what <paramref name="camera"/> sees on <paramref name="target"/>, a float target
+        /// cleared to 0, as data, with 1 in A where there is a surface: the object's id and the triangle's index for
+        /// the id views, the barycentric coordinates, or the position in the mesh.
+        /// </summary>
+        /// <returns>The components drawn, the id of each its index + 1.</returns>
+        public List<Component> DrawRaw(RenderTexture target, Camera camera)
+        {
+            CollectDrawn(camera);
+            var mode = _settings.view switch
+            {
+                BufferView.Barycentrics => 1,
+                BufferView.LocalPosition => 2,
+                _ => 0
+            };
+            Shader.SetGlobalFloat(RawModeProperty, mode);
+            ObjectIdRenderer.Draw(target, camera.worldToCameraMatrix, camera.projectionMatrix, _drawn,
+                index => new Vector4(index + 1, 0), _idsMaterial, RawPass, SetUpPositions);
+            return new List<Component>(_drawn);
+        }
+
+        // The renderers, terrains and graphics the camera sees, in _drawn.
+        private void CollectDrawn(Camera camera)
+        {
             if (_idsMaterial == null)
             {
                 _idsMaterial = CreateMaterial("Shaders/SurfaceIds");
@@ -240,19 +282,6 @@ namespace PLUME.Viewer.Visualizers
                 if (ObjectIdRenderer.IsDrawn(graphic, camera))
                     _drawn.Add(graphic);
             }
-
-            // In the order of SurfaceIds' passes.
-            var pass = _settings.view - BufferView.ObjectId;
-            ObjectIdRenderer.Draw(target, camera.worldToCameraMatrix, camera.projectionMatrix, _drawn,
-                _ => Vector4.zero, _idsMaterial, pass, SetUp);
-
-            // Where no surface was drawn, the depth the clear left.
-            var cmd = new CommandBuffer { name = "PLUME no surface" };
-            cmd.SetRenderTarget(target);
-            cmd.SetGlobalVector(ObjectIdProperty, new Vector4(0, _settings.opacity));
-            cmd.DrawProcedural(Matrix4x4.identity, _idsMaterial, NoSurfacePass, MeshTopology.Triangles, 3);
-            Graphics.ExecuteCommandBuffer(cmd);
-            cmd.Release();
         }
 
         /// <summary>
@@ -315,9 +344,13 @@ namespace PLUME.Viewer.Visualizers
         {
             var seed = ReplayObjects.GetRecordIdentifier(drawn.gameObject).GetHashCode() & 0xFFFFFF;
             cmd.SetGlobalVector(ObjectIdProperty, new Vector4(seed, _settings.opacity));
-            if (_settings.view != BufferView.LocalPosition)
-                return;
+            if (_settings.view == BufferView.LocalPosition)
+                SetUpPositions(cmd, drawn);
+        }
 
+        // For the passes reading the mesh's positions: the raw one, whatever the view, and the position view's.
+        private void SetUpPositions(CommandBuffer cmd, Component drawn)
+        {
             Mesh mesh = null;
             var bounds = drawn switch
             {

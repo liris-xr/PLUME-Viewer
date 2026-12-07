@@ -38,6 +38,12 @@ namespace PLUME.Viewer.Visualizers
             Application.onBeforeRender += Render;
         }
 
+        /// <summary>The element showing the gaze over the render.</summary>
+        public VisualElement Layer => _overlay;
+
+        /// <summary>The circle of the foveal angle, in <see cref="Layer"/>, its border the circle drawn.</summary>
+        public VisualElement Cursor => _cursor;
+
         public void Dispose()
         {
             Application.onBeforeRender -= Render;

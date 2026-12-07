@@ -64,6 +64,9 @@ namespace PLUME.Viewer.Player
         /// <summary>Message of the failure that aborted loading, or null while loading is still viable.</summary>
         public string LoadingError { get; private set; }
 
+        /// <summary>Path of the record replayed, its converted copy for an older one; null until it is opened.</summary>
+        public string RecordPath { get; private set; }
+
         /// <summary>
         /// The record being opened, in the format before record-scoped ids, and the path of its converted copy, while
         /// the user is asked whether to convert it: see <see cref="AnswerConversionRequest"/>.
@@ -236,6 +239,7 @@ namespace PLUME.Viewer.Player
                 recordPath = await ConvertIfLegacyAsync(recordPath, lifetime);
 
                 _recordLoader = new RecordLoader(recordPath, typeRegistryProvider.GetTypeRegistry());
+                RecordPath = recordPath;
 
                 // Set once its first frame's assets are loaded too: the record is replayed as soon as it is set.
                 Record record = null;
