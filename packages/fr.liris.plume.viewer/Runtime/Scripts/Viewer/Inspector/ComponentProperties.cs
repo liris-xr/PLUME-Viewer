@@ -337,7 +337,7 @@ namespace PLUME.Viewer.Inspector
                 Quaternion q => $"({Format(q.eulerAngles.x)}°, {Format(q.eulerAngles.y)}°, {Format(q.eulerAngles.z)}°)",
                 Color c => $"RGBA({Format(c.r)}, {Format(c.g)}, {Format(c.b)}, {Format(c.a)})",
                 Rect r => $"x {Format(r.x)}  y {Format(r.y)}  w {Format(r.width)}  h {Format(r.height)}",
-                Bounds b => $"center {Format(b.center)}, size {Format(b.size)}",
+                Bounds b => $"center {Format(b.center)}, extent {Format(b.extents)}",
                 IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
                 _ => value.ToString()
             };
@@ -364,7 +364,8 @@ namespace PLUME.Viewer.Inspector
                 Quaternion q => Join(q.eulerAngles.x, q.eulerAngles.y, q.eulerAngles.z),
                 Color c => Join(c.r, c.g, c.b, c.a),
                 Rect r => Join(r.x, r.y, r.width, r.height),
-                Bounds b => Join(b.center.x, b.center.y, b.center.z, b.size.x, b.size.y, b.size.z),
+                // Center then extent, as shown.
+                Bounds b => Join(b.center.x, b.center.y, b.center.z, b.extents.x, b.extents.y, b.extents.z),
                 Matrix4x4 m => Join(Enumerable.Range(0, 16).Select(i => (object)m[i / 4, i % 4]).ToArray()),
                 LayerMask m => m.value.ToString(CultureInfo.InvariantCulture),
                 IList list => $"[{Join(list.Cast<object>().ToArray())}]",
@@ -484,6 +485,34 @@ namespace PLUME.Viewer.Inspector
                 },
                 _ => null
             };
+        }
+
+        /// <summary>
+        /// The parts of a composite value, shown as child rows like in the Unity inspector: bounds as their center
+        /// and extent, always shown; matrices as their rows, lists of more than two items and nested messages in a
+        /// foldout, collapsed, whose header gives the summary. Null for a value shown on one line.
+        /// </summary>
+        public static (string Summary, bool Folded, (string Label, string Key, object Value)[] Parts)? Parts(
+            object value)
+        {
+            switch (value)
+            {
+                case Bounds b:
+                    return ("", false, new[] { ("Center", "center", (object)b.center), ("Extent", "extents", b.extents) });
+                case Matrix4x4 m:
+                    return ("4×4", true,
+                        Enumerable.Range(0, 4).Select(i => ($"Row {i}", $"GetRow({i})", (object)m.GetRow(i))).ToArray());
+                case IList { Count: > 2 } list:
+                    return ($"({list.Count})", true,
+                        Enumerable.Range(0, list.Count).Select(i => ($"Element {i}", $"[{i}]", list[i])).ToArray());
+                case IMessage message:
+                    return ($"({message.Descriptor.Name})", true, message.Descriptor.Fields.InDeclarationOrder()
+                        .Select(field => (DisplayName(field.JsonName), field.JsonName,
+                            ToEngineValue(field.Accessor.GetValue(message))))
+                        .ToArray());
+                default:
+                    return null;
+            }
         }
 
         /// <summary>A color as hexadecimal RGB, with its alpha when not opaque: "#FFF4D6  α 0.5".</summary>

@@ -101,6 +101,21 @@ namespace PLUME.Tests
         }
 
         [Test]
+        public void Parts_SplitBoundsMatricesAndLongListsOnly()
+        {
+            var bounds = ComponentProperties.Parts(new Bounds(Vector3.one, Vector3.one * 4)).Value;
+            Assert.IsFalse(bounds.Folded);
+            Assert.AreEqual(new Vector3(2, 2, 2), bounds.Parts[1].Value);
+            Assert.AreEqual("extents", bounds.Parts[1].Key);
+
+            Assert.AreEqual("(3)", ComponentProperties.Parts(new object[] { 1, 2, 3 }).Value.Summary);
+            Assert.AreEqual(4, ComponentProperties.Parts(Matrix4x4.identity).Value.Parts.Length);
+            Assert.IsNull(ComponentProperties.Parts(new object[] { 1, 2 }));
+            Assert.IsNull(ComponentProperties.Parts(Vector3.one));
+            Assert.IsNull(ComponentProperties.Parts(new Rect(0, 0, 1, 1)));
+        }
+
+        [Test]
         public void Format_ShowsRectAndRotationReadably()
         {
             Assert.AreEqual("x 0  y 0  w 1  h 1", ComponentProperties.Format(new Rect(0, 0, 1, 1)));

@@ -178,8 +178,30 @@
 }
 
 /* Indented by the names only, so that the values stay aligned with the recorded ones. */
-.inspector__other-members .inspector__property > #name {
+.inspector__other-members .inspector__property > #name,
+.inspector__children .inspector__property > #name {
     padding-left: 12px;
+}
+
+.inspector__other-members .inspector__children .inspector__property > #name {
+    padding-left: 24px;
+}
+
+/* Matrices, lists and nested messages: their parts in a foldout, collapsed, like the Unity inspector's arrays. */
+.inspector__composite {
+    margin: 0;
+}
+
+.inspector__composite > Toggle {
+    margin: 0;
+}
+
+.inspector__composite > Toggle .unity-foldout__text {
+    color: var(--unity-colors-label-text);
+}
+
+.inspector__composite > #unity-content {
+    margin-left: 0;
 }
 
 /* The recorded enabled state, read-only: between the icon and the name, like the Unity inspector's. */

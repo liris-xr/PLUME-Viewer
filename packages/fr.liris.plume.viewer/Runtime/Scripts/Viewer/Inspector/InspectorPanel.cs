@@ -28,7 +28,7 @@ namespace PLUME.Viewer.Inspector
         private readonly VisualElement _components;
 
         // Value labels of the shown components, updated in place while the structure stays the same.
-        private readonly List<(InspectorValue Value, Component Component, ComponentProperty Property)> _values = new();
+        private readonly List<(InspectorRow Row, Component Component, ComponentProperty Property)> _values = new();
         private readonly List<(Toggle Toggle, Component Component, ComponentProperty Property)> _enabledToggles = new();
 
         // Whether the sections of each component type, and their other members, are unfolded: kept for the session,
@@ -52,8 +52,7 @@ namespace PLUME.Viewer.Inspector
         private readonly Label _copiedLabel;
         private IVisualElementScheduledItem _hideCopied;
         // The row under the pointer, which Ctrl+C copies.
-        private Component _hoveredComponent;
-        private ComponentProperty _hoveredRow;
+        private InspectorRow _hoveredRow;
 
         /// <summary>The GameObject inspected: the selected one, unless locked on another.</summary>
         public Guid Inspected => _lockedObject ?? ViewerSelection.GameObject;
@@ -118,10 +117,10 @@ namespace PLUME.Viewer.Inspector
             RegisterCallback<PointerDownEvent>(_ => Focus());
             RegisterCallback<KeyDownEvent>(evt =>
             {
-                if (evt.keyCode != KeyCode.C || !evt.actionKey || _hoveredRow.Get == null)
+                if (evt.keyCode != KeyCode.C || !evt.actionKey || _hoveredRow?.panel == null)
                     return;
 
-                Copy(ComponentProperties.FormatExact(ReadForCopy(_hoveredComponent, _hoveredRow)));
+                Copy(ComponentProperties.FormatExact(_hoveredRow.Value));
                 evt.StopPropagation();
             });
 
@@ -349,32 +348,32 @@ namespace PLUME.Viewer.Inspector
             return section;
         }
 
-        private VisualElement MakeRow(Component component, ComponentProperty property)
+        private InspectorRow MakeRow(Component component, ComponentProperty property)
         {
-            var row = new VisualElement();
-            row.AddToClassList("inspector__property");
             var origin = property.Recorded ? "recorded" : "value of the replayed object, not in the record";
-            row.Add(new Label(property.Label)
-                { name = "name", tooltip = $"{property.Label} ({property.Name}), {origin}" });
-            var value = new InspectorValue();
-            row.Add(value);
-            _values.Add((value, component, property));
-
-            row.RegisterCallback<PointerEnterEvent>(_ => (_hoveredComponent, _hoveredRow) = (component, property));
-            row.RegisterCallback<PointerLeaveEvent>(_ =>
-            {
-                if (_hoveredComponent == component && _hoveredRow.Name == property.Name)
-                    (_hoveredComponent, _hoveredRow) = (null, default);
-            });
-            AddContextMenu(row, row, menu =>
-            {
-                var copied = ComponentProperties.FormatExact(ReadForCopy(component, property));
-                menu.AddItem("Copy value", false, () => Copy(copied));
-                menu.AddItem("Copy name and value", false, () => Copy($"{property.Label}\t{copied}"));
-                menu.AddItem("Copy property path", false,
-                    () => Copy($"{ObjectPath(component.transform)}/{component.GetType().Name}.{property.Name}"));
-            });
+            var row = new InspectorRow(property.Label, property.Name, $"{property.Label} ({property.Name}), {origin}",
+                (shown, line) => SetUpRow(component, shown, line));
+            _values.Add((row, component, property));
             return row;
+        }
+
+        // The row's copies, of its own value: a child row (e.g. the center of bounds) copies only its part.
+        private void SetUpRow(Component component, InspectorRow row, VisualElement line)
+        {
+            line.RegisterCallback<PointerEnterEvent>(_ => _hoveredRow = row);
+            line.RegisterCallback<PointerLeaveEvent>(_ =>
+            {
+                if (_hoveredRow == row)
+                    _hoveredRow = null;
+            });
+            AddContextMenu(line, null, menu =>
+            {
+                var copied = ComponentProperties.FormatExact(row.Value);
+                menu.AddItem("Copy value", false, () => Copy(copied));
+                menu.AddItem("Copy name and value", false, () => Copy($"{row.Label}\t{copied}"));
+                menu.AddItem("Copy property path", false,
+                    () => Copy($"{ObjectPath(component.transform)}/{component.GetType().Name}.{row.MemberPath}"));
+            });
         }
 
         // A right-click on the target, or a click on its menu button if any, opens the menu that fill makes.
