@@ -99,6 +99,10 @@ namespace PLUME.Viewer
         private readonly EyeGazeOverlay _eyeGaze;
         private readonly ColormapLegend _sceneHeatmapLegend = new();
         private readonly ColormapLegend _viewLegend = new();
+
+        // The settings popover open, of the view's settings; null while closed.
+        private VisualElement _settingsPopover;
+        private VisualElement _settingsShown;
         private Vector2Int _aspect;
 
         // The recorded size the aspect choices name, null while unknown.
@@ -372,6 +376,7 @@ namespace PLUME.Viewer
             ViewerSelection.changed -= OnSelectionChanged;
             _selection.Hide();
             _eyeGaze.Dispose();
+            CloseViewSettings();
             _host.Closed -= OnViewClosed;
             _host.Dispose();
             _views.Changed -= OnViewsChanged;
@@ -643,6 +648,10 @@ namespace PLUME.Viewer
             else
                 _viewLegend.Hide();
 
+            // Of a view hidden, or whose settings changed.
+            if (_settingsShown != slots.Settings)
+                CloseViewSettings();
+
             var message = _host.Failure != null ? (_host.Failure, HelpBoxMessageType.Error) : slots.Message;
             _message.style.display = message != null ? DisplayStyle.Flex : DisplayStyle.None;
             if (message is { } shown && (_message.text != shown.Text || _message.messageType != shown.Type))
@@ -668,8 +677,19 @@ namespace PLUME.Viewer
 
         private void ShowViewSettings()
         {
-            if (_host.Slots.Settings != null)
-                ViewSettingsPopover.Show(_viewSettingsButton, _host.View.Name, _host.Slots.Settings);
+            CloseViewSettings();
+            if (_host.Slots.Settings == null)
+                return;
+
+            _settingsShown = _host.Slots.Settings;
+            _settingsPopover = ViewSettingsPopover.Show(_viewSettingsButton, _host.View.Name, _settingsShown);
+        }
+
+        private void CloseViewSettings()
+        {
+            _settingsPopover?.RemoveFromHierarchy();
+            _settingsPopover = null;
+            _settingsShown = null;
         }
 
         private void RefreshCameraControls()
