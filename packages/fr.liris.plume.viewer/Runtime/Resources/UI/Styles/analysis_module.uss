@@ -102,6 +102,52 @@
     white-space: normal;
 }
 
+/* The values a result computed: a compact table, its header dimmed, then its Copy and Export CSV buttons. */
+.value-table {
+    margin: 2px 0 4px 0;
+    padding: 2px 4px;
+    background-color: rgba(0, 0, 0, 0.15);
+    border-radius: 3px;
+}
+
+.value-table__row {
+    flex-direction: row;
+}
+
+.value-table__row--header > .value-table__cell {
+    color: rgb(125, 125, 125);
+}
+
+.value-table__cell {
+    flex-grow: 1;
+    flex-basis: 0;
+    min-width: 0;
+    padding: 1px 2px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* The names of the rows, usually the longest. */
+.value-table__cell:first-child {
+    flex-grow: 2;
+}
+
+.value-table__cell--number {
+    -unity-text-align: middle-right;
+}
+
+.value-table__actions {
+    flex-direction: row;
+    justify-content: flex-end;
+    margin-top: 2px;
+}
+
+.value-table__actions > Button {
+    height: 20px;
+    margin: 0 0 0 2px;
+    padding: 0 6px;
+}
+
 .result-parameters > .unity-foldout__toggle {
     margin: 0;
 }

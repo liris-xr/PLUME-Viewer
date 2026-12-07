@@ -15,6 +15,10 @@ namespace PLUME.Viewer.Analysis
         /// <summary>How much of it is generated, from 0 to 1, while it is; null once complete.</summary>
         public float? Progress { get; internal set; }
 
+        /// <summary>The values computed, shown on the result's card with Copy and Export CSV; null for none. A result
+        /// no viewport can show (see <see cref="AnalysisResultView.CanShow"/>) is its values only.</summary>
+        public virtual ValueTable Table => null;
+
         /// <summary>Tells the views of the result that values were added to it.</summary>
         public void NotifyValuesAdded() => Version++;
 

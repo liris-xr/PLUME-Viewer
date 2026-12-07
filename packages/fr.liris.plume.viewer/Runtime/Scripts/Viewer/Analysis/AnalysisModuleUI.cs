@@ -182,9 +182,17 @@ namespace PLUME.Viewer.Analysis
                 resultEntry.Q<Label>("result-outcome").text = SummaryOf(result).Outcome;
                 resultEntry.Q<Button>("delete-btn").clicked += () => clickedDeleteResult?.Invoke(result);
 
-                AddShowIn(resultEntry, view);
+                if (AnalysisResultView.CanShow(result))
+                    AddShowIn(resultEntry, view);
 
                 BindResultEntry(resultEntry, result);
+                if (result.Table is { } table)
+                {
+                    var parameters = resultEntry.Q("result-parameters");
+                    parameters.parent.Insert(parameters.parent.IndexOf(parameters),
+                        new ValueTableElement(table, () => ExportTable(result, table)));
+                }
+
                 if (result.Warnings.Count > 0)
                     resultEntry.Q("result-notes").Add(new HelpBox(string.Join("\n", result.Warnings),
                         HelpBoxMessageType.Warning));
@@ -218,8 +226,8 @@ namespace PLUME.Viewer.Analysis
             player.Views.NotifyChanged();
         }
 
-        // The view of a result, numbered among the results, listed by the viewports once the result is; in added when
-        // it is new.
+        // The view of a result, numbered among the results, holding its name; listed by the viewports once the result
+        // is, if they can show it, and then in added when it is new.
         private AnalysisResultView ViewOf(TV result, int number, List<AnalysisResultView> added)
         {
             var (startTime, endTime, source, _) = SummaryOf(result);
@@ -231,6 +239,9 @@ namespace PLUME.Viewer.Analysis
             }
 
             view = _views[result] = new AnalysisResultView(result, description, module.CancelGeneration);
+            if (!AnalysisResultView.CanShow(result))
+                return view;
+
             player.Views.Add(view);
             added.Add(view);
             return view;
@@ -339,25 +350,45 @@ namespace PLUME.Viewer.Analysis
         {
             var name = _views[result].Name;
             FileDialog.ChooseFolder(Panel.panel.visualTree, $"Export {name}", folder => existing(folder, name),
-                folder =>
+                folder => RunExport(result, folder, () =>
                 {
-                    try
-                    {
-                        var count = write(folder, name);
-                        _exports[result] = ($"Exported {count} file{(count == 1 ? "" : "s")} to", folder, false);
-                        Debug.Log($"Exported {name} to {folder}");
-                    }
-                    catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
-                    {
-                        _exports[result] = ($"Export failed: {e.Message}", null, true);
-                        Debug.LogError($"{name} can't be exported to {folder}: {e.Message}");
-                    }
-
-                    RefreshResults();
-                }, null);
+                    var count = write(folder, name);
+                    return $"Exported {count} file{(count == 1 ? "" : "s")} to";
+                }), null);
         }
 
-        // "Exported 12 files to" and the folder, selectable to copy it; or why the export failed.
+        // Asks where to save a result's values, named after it, and saves them there as CSV.
+        private void ExportTable(TV result, ValueTable table)
+        {
+            var name = _views[result].Name;
+            FileDialog.Save(Panel.panel.visualTree, $"Export {name}", FileDialog.SafeName(name, "values"),
+                new[] { "csv" }, path => RunExport(result, path, () =>
+                {
+                    System.IO.File.WriteAllText(path, table.ToCsv());
+                    return "Exported to";
+                }), null);
+        }
+
+        // Writes an export of a result, then tells on its card what was written where, or why it was not.
+        // write: writes it, and returns what it wrote, before the destination, e.g. "Exported 12 files to".
+        private void RunExport(TV result, string destination, Func<string> write)
+        {
+            var name = _views[result].Name;
+            try
+            {
+                _exports[result] = (write(), destination, false);
+                Debug.Log($"Exported {name} to {destination}");
+            }
+            catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
+            {
+                _exports[result] = ($"Export failed: {e.Message}", null, true);
+                Debug.LogError($"{name} can't be exported to {destination}: {e.Message}");
+            }
+
+            RefreshResults();
+        }
+
+        // "Exported 12 files to" and the folder or file, selectable to copy it; or why the export failed.
         private static VisualElement ExportNote((string Text, string Folder, bool Failed) export)
         {
             if (export.Failed)
