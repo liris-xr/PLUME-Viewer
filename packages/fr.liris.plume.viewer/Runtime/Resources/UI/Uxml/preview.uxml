@@ -12,7 +12,9 @@
             <PLUME.UI.Element.FittedDropdownField label="Aspect:" name="aspect-selection"
                               tooltip="Aspect ratio of the viewport: the recorded application's screen, or a preset."/>
             <PLUME.UI.Element.FittedDropdownField label="View:" name="view-selection"
-                              tooltip="What the viewport shows, as a draw mode: its render (RGB); the camera's depth, shading normals (normal maps included) and world positions; or the address heat is attached to: the object, its triangle, the barycentric coordinates in it, the position in its mesh."/>
+                              tooltip="What the viewport shows: its render (RGB); one of its buffers, as a draw mode; or the result of an analysis."/>
+            <PLUME.UI.Element.FittedDropdownField name="view-choice"
+                              tooltip="Buffers: the camera's depth, shading normals (normal maps included) and world positions; or the address heat is attached to: the object, its triangle, the barycentric coordinates in it, the position in its mesh. Analysis: the result shown."/>
             <ui:Button name="view-settings" class="preview-toolbar__btn" tooltip="Settings of the view">
                 <ui:VisualElement name="img" picking-mode="Ignore" class="img"/>
             </ui:Button>

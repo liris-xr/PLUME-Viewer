@@ -6,11 +6,11 @@ using UnityEngine.UIElements;
 namespace PLUME.Viewer.Visualizers
 {
     /// <summary>
-    /// The settings of a preview's buffer view, in a popover under its settings button: the opacity and the view's key
-    /// setting, the depth's others under Advanced. Changes apply as they are made; a click elsewhere or Escape closes
-    /// it.
+    /// The settings of a preview's view, in a popover under its settings button. Those of a buffer view: the opacity
+    /// and the view's key setting, the depth's others under Advanced. Changes apply as they are made; a click
+    /// elsewhere or Escape closes it.
     /// </summary>
-    public static class BufferViewPopover
+    public static class ViewSettingsPopover
     {
         private const string StyleSheetPath = "UI/Styles/preview";
         private const float AnchorGap = 2;
@@ -19,29 +19,7 @@ namespace PLUME.Viewer.Visualizers
         /// <param name="changed">Called on every change, to save it.</param>
         public static void Show(VisualElement anchor, BufferViewSettings settings, Action changed)
         {
-            var root = anchor.panel.visualTree;
-
-            // Takes the clicks outside of the popover, which close it. The fields' own menus open above it.
-            var overlay = new VisualElement { focusable = true };
-            overlay.styleSheets.Add(Resources.Load<StyleSheet>(StyleSheetPath));
-            overlay.AddToClassList("view-settings__overlay");
-            overlay.RegisterCallback<PointerDownEvent>(evt =>
-            {
-                if (evt.target == overlay)
-                    overlay.RemoveFromHierarchy();
-            });
-            overlay.RegisterCallback<KeyDownEvent>(evt =>
-            {
-                if (evt.keyCode == KeyCode.Escape)
-                    overlay.RemoveFromHierarchy();
-            });
-
             var popover = new VisualElement();
-            popover.AddToClassList("view-settings");
-            var title = new Label(BufferViewSettings.Name(settings.view));
-            title.AddToClassList("view-settings__title");
-            popover.Add(title);
-            overlay.Add(popover);
 
             if (settings.CameraBuffer != null && PreviewBuffer.Unavailability is { } unavailability)
                 popover.Add(new HelpBox(unavailability, HelpBoxMessageType.Warning));
@@ -102,6 +80,37 @@ namespace PLUME.Viewer.Visualizers
                     break;
             }
 
+            Show(anchor, BufferViewSettings.Name(settings.view), popover);
+        }
+
+        /// <summary>Shows <paramref name="content"/>, e.g. a result's display settings, under a title.</summary>
+        /// <param name="anchor">The button the popover opens under.</param>
+        public static void Show(VisualElement anchor, string title, VisualElement content)
+        {
+            var root = anchor.panel.visualTree;
+
+            // Takes the clicks outside of the popover, which close it. The fields' own menus open above it.
+            var overlay = new VisualElement { focusable = true };
+            overlay.styleSheets.Add(Resources.Load<StyleSheet>(StyleSheetPath));
+            overlay.AddToClassList("view-settings__overlay");
+            overlay.RegisterCallback<PointerDownEvent>(evt =>
+            {
+                if (evt.target == overlay)
+                    overlay.RemoveFromHierarchy();
+            });
+            overlay.RegisterCallback<KeyDownEvent>(evt =>
+            {
+                if (evt.keyCode == KeyCode.Escape)
+                    overlay.RemoveFromHierarchy();
+            });
+
+            var popover = new VisualElement();
+            popover.AddToClassList("view-settings");
+            var titleLabel = new Label(title);
+            titleLabel.AddToClassList("view-settings__title");
+            popover.Add(titleLabel);
+            popover.Add(content);
+            overlay.Add(popover);
             root.Add(overlay);
 
             // Placed once laid out, the popover's size being known only then; kept inside the window.

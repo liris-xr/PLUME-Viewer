@@ -37,8 +37,12 @@ namespace PLUME.Viewer.Analysis.Trajectory
         }
     }
 
-    public class TrajectoryAnalysisModuleResult : AnalysisModuleResult
+    public class TrajectoryAnalysisModuleResult : AnalysisModuleResult, IViewportResult
     {
+        // shortcut: no per-viewport display yet: the show button of its panel shows it in every viewport. Drawn per
+        // viewport once the rendering design is settled.
+        public IViewportDisplay CreateDisplay() => null;
+
         public TrajectoryAnalysisModuleParameters GenerationParameters { get; }
 
         public List<TrajectorySegmentPoint>[] Segments { get; }
