@@ -70,9 +70,8 @@ namespace PLUME.Viewer.Analysis
         // The replay and heatmap the materials were last planned for.
         private static (PlayerContext Context, int SamplesVersion, object Heatmap, int HeatmapVersion) _swappedFor;
 
-        // Neutral, as no color map's colors are: the receivers stand out from it, also those without heat, in the
-        // lowest color, black in some maps.
-        private static readonly Color Background = new(0.3f, 0.3f, 0.3f);
+        // The color of no heat, as the sky gets none.
+        private static Color _background;
 
         private static Camera _blendCamera;
         private static Camera _blendScene;
@@ -85,11 +84,13 @@ namespace PLUME.Viewer.Analysis
         public static float Opacity { get; private set; } = 1;
 
         /// <summary>
-        /// Shows the heatmap whose materials are planned with <see cref="Swap(Renderer, List{Material})"/>, over a
-        /// neutral background. Called every frame.
+        /// Shows the heatmap whose materials are planned with <see cref="Swap(Renderer, List{Material})"/>, over
+        /// <paramref name="background"/>, the color of no heat, as the sky gets none. Called every frame.
         /// </summary>
-        public static void Show(float opacity)
+        public static void Show(Color background, float opacity)
         {
+            _background = background;
+
             if (!IsShown)
             {
                 RenderPipelineManager.beginContextRendering += OnBeginContextRendering;
@@ -288,11 +289,11 @@ namespace PLUME.Viewer.Analysis
 
         private static void SwapBackground(Camera camera)
         {
-            SwapBackground(camera, ((int)CameraClearFlags.SolidColor, Background));
+            SwapBackground(camera, ((int)CameraClearFlags.SolidColor, _background));
 #if HDRP_ENABLED
             if (camera.TryGetComponent<HDAdditionalCameraData>(out var data))
             {
-                SwapBackground(data, ((int)HDAdditionalCameraData.ClearColorMode.Color, Background.linear));
+                SwapBackground(data, ((int)HDAdditionalCameraData.ClearColorMode.Color, _background.linear));
                 SwapFrameSettings(data);
             }
 #endif

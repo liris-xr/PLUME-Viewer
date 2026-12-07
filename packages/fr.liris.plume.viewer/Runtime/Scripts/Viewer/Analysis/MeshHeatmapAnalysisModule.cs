@@ -809,8 +809,8 @@ namespace PLUME.Viewer.Analysis
         }
 
         // Whenever the receivers may appear, get values or be given their recorded materials again by the replay.
-        // The other objects are drawn as receivers without values, for the receivers to stand out from them, and
-        // them from the background. The replay shown is the generation's while it runs.
+        // The other objects are drawn as receivers without values, for the receivers to stand out from them. The
+        // replay shown is the generation's while it runs.
         private void LateUpdate()
         {
             var ctx = PlayerContext.GetActiveContext();
@@ -818,7 +818,7 @@ namespace PLUME.Viewer.Analysis
             if (_visibleResult == null || ctx == null)
                 return;
 
-            HeatmapMaterials.Show(_visibleResult.Opacity);
+            HeatmapMaterials.Show(ColormapField.LowestColor(Colormap), _visibleResult.Opacity);
             _visibleResult.Colormap = Colormap;
 
             if (HeatmapMaterials.IsSwappedFor(ctx, _visibleResult, _visibleResult.MeshValues.Count))
