@@ -30,6 +30,10 @@ namespace PLUME.Viewer.Inspector
         // Getters with side effects: they instantiate the shared asset for this object.
         private static readonly HashSet<string> Excluded = new() { "material", "materials", "mesh" };
 
+        // Scripting plumbing, the same for every component and meaningless in a replay.
+        private static readonly HashSet<Type> PlumbingTypes =
+            new() { typeof(Object), typeof(Component), typeof(Behaviour), typeof(MonoBehaviour) };
+
         // Types whose reflected values would bury the meaningful ones, shown like the Unity inspector instead.
         private static readonly Dictionary<Type, ComponentProperty[]> Cache = new()
         {
@@ -51,7 +55,8 @@ namespace PLUME.Viewer.Inspector
                 .Where(f => IsShown(f, f.FieldType))
                 .Select(f => new ComponentProperty(f.Name, f.GetValue));
 
-            properties = fromProperties.Concat(fromFields).OrderBy(p => p.Name, StringComparer.Ordinal).ToArray();
+            // In the order the type declares them, closer to the Unity inspector's than alphabetical.
+            properties = fromProperties.Concat(fromFields).ToArray();
             Cache[type] = properties;
             return properties;
         }
@@ -70,8 +75,7 @@ namespace PLUME.Viewer.Inspector
 
         private static bool IsShown(MemberInfo member, Type valueType)
         {
-            return member.DeclaringType != typeof(Object) && member.DeclaringType != typeof(Component) &&
-                   !Excluded.Contains(member.Name) && !member.IsDefined(typeof(ObsoleteAttribute), true) &&
+            return !PlumbingTypes.Contains(member.DeclaringType) && !Excluded.Contains(member.Name) && !member.IsDefined(typeof(ObsoleteAttribute), true) &&
                    IsSimple(valueType);
         }
 
