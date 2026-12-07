@@ -5,6 +5,10 @@
     <ui:VisualElement name="preview" focusable="true">
         <ui:VisualElement name="preview-toolbar">
             <PLUME.UI.Element.FittedDropdownField label="Camera:" name="camera-selection"/>
+            <ui:Button name="align-to-main" class="preview-toolbar__btn"
+                       tooltip="Align to Main Camera: moves the free camera to the main camera's current position and direction, without its roll. Its field of view is kept.">
+                <ui:VisualElement name="img" picking-mode="Ignore" class="img"/>
+            </ui:Button>
             <PLUME.UI.Element.FittedDropdownField label="Aspect:" name="aspect-selection"
                               tooltip="Aspect ratio of the viewport: the recorded application's screen, or a preset."/>
             <PLUME.UI.Element.FittedDropdownField label="View:" name="view-selection"
@@ -12,8 +16,6 @@
             <ui:Button name="view-settings" class="preview-toolbar__btn" tooltip="Settings of the view">
                 <ui:VisualElement name="img" picking-mode="Ignore" class="img"/>
             </ui:Button>
-            <ui:Button text="Auto Adjust View" name="reset-view" enable-rich-text="false"
-                       tooltip="Places the camera where the recorded main camera is"/>
             <ui:VisualElement class="horizontal-spacer"/>
             <PLUME.UI.Element.ToggleButton name="toggle-maximize-preview-btn" class="preview-toolbar__btn" tooltip="Maximize (Shift+Space)">
                 <ui:VisualElement name="img" picking-mode="Ignore" class="img"/>

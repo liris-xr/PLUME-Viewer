@@ -39,9 +39,8 @@
     margin: 0 6px 0 0;
 }
 
-/* In a narrow preview, the fields and the button give way, cut short; the maximize button stays. */
-#preview-toolbar > .unity-base-field,
-#preview-toolbar > #reset-view {
+/* In a narrow viewport, the fields give way, cut short; the buttons stay. */
+#preview-toolbar > .unity-base-field {
     flex-shrink: 1;
     min-width: 0;
     overflow: hidden;
@@ -69,6 +68,10 @@
 .preview-toolbar__btn .img {
     width: 12px;
     height: 12px;
+}
+
+#align-to-main .img {
+    background-image: resource("UI/Images/Dark/object_selector");
 }
 
 #view-settings .img {

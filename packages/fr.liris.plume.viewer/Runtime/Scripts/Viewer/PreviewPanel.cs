@@ -50,7 +50,7 @@ namespace PLUME.Viewer
         private readonly DropdownField _aspectField;
         private readonly Button _viewSettingsButton;
         private readonly BufferViewSettings _view;
-        private readonly Button _resetViewButton;
+        private readonly Button _alignButton;
         private readonly ToggleButton _maximizeButton;
         private readonly VisualElement _bufferingIndicator;
         private readonly VisualElement _bufferingSpinner;
@@ -88,7 +88,7 @@ namespace PLUME.Viewer
             _cameraField = Root.Q<DropdownField>("camera-selection");
             _aspectField = Root.Q<DropdownField>("aspect-selection");
             _viewSettingsButton = Root.Q<Button>("view-settings");
-            _resetViewButton = Root.Q<Button>("reset-view");
+            _alignButton = Root.Q<Button>("align-to-main");
             _maximizeButton = Root.Q<ToggleButton>("toggle-maximize-preview-btn");
             _bufferingIndicator = Render.Q("buffering-indicator");
             _bufferingSpinner = _bufferingIndicator.Q("buffering-spinner");
@@ -101,7 +101,7 @@ namespace PLUME.Viewer
             _cameraField.choices = CameraChoices.Select(choice => choice.Name).ToList();
             _cameraField.index = 0;
             _cameraField.RegisterValueChangedCallback(_ => SetCamera(CameraChoices[_cameraField.index].Type));
-            _resetViewButton.clicked += () => Rig.Current.ResetView();
+            _alignButton.clicked += () => Rig.Free.ResetView();
             _maximizeButton.toggled += _ => toggleMaximize();
 
             var aspectChoices = new List<string> { "Recorded (unknown)" };
@@ -263,8 +263,9 @@ namespace PLUME.Viewer
 
         private void RefreshCameraControls()
         {
-            var type = Rig.Current.GetCameraType();
-            _resetViewButton.SetEnabled(type != PreviewCameraType.Main);
+            // Only the free camera can be aligned to the main one.
+            var free = Rig.Current.GetCameraType() == PreviewCameraType.Free;
+            _alignButton.style.display = free ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
         private static void OnNavigationMove(NavigationMoveEvent evt)
