@@ -22,7 +22,6 @@ namespace PLUME.Viewer.Analysis.Interaction
             ui.InteractionTypeEnumField.value = defaultInteractionType;
 
             ui.clickedDeleteResult += OnClickDeleteResult;
-            ui.toggledResultVisibility += OnToggleResultVisibility;
         }
 
         protected override string MissingInput() =>
@@ -50,7 +49,6 @@ namespace PLUME.Viewer.Analysis.Interaction
             var onFinishCallback = new Action<InteractionHeatmapAnalysisResult>(result =>
             {
                 module.AddResult(result);
-                module.SetVisibleResult(result);
                 ui.RefreshResults();
             });
 
@@ -60,20 +58,6 @@ namespace PLUME.Viewer.Analysis.Interaction
         private void OnClickDeleteResult(InteractionHeatmapAnalysisResult result)
         {
             module.RemoveResult(result);
-            ui.RefreshResults();
-        }
-
-        private void OnToggleResultVisibility(InteractionHeatmapAnalysisResult result, bool visible)
-        {
-            // Disable show/hide when generating
-            if (player.GetModuleGenerating() == null)
-            {
-                if (visible)
-                    module.SetVisibleResult(result);
-                else if (module.GetVisibleResult() == result)
-                    module.SetVisibleResult(null);
-            }
-
             ui.RefreshResults();
         }
     }

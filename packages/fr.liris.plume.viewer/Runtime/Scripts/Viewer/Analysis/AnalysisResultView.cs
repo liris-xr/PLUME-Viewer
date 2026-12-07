@@ -30,11 +30,11 @@ namespace PLUME.Viewer.Analysis
 
         public IViewportViewInstance Show(ViewportSlots slots, string savedState)
         {
-            if (Result is MeshHeatmapResult heatmap)
-                return new ShowingProgress(new MeshHeatmapViewInstance(heatmap, slots, savedState), this, slots);
+            if (Result is IHeatmapSource heatmap)
+                return new ShowingProgress(new HeatmapViewInstance(heatmap, slots, savedState), this, slots);
 
-            // shortcut: shows the render, the result's panel showing it in the scene for every viewport with its show
-            // button; step 4 draws the interaction heatmaps and the trajectories per viewport too.
+            // shortcut: shows the render, the result's panel showing trajectories in the scene for every viewport with
+            // its show button; drawn per viewport in the next commit.
             slots.HidesOutline = true;
             return new RenderInstance();
         }

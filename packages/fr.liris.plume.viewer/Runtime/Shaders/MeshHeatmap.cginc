@@ -1,4 +1,4 @@
-// What the mesh heatmap shaders share, drawn by a viewport's redraw (MeshHeatmapViewInstance) with explicit matrices,
+// What the heatmap shaders share, drawn by a viewport's redraw (HeatmapViewInstance) with explicit matrices,
 // as ObjectId is, so that they draw the same in every render pipeline: the colors of the values, as HeatmapMapping
 // computes them, and the lighting. Every parameter is global, set by the redraw of each viewport before it draws.
 #ifndef PLUME_MESH_HEATMAP_CG_INCLUDED

@@ -13,7 +13,7 @@ using Debug = UnityEngine.Debug;
 namespace PLUME.Viewer.Analysis
 {
     /// <summary>A heatmap on the meshes of its receivers, at its sample points, with the range of its values.</summary>
-    public abstract class MeshHeatmapResult : AnalysisModuleResult, IDisposable
+    public abstract class MeshHeatmapResult : AnalysisModuleResult, IHeatmapSource, IDisposable
     {
         public HeatmapSamplePoints SamplePoints { get; }
         public ComputeBuffer MinValueBuffer { get; }
@@ -28,7 +28,7 @@ namespace PLUME.Viewer.Analysis
         /// <summary>The record identifiers of the receivers' GameObjects, also those that got no values.</summary>
         public readonly HashSet<Guid> Receivers = new();
 
-        // The material of each submesh with values, and of the objects without, under (null, 0).
+        // The material of each submesh with values.
         private readonly Dictionary<(MeshHeatmapValues Values, int SubMesh), Material> _materials = new();
 
         // The range last read, and the one being read, of the version last asked for.
@@ -60,6 +60,10 @@ namespace PLUME.Viewer.Analysis
 
         /// <summary>The duration of the time range analysed, the most a value can be.</summary>
         public float DurationSeconds { get; }
+
+        public string Unit => "s";
+
+        public (string Name, float Value) Total => ("the duration analysed", DurationSeconds);
 
         public float MinValue
         {
@@ -179,22 +183,25 @@ namespace PLUME.Viewer.Analysis
             _sortedValues = _valuesRead;
         }
 
-        /// <summary>
-        /// The material drawing <paramref name="values"/> on a submesh in a viewport's redraw (see
-        /// <c>MeshHeatmap.cginc</c>), as the value 0 when the submesh has none or <paramref name="values"/> is null:
-        /// the colors are the viewport's, set globally when it draws.
-        /// </summary>
-        public Material MaterialOf(MeshHeatmapValues values, int subMesh)
-        {
-            var key = (values, values == null ? 0 : subMesh);
+        // The values are on the receivers' surfaces only.
+        public float ValueOf(Component drawn) => 0;
 
-            if (_materials.TryGetValue(key, out var material))
+        /// <summary>
+        /// The material drawing the values of a receiver's submesh in a viewport's redraw (see
+        /// <c>MeshHeatmap.cginc</c>), null for an object without: the colors are the viewport's, set globally when it
+        /// draws.
+        /// </summary>
+        public Material MaterialOf(Component drawn, int subMesh)
+        {
+            if (drawn is not Renderer r || ValuesOf(r) is not { } values)
+                return null;
+
+            if (_materials.TryGetValue((values, subMesh), out var material))
                 return material;
 
-            material = new Material(Resources.Load<Shader>("Shaders/MeshHeatmap"))
-                { hideFlags = HideFlags.HideAndDontSave };
-            values?.SetValues(material, subMesh);
-            _materials.Add(key, material);
+            material = new Material(HeatmapViewInstance.Shader) { hideFlags = HideFlags.HideAndDontSave };
+            values.SetValues(material, subMesh);
+            _materials.Add((values, subMesh), material);
             return material;
         }
 

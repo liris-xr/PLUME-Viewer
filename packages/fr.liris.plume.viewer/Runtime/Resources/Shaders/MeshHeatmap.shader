@@ -1,7 +1,7 @@
-// A mesh heatmap as a viewport's redraw draws it (MeshHeatmapViewInstance), with explicit matrices: a receiver with
-// values at its mesh's vertices (_VERTICES), or an object with none, a receiver that got none or any other, as the
-// value 0 (pass 0); and the no surface style where nothing was drawn (pass 1). Values at points over the triangles are
-// drawn by Hidden/PLUME/MeshHeatmapSamples, which needs a geometry shader.
+// A heatmap as a viewport's redraw draws it (HeatmapViewInstance), with explicit matrices: an object with values at its
+// mesh's vertices (_VERTICES), or with one value for the whole object, that of the draw (pass 0); and the no surface
+// style where nothing was drawn (pass 1). Values at points over the triangles are drawn by
+// Hidden/PLUME/MeshHeatmapSamples, which needs a geometry shader.
 Shader "Hidden/PLUME/MeshHeatmap"
 {
     SubShader
@@ -25,6 +25,9 @@ Shader "Hidden/PLUME/MeshHeatmap"
             #if defined(_VERTICES)
             // Float values stored as uint bits; read with asfloat()
             StructuredBuffer<uint> vertex_value_buffer;
+            #else
+            // Set for each draw by ObjectIdRenderer.Record: x is the object's value.
+            float4 _PlumeObjectId;
             #endif
 
             struct v2f
@@ -45,7 +48,7 @@ Shader "Hidden/PLUME/MeshHeatmap"
                 #if defined(_VERTICES)
                 o.value = asfloat(vertex_value_buffer[v.vertex_id]);
                 #else
-                o.value = 0;
+                o.value = _PlumeObjectId.x;
                 #endif
                 return o;
             }

@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using PLUME.UI.Element;
-using PLUME.Viewer.Analysis.Interaction;
 using PLUME.Viewer.Pickers;
 using PLUME.Viewer.Player;
 using PLUME.Viewer.Visualizers;
@@ -102,7 +101,6 @@ namespace PLUME.Viewer
         private readonly Func<bool> _isMaximized;
         private readonly PreviewHighlight _selection;
         private readonly EyeGazeOverlay _eyeGaze;
-        private readonly ColormapLegend _sceneHeatmapLegend = new();
         private readonly ColormapLegend _viewLegend = new();
 
         // The settings popover open, of the view's settings; null while closed.
@@ -211,11 +209,10 @@ namespace PLUME.Viewer
             // The overlays render before every frame, also while the viewer tears the rig down.
             Camera OverlayCamera() => Rig != null && Rig.Current != null ? Rig.Current.GetCamera() : null;
             _eyeGaze = new EyeGazeOverlay(Render, OverlayCamera);
-            // The legend of each color map shown, in one corner of the viewport, the scene's first: in the bars
-            // around the render when it is letterboxed.
+            // The legend of the view's color map, in one corner of the viewport: in the bars around the render when it
+            // is letterboxed.
             var legends = new VisualElement { pickingMode = PickingMode.Ignore };
             legends.AddToClassList("colormap-legends");
-            legends.Add(_sceneHeatmapLegend);
             legends.Add(_viewLegend);
             Root.Q("render-container").Add(legends);
             ViewerSelection.changed += OnSelectionChanged;
@@ -391,12 +388,6 @@ namespace PLUME.Viewer
                 : ScreenshotTooltip;
             if (_screenshotButton.tooltip != tooltip)
                 _screenshotButton.tooltip = tooltip;
-
-            // shortcut: the interaction heatmap, shown in the scene for every viewport; a view of its own in step 4.
-            if (InteractionMaterialSwap.Legend is { } sceneHeatmap)
-                _sceneHeatmapLegend.Show(sceneHeatmap);
-            else
-                _sceneHeatmapLegend.Hide();
 
             RefreshViewSlots();
         }
