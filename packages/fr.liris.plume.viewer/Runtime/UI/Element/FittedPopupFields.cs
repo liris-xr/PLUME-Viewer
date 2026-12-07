@@ -112,10 +112,19 @@ namespace PLUME.UI.Element
             if (menu?.parent is not { } outer || !menu.ClassListContains("unity-base-dropdown__container-inner"))
                 return;
 
+            // The items are only measured once laid out at the field's width, too narrow: hidden until widened rather
+            // than shown for a frame cut and scrolling sideways. Not vertical only, which would fit the content to
+            // the viewport and hide the items' width.
+            menu.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
+
             void Widen()
             {
                 var borders = outer.layout.width - menu.contentViewport.layout.width;
-                outer.style.minWidth = menu.contentContainer.layout.width + borders;
+                var width = menu.contentContainer.layout.width + borders;
+                outer.style.minWidth = width;
+                outer.style.visibility = outer.layout.width + 0.5f >= width
+                    ? new StyleEnum<Visibility>(StyleKeyword.Null)
+                    : Visibility.Hidden;
             }
 
             // Whenever the menu is laid out, possibly already done to scroll to the selected item. Once wide enough,
