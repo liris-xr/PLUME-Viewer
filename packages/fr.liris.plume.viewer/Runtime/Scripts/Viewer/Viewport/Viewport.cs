@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using Cysharp.Threading.Tasks;
 using PLUME.UI.Element;
 using PLUME.Viewer.Pickers;
 using PLUME.Viewer.Player;
@@ -115,6 +116,8 @@ namespace PLUME.Viewer
         // it was left.
         private bool _freeCameraPlaced;
 
+        private bool _disposed;
+
         /// <param name="state">The <see cref="SaveState"/> of a saved layout, or null.</param>
         /// <param name="toggleMaximize">Maximizes the viewport in the main window, or restores it.</param>
         /// <param name="stateChanged">Called when the aspect ratio or the view is changed, to save it.</param>
@@ -222,8 +225,7 @@ namespace PLUME.Viewer
             _host = new ViewportViewHost(_views, _overlay, stateChanged);
             _host.Closed += OnViewClosed;
             RestoreView(saved);
-            // Updated before the camera renders, as late as possible: it may have moved during the frame.
-            Application.onBeforeRender += UpdateView;
+            PlayerLoopHelper.AddAction(PlayerLoopTiming.PostLateUpdate, new ViewUpdates(this));
 
             _views.Add(this);
             _title = Title;
@@ -394,7 +396,7 @@ namespace PLUME.Viewer
 
         public void Dispose()
         {
-            Application.onBeforeRender -= UpdateView;
+            _disposed = true;
             ViewerSelection.changed -= OnSelectionChanged;
             _selection.Hide();
             _eyeGaze.Dispose();
@@ -436,7 +438,28 @@ namespace PLUME.Viewer
             _player.SetActivePreviewRig(Rig);
         }
 
-        // Before the camera renders, while the viewport is visible.
+        /// <summary>
+        /// Updates the view once a frame, while the viewport is visible: after every LateUpdate, the camera then placed
+        /// for the frame, e.g. following the recorded one; and before the renderers are gathered to render, for the
+        /// meshes a view draws for its camera to be drawn in every render pipeline, which
+        /// <see cref="Application.onBeforeRender"/> is too late for in URP.
+        /// </summary>
+        private sealed class ViewUpdates : IPlayerLoopItem
+        {
+            private readonly Viewport _viewport;
+
+            public ViewUpdates(Viewport viewport) => _viewport = viewport;
+
+            public bool MoveNext()
+            {
+                if (_viewport._disposed)
+                    return false;
+
+                _viewport.UpdateView();
+                return true;
+            }
+        }
+
         private void UpdateView()
         {
             var camera = Rig.Current != null ? Rig.Current.GetCamera() : null;
