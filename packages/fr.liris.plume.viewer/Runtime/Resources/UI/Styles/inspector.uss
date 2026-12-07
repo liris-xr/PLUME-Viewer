@@ -6,7 +6,7 @@
     flex-shrink: 0;
     padding: 6px 6px 4px 6px;
     border-bottom-width: 1px;
-    border-color: rgb(30, 30, 30);
+    border-color: var(--unity-colors-default-border);
 }
 
 .inspector__title {
@@ -38,7 +38,7 @@
 
 .inspector__header > #path,
 .inspector__header > #details {
-    color: rgb(140, 140, 140);
+    color: rgb(160, 160, 160);
     font-size: 11px;
     padding: 1px 0 0 22px;
     overflow: hidden;
@@ -46,8 +46,7 @@
 }
 
 .inspector__message {
-    -unity-font-style: italic;
-    color: rgb(130, 130, 130);
+    color: rgb(160, 160, 160);
     white-space: normal;
     padding: 10px;
 }
@@ -59,13 +58,23 @@
 .inspector__component {
     margin: 0;
     border-bottom-width: 1px;
-    border-color: rgb(30, 30, 30);
+    border-color: var(--unity-colors-default-border);
 }
 
 .inspector__component > Toggle {
     margin: 0;
     padding: 2px 4px;
-    background-color: rgb(62, 62, 62);
+    background-color: var(--unity-colors-inspector_titlebar-background);
+    border-width: 1px;
+    border-color: rgba(0, 0, 0, 0);
+}
+
+.inspector__component > Toggle:hover {
+    background-color: var(--unity-colors-inspector_titlebar-background-hover);
+}
+
+.inspector__component > Toggle:focus {
+    border-color: var(--unity-colors-input_field-border-focus);
 }
 
 .inspector__component > Toggle > .unity-toggle__input {
@@ -87,6 +96,10 @@
     min-height: 16px;
 }
 
+.inspector__property:hover {
+    background-color: var(--unity-colors-highlight-background-hover);
+}
+
 .inspector__property > Label {
     padding: 0;
     margin: 0;
@@ -95,9 +108,12 @@
 }
 
 .inspector__property > #name {
-    width: 45%;
+    /* Unity's label column: 40% of the width, never under 120px, then a gutter before the value. */
+    width: 40%;
+    min-width: 120px;
+    margin-right: 8px;
     flex-shrink: 0;
-    color: rgb(170, 170, 170);
+    color: var(--unity-colors-label-text);
 }
 
 .inspector__property > #value {
@@ -112,7 +128,7 @@
     flex-shrink: 0;
     padding: 3px 4px;
     border-bottom-width: 1px;
-    border-color: rgb(30, 30, 30);
+    border-color: var(--unity-colors-default-border);
 }
 
 /* Padlock, like the Unity inspector's: locked, the inspector keeps its object whatever is selected. */
@@ -125,7 +141,12 @@
     background-color: rgba(0, 0, 0, 0);
     background-image: resource("UI/Images/Dark/lock_open");
     background-size: 14px 14px;
-    -unity-background-image-tint-color: rgb(140, 140, 140);
+    -unity-background-image-tint-color: rgb(160, 160, 160);
+}
+
+.inspector__lock:focus {
+    border-width: 1px;
+    border-color: var(--unity-colors-input_field-border-focus);
 }
 
 .inspector__lock:hover {
