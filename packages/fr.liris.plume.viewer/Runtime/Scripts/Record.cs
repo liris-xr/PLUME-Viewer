@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using Google.Protobuf.Reflection;
 using PLUME.Sample;
 using PLUME.Sample.Common;
@@ -200,15 +199,6 @@ namespace PLUME
         public void Dispose()
         {
             _decoder.Dispose();
-        }
-
-        public string ToSafeString()
-        {
-            var recordName = metadata.Name;
-            var recordStartTime = metadata.StartTime.ToDateTime();
-            var formattedStartTime = recordStartTime.ToString("yyyy-MM-dd_HH-mm-ss");
-            var recordSafeName = string.Join("_", recordName.Split(Path.GetInvalidFileNameChars())) + "_" + formattedStartTime;
-            return recordSafeName;
         }
     }
 }
