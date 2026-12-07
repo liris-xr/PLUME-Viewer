@@ -220,7 +220,7 @@ namespace PLUME.Viewer.Pickers
             var saving = name != null;
             var extension = extensions[0];
             // The records' own: none for the files saved.
-            var recentFiles = saving ? null : LoadRecentFiles();
+            var recentFiles = saving ? null : RecentFiles();
             var isRecord = extension == "plm";
             var folderPrefsKey = saving ? LastSaveFolderPrefsKey : LastFolderPrefsKey;
             var entries = new List<Entry>();
@@ -875,7 +875,8 @@ namespace PLUME.Viewer.Pickers
             return unit == 0 ? $"{bytes} B" : $"{size:0.#} {units[unit]}";
         }
 
-        private static List<string> LoadRecentFiles()
+        /// <summary>The files last picked to open, the latest first.</summary>
+        public static List<string> RecentFiles()
         {
             return PlayerPrefs.GetString(RecentPrefsKey, "")
                 .Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries).ToList();

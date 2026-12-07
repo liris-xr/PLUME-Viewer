@@ -295,9 +295,10 @@ namespace PLUME.Viewer
             SetCamera(PreviewCameraType.Free);
         }
 
+        /// <summary>Saves a screenshot of the viewport where the user chooses, as its camera button does.</summary>
         // Captured at once, the image and the view's data, then saved where chosen once read back: the replay may move
         // meanwhile.
-        private void TakeScreenshot()
+        public void TakeScreenshot()
         {
             var view = _view.view;
             var time = _player.GetCurrentPlayTimeInNanoseconds();

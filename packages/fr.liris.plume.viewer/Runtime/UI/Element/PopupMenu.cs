@@ -19,15 +19,18 @@ namespace PLUME.UI.Element
             public bool Checked;
             public bool Enabled;
             public Action Action;
+            public string Shortcut;
             public PopupMenu Submenu;
         }
 
         // A null item is a separator.
         private readonly List<Item> _items = new();
 
-        public void AddItem(string text, bool isChecked, Action action, bool enabled = true)
+        /// <param name="shortcut">Keys of the item's shortcut shown on its right, e.g. "Ctrl+O", or null.</param>
+        public void AddItem(string text, bool isChecked, Action action, bool enabled = true, string shortcut = null)
         {
-            _items.Add(new Item { Text = text, Checked = isChecked, Enabled = enabled, Action = action });
+            _items.Add(new Item
+                { Text = text, Checked = isChecked, Enabled = enabled, Action = action, Shortcut = shortcut });
         }
 
         /// <returns>The submenu, to add items to.</returns>
@@ -45,7 +48,8 @@ namespace PLUME.UI.Element
 
         /// <param name="element">Any element of the panel to show the menu in.</param>
         /// <param name="position">Top left corner of the menu, in panel space.</param>
-        public void Show(VisualElement element, Vector2 position)
+        /// <returns>The overlay taking the clicks outside of the menus, removed once the menu closes.</returns>
+        public VisualElement Show(VisualElement element, Vector2 position)
         {
             var root = element.panel.visualTree;
 
@@ -67,6 +71,7 @@ namespace PLUME.UI.Element
 
             Open(overlay, position, null);
             overlay.Focus();
+            return overlay;
         }
 
         private VisualElement Open(VisualElement overlay, Vector2 position, VisualElement parentMenu)
@@ -95,6 +100,13 @@ namespace PLUME.UI.Element
                 check.EnableInClassList("popup-menu__check--checked", item.Checked);
                 row.Add(check);
                 row.Add(new Label(item.Text));
+
+                if (item.Shortcut != null)
+                {
+                    var shortcut = new Label(item.Shortcut);
+                    shortcut.AddToClassList("popup-menu__shortcut");
+                    row.Add(shortcut);
+                }
 
                 if (item.Submenu != null)
                 {

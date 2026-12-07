@@ -140,6 +140,24 @@ namespace PLUME.UI.Element.Docking
             Changed();
         }
 
+        /// <summary>Brings forward the panel of <paramref name="kind"/> if it is single and open, else opens a new one
+        /// in a floating window in the middle of the area.</summary>
+        public void Open(string kind)
+        {
+            if (!CanAdd(kind))
+            {
+                Select(Panels.First(panel => panel.Kind == kind));
+                return;
+            }
+
+            if (_factory.Create(kind, null) is not { } created)
+                return;
+
+            var size = Vector2.Min(FloatSize, contentRect.size);
+            _floats.Add(new DockFloat(new DockTabs(created), new Rect(contentRect.center - size / 2, size)));
+            Changed();
+        }
+
         public void Close(DockPanel panel)
         {
             var tabs = panel.Tabs;
