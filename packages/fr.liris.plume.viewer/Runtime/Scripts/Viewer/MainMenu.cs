@@ -107,10 +107,11 @@ namespace PLUME.Viewer
             menu.AddItem("Quit", false, Application.Quit);
         }
 
-        // The same panels as the tabs' Add Tab menu, the analyses in their submenu.
+        // The same panels as the tabs' Add Tab menu, the analyses in their submenu: a new one opens beside those of
+        // its family, else beside the inspector, where the analyses were.
         private void FillWindow(PopupMenu menu)
         {
-            _ui.Dock.AddPanelItems(menu, _ui.Dock.Open);
+            _ui.Dock.AddPanelItems(menu, kind => _ui.Dock.Open(kind, ViewerDockPanels.Inspector));
 
             menu.AddSeparator();
             menu.AddItem("Reset Layout", false, _ui.Dock.ResetLayout);

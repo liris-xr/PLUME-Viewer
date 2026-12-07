@@ -43,7 +43,7 @@ namespace PLUME.Viewer
 
         // A saved layout's former "Analysis" panel, of all the analyses, is dropped as a kind that no longer exists.
         private static DockPanelKind Analysis(string name) => new()
-            { Name = name, Menu = "Analysis", Icon = IconsPath + "analysis", Scrollable = true };
+            { Name = name, Family = "Analysis", Icon = IconsPath + "analysis", Scrollable = true };
 
         /// <summary>The previews open, updated every frame by the main window.</summary>
         public IReadOnlyCollection<PreviewPanel> Previews => _previews.Values;
