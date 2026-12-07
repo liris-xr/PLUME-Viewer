@@ -807,6 +807,12 @@ namespace PLUME.Viewer.Pickers
                             ? "Unity apps' data: records are under <Company>/<Product>"
                             : path
                     };
+                    place.style.backgroundImage = Icons.Load(title switch
+                    {
+                        "DRIVES" => "UI/Images/Dark/place-drive",
+                        "RECENT FOLDERS" => FolderIcon,
+                        _ => "UI/Images/Dark/place-" + text.ToLowerInvariant()
+                    });
                     place.AddToClassList("file-dialog__place");
                     sidebar.Add(place);
                 }
