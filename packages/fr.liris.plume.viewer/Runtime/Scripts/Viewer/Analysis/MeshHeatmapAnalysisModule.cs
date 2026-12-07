@@ -327,6 +327,43 @@ namespace PLUME.Viewer.Analysis
         }
 
         /// <summary>
+        /// Tells, in the result and the log, what its projection left out: receivers absent from the time range,
+        /// children not looked up, meshes too large to sample, and no heat at all.
+        /// </summary>
+        /// <param name="noHeatAdvice">What to check when no receiver got heat.</param>
+        protected void WarnOfSkipped(T result, int receiversCount, IReadOnlyCollection<Guid> neverResolved,
+            int unresolvedChildLookups, string noHeatAdvice)
+        {
+            if (neverResolved.Count > 0)
+            {
+                Debug.LogWarning($"{LogTag} {neverResolved.Count} of {receiversCount} projection receivers never " +
+                                 $"appeared in the time range and received nothing: {string.Join(", ", neverResolved)}");
+                result.Warnings.Add($"{neverResolved.Count} of {receiversCount} receivers aren't in the scene during " +
+                                    "this range and got no heat.");
+            }
+
+            if (unresolvedChildLookups > 0)
+            {
+                Debug.LogWarning($"{LogTag} {unresolvedChildLookups} receiver lookup(s) resolved to something that is " +
+                                 "not a GameObject, so their children were skipped. The receiver identifiers are " +
+                                 "probably transform, component or asset identifiers rather than GameObject ones.");
+                result.Warnings.Add($"Children of {unresolvedChildLookups} receivers couldn't be included. Pick the " +
+                                    "GameObjects, not their components.");
+            }
+
+            if (UnsampleableMeshes.Count > 0)
+            {
+                Debug.LogWarning($"{LogTag} {UnsampleableMeshes.Count} receiver mesh(es) could not be sampled and got " +
+                                 "no heatmap. See the earlier warnings for which ones.");
+                result.Warnings.Add($"{UnsampleableMeshes.Count} receivers were skipped: their mesh is too large to " +
+                                    $"sample. {SamplingAdvice}");
+            }
+
+            if (!(result.MaxValue > 0))
+                result.Warnings.Add($"No heat on any receiver. {noHeatAdvice}");
+        }
+
+        /// <summary>
         /// The replayed receivers of the generation, also their children with a renderer if asked, without duplicates.
         /// </summary>
         /// <param name="neverResolved">The receivers not replayed yet, of which those replayed now are removed.</param>

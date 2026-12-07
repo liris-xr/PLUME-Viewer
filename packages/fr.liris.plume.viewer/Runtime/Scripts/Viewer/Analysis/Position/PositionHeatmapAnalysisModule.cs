@@ -116,26 +116,8 @@ namespace PLUME.Viewer.Analysis.Position
                 yield break;
             }
 
-            if (receiversNeverResolved.Count > 0)
-                Debug.LogWarning($"[PositionHeatmap] {receiversNeverResolved.Count} of " +
-                                 $"{parameters.ReceiversIdentifiers.Length} projection receivers never appeared in " +
-                                 $"[{parameters.StartTime}, {parameters.EndTime}] and received nothing: " +
-                                 string.Join(", ", receiversNeverResolved));
-
-            if (unresolvedChildLookups > 0)
-                Debug.LogWarning($"[PositionHeatmap] {unresolvedChildLookups} receiver lookup(s) resolved to " +
-                                 "something that is not a GameObject, so their children were skipped. The receiver " +
-                                 "identifiers are probably transform, component or asset identifiers rather than " +
-                                 "GameObject ones.");
-
-            if (UnsampleableMeshes.Count > 0)
-                Debug.LogWarning($"[PositionHeatmap] {UnsampleableMeshes.Count} receiver mesh(es) could not be " +
-                                 "sampled and got no heatmap" + (result.MeshValues.Count == 0
-                                     ? ", so the heatmap is empty."
-                                     : ". See the earlier warnings for which ones."));
-
-            if (!(result.MaxValue > 0))
-                WarnGeneration("Nothing was projected onto the receivers: check the caster offset or the receivers.");
+            WarnOfSkipped(result, parameters.ReceiversIdentifiers.Length, receiversNeverResolved,
+                unresolvedChildLookups, "The caster may never be above them: check the caster and its offset.");
 
             Debug.Log($"[PositionHeatmap] Generated {result.MeshValues.Count} mesh heatmap(s) " +
                       $"in {stopwatch.ElapsedMilliseconds} ms.");

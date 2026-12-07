@@ -170,6 +170,9 @@ namespace PLUME.Viewer.Analysis
                 showButton.toggled += state => toggledResultVisibility?.Invoke(result, state);
 
                 BindResultEntry(resultEntry, result);
+                if (result.Warnings.Count > 0)
+                    resultEntry.Q("result-fields").Add(new HelpBox(string.Join("\n", result.Warnings),
+                        HelpBoxMessageType.Warning));
                 if (result is IHeatmapResult heatmap)
                 {
                     var opacity = new Slider("Opacity:", 0, 1) { showInputField = true, value = heatmap.Opacity };

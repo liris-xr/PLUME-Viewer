@@ -167,25 +167,8 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
             result.GazeFrame = placer.Report;
 
-            if (receiversNeverResolved.Count > 0)
-                Debug.LogWarning($"[EyeGaze] {receiversNeverResolved.Count} of " +
-                                 $"{parameters.ReceiversIdentifiers.Length} projection receivers never appeared in " +
-                                 $"[{parameters.StartTime}, {parameters.EndTime}] and received no gaze: " +
-                                 string.Join(", ", receiversNeverResolved));
-
-            if (unresolvedChildLookups > 0)
-                Debug.LogWarning($"[EyeGaze] {unresolvedChildLookups} receiver lookup(s) resolved to something that " +
-                                 "is not a GameObject, so their children were skipped. The receiver identifiers are " +
-                                 "probably transform, component or asset identifiers rather than GameObject ones.");
-
-            if (UnsampleableMeshes.Count > 0)
-                Debug.LogWarning($"[EyeGaze] {UnsampleableMeshes.Count} receiver mesh(es) could not be sampled " +
-                                 "and got no heatmap" + (result.MeshValues.Count == 0
-                                     ? ", so the heatmap is empty."
-                                     : ". See the earlier warnings for which ones."));
-
-            if (!(result.MaxValue > 0))
-                WarnGeneration("Nothing was projected onto the receivers: check the receivers.");
+            WarnOfSkipped(result, parameters.ReceiversIdentifiers.Length, receiversNeverResolved,
+                unresolvedChildLookups, "The gaze never hits these receivers.");
 
             Debug.Log($"[EyeGaze] Generated {result.MeshValues.Count} mesh heatmap(s) in " +
                       $"{stopwatch.ElapsedMilliseconds} ms.");

@@ -13,10 +13,7 @@ namespace PLUME.Viewer.Analysis
         /// <summary>Whether the last generation finished, rather than being cancelled or failing.</summary>
         public bool LastGenerationCompleted { get; protected set; }
 
-        /// <summary>
-        /// Why the last generation did not finish, or what to know of its result, for the user, with how serious it
-        /// is, or null.
-        /// </summary>
+        /// <summary>Why the last generation did not finish, for the user, with how serious it is, or null.</summary>
         public (string Text, HelpBoxMessageType Type)? GenerationMessage { get; protected set; }
 
         /// <summary>Forgets <see cref="GenerationMessage"/>, e.g. once the inputs changed.</summary>
@@ -36,9 +33,6 @@ namespace PLUME.Viewer.Analysis
 
         // Why the generation running did not finish, or null.
         private (string Text, HelpBoxMessageType Type)? _failure;
-
-        // What to know of the result of the generation running, or null.
-        private string _warning;
 
         /// <summary>Whether a result is being generated, over several frames.</summary>
         public bool IsGenerating { get; private set; }
@@ -95,15 +89,6 @@ namespace PLUME.Viewer.Analysis
         }
 
         /// <summary>
-        /// Shows <paramref name="message"/> in the module's panel once the generation running finishes, about its
-        /// result, e.g. that it is empty: unlike <see cref="FailGeneration"/>, the result is kept.
-        /// </summary>
-        protected void WarnGeneration(string message)
-        {
-            _warning = message;
-        }
-
-        /// <summary>
         /// Runs a generation, however it ends: finished, failed with <see cref="FailGeneration"/>, cancelled, or
         /// failed with an unexpected exception, reported once as a warning. <see cref="OnGenerationEnded"/> then
         /// releases what it holds, once, and the generating state is left. The enumerators it yields are run here too,
@@ -116,7 +101,6 @@ namespace PLUME.Viewer.Analysis
             LastGenerationCompleted = false;
             GenerationMessage = null;
             _failure = null;
-            _warning = null;
 
             if (player != null)
                 player.SetModuleGenerating(this);
@@ -177,9 +161,7 @@ namespace PLUME.Viewer.Analysis
 
             IsGenerating = false;
             LastGenerationCompleted = completed;
-            GenerationMessage = !completed ? _failure
-                : _warning == null ? null
-                : (_warning, HelpBoxMessageType.Warning);
+            GenerationMessage = completed ? null : _failure;
 
             if (player == null)
                 return;
