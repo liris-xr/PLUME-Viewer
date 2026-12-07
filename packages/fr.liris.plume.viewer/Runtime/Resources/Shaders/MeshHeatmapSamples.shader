@@ -112,15 +112,18 @@ Shader "Hidden/PLUME/MeshHeatmapSamples"
                 // Local sub-triangle barycentric weights
                 float3 w = scaled_barycentric_weights - b;
 
-                // Left side of the parallelogram composed of the two triangles, else its right side, else a sample.
+                // Left side of the parallelogram composed of the two triangles, else its right side, else a sample:
+                // where the fractions add up to 1, 2 or 0, rounded, as float precision drifts far above epsilon on
+                // finely sampled triangles.
                 uint3 idx = scaled_barycentric_weights_to_sample_idx(b, triangle_resolution);
-                if (abs(w.x + w.y + w.z - 1) <= 2 * epsilon)
+                const float fractions = round(w.x + w.y + w.z);
+                if (fractions == 1)
                 {
                     idx = uint3(scaled_barycentric_weights_to_sample_idx(b + int2(1, 0), triangle_resolution),
                                 scaled_barycentric_weights_to_sample_idx(b + int2(0, 1), triangle_resolution),
                                 scaled_barycentric_weights_to_sample_idx(b + int2(0, 0), triangle_resolution));
                 }
-                else if (abs(w.x + w.y + w.z - 2) <= 2 * epsilon)
+                else if (fractions == 2)
                 {
                     idx = uint3(scaled_barycentric_weights_to_sample_idx(b + int2(0, 1), triangle_resolution),
                                 scaled_barycentric_weights_to_sample_idx(b + int2(1, 0), triangle_resolution),
