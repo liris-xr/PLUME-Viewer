@@ -30,8 +30,11 @@ namespace PLUME.Viewer.Inspector
         // Value labels of the shown components, updated in place while the structure stays the same.
         private readonly List<(Label Label, Component Component, ComponentProperty Property)> _values = new();
         private readonly List<Component> _shownComponents = new();
+        // Number of update sample types recorded so far for each shown component: their fields are its rows.
+        private readonly List<int> _shownUpdateTypeCounts = new();
         // Reused by every refresh.
         private readonly List<Component> _currentComponents = new();
+        private readonly List<int> _currentUpdateTypeCounts = new();
         private Toggle _activeToggle;
         private Label _nameLabel;
         private Label _pathLabel;
@@ -139,11 +142,17 @@ namespace PLUME.Viewer.Inspector
             var guid = Inspected;
             var go = guid != Guid.Empty && ReplayObjects.IsAvailable ? ReplayObjects.FindGameObject(guid) : null;
             _currentComponents.Clear();
+            _currentUpdateTypeCounts.Clear();
 
             if (go != null)
+            {
                 CollectRecordedComponents(go, _currentComponents);
+                _currentUpdateTypeCounts.AddRange(
+                    _currentComponents.Select(component => ReplayObjects.GetRecordedUpdates(component).Count));
+            }
 
-            if (go != _shownGameObject || !_currentComponents.SequenceEqual(_shownComponents))
+            if (go != _shownGameObject || !_currentComponents.SequenceEqual(_shownComponents) ||
+                !_currentUpdateTypeCounts.SequenceEqual(_shownUpdateTypeCounts))
                 Rebuild(guid, go, _currentComponents);
 
             if (go != null)
@@ -159,10 +168,13 @@ namespace PLUME.Viewer.Inspector
 
                 try
                 {
-                    label.text = ComponentProperties.Format(property.Get(component),
-                        ComponentProperties.IsMask(property.Name));
-                    label.tooltip = label.text;
-                    label.EnableInClassList("inspector__value--unavailable", false);
+                    var value = property.Get(component);
+                    label.text = ComponentProperties.Format(value, ComponentProperties.IsMask(property.Name));
+                    label.tooltip = value == ComponentProperties.NotRecordedYet
+                        ? "Not recorded yet at the current time"
+                        : label.text;
+                    label.EnableInClassList("inspector__value--unavailable",
+                        value == ComponentProperties.NotRecordedYet);
                 }
                 catch (Exception e)
                 {
@@ -179,6 +191,8 @@ namespace PLUME.Viewer.Inspector
             _shownGameObject = go;
             _shownComponents.Clear();
             _shownComponents.AddRange(components);
+            _shownUpdateTypeCounts.Clear();
+            _shownUpdateTypeCounts.AddRange(_currentUpdateTypeCounts);
             _values.Clear();
             _components.Clear();
             _header.Clear();
@@ -237,12 +251,17 @@ namespace PLUME.Viewer.Inspector
             // The component itself, when its GameObject has several that a field could take.
             toggle.AddManipulator(new DragSource(() => DraggedEntity(reference), _ => type.Name));
 
-            foreach (var property in ComponentProperties.For(type))
+            var properties =
+                ComponentProperties.For(type, ReplayObjects.GetRecordedUpdates(component).Keys);
+
+            foreach (var property in properties)
             {
                 var row = new VisualElement();
                 row.AddToClassList("inspector__property");
-                var displayName = ComponentProperties.DisplayName(property.Name);
-                row.Add(new Label(displayName) { name = "name", tooltip = $"{displayName} ({property.Name})" });
+                row.EnableInClassList("inspector__property--not-recorded", !property.Recorded);
+                var origin = property.Recorded ? "recorded" : "value of the replayed object, not in the record";
+                row.Add(new Label(property.Label)
+                    { name = "name", tooltip = $"{property.Label} ({property.Name}), {origin}" });
                 var value = new Label { name = "value" };
                 row.Add(value);
                 section.Add(row);

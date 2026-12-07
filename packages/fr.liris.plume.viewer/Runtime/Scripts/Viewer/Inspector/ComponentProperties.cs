@@ -1,8 +1,12 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Reflection;
+using Google.Protobuf;
+using Google.Protobuf.Reflection;
+using PLUME.Viewer.Pickers;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -11,22 +15,38 @@ namespace PLUME.Viewer.Inspector
     /// <summary>A readable value of a component, shown by the inspector.</summary>
     public readonly struct ComponentProperty
     {
+        /// <summary>Name of the Unity member, or of the record field when it has none, in camelCase.</summary>
         public readonly string Name;
-        public readonly Func<object, object> Get;
 
-        public ComponentProperty(string name, Func<object, object> get)
+        public readonly string Label;
+
+        /// <summary>
+        /// Whether the value is the recorded one, read from the record's samples. Otherwise it is the replayed
+        /// object's own value, which the record does not hold.
+        /// </summary>
+        public readonly bool Recorded;
+
+        public readonly Func<Component, object> Get;
+
+        public ComponentProperty(string name, string label, bool recorded, Func<Component, object> get)
         {
             Name = name;
+            Label = label;
+            Recorded = recorded;
             Get = get;
         }
     }
 
     /// <summary>
-    /// The values of a component type that can be shown: public properties and fields of simple types, those of
-    /// UnityEngine.Object and Component excepted. Listed once per type.
+    /// The values of a component that can be shown: first the fields of its record's update samples, with their
+    /// recorded values, then the other public properties and fields of simple types of its Unity type, with the
+    /// replayed object's values.
     /// </summary>
     public static class ComponentProperties
     {
+        /// <summary>Value of a recorded field that no sample played so far has set.</summary>
+        public static readonly object NotRecordedYet = new();
+
         // Getters with side effects: they instantiate the shared asset for this object.
         private static readonly HashSet<string> Excluded = new() { "material", "materials", "mesh" };
 
@@ -34,49 +54,186 @@ namespace PLUME.Viewer.Inspector
         private static readonly HashSet<Type> PlumbingTypes =
             new() { typeof(Object), typeof(Component), typeof(Behaviour), typeof(MonoBehaviour) };
 
-        // Types whose reflected values would bury the meaningful ones, shown like the Unity inspector instead.
-        private static readonly Dictionary<Type, ComponentProperty[]> Cache = new()
+        private static readonly Dictionary<Type, ComponentProperty[]> MembersCache = new()
         {
-            [typeof(Transform)] = TransformProperties(),
-            [typeof(RectTransform)] = TransformProperties()
+            // The reflected values would bury the meaningful ones: shown like the Unity inspector instead.
+            [typeof(Transform)] = TransformMembers(),
+            [typeof(RectTransform)] = TransformMembers()
         };
 
-        public static IReadOnlyList<ComponentProperty> For(Type type)
+        private static readonly Dictionary<(Type, string), ComponentProperty[]> Cache = new();
+
+        /// <summary>
+        /// The properties of a component of <paramref name="type"/> whose record has update samples of
+        /// <paramref name="updateTypes"/>: the recorded ones first, in the type's order, then the others.
+        /// </summary>
+        public static IReadOnlyList<ComponentProperty> For(Type type, IEnumerable<MessageDescriptor> updateTypes)
         {
-            if (Cache.TryGetValue(type, out var properties))
+            var updates = updateTypes.ToArray();
+            var key = (type, string.Join(",", updates.Select(update => update.FullName)));
+
+            if (Cache.TryGetValue(key, out var properties))
                 return properties;
+
+            var members = MembersOf(type);
+            var memberNames = members.Select(member => member.Name).ToArray();
+            var recorded = new List<(int Order, ComponentProperty Property)>();
+            var recordedMembers = new HashSet<string>();
+
+            foreach (var update in updates)
+            {
+                foreach (var path in RecordedFields(update))
+                {
+                    var memberName = MemberFor(path[^1], memberNames);
+                    var order = Array.IndexOf(memberNames, memberName);
+                    var name = memberName ?? path[^1].JsonName;
+                    var label = order >= 0 ? members[order].Label : DisplayName(name);
+                    recorded.Add((order >= 0 ? order : int.MaxValue,
+                        new ComponentProperty(name, label, true, c => RecordedValue(c, update, path))));
+
+                    if (memberName != null)
+                        recordedMembers.Add(memberName);
+                }
+            }
+
+            properties = recorded.OrderBy(entry => entry.Order).Select(entry => entry.Property)
+                .Concat(members.Where(member => !recordedMembers.Contains(member.Name))).ToArray();
+            Cache[key] = properties;
+            return properties;
+        }
+
+        /// <summary>
+        /// The Unity member a record field stands for: the one named like the field in camelCase, whatever the case
+        /// of its acronyms ("allow_hdr" is "allowHDR"). Null when there is none.
+        /// </summary>
+        public static string MemberFor(FieldDescriptor field, IEnumerable<string> memberNames)
+        {
+            return memberNames.FirstOrDefault(member =>
+                string.Equals(member, field.JsonName, StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>
+        /// The fields of an update sample type holding recorded values, as paths from the sample: the updated
+        /// component's identifier excepted, and the groups of fields shared by several types flattened (e.g. the
+        /// ColliderProperties of every collider's update).
+        /// </summary>
+        public static IEnumerable<FieldDescriptor[]> RecordedFields(MessageDescriptor update)
+        {
+            foreach (var field in update.Fields.InDeclarationOrder())
+            {
+                if (field.Name == "component" && field.FieldType == FieldType.Message &&
+                    field.MessageType == Sample.Unity.ComponentIdentifier.Descriptor)
+                    continue;
+
+                if (field.FieldType == FieldType.Message && !field.IsRepeated &&
+                    field.MessageType.Name.EndsWith("Properties", StringComparison.Ordinal))
+                {
+                    foreach (var nested in RecordedFields(field.MessageType))
+                        yield return nested.Prepend(field).ToArray();
+                }
+                else
+                {
+                    yield return new[] { field };
+                }
+            }
+        }
+
+        // The recorded value at the replayed time, converted to its Unity type.
+        private static object RecordedValue(Component component, MessageDescriptor update, FieldDescriptor[] path)
+        {
+            if (!ReplayObjects.GetRecordedUpdates(component).TryGetValue(update, out var message))
+                return NotRecordedYet;
+
+            object value = message;
+
+            foreach (var field in path)
+            {
+                var parent = (IMessage)value;
+
+                if (field.HasPresence && !field.Accessor.HasValue(parent))
+                    return NotRecordedYet;
+
+                value = field.Accessor.GetValue(parent);
+            }
+
+            return ToEngineValue(value);
+        }
+
+        private static object ToEngineValue(object value)
+        {
+            return value switch
+            {
+                Sample.Common.Vector2 v => v.ToEngineType(),
+                Sample.Common.Vector3 v => v.ToEngineType(),
+                Sample.Common.Vector4 v => v.ToEngineType(),
+                Sample.Common.Quaternion q => q.ToEngineType(),
+                Sample.Common.Color c => c.ToEngineType(),
+                Sample.Common.Rect r => r.ToEngineType(),
+                Sample.Common.Bounds b => b.ToEngineType(),
+                Sample.Common.Matrix4x4 m => m.ToEngineType(),
+                Sample.Unity.GameObjectIdentifier id => Referenced(ReplayObjects.Ids.GetGuid(id)),
+                Sample.Unity.ComponentIdentifier id => Referenced(ReplayObjects.Ids.GetGuid(id)),
+                Sample.Unity.AssetIdentifier id => Referenced(ReplayObjects.Ids.GetGuid(id)),
+                IList list => list.Cast<object>().Select(ToEngineValue).ToArray(),
+                // A message wrapping a single field, e.g. a list of materials.
+                IMessage m when m.Descriptor.Fields.InDeclarationOrder().Count == 1 =>
+                    ToEngineValue(m.Descriptor.Fields.InDeclarationOrder()[0].Accessor.GetValue(m)),
+                _ => value
+            };
+        }
+
+        // The replayed object of a recorded reference, else its GUID: not replayed is not "None".
+        private static object Referenced(Guid guid)
+        {
+            if (guid == Guid.Empty)
+                return null;
+
+            var replayed = ReplayObjects.FindReplayed(guid);
+            return replayed != null ? replayed : guid;
+        }
+
+        // The members of a Unity type, not recorded.
+        private static ComponentProperty[] MembersOf(Type type)
+        {
+            if (MembersCache.TryGetValue(type, out var members))
+                return members;
 
             const BindingFlags flags = BindingFlags.Public | BindingFlags.Instance;
 
             var fromProperties = type.GetProperties(flags)
                 .Where(p => p.CanRead && p.GetIndexParameters().Length == 0 && IsShown(p, p.PropertyType))
-                .Select(p => new ComponentProperty(p.Name, p.GetValue));
+                .Select(p => Member(p.Name, p.GetValue));
             var fromFields = type.GetFields(flags)
                 .Where(f => IsShown(f, f.FieldType))
-                .Select(f => new ComponentProperty(f.Name, f.GetValue));
+                .Select(f => Member(f.Name, f.GetValue));
 
             // In the order the type declares them, closer to the Unity inspector's than alphabetical.
-            properties = fromProperties.Concat(fromFields).ToArray();
-            Cache[type] = properties;
-            return properties;
+            members = fromProperties.Concat(fromFields).ToArray();
+            MembersCache[type] = members;
+            return members;
         }
 
-        private static ComponentProperty[] TransformProperties()
+        private static ComponentProperty Member(string name, Func<Component, object> get, string label = null)
+        {
+            return new ComponentProperty(name, label ?? DisplayName(name), false, get);
+        }
+
+        private static ComponentProperty[] TransformMembers()
         {
             return new[]
             {
-                new ComponentProperty("Position", c => ((Transform)c).localPosition),
-                new ComponentProperty("Rotation", c => ((Transform)c).localRotation),
-                new ComponentProperty("Scale", c => ((Transform)c).localScale),
-                new ComponentProperty("World Position", c => ((Transform)c).position),
-                new ComponentProperty("World Rotation", c => ((Transform)c).rotation)
+                Member("localPosition", c => ((Transform)c).localPosition, "Position"),
+                Member("localRotation", c => ((Transform)c).localRotation, "Rotation"),
+                Member("localScale", c => ((Transform)c).localScale, "Scale"),
+                Member("position", c => ((Transform)c).position, "World Position"),
+                Member("rotation", c => ((Transform)c).rotation, "World Rotation")
             };
         }
 
         private static bool IsShown(MemberInfo member, Type valueType)
         {
-            return !PlumbingTypes.Contains(member.DeclaringType) && !Excluded.Contains(member.Name) && !member.IsDefined(typeof(ObsoleteAttribute), true) &&
-                   IsSimple(valueType);
+            return !PlumbingTypes.Contains(member.DeclaringType) && !Excluded.Contains(member.Name) &&
+                   !member.IsDefined(typeof(ObsoleteAttribute), true) && IsSimple(valueType);
         }
 
         private static bool IsSimple(Type type)
@@ -127,7 +284,11 @@ namespace PLUME.Viewer.Inspector
             return value switch
             {
                 null => "None",
+                _ when value == NotRecordedYet => "—",
                 Object o => o != null ? o.name : "None",
+                Guid guid => guid.ToString("N"),
+                Matrix4x4 m => string.Join(", ", Enumerable.Range(0, 16).Select(i => Format(m[i / 4, i % 4]))),
+                IList list => $"[{string.Join(", ", list.Cast<object>().Select(item => Format(item)))}]",
                 int i when isMask => FormatMask(unchecked((uint)i)),
                 uint u when isMask => FormatMask(u),
                 LayerMask m => FormatMask(unchecked((uint)m.value)),

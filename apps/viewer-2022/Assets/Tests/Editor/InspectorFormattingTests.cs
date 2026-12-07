@@ -1,4 +1,6 @@
+using System.Linq;
 using NUnit.Framework;
+using PLUME.Sample.Unity;
 using PLUME.Viewer.Inspector;
 using UnityEngine;
 
@@ -31,6 +33,27 @@ namespace PLUME.Tests
             Assert.AreEqual("Nothing", ComponentProperties.Format(0, isMask: true));
             Assert.AreEqual("0, 3", ComponentProperties.Format(9, isMask: true));
             Assert.AreEqual("9", ComponentProperties.Format(9));
+        }
+
+        [TestCase("field_of_view", "fieldOfView")]
+        [TestCase("allow_hdr", "allowHDR")]
+        [TestCase("pixel_rect", "pixelRect")]
+        [TestCase("culling_matrix", null)]
+        public void MemberFor_MatchesTheCamelCaseNameWhateverTheAcronymCase(string field, string expected)
+        {
+            var members = new[] { "fieldOfView", "allowHDR", "pixelRect", "pixelWidth" };
+            Assert.AreEqual(expected, ComponentProperties.MemberFor(CameraUpdate.Descriptor.FindFieldByName(field),
+                members));
+        }
+
+        [Test]
+        public void RecordedFields_SkipTheComponentAndFlattenSharedProperties()
+        {
+            var paths = ComponentProperties.RecordedFields(BoxColliderUpdate.Descriptor)
+                .Select(path => string.Join(".", path.Select(field => field.Name))).ToArray();
+
+            CollectionAssert.DoesNotContain(paths, "component");
+            CollectionAssert.IsSubsetOf(new[] { "collider.enabled", "collider.is_trigger", "center", "size" }, paths);
         }
 
         [Test]
