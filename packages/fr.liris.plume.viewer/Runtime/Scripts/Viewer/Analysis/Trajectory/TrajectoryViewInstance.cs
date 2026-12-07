@@ -47,10 +47,12 @@ namespace PLUME.Viewer.Analysis.Trajectory
             { name = "PLUME trajectory teleportations", hideFlags = HideFlags.HideAndDontSave };
 
         private readonly Texture2D _legendGradient;
-        private readonly List<(Vector3 Position, Label Label)> _markers = new();
+
+        // The label of each point with a marker, added as the result fills.
+        private readonly Dictionary<TrajectorySegmentPoint, Label> _markers = new();
 
         private int _settingsVersion;
-        private (Matrix4x4 CameraToWorld, Matrix4x4 Projection, int SettingsVersion)? _builtFor;
+        private (Matrix4x4 CameraToWorld, Matrix4x4 Projection, int SettingsVersion, int ResultVersion)? _builtFor;
 
         /// <param name="savedState">The <see cref="SaveState"/> of a layout, or null for the default settings.
         /// </param>
@@ -61,14 +63,6 @@ namespace PLUME.Viewer.Analysis.Trajectory
             _settings = string.IsNullOrEmpty(savedState)
                 ? new TrajectoryDisplaySettings()
                 : JsonUtility.FromJson<TrajectoryDisplaySettings>(savedState);
-
-            foreach (var point in result.Segments.SelectMany(segment => segment).Where(point => point.Marker != null))
-            {
-                var label = new Label(point.Marker.Label) { pickingMode = PickingMode.Ignore };
-                label.AddToClassList("viewport-label");
-                slots.Overlay.Add(label);
-                _markers.Add((point.Position, label));
-            }
 
             _legendGradient = new Texture2D(256, 1, TextureFormat.RGBA32, false)
                 { wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.HideAndDontSave };
@@ -86,15 +80,18 @@ namespace PLUME.Viewer.Analysis.Trajectory
         public void Update(in ViewportFrame frame)
         {
             var camera = frame.Camera;
-            foreach (var (_, label) in _markers)
+            foreach (var label in _markers.Values)
                 label.style.display = DisplayStyle.None;
 
             if (camera == null)
                 return;
 
-            var builtFor = (camera.cameraToWorldMatrix, camera.projectionMatrix, _settingsVersion);
+            // At most once a frame while the result fills.
+            var builtFor = (camera.cameraToWorldMatrix, camera.projectionMatrix, _settingsVersion, _result.Version);
             if (!_builtFor.Equals(builtFor))
             {
+                if (_builtFor?.ResultVersion != _result.Version)
+                    AddMarkerLabels();
                 BuildMeshes(camera);
                 _builtFor = builtFor;
             }
@@ -132,12 +129,28 @@ namespace PLUME.Viewer.Analysis.Trajectory
                 Matrix4x4.identity);
         }
 
+        // The labels of the markers the result got since, in the overlay.
+        private void AddMarkerLabels()
+        {
+            foreach (var point in _result.Segments.SelectMany(segment => segment))
+            {
+                if (point.Marker == null || _markers.ContainsKey(point))
+                    continue;
+
+                var label = new Label(point.Marker.Label) { pickingMode = PickingMode.Ignore };
+                label.AddToClassList("viewport-label");
+                label.style.display = DisplayStyle.None;
+                _slots.Overlay.Add(label);
+                _markers.Add(point, label);
+            }
+        }
+
         // Each label above its point, hidden behind the camera or outside its view.
         private void PlaceMarkers(Camera camera)
         {
-            foreach (var (position, label) in _markers)
+            foreach (var (marked, label) in _markers)
             {
-                var point = camera.WorldToViewportPoint(position);
+                var point = camera.WorldToViewportPoint(marked.Position);
                 if (point.z <= 0 || point.x < 0 || point.x > 1 || point.y < 0 || point.y > 1)
                     continue;
 
@@ -156,7 +169,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
             var teleportations = new RibbonMesh();
             var width = _settings.lineWidth;
 
-            for (var i = 0; i < _result.Segments.Length; i++)
+            for (var i = 0; i < _result.Segments.Count; i++)
             {
                 var segment = _result.Segments[i];
                 if (segment.Count == 0)
@@ -165,7 +178,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
                 lines.Add(segment.Select(point => point.Position).ToList(),
                     segment.Select(point => ColorAt(point.Time)).ToList(), width, eye);
 
-                if (parameters.TeleportationSegments && i < _result.Segments.Length - 1 &&
+                if (parameters.TeleportationSegments && i < _result.Segments.Count - 1 &&
                     _result.Segments[i + 1].Count > 0)
                 {
                     var from = segment[^1];

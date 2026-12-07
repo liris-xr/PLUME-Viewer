@@ -1,6 +1,6 @@
 using System;
 using System.Collections;
-using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using PLUME.Sample.Unity.XRITK;
 
@@ -8,17 +8,12 @@ namespace PLUME.Viewer.Analysis.Interaction
 {
     public class InteractionHeatmapAnalysisModule : AnalysisModuleWithResults<InteractionHeatmapAnalysisResult>
     {
-        /// <summary>Generates a heatmap, at once: run with <see cref="AnalysisModuleWithResults{T}.Generate"/>.
-        /// </summary>
+        /// <summary>Generates a heatmap, filled as the interactions are counted: run with
+        /// <see cref="AnalysisModuleWithResults{T}.Generate"/>.</summary>
         public IEnumerator GenerateHeatmap(Record record,
             InteractionAnalysisModuleParameters parameters,
             Action<InteractionHeatmapAnalysisResult> finishCallback)
         {
-            Dictionary<Guid, int> interactions = new();
-
-            var totalInteractionsCount = 0;
-            var maxInteractionsCount = 0;
-
             var inputsFailure = record == null ? "Open a record to generate."
                 : parameters.EndTime < parameters.StartTime
                     ? "The time range ends before it starts. Move the end after the start."
@@ -32,11 +27,26 @@ namespace PLUME.Viewer.Analysis.Interaction
                 yield break;
             }
 
-            var interactionSamples = record.ObjectSamples.GetInTimeRange(parameters.StartTime, parameters.EndTime)
-                .Select(sample => sample.Payload).OfType<XRITKInteraction>();
-            
-            foreach (var interaction in interactionSamples)
+            var result = new InteractionHeatmapAnalysisResult(parameters);
+            BeginResult(result);
+
+            var samples = record.ObjectSamples.GetInTimeRange(parameters.StartTime, parameters.EndTime);
+
+            // The time sliced in this viewer frame, restarted after each yield, as the mesh heatmaps'.
+            var slice = Stopwatch.StartNew();
+
+            for (var i = 0; i < samples.Count; i++)
             {
+                if (slice.ElapsedMilliseconds > 33)
+                {
+                    yield return null;
+                    slice.Restart();
+                }
+
+                GenerationProgress = (float)i / samples.Count;
+                if (samples[i].Payload is not XRITKInteraction interaction)
+                    continue;
+
                 if (parameters.InteractionType == InteractionType.Hover &&
                     interaction.Type != XRITKInteractionType.HoverEnter)
                     continue;
@@ -56,25 +66,19 @@ namespace PLUME.Viewer.Analysis.Interaction
                 if (parameters.InteractablesIds.Length > 0 &&
                     !parameters.InteractablesIds.Contains(interactableGameObjectGuid)) continue;
 
-                var nInteractions = interactions.GetValueOrDefault(interactableGameObjectGuid, 0);
-                interactions[interactableGameObjectGuid] = nInteractions + 1;
-
-                maxInteractionsCount = Math.Max(maxInteractionsCount, interactions[interactableGameObjectGuid]);
-                totalInteractionsCount++;
+                result.Add(interactableGameObjectGuid);
             }
 
-            if (totalInteractionsCount == 0)
+            GenerationProgress = 1;
+
+            if (result.TotalInteractionCount == 0)
             {
                 FailGeneration($"No {parameters.InteractionType.ToString().ToLowerInvariant()} interaction of these " +
                                "interactors in this time range.");
                 yield break;
             }
 
-            var result = new InteractionHeatmapAnalysisResult(parameters, interactions, totalInteractionsCount,
-                maxInteractionsCount);
-
             finishCallback(result);
-            yield break;
         }
     }
 }

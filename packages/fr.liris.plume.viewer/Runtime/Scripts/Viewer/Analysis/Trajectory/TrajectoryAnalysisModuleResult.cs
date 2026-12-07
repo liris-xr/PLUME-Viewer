@@ -22,36 +22,23 @@ namespace PLUME.Viewer.Analysis.Trajectory
             Rotation = rotation;
             Marker = marker;
         }
-
-        public class TimestampComparer : IComparer<TrajectorySegmentPoint>
-        {
-            public static readonly TimestampComparer Instance = new();
-
-            public int Compare(TrajectorySegmentPoint x, TrajectorySegmentPoint y)
-            {
-                if (ReferenceEquals(x, y)) return 0;
-                if (ReferenceEquals(null, y)) return 1;
-                if (ReferenceEquals(null, x)) return -1;
-                return x.Time.CompareTo(y.Time);
-            }
-        }
     }
 
     public class TrajectoryAnalysisModuleResult : AnalysisModuleResult
     {
         public TrajectoryAnalysisModuleParameters GenerationParameters { get; }
 
-        public List<TrajectorySegmentPoint>[] Segments { get; }
+        /// <summary>The points of each segment between teleportations, filled as the trajectory is generated, then
+        /// simplified once it is.</summary>
+        public List<List<TrajectorySegmentPoint>> Segments { get; } = new() { new List<TrajectorySegmentPoint>() };
 
         public TrajectoryAnalysisModuleResult()
         {
         }
 
-        public TrajectoryAnalysisModuleResult(TrajectoryAnalysisModuleParameters generationParameters,
-            List<TrajectorySegmentPoint>[] segments)
+        public TrajectoryAnalysisModuleResult(TrajectoryAnalysisModuleParameters generationParameters)
         {
             GenerationParameters = generationParameters;
-            Segments = segments;
         }
 
         public override void Save(Stream outputStream)

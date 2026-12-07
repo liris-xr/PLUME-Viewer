@@ -9,7 +9,6 @@ using PLUME.Viewer.Player;
 using UnityEngine;
 using Debug = UnityEngine.Debug;
 using Quaternion = UnityEngine.Quaternion;
-using Vector3 = UnityEngine.Vector3;
 
 namespace PLUME.Viewer.Analysis.Trajectory
 {
@@ -36,6 +35,9 @@ namespace PLUME.Viewer.Analysis.Trajectory
                 yield break;
             }
 
+            var result = new TrajectoryAnalysisModuleResult(parameters);
+            BeginResult(result);
+
             _generationContext = PlayerContext.CreatePlayerContext(record, recordAssetBundle);
             _playerModules ??= player.CreatePlayerModules();
 
@@ -52,28 +54,35 @@ namespace PLUME.Viewer.Analysis.Trajectory
             var points = new List<TrajectorySegmentPoint>();
             var teleportationToleranceSq = parameters.TeleportationTolerance * parameters.TeleportationTolerance;
 
-            var stopwatch = Stopwatch.StartNew();
-            var lastYieldTime = stopwatch.ElapsedMilliseconds;
+            // Each marker shown is at the first point at or after its time.
+            var markers = parameters.VisibleMarkers == null
+                ? new List<RawSample<Marker>>()
+                : record.Markers.GetInTimeRange(parameters.StartTime, parameters.EndTime)
+                    .Where(sample => parameters.VisibleMarkers.Contains(sample.Payload.Label)).ToList();
+            var nextMarker = 0;
+
+            // The time sliced in this viewer frame, restarted after each yield, as the mesh heatmaps'.
+            var slice = Stopwatch.StartNew();
 
             var objectNeverFound = true;
             var unresolvedLookups = 0;
-            
+
             for(var frameIdx = 0; frameIdx < nFrames; ++frameIdx)
             {
                 var frame = frames[frameIdx];
-                
-                var time = stopwatch.ElapsedMilliseconds;
-                
-                // Yield every 100ms (~10fps) to avoid freezing the game
-                if (time - lastYieldTime > 100)
+
+                if (slice.ElapsedMilliseconds > 33)
                 {
-                    lastYieldTime = time;
                     yield return null;
+                    slice.Restart();
                 }
 
                 while (!frame.IsDecoded())
+                {
                     yield return null;
-                
+                    slice.Restart();
+                }
+
                 _generationContext.PlayFrame(_playerModules, frame);
 
                 var replayId = _generationContext.GetReplayInstanceId(parameters.ObjectIdentifier);
@@ -101,9 +110,20 @@ namespace PLUME.Viewer.Analysis.Trajectory
                 var point = new TrajectorySegmentPoint(frame.Timestamp, t.position, rotation, null);
 
                 if (points.Count > 0 && (points[^1].Position - point.Position).sqrMagnitude >= teleportationToleranceSq)
+                {
                     teleportationIndices.Add(points.Count);
+                    result.Segments.Add(new List<TrajectorySegmentPoint>());
+                }
+
+                for (; nextMarker < markers.Count && markers[nextMarker].Timestamp <= point.Time; nextMarker++)
+                {
+                    point.Marker = markers[nextMarker].Payload;
+                    markersIndices.Add(points.Count);
+                }
 
                 points.Add(point);
+                result.Segments[^1].Add(point);
+                result.NotifyValuesAdded();
 
                 GenerationProgress = (float) frameIdx / nFrames;
             }
@@ -121,46 +141,6 @@ namespace PLUME.Viewer.Analysis.Trajectory
                 Debug.LogWarning($"[Trajectory] {unresolvedLookups} of {nFrames} frames were skipped because " +
                                  $"{parameters.ObjectIdentifier} resolved to something that is neither a Transform nor " +
                                  "a GameObject, e.g. another component or an asset.");
-
-            if (parameters.VisibleMarkers != null)
-            {
-                var markers = record.Markers.GetInTimeRange(parameters.StartTime, parameters.EndTime);
-
-                // Used to skip the points that we know are before the marker timestamp
-                var startSearchIdx = 0;
-
-                foreach (var sample in markers)
-                {
-                    var marker = sample.Payload;
-
-                    if (!parameters.VisibleMarkers.Contains(marker.Label))
-                        continue;
-
-                    var lookupTrajectoryPoint =
-                        new TrajectorySegmentPoint(sample.Timestamp, Vector3.zero, null, null);
-
-                    var idx = points.BinarySearch(startSearchIdx, points.Count - startSearchIdx, lookupTrajectoryPoint,
-                        TrajectorySegmentPoint.TimestampComparer.Instance);
-
-                    if (idx >= 0)
-                    {
-                        points[idx].Marker = marker;
-                        markersIndices.Add(idx);
-                    }
-                    else
-                    {
-                        idx = ~idx;
-
-                        if (idx < points.Count)
-                        {
-                            points[idx].Marker = marker;
-                            markersIndices.Add(idx);
-                        }
-                    }
-
-                    startSearchIdx = idx;
-                }
-            }
 
             // Simplify trajectory but make sure that we keep the points with markers and teleportation intact
             var pointsToKeep = new List<int>();
@@ -213,7 +193,9 @@ namespace PLUME.Viewer.Analysis.Trajectory
                     .ToList();
             }
 
-            var result = new TrajectoryAnalysisModuleResult(parameters, segments);
+            result.Segments.Clear();
+            result.Segments.AddRange(segments);
+            result.NotifyValuesAdded();
             finishCallback(result);
         }
 

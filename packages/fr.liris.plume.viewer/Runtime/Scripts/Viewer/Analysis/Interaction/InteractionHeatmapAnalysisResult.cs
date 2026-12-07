@@ -31,9 +31,9 @@ namespace PLUME.Viewer.Analysis.Interaction
         // Mapping between interactors record identifier and number of interactions
         public readonly Dictionary<Guid, int> Interactions = new();
 
-        public readonly int TotalInteractionCount;
+        public int TotalInteractionCount { get; private set; }
 
-        public readonly int MaxInteractionCount;
+        public int MaxInteractionCount { get; private set; }
 
         private List<float> _sortedCounts;
 
@@ -41,13 +41,19 @@ namespace PLUME.Viewer.Analysis.Interaction
         {
         }
 
-        public InteractionHeatmapAnalysisResult(InteractionAnalysisModuleParameters generationParameters,
-            Dictionary<Guid, int> interactions, int totalInteractionCount, int maxInteractionCount)
+        public InteractionHeatmapAnalysisResult(InteractionAnalysisModuleParameters generationParameters)
         {
             GenerationParameters = generationParameters;
-            Interactions = interactions;
-            TotalInteractionCount = totalInteractionCount;
-            MaxInteractionCount = maxInteractionCount;
+        }
+
+        /// <summary>Counts one more interaction with an interactable, by its GameObject's record identifier.</summary>
+        public void Add(Guid interactable)
+        {
+            var count = Interactions[interactable] = Interactions.GetValueOrDefault(interactable) + 1;
+            MaxInteractionCount = Math.Max(MaxInteractionCount, count);
+            TotalInteractionCount++;
+            _sortedCounts = null;
+            NotifyValuesAdded();
         }
 
         public string ValueName => "Interactions";
@@ -75,7 +81,8 @@ namespace PLUME.Viewer.Analysis.Interaction
             return 0;
         }
 
-        public int MaterialsVersion => 0;
+        // The values of the objects are recorded with their draws.
+        public int MaterialsVersion => Version;
 
         // One value for the whole object.
         public Material MaterialOf(Component drawn, int subMesh) => null;
