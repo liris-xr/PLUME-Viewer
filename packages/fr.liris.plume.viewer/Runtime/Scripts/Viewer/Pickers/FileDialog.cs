@@ -79,6 +79,73 @@ namespace PLUME.Viewer.Pickers
                    name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0;
         }
 
+        /// <summary>
+        /// The user's folders offered in the sidebar, in order, from <see cref="Environment.SpecialFolder"/> only:
+        /// those that exist, each once, e.g. no Documents on systems mapping it to Home.
+        /// </summary>
+        /// <param name="folderPath">The path of a special folder, e.g. <see cref="Environment.GetFolderPath(
+        /// Environment.SpecialFolder)"/>.</param>
+        /// <param name="folderExists">Whether a folder exists, e.g. <see cref="Directory.Exists"/>.</param>
+        public static List<(string Name, string Path)> Places(Func<Environment.SpecialFolder, string> folderPath,
+            Func<string, bool> folderExists)
+        {
+            var home = folderPath(Environment.SpecialFolder.UserProfile);
+            var seen = new HashSet<string>();
+
+            return new[]
+            {
+                ("Desktop", folderPath(Environment.SpecialFolder.DesktopDirectory)),
+                // shortcut: a relocated Downloads folder isn't detected, it is not a SpecialFolder.
+                ("Downloads", string.IsNullOrEmpty(home) ? null : Path.Combine(home, "Downloads")),
+                ("Documents", folderPath(Environment.SpecialFolder.MyDocuments)),
+                ("Pictures", folderPath(Environment.SpecialFolder.MyPictures)),
+                ("Videos", folderPath(Environment.SpecialFolder.MyVideos)),
+                ("Music", folderPath(Environment.SpecialFolder.MyMusic)),
+                ("Home", home)
+            }.Where(place => !string.IsNullOrEmpty(place.Item2) && folderExists(place.Item2) &&
+                             seen.Add(place.Item2.TrimEnd('\\', '/'))).ToList();
+        }
+
+        public enum PathKind
+        {
+            Invalid,
+            Folder,
+            File
+        }
+
+        /// <summary>
+        /// What the path typed in the path bar names: a folder to go to, a file to pick, i.e. an existing file of
+        /// the <paramref name="extension"/>, or when saving any valid name in an existing folder, else nothing.
+        /// </summary>
+        /// <returns>The kind, and the full path, without the quotes around it, if any.</returns>
+        public static (PathKind Kind, string Path) ParsePath(string text, string extension, bool saving,
+            Func<string, bool> folderExists, Func<string, bool> fileExists)
+        {
+            string path;
+
+            try
+            {
+                path = text?.Trim().Trim('"');
+                // Not relative to the process' folder.
+                if (string.IsNullOrEmpty(path) || !Path.IsPathFullyQualified(path))
+                    return (PathKind.Invalid, null);
+
+                path = Path.GetFullPath(path);
+            }
+            catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                return (PathKind.Invalid, null);
+            }
+
+            if (folderExists(path))
+                return (PathKind.Folder, path);
+
+            var isFile = saving
+                ? IsValidFileName(Path.GetFileName(path)) && folderExists(Path.GetDirectoryName(path))
+                : path.EndsWith("." + extension, StringComparison.OrdinalIgnoreCase) && fileExists(path);
+            return isFile ? (PathKind.File, path) : (PathKind.Invalid, null);
+        }
+
         // Opens files of the extensions, or saves one, under a name, when it is not null.
         private static void Open(VisualElement root, string title, IReadOnlyList<string> extensions, string folder,
             string name, Action<string> picked, Action cancelled)
@@ -109,6 +176,14 @@ namespace PLUME.Viewer.Pickers
             toolbar.Add(forwardButton);
             toolbar.Add(upButton);
             toolbar.Add(breadcrumb);
+
+            // The breadcrumb as text, to type, paste or copy a path into, by clicking beside its folders or Ctrl+L.
+            var pathField = new TextField();
+            pathField.AddToClassList("file-dialog__path");
+            var pathError = new Label("Folder not found");
+            pathError.AddToClassList("file-dialog__path-error");
+            toolbar.Add(pathField);
+            toolbar.Add(pathError);
 
             var search = new SearchFieldElement { Placeholder = "Filter…" };
             search.AddToClassList("file-dialog__search");
@@ -159,12 +234,7 @@ namespace PLUME.Viewer.Pickers
                 overwriteText = new Label();
                 overwriteText.AddToClassList("file-dialog__overwrite-text");
                 var keepButton = new Button(() => ShowOverwritePrompt(null)) { text = "Cancel" };
-                var replaceButton = new Button(() =>
-                {
-                    window.RemoveFromHierarchy();
-                    Remember(overwritten);
-                    picked(overwritten);
-                }) { text = "Replace" };
+                var replaceButton = new Button(() => Pick(overwritten)) { text = "Replace" };
                 replaceButton.AddToClassList("picker-window__confirm");
                 overwritePrompt = new VisualElement();
                 overwritePrompt.AddToClassList("picker-window__footer");
@@ -185,6 +255,17 @@ namespace PLUME.Viewer.Pickers
                     .Focus();
             }
 
+            // Whether the file at the path is asked about before being replaced: once, confirming again replaces it,
+            // e.g. Enter on the question.
+            bool AsksToOverwrite(string path)
+            {
+                if (!File.Exists(path) || path == overwritten)
+                    return false;
+
+                ShowOverwritePrompt(path);
+                return true;
+            }
+
             void Remember(string path)
             {
                 if (!saving)
@@ -193,6 +274,82 @@ namespace PLUME.Viewer.Pickers
                 PlayerPrefs.SetString(folderPrefsKey, Path.GetDirectoryName(path));
                 PlayerPrefs.Save();
             }
+
+            // Outside of the window's own confirmation, which closes it itself.
+            void Pick(string path)
+            {
+                window.RemoveFromHierarchy();
+                Remember(path);
+                picked(path);
+            }
+
+            void EditPath(bool editing)
+            {
+                breadcrumb.style.display = editing ? DisplayStyle.None : DisplayStyle.Flex;
+                pathField.style.display = editing ? DisplayStyle.Flex : DisplayStyle.None;
+                pathError.style.display = DisplayStyle.None;
+
+                if (!editing)
+                    return;
+
+                pathField.SetValueWithoutNotify(current?.FullName ?? "");
+                pathField.schedule.Execute(() =>
+                {
+                    pathField.Focus();
+                    pathField.SelectAll();
+                });
+            }
+
+            // Goes to the folder typed, or picks the file, as Open or Save would.
+            void SubmitPath()
+            {
+                var (kind, path) = ParsePath(pathField.value, extension, saving, Directory.Exists, File.Exists);
+
+                if (kind == PathKind.Invalid)
+                {
+                    pathError.style.display = DisplayStyle.Flex;
+                    return;
+                }
+
+                EditPath(false);
+
+                if (kind == PathKind.Folder)
+                    Navigate(new DirectoryInfo(path));
+                else if (!saving)
+                    Pick(path);
+                else
+                {
+                    Navigate(new DirectoryInfo(Path.GetDirectoryName(path)));
+                    nameField.value = Path.GetFileName(path);
+
+                    if (!AsksToOverwrite(SavedPath()))
+                        Pick(SavedPath());
+                }
+            }
+
+            EditPath(false);
+            breadcrumb.RegisterCallback<ClickEvent>(evt =>
+            {
+                if (evt.target == breadcrumb)
+                    EditPath(true);
+            });
+            pathField.RegisterValueChangedCallback(_ => pathError.style.display = DisplayStyle.None);
+            pathField.RegisterCallback<FocusOutEvent>(_ => EditPath(false));
+            pathField.RegisterCallback<KeyDownEvent>(evt =>
+            {
+                if (evt.keyCode is KeyCode.Return or KeyCode.KeypadEnter)
+                    SubmitPath();
+                else if (evt.keyCode == KeyCode.Escape)
+                {
+                    EditPath(false);
+                    window.Q<MultiColumnListView>().Focus();
+                }
+                else
+                    return;
+
+                // Not confirming nor cancelling the dialog.
+                evt.StopPropagation();
+            });
 
             void Refresh()
             {
@@ -327,18 +484,7 @@ namespace PLUME.Viewer.Pickers
                             nameField.value = Path.GetFileName(selection.First());
                     }
                     : null,
-                // Asked once: confirming again replaces it, e.g. Enter on the question.
-                Confirming = saving
-                    ? _ =>
-                    {
-                        var path = SavedPath();
-                        if (!File.Exists(path) || path == overwritten)
-                            return true;
-
-                        ShowOverwritePrompt(path);
-                        return false;
-                    }
-                    : null,
+                Confirming = saving ? _ => !AsksToOverwrite(SavedPath()) : null,
                 Confirmed = picks =>
                 {
                     var path = saving ? SavedPath() : picks[0].Info.FullName;
@@ -370,6 +516,13 @@ namespace PLUME.Viewer.Pickers
 
             window.RegisterCallback<KeyDownEvent>(evt =>
             {
+                if (evt.keyCode == KeyCode.L && evt.actionKey)
+                {
+                    EditPath(true);
+                    evt.StopPropagation();
+                    return;
+                }
+
                 // Not while typing in the filter.
                 if (evt.keyCode != KeyCode.Backspace || current?.Parent == null ||
                     (evt.target as VisualElement)?.GetFirstOfType<TextField>() != null)
@@ -512,21 +665,13 @@ namespace PLUME.Viewer.Pickers
             }
 
             Section("PLACES");
+
+            foreach (var (text, path) in Places(Environment.GetFolderPath, Directory.Exists))
+                Place(text, path);
+
             if (recentFiles != null)
                 Place("Recent", null);
             Place("Records", RecordsFolder());
-
-            foreach (var (text, folder) in new[]
-                     {
-                         ("Desktop", Environment.SpecialFolder.DesktopDirectory),
-                         ("Documents", Environment.SpecialFolder.MyDocuments)
-                     })
-            {
-                var path = Environment.GetFolderPath(folder);
-
-                if (!string.IsNullOrEmpty(path) && Directory.Exists(path))
-                    Place(text, path);
-            }
 
             foreach (var drive in DriveInfo.GetDrives().Where(drive =>
                          drive.DriveType is DriveType.Fixed or DriveType.Removable or DriveType.Network &&
