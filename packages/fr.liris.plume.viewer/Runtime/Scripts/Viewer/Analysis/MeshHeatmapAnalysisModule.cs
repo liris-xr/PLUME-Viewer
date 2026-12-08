@@ -1,13 +1,11 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using PLUME.Viewer.Pickers;
 using PLUME.Viewer.Player;
-using PLUME.Viewer.Visualizers;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Debug = UnityEngine.Debug;
@@ -15,10 +13,8 @@ using Debug = UnityEngine.Debug;
 namespace PLUME.Viewer.Analysis
 {
     /// <summary>A heatmap on the meshes of its receivers, at its sample points, with the range of its values.</summary>
-    public abstract class MeshHeatmapResult : AnalysisModuleResult, IDisposable, IHeatmapResult
+    public abstract class MeshHeatmapResult : AnalysisModuleResult, IDisposable
     {
-        public float Opacity { get; set; } = 1;
-
         public HeatmapSamplePoints SamplePoints { get; }
         public ComputeBuffer MinValueBuffer { get; }
         public ComputeBuffer MaxValueBuffer { get; }
@@ -32,30 +28,36 @@ namespace PLUME.Viewer.Analysis
         /// <summary>The record identifiers of the receivers' GameObjects, also those that got no values.</summary>
         public readonly HashSet<Guid> Receivers = new();
 
-        private static readonly int MinValueProperty = Shader.PropertyToID("samples_min_value");
-        private static readonly int MaxValueProperty = Shader.PropertyToID("samples_max_value");
-        private static readonly int ColormapProperty = Shader.PropertyToID("_PlumeHeatmapColormap");
-        private static readonly int LowestColorProperty = Shader.PropertyToID("_PlumeHeatmapLowestColor");
-
-        // The material of each submesh with values, and of the receivers without, under (null, 0).
+        // The material of each submesh with values, and of the objects without, under (null, 0).
         private readonly Dictionary<(MeshHeatmapValues Values, int SubMesh), Material> _materials = new();
 
-        // Of the objects that are not receivers, shared by all of them.
-        private Material _lowestMaterial;
-
         private Vector2 _range;
-        private Colormap? _colormap;
-        private Texture _colormapTexture;
+        private bool _rangeRequested;
         private int _rangeReadsPending;
 
-        protected MeshHeatmapResult(HeatmapSamplePoints samplePoints)
+        // The values above 0 in increasing order, once read back; the values read so far meanwhile.
+        private List<float> _sortedValues;
+        private List<float> _valuesRead;
+        private int _valuesReadsPending;
+
+        /// <param name="startTime">The start of the time range analysed, in nanoseconds.</param>
+        /// <param name="endTime">Its end.</param>
+        protected MeshHeatmapResult(HeatmapSamplePoints samplePoints, ulong startTime, ulong endTime)
         {
             SamplePoints = samplePoints;
+            DurationSeconds = (endTime - Math.Min(startTime, endTime)) / 1e9f;
             MinValueBuffer = new ComputeBuffer(1, Marshal.SizeOf(typeof(uint)));
             MaxValueBuffer = new ComputeBuffer(1, Marshal.SizeOf(typeof(uint)));
             MinValueBuffer.SetData(new[] { uint.MaxValue });
             MaxValueBuffer.SetData(new[] { uint.MinValue });
         }
+
+        /// <summary>What the values measure, e.g. "Presence time", in seconds of dwell (see
+        /// <see cref="MeshHeatmapAnalysisModule{T}.Project"/>).</summary>
+        public abstract string ValueName { get; }
+
+        /// <summary>The duration of the time range analysed, the most a value can be.</summary>
+        public float DurationSeconds { get; }
 
         public float MinValue
         {
@@ -78,22 +80,22 @@ namespace PLUME.Viewer.Analysis
         }
 
         /// <summary>
-        /// The range of the values the colors span, read a few frames late (a synchronous read stalls the frame), and
-        /// again while asked for, e.g. as a generation adds values. From 0 at vertices, whose projection tracks no
-        /// minimum.
+        /// The range of the values, read a few frames late once asked for (a synchronous read stalls the frame): null
+        /// until then. A result does not change once generated. From 0 at vertices, whose projection tracks no minimum.
         /// </summary>
-        public Vector2 Range
+        public Vector2? Range
         {
             get
             {
-                if (_rangeReadsPending == 0)
+                if (!_rangeRequested)
                 {
+                    _rangeRequested = true;
                     _rangeReadsPending = 2;
                     AsyncGPUReadback.Request(MinValueBuffer, request => OnRangeRead(request, 0));
                     AsyncGPUReadback.Request(MaxValueBuffer, request => OnRangeRead(request, 1));
                 }
 
-                return _range;
+                return _rangeReadsPending == 0 ? _range : null;
             }
         }
 
@@ -110,8 +112,8 @@ namespace PLUME.Viewer.Analysis
                 : value;
         }
 
-        /// <summary>The values of the mesh of a replayed receiver, null if it has none.</summary>
-        public MeshHeatmapValues ValuesOf(PlayerContext ctx, Renderer r)
+        /// <summary>The values of the mesh of a receiver the main replay shows, null if it has none.</summary>
+        public MeshHeatmapValues ValuesOf(Renderer r)
         {
             var mesh = r switch
             {
@@ -122,8 +124,8 @@ namespace PLUME.Viewer.Analysis
             if (mesh == null)
                 return null;
 
-            var gameObjectIdentifier = ctx.GetRecordIdentifier(r.gameObject.GetInstanceID());
-            var meshIdentifier = ctx.GetRecordIdentifier(mesh.GetInstanceID());
+            var gameObjectIdentifier = ReplayObjects.GetRecordIdentifier(r.gameObject);
+            var meshIdentifier = ReplayObjects.GetRecordIdentifier(mesh);
 
             if (gameObjectIdentifier == Guid.Empty || meshIdentifier == Guid.Empty)
                 return null;
@@ -132,43 +134,49 @@ namespace PLUME.Viewer.Analysis
             return MeshValues.GetValueOrDefault(HashCode.Combine(gameObjectIdentifier, meshIdentifier));
         }
 
-        /// <summary>The color map of the values, from the lowest one's color.</summary>
-        public Colormap Colormap
-        {
-            set
-            {
-                if (_colormap == value)
-                    return;
-
-                _colormap = value;
-                _colormapTexture = ColormapField.Texture(value);
-                foreach (var material in _materials.Values)
-                    material.SetTexture(ColormapProperty, _colormapTexture);
-                if (_lowestMaterial != null)
-                    _lowestMaterial.SetColor(LowestColorProperty, ColormapField.LowestColor(value));
-            }
-        }
-
-        /// <summary>The material of the objects that are not receivers, as if they got no value: in the lowest color.
+        /// <summary>
+        /// The values above 0 in increasing order, e.g. for percentiles, read a few frames late (a synchronous read
+        /// stalls the frame) once asked for: null until then. A result does not change once generated.
         /// </summary>
-        public Material LowestMaterial
+        public IReadOnlyList<float> SortedValues
         {
             get
             {
-                if (_lowestMaterial != null)
-                    return _lowestMaterial;
+                if (_sortedValues != null || _valuesRead != null)
+                    return _sortedValues;
 
-                _lowestMaterial = new Material(Resources.Load<Shader>("Shaders/HeatmapLowest"))
-                    { hideFlags = HideFlags.HideAndDontSave };
-                if (_colormap is { } colormap)
-                    _lowestMaterial.SetColor(LowestColorProperty, ColormapField.LowestColor(colormap));
-                return _lowestMaterial;
+                _valuesRead = new List<float>();
+                _valuesReadsPending = MeshValues.Count;
+                if (_valuesReadsPending == 0)
+                    _sortedValues = _valuesRead;
+                foreach (var values in MeshValues.Values)
+                    AsyncGPUReadback.Request(values.ValuesBuffer, OnValuesRead);
+                return _sortedValues;
             }
         }
 
+        private void OnValuesRead(AsyncGPUReadbackRequest request)
+        {
+            if (!request.hasError)
+            {
+                foreach (var value in request.GetData<float>())
+                {
+                    if (value > 0)
+                        _valuesRead.Add(value);
+                }
+            }
+
+            if (--_valuesReadsPending > 0)
+                return;
+
+            _valuesRead.Sort();
+            _sortedValues = _valuesRead;
+        }
+
         /// <summary>
-        /// The material showing <paramref name="values"/> on a submesh, in the minimum color when the submesh has none
-        /// or <paramref name="values"/> is null.
+        /// The material drawing <paramref name="values"/> on a submesh in a viewport's redraw (see
+        /// <c>MeshHeatmap.cginc</c>), as the value 0 when the submesh has none or <paramref name="values"/> is null:
+        /// the colors are the viewport's, set globally when it draws.
         /// </summary>
         public Material MaterialOf(MeshHeatmapValues values, int subMesh)
         {
@@ -180,10 +188,6 @@ namespace PLUME.Viewer.Analysis
             material = new Material(Resources.Load<Shader>("Shaders/MeshHeatmap"))
                 { hideFlags = HideFlags.HideAndDontSave };
             values?.SetValues(material, subMesh);
-            material.SetBuffer(MinValueProperty, MinValueBuffer);
-            material.SetBuffer(MaxValueProperty, MaxValueBuffer);
-            material.SetTexture(ColormapProperty, _colormapTexture);
-
             _materials.Add(key, material);
             return material;
         }
@@ -193,7 +197,6 @@ namespace PLUME.Viewer.Analysis
             foreach (var material in _materials.Values)
                 UnityEngine.Object.Destroy(material);
             _materials.Clear();
-            UnityEngine.Object.Destroy(_lowestMaterial);
 
             foreach (var meshValues in MeshValues.Values)
             {
@@ -220,11 +223,9 @@ namespace PLUME.Viewer.Analysis
     /// sees, frame after frame: the projection, the display and the export the analyses of these heatmaps share, at
     /// whichever sample points.
     /// </summary>
-    public abstract class MeshHeatmapAnalysisModule<T> : AnalysisModuleWithResults<T>, IHeatmapLegend
+    public abstract class MeshHeatmapAnalysisModule<T> : AnalysisModuleWithResults<T>
         where T : MeshHeatmapResult
     {
-        public Colormap Colormap { get; set; } = Colormap.Turbo;
-
         /**
          * Number of sigmas included in the projection. We take nSigma=4 to cover 99.99% of values.
          */
@@ -271,27 +272,18 @@ namespace PLUME.Viewer.Analysis
 
         private Material _segmentedObjectDepthMaterial;
 
-        private T _visibleResult;
-
         private readonly Dictionary<int, Mesh> _bakedMeshes = new();
 
-        // Reused for every frame of a generation, and every LateUpdate.
+        // Reused for every frame of a generation.
         private readonly List<int> _receiverIds = new();
         private readonly HashSet<int> _receiverIdSet = new();
         private readonly List<Renderer> _renderers = new();
         private readonly List<Component> _drawn = new();
         private readonly List<Renderer> _receiverRenderers = new();
         private readonly HashSet<LODGroup> _lodGroups = new();
-        private readonly List<Material> _materials = new();
-
-        /// <summary>What the heatmap shows, in its legend, e.g. "Eye gaze".</summary>
-        protected abstract string LegendName { get; }
 
         /// <summary>Prefix of the module's log messages, e.g. "[EyeGaze]".</summary>
         protected abstract string LogTag { get; }
-
-        /// <summary>Folder of the exported results, in the record's analysis outputs.</summary>
-        protected abstract string ExportFolder { get; }
 
         /// <summary>What to change when a receiver mesh is too large to be sampled.</summary>
         protected virtual string SamplingAdvice => "Use smaller receiver meshes.";
@@ -664,9 +656,6 @@ namespace PLUME.Viewer.Analysis
                 return;
 
             // The partial heatmap is discarded.
-            if (_visibleResult == PendingResult)
-                SetVisibleResult(null);
-
             PendingResult.Dispose();
             PendingResult = null;
         }
@@ -732,147 +721,12 @@ namespace PLUME.Viewer.Analysis
         public override void RemoveResult(T result)
         {
             base.RemoveResult(result);
-
-            if (result == _visibleResult)
-                SetVisibleResult(null);
-
             result.Dispose();
-        }
-
-        /// <summary>Writes the values on each mesh of the result as a point cloud, in an ASCII PLY file.</summary>
-        public void ExportResult(T result)
-        {
-            var resultIdx = GetResultIndex(result);
-            var outputDir = $"Outputs/{player.Record.ToSafeString()}/Analysis/{ExportFolder}/{resultIdx}";
-
-            if (!Directory.Exists(outputDir))
-            {
-                Directory.CreateDirectory(outputDir);
-            }
-
-            foreach (var (hash, meshValues) in result.MeshValues)
-            {
-                var filePath = $"{outputDir}/heatmap_{meshValues.Name ?? ((uint)hash).ToString()}.ply";
-                var points = meshValues.ReadPoints();
-
-                using (var w = File.CreateText(filePath))
-                {
-                    // Write PLY file header for a point cloud
-                    w.WriteLine("ply");
-                    w.WriteLine("format ascii 1.0");
-                    w.WriteLine("element vertex " + points.Length);
-                    w.WriteLine("property float x");
-                    w.WriteLine("property float y");
-                    w.WriteLine("property float z");
-                    w.WriteLine("property float value");
-                    w.WriteLine("end_header");
-
-                    // The numbers have a dot whatever the culture.
-                    foreach (var (position, value) in points)
-                        w.WriteLine(string.Format(CultureInfo.InvariantCulture, "{0} {1} {2} {3}", position.x,
-                            position.y, position.z, value));
-                }
-
-                Debug.Log("PLY file exported to " + Path.GetFullPath(filePath));
-            }
-        }
-
-        public override void HideResults()
-        {
-            SetVisibleResult(null);
-        }
-
-        /// <summary>The values are seconds of dwell at the projection's centre, see <see cref="Project"/>.</summary>
-        public bool TryGetLegend(out string name, out Texture2D gradient, out Vector2 range, out string unit)
-        {
-            name = LegendName;
-            gradient = ColormapField.Texture(Colormap);
-            range = _visibleResult?.Range ?? Vector2.zero;
-            unit = "s";
-            return _visibleResult != null;
-        }
-
-        public override IEnumerable<T> VisibleResults =>
-            _visibleResult == null ? Array.Empty<T>() : new[] { _visibleResult };
-
-        public override void ShowResult(T result)
-        {
-            SetVisibleResult(result);
-        }
-
-        public void SetVisibleResult(T result)
-        {
-            if (_visibleResult != null)
-                HeatmapMaterials.Restore();
-
-            _visibleResult = result;
-
-            // Before any of its materials is made, whichever path shows it (a generation or the show button).
-            if (result != null)
-                result.Colormap = Colormap;
-        }
-
-        // Whenever the receivers may appear, get values or be given their recorded materials again by the replay.
-        // The other objects are drawn as receivers without values, for the receivers to stand out from them. The
-        // replay shown is the generation's while it runs.
-        private void LateUpdate()
-        {
-            var ctx = PlayerContext.GetActiveContext();
-
-            if (_visibleResult == null || ctx == null)
-                return;
-
-            HeatmapMaterials.Show(_visibleResult.Opacity);
-            _visibleResult.Colormap = Colormap;
-
-            if (HeatmapMaterials.IsSwappedFor(ctx, _visibleResult, _visibleResult.MeshValues.Count))
-                return;
-
-            var lowest = _visibleResult.LowestMaterial;
-            foreach (var go in ctx.GetAllGameObjects())
-            {
-                if (go.TryGetComponent<Terrain>(out var terrain))
-                    HeatmapMaterials.Swap(terrain, lowest);
-
-                if (!go.TryGetComponent<Renderer>(out var r))
-                    continue;
-
-                r.GetSharedMaterials(_materials);
-                for (var slot = 0; slot < _materials.Count; slot++)
-                    _materials[slot] = lowest;
-
-                HeatmapMaterials.Swap(r, _materials);
-            }
-
-            // Their own materials, in place of the lowest one.
-
-            foreach (var receiver in _visibleResult.Receivers)
-            {
-                var replayId = ctx.GetReplayInstanceId(receiver);
-                var go = replayId.HasValue ? ctx.FindGameObjectByInstanceId(replayId.Value) : null;
-
-                if (go == null || !go.TryGetComponent<Renderer>(out var r))
-                    continue;
-
-                // One material per submesh, as the renderer draws them.
-                var values = _visibleResult.ValuesOf(ctx, r);
-                r.GetSharedMaterials(_materials);
-                for (var subMesh = 0; subMesh < _materials.Count; subMesh++)
-                    _materials[subMesh] = _visibleResult.MaterialOf(values, subMesh);
-
-                HeatmapMaterials.Swap(r, _materials);
-            }
-        }
-
-        public T GetVisibleResult()
-        {
-            return _visibleResult;
         }
 
         protected override void OnDestroy()
         {
             base.OnDestroy();
-            SetVisibleResult(null);
             DisposeBakedMeshes();
 
             foreach (var result in GetResults())

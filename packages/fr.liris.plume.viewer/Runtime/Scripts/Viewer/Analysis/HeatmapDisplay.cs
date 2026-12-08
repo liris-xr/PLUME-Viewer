@@ -1,0 +1,183 @@
+using System;
+using System.Collections.Generic;
+using PLUME.Viewer.Visualizers;
+using UnityEngine;
+
+namespace PLUME.Viewer.Analysis
+{
+    /// <summary>How the values spread over the color map, between the ends of the range.</summary>
+    public enum HeatmapScale
+    {
+        Linear,
+
+        /// <summary>Three decades below the end of the range: detail among the low values.</summary>
+        Log,
+        [InspectorName("Square root")] SquareRoot
+    }
+
+    /// <summary>What a heatmap shows where the values are at or below the start of its range.</summary>
+    public enum HeatmapBelowMin
+    {
+        /// <summary>The first color of the color map, as the objects that are not receivers.</summary>
+        [InspectorName("Color map minimum")] ColormapMinimum,
+
+        /// <summary>Nothing: the render shows through, under the values above the range's start.</summary>
+        Transparent
+    }
+
+    /// <summary>
+    /// The display settings of a heatmap in one viewport, saved with the layout: how its values are colored, never
+    /// the values themselves. Values are in seconds; <see cref="relative"/> only shows them as a share of the duration
+    /// analysed.
+    /// </summary>
+    [Serializable]
+    public sealed class HeatmapDisplaySettings : ISerializationCallbackReceiver
+    {
+        [NonSerialized] public Colormap colormap = Colormap.Turbo;
+
+        // Saved by name, which a reordered enum keeps; an unknown one is read as the default.
+        [SerializeField] private string colormapName;
+
+        /// <summary>From <see cref="min"/> to <see cref="max"/>; else from 0 to the result's maximum, or between its
+        /// percentiles when <see cref="percentileRange"/>.</summary>
+        public bool manualRange;
+
+        public float min;
+        public float max = 1;
+        public float opacity = 1;
+        public HeatmapScale scale = HeatmapScale.Linear;
+        public bool percentileRange;
+        public float lowPercentile = 1;
+        public float highPercentile = 99;
+        public HeatmapBelowMin belowMin = HeatmapBelowMin.ColormapMinimum;
+        public bool relative;
+
+        public HeatmapDisplaySettings Clone() => JsonUtility.FromJson<HeatmapDisplaySettings>(JsonUtility.ToJson(this));
+
+        public void OnBeforeSerialize() => colormapName = colormap.ToString();
+
+        public void OnAfterDeserialize() =>
+            colormap = colormapName != null && Enum.IsDefined(typeof(Colormap), colormapName)
+                ? (Colormap)Enum.Parse(typeof(Colormap), colormapName)
+                : Colormap.Turbo;
+    }
+
+    /// <summary>
+    /// The colors of a heatmap's values, as <c>MeshHeatmap.cginc</c> draws them: the position of each value on the
+    /// color map, from 0 at <see cref="Min"/> to 1 at <see cref="Max"/>, clamped. Values in seconds.
+    /// </summary>
+    public readonly struct HeatmapMapping
+    {
+        // The decades the log scale spans below the range's end.
+        private const float LogDecades = 3;
+        private static readonly float LogFactor = Mathf.Pow(10, LogDecades) - 1;
+
+        public float Min { get; }
+        public float Max { get; }
+        public HeatmapScale Scale { get; }
+
+        /// <summary>Whether values at or below <see cref="Min"/> show nothing.</summary>
+        public bool Transparent { get; }
+
+        /// <summary>Whether some values are above <see cref="Max"/>, all shown in its color.</summary>
+        public bool ClipsAbove { get; }
+
+        public HeatmapMapping(float min, float max, HeatmapScale scale, bool transparent, bool clipsAbove)
+        {
+            Min = min;
+            // An empty range would divide by 0.
+            Max = Mathf.Max(max, min + 1e-6f);
+            Scale = scale;
+            Transparent = transparent;
+            ClipsAbove = clipsAbove;
+        }
+
+        /// <summary>The mapping of <paramref name="settings"/> for a result.</summary>
+        /// <param name="resultMax">The result's highest value.</param>
+        /// <param name="percentiles">The result's values at the settings' percentiles, null while unknown: the auto
+        /// range is then the whole one.</param>
+        public static HeatmapMapping Of(HeatmapDisplaySettings settings, float resultMax, Vector2? percentiles)
+        {
+            var range = settings.manualRange ? new Vector2(Mathf.Max(0, settings.min), settings.max)
+                : settings.percentileRange && percentiles is { } p ? p
+                : new Vector2(0, resultMax);
+            return new HeatmapMapping(range.x, range.y, settings.scale,
+                settings.belowMin == HeatmapBelowMin.Transparent, resultMax > Mathf.Max(range.y, range.x + 1e-6f));
+        }
+
+        /// <summary>The shader's parameters: (min, max, scale, 1 when transparent below min).</summary>
+        public Vector4 ShaderParameters => new(Min, Max, (float)Scale, Transparent ? 1 : 0);
+
+        /// <summary>Where <paramref name="value"/> is on the color map, from 0 to 1.</summary>
+        public float Position(float value)
+        {
+            var x = Mathf.Clamp01((value - Min) / (Max - Min));
+            return Scale switch
+            {
+                HeatmapScale.Log => Mathf.Log(1 + LogFactor * x) / Mathf.Log(1 + LogFactor),
+                HeatmapScale.SquareRoot => Mathf.Sqrt(x),
+                _ => x
+            };
+        }
+
+        /// <summary>The value at <paramref name="position"/> on the color map, the inverse of
+        /// <see cref="Position"/>.</summary>
+        public float ValueAt(float position)
+        {
+            position = Mathf.Clamp01(position);
+            var x = Scale switch
+            {
+                HeatmapScale.Log => (Mathf.Pow(1 + LogFactor, position) - 1) / LogFactor,
+                HeatmapScale.SquareRoot => position * position,
+                _ => position
+            };
+            return Min + x * (Max - Min);
+        }
+
+        /// <summary>
+        /// Values marked under the legend's bar of a scale that is not linear, where the bar does not tell them: near
+        /// its quarters, rounded to two significant digits, each at its exact position. None for a linear scale.
+        /// </summary>
+        /// <param name="unit">Multiplies the values shown, e.g. into a share of the duration.</param>
+        public List<(float Position, float Value)> Ticks(float unit)
+        {
+            var ticks = new List<(float Position, float Value)>();
+            if (Scale == HeatmapScale.Linear)
+                return ticks;
+
+            foreach (var quarter in new[] { 0.25f, 0.5f, 0.75f })
+            {
+                var value = RoundSignificant(ValueAt(quarter) * unit, 2) / unit;
+                var position = Position(value);
+                if (position > 0.05f && position < 0.95f && !ticks.Exists(tick => Mathf.Abs(tick.Position - position) < 0.1f))
+                    ticks.Add((position, value * unit));
+            }
+
+            return ticks;
+        }
+
+        /// <summary>The values at two percentiles of <paramref name="sorted"/>, the nearest ranks, or null for none.
+        /// </summary>
+        /// <param name="sorted">Values in increasing order.</param>
+        public static Vector2? Percentiles(IReadOnlyList<float> sorted, float low, float high)
+        {
+            if (sorted == null || sorted.Count == 0)
+                return null;
+
+            float At(float percentile) =>
+                sorted[Mathf.Clamp(Mathf.CeilToInt(Mathf.Clamp(percentile, 0, 100) / 100 * sorted.Count) - 1, 0,
+                    sorted.Count - 1)];
+
+            return new Vector2(At(Mathf.Min(low, high)), At(Mathf.Max(low, high)));
+        }
+
+        private static float RoundSignificant(float value, int digits)
+        {
+            if (value <= 0)
+                return value;
+
+            var scale = Mathf.Pow(10, Mathf.Floor(Mathf.Log10(value)) - digits + 1);
+            return Mathf.Round(value / scale) * scale;
+        }
+    }
+}

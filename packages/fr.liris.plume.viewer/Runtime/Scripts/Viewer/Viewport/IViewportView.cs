@@ -98,8 +98,11 @@ namespace PLUME.Viewer
         /// </summary>
         public IReadOnlyList<(float Position, float Value)> Ticks { get; }
 
+        /// <summary>Whether values above <see cref="Max"/> are shown in its color, marked ▲ by it.</summary>
+        public bool ClipsAbove { get; }
+
         public LegendSpec(string title, Texture2D gradient, float min, float max, string unit,
-            IReadOnlyList<(float Position, float Value)> ticks = null)
+            IReadOnlyList<(float Position, float Value)> ticks = null, bool clipsAbove = false)
         {
             Title = title;
             Gradient = gradient;
@@ -107,6 +110,7 @@ namespace PLUME.Viewer
             Max = max;
             Unit = unit;
             Ticks = ticks;
+            ClipsAbove = clipsAbove;
         }
     }
 }

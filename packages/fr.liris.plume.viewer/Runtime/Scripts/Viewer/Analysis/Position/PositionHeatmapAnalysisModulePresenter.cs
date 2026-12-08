@@ -21,8 +21,6 @@ namespace PLUME.Viewer.Analysis.Position
             ui.ProjectionReceiversField.Hint = ObjectHints.Guids(defaultProjectionReceiversIds);
 
             ui.clickedDeleteResult += OnClickDeleteResult;
-            ui.clickedExportResult += OnClickExportResult;
-            ui.toggledResultVisibility += OnToggleResultVisibility;
         }
 
         protected override string MissingInput() =>
@@ -46,13 +44,6 @@ namespace PLUME.Viewer.Analysis.Position
             var onFinishCallback = new Action<PositionHeatmapAnalysisResult>(result =>
             {
                 module.AddResult(result);
-                module.SetVisibleResult(result);
-
-                if (player.GetVisibleHeatmapModule() != module)
-                {
-                    player.SetVisibleHeatmapModule(module);
-                }
-
                 ui.RefreshResults();
             });
 
@@ -67,45 +58,7 @@ namespace PLUME.Viewer.Analysis.Position
 
         private void OnClickDeleteResult(PositionHeatmapAnalysisResult result)
         {
-            if (module.GetVisibleResult() == result && player.GetVisibleHeatmapModule() == module)
-            {
-                player.SetVisibleHeatmapModule(null);
-            }
-
             module.RemoveResult(result);
-            ui.RefreshResults();
-        }
-
-        private void OnClickExportResult(PositionHeatmapAnalysisResult result)
-        {
-            module.ExportResult(result);
-        }
-
-        private void OnToggleResultVisibility(PositionHeatmapAnalysisResult result, bool visible)
-        {
-            // Disable show/hide when generating
-            if (player.GetModuleGenerating() == null)
-            {
-                if (visible)
-                {
-                    module.SetVisibleResult(result);
-
-                    if (player.GetVisibleHeatmapModule() != module)
-                    {
-                        player.SetVisibleHeatmapModule(module);
-                    }
-                }
-                else if (module.GetVisibleResult() == result)
-                {
-                    module.SetVisibleResult(null);
-
-                    if (player.GetVisibleHeatmapModule() == module)
-                    {
-                        player.SetVisibleHeatmapModule(null);
-                    }
-                }
-            }
-
             ui.RefreshResults();
         }
     }

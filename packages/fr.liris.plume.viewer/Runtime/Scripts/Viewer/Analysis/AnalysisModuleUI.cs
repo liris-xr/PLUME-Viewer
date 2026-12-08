@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using PLUME.UI.Element;
 using PLUME.Viewer.Pickers;
-using PLUME.Viewer.Visualizers;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -68,13 +67,9 @@ namespace PLUME.Viewer.Analysis
         /// <summary>Objects the heatmap is projected on, null for modules without: generating needs one.</summary>
         public ObjectPickerField ProjectionReceiversField { get; private set; }
 
-        // The result cards under their display settings, or a label while there are none.
+        // The result cards, or a label while there are none.
         private VisualElement _results;
-        private VisualElement _resultCards;
         private Label _noResults;
-
-        // Atop the panel, which results are shown: only one heatmap is shown at a time, of any module.
-        private Label _shown;
 
         // Why the last generation did not finish, or what to know of its result, above the generate button.
         private HelpBox _generationMessage;
@@ -85,13 +80,12 @@ namespace PLUME.Viewer.Analysis
         // The results as the viewports list them.
         private readonly Dictionary<TV, AnalysisResultView> _views = new();
 
+        // Where each result was last exported, or why it was not, told on its card.
+        private readonly Dictionary<TV, (string Text, string Folder, bool Failed)> _exports = new();
+
         protected new void Awake()
         {
             base.Awake();
-
-            _shown = new Label();
-            _shown.AddToClassList("analysis-panel__shown");
-            Panel.Insert(0, _shown);
 
             var title = new Label("Results");
             title.AddToClassList("module-section__title");
@@ -102,18 +96,6 @@ namespace PLUME.Viewer.Analysis
 
             _results = new VisualElement();
             Panel.Add(_results);
-
-            // Of the module and its legend, above the results rather than in the first one.
-            if (module is IHeatmapLegend heatmap)
-            {
-                var colormap = new ColormapField("Color map:", heatmap.Colormap);
-                colormap.AddToClassList("results-display");
-                colormap.RegisterValueChangedCallback(evt => heatmap.Colormap = evt.newValue);
-                _results.Add(colormap);
-            }
-
-            _resultCards = new VisualElement();
-            _results.Add(_resultCards);
 
             GenerateButton = Options.Q<Button>("generate-btn");
             GeneratingPanel = Options.Q("generating");
@@ -179,10 +161,9 @@ namespace PLUME.Viewer.Analysis
             var hasResults = module.GetResultsCount() > 0;
             _noResults.style.display = hasResults ? DisplayStyle.None : DisplayStyle.Flex;
             _results.style.display = hasResults ? DisplayStyle.Flex : DisplayStyle.None;
-            _resultCards.Clear();
+            _results.Clear();
             _shownIn.Clear();
 
-            var shown = new List<int>();
             var listed = new HashSet<TV>();
             var resultIdx = 0;
             foreach (var result in module.GetResults())
@@ -195,11 +176,12 @@ namespace PLUME.Viewer.Analysis
                 resultEntry.Q<Label>("result-outcome").text = outcome;
                 resultEntry.Q<Button>("delete-btn").clicked += () => clickedDeleteResult?.Invoke(result);
 
-                var showButton = resultEntry.Q<ToggleButton>("show-btn");
-                showButton.SetStateWithoutNotify(IsShown(result));
-                if (IsShown(result))
-                    shown.Add(resultIdx);
-                showButton.toggled += state => toggledResultVisibility?.Invoke(result, state);
+                // Of the results shown in the scene, for every viewport at once.
+                if (resultEntry.Q<ToggleButton>("show-btn") is { } showButton)
+                {
+                    showButton.SetStateWithoutNotify(IsShown(result));
+                    showButton.toggled += state => toggledResultVisibility?.Invoke(result, state);
+                }
 
                 AddShowIn(resultEntry, ViewOf(result, $"{GetTitle()} #{resultIdx}"));
 
@@ -207,24 +189,18 @@ namespace PLUME.Viewer.Analysis
                 if (result.Warnings.Count > 0)
                     resultEntry.Q("result-notes").Add(new HelpBox(string.Join("\n", result.Warnings),
                         HelpBoxMessageType.Warning));
-                if (result is IHeatmapResult heatmap)
-                {
-                    var opacity = new Slider("Opacity:", 0, 1) { showInputField = true, value = heatmap.Opacity };
-                    opacity.RegisterValueChangedCallback(evt => heatmap.Opacity = evt.newValue);
-                    resultEntry.Q(className: "result-entry").Add(opacity);
-                }
+                if (_exports.TryGetValue(result, out var export))
+                    resultEntry.Q("result-notes").Add(ExportNote(export));
 
-                _resultCards.Add(resultEntry);
+                _results.Add(resultEntry);
             }
-
-            _shown.text = $"Showing: {GetTitle()} {string.Join(", ", shown.Select(index => $"#{index}"))}";
-            _shown.style.display = shown.Count > 0 ? DisplayStyle.Flex : DisplayStyle.None;
 
             // The viewports showing a deleted result hide it.
             foreach (var deleted in _views.Keys.Where(result => !listed.Contains(result)).ToList())
             {
                 player.Views.Remove(_views[deleted]);
                 _views.Remove(deleted);
+                _exports.Remove(deleted);
             }
 
             // Numbered again.
@@ -280,7 +256,52 @@ namespace PLUME.Viewer.Analysis
             }
         }
 
-        protected abstract bool IsShown(TV result);
+        /// <summary>
+        /// Asks for a folder and exports a result's files straight into it, named after the result, asking once
+        /// before replacing files there; then tells on the result's card where they are, or why they are not.
+        /// </summary>
+        /// <param name="existing">How many files exporting into a folder, under a result's name, would replace.
+        /// </param>
+        /// <param name="write">Writes the files into a folder, under a result's name, and returns how many.</param>
+        protected void ExportToFolder(TV result, Func<string, string, int> existing, Func<string, string, int> write)
+        {
+            var name = _views[result].Name;
+            FileDialog.ChooseFolder(Panel.panel.visualTree, $"Export {name}", folder => existing(folder, name),
+                folder =>
+                {
+                    try
+                    {
+                        var count = write(folder, name);
+                        _exports[result] = ($"Exported {count} file{(count == 1 ? "" : "s")} to", folder, false);
+                        Debug.Log($"Exported {name} to {folder}");
+                    }
+                    catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
+                    {
+                        _exports[result] = ($"Export failed: {e.Message}", null, true);
+                        Debug.LogError($"{name} can't be exported to {folder}: {e.Message}");
+                    }
+
+                    RefreshResults();
+                }, null);
+        }
+
+        // "Exported 12 files to" and the folder, selectable to copy it; or why the export failed.
+        private static VisualElement ExportNote((string Text, string Folder, bool Failed) export)
+        {
+            if (export.Failed)
+                return new HelpBox(export.Text, HelpBoxMessageType.Error);
+
+            var note = new VisualElement();
+            note.AddToClassList("result-export");
+            note.Add(new Label(export.Text));
+            var folder = new TextField { value = export.Folder, isReadOnly = true, tooltip = "Select to copy" };
+            folder.AddToClassList("result-export__folder");
+            note.Add(folder);
+            return note;
+        }
+
+        /// <summary>Whether a result is shown in the scene, by the modules whose cards have a show button.</summary>
+        protected virtual bool IsShown(TV result) => false;
 
         /// <summary>The time range of a result and its outcome, e.g. "Peak presence time: 19.2 s", atop its entry.
         /// </summary>

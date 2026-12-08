@@ -14,7 +14,8 @@ namespace PLUME.Viewer.Visualizers
 
         /// <summary>Shows <paramref name="content"/>, e.g. a view's display settings, under a title.</summary>
         /// <param name="anchor">The button the popover opens under.</param>
-        public static void Show(VisualElement anchor, string title, VisualElement content)
+        /// <returns>The popover, closed by removing it, e.g. once its content is no longer the view's.</returns>
+        public static VisualElement Show(VisualElement anchor, string title, VisualElement content)
         {
             var root = anchor.panel.visualTree;
 
@@ -50,6 +51,7 @@ namespace PLUME.Viewer.Visualizers
                 popover.style.top = bounds.yMax + AnchorGap;
             });
             overlay.Focus();
+            return overlay;
         }
     }
 }

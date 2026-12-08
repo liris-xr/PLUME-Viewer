@@ -22,7 +22,7 @@ Shader "Unlit/DefaultInteractionHeatmap"
             #pragma vertex vert
             #pragma fragment frag
 
-            #include "MeshHeatmap.cginc"
+            #include "InteractionHeatmap.cginc"
 
             uniform float _Shading;
 

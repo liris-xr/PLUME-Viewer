@@ -20,10 +20,8 @@ namespace PLUME.Viewer.Analysis.Interaction
         public ulong EndTime;
     }
 
-    public class InteractionHeatmapAnalysisResult : AnalysisModuleResult, IHeatmapResult
+    public class InteractionHeatmapAnalysisResult : AnalysisModuleResult
     {
-        public float Opacity { get; set; } = 1;
-
         public InteractionAnalysisModuleParameters GenerationParameters { get; }
 
         // Mapping between interactors record identifier and number of interactions

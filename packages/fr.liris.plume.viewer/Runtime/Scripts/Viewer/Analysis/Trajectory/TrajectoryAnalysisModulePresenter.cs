@@ -32,11 +32,6 @@ namespace PLUME.Viewer.Analysis.Trajectory
             ui.toggledResultVisibility += OnToggleResultVisibility;
         }
 
-        // The trajectories do not change the materials of the replay, unlike the heatmaps.
-        protected override void OnVisibleHeatmapModuleChanged(AnalysisModule visibleModule)
-        {
-        }
-
         protected override string MissingInput() =>
             ui.ObjectField.References.Count == 0 ? "Choose an object to generate." : null;
 

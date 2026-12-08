@@ -18,10 +18,6 @@ namespace PLUME.Viewer.Analysis.Position
         public float radius = 0.5f;
 
         protected override string LogTag => "[PositionHeatmap]";
-        protected override string LegendName => "Presence time";
-
-        protected override string ExportFolder => "PositionHeatmaps";
-
         protected override void Awake()
         {
             SetupProjectionCamera(segmentedObjectDepthTextureResolution, radius * 2, 0.3f, 1000.0f);
@@ -73,8 +69,6 @@ namespace PLUME.Viewer.Analysis.Position
 
             GenerationContext = PlayerContext.CreatePlayerContext(record, assets);
             GenerationPlayerModules ??= player.CreatePlayerModules();
-
-            SetVisibleResult(result);
 
             var projectionKernel = PrepareProjectionShader(result, nSigmas);
 

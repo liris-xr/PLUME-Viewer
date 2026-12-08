@@ -40,6 +40,25 @@
     color: rgb(125, 125, 125);
 }
 
+/* Where the result was exported, the folder selectable to copy it. */
+.result-export {
+    flex-direction: row;
+    align-items: center;
+    margin: 1px 0;
+}
+
+.result-export > Label {
+    padding: 0 2px;
+    flex-shrink: 0;
+}
+
+.result-export__folder {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+    margin: 0 0 0 4px;
+}
+
 .result-controls__show-in {
     height: 24px;
     margin: 0 0 0 2px;

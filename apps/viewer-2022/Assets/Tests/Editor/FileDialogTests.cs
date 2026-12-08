@@ -184,5 +184,23 @@ namespace PLUME.Tests
         {
             Assert.AreEqual((FileDialog.PathKind.Invalid, (string)null), Parse(text));
         }
+
+        [Test]
+        public void ParsePathWhenChoosingAFolderFindsFoldersOnly()
+        {
+            static (FileDialog.PathKind, string) ParseFolder(string text) =>
+                FileDialog.ParsePath(text, null, false, path => path == Home, path => path == Record);
+
+            Assert.AreEqual((FileDialog.PathKind.Folder, Home), ParseFolder(Home));
+            Assert.AreEqual(FileDialog.PathKind.Invalid, ParseFolder(Record).Item1);
+        }
+
+        [TestCase(null, 3, "3 files", "already exist. Replace?")]
+        [TestCase(null, 1, "1 file", "already exists. Replace?")]
+        [TestCase("view.png", 1, "view.png", "already exists. Replace?")]
+        public void ReplaceQuestionCountsTheFilesReplaced(string file, int count, string subject, string question)
+        {
+            Assert.AreEqual((subject, question), FileDialog.ReplaceQuestion(file, count));
+        }
     }
 }

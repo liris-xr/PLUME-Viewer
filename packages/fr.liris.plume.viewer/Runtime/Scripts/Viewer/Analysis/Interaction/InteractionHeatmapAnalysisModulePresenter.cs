@@ -51,12 +51,6 @@ namespace PLUME.Viewer.Analysis.Interaction
             {
                 module.AddResult(result);
                 module.SetVisibleResult(result);
-
-                if (player.GetVisibleHeatmapModule() != module)
-                {
-                    player.SetVisibleHeatmapModule(module);
-                }
-
                 ui.RefreshResults();
             });
 
@@ -65,11 +59,6 @@ namespace PLUME.Viewer.Analysis.Interaction
 
         private void OnClickDeleteResult(InteractionHeatmapAnalysisResult result)
         {
-            if (module.GetVisibleResult() == result && player.GetVisibleHeatmapModule() == module)
-            {
-                player.SetVisibleHeatmapModule(null);
-            }
-
             module.RemoveResult(result);
             ui.RefreshResults();
         }
@@ -80,23 +69,9 @@ namespace PLUME.Viewer.Analysis.Interaction
             if (player.GetModuleGenerating() == null)
             {
                 if (visible)
-                {
                     module.SetVisibleResult(result);
-
-                    if (player.GetVisibleHeatmapModule() != module)
-                    {
-                        player.SetVisibleHeatmapModule(module);
-                    }
-                }
                 else if (module.GetVisibleResult() == result)
-                {
                     module.SetVisibleResult(null);
-
-                    if (player.GetVisibleHeatmapModule() == module)
-                    {
-                        player.SetVisibleHeatmapModule(null);
-                    }
-                }
             }
 
             ui.RefreshResults();

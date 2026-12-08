@@ -25,6 +25,8 @@ namespace PLUME
 
         public readonly ComputeBuffer SampleValuesBuffer;
 
+        public override ComputeBuffer ValuesBuffer => SampleValuesBuffer;
+
         /// <summary>
         /// For each submesh of the sampled mesh, index of its first triangle in the sampled triangles, or -1 when the
         /// submesh is not made of triangles and was not sampled.

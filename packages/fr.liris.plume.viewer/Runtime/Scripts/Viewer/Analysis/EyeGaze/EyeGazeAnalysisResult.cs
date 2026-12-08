@@ -98,9 +98,12 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         /// <summary>The frame the gaze was read in, and the gaze left out.</summary>
         public EyeGazeFrameReport GazeFrame;
 
-        public EyeGazeAnalysisResult(EyeGazeAnalysisModuleParameters parameters) : base(parameters.SamplePoints)
+        public EyeGazeAnalysisResult(EyeGazeAnalysisModuleParameters parameters)
+            : base(parameters.SamplePoints, parameters.StartTime, parameters.EndTime)
         {
             Parameters = parameters;
         }
+
+        public override string ValueName => "Gaze duration";
     }
 }

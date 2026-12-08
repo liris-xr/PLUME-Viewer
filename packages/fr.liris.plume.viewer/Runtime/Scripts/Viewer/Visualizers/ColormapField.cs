@@ -67,21 +67,6 @@ namespace PLUME.Viewer.Visualizers
         public static Texture2D Texture(Colormap colormap) =>
             Resources.Load<Texture2D>($"Textures/Colormaps/{colormap.ToString().ToLowerInvariant()}");
 
-        /// <summary>The first color of <paramref name="colormap"/>, that of <see cref="Texture"/>'s first texel, which
-        /// the CPU cannot read.</summary>
-        public static Color LowestColor(Colormap colormap) => colormap switch
-        {
-            Colormap.Viridis => new Color32(0x44, 0x01, 0x54, 0xFF),
-            Colormap.Inferno or Colormap.Magma => new Color32(0x00, 0x00, 0x04, 0xFF),
-            Colormap.Plasma => new Color32(0x0D, 0x08, 0x87, 0xFF),
-            Colormap.Turbo => new Color32(0x30, 0x12, 0x3B, 0xFF),
-            Colormap.Cividis => new Color32(0x00, 0x22, 0x4E, 0xFF),
-            Colormap.YlOrRd => new Color32(0xFF, 0xFF, 0xCC, 0xFF),
-            Colormap.Greys => new Color32(0xFF, 0xFF, 0xFF, 0xFF),
-            Colormap.Attention => new Color32(0x00, 0xC8, 0x00, 0xFF),
-            _ => throw new ArgumentOutOfRangeException(nameof(colormap), colormap, null)
-        };
-
         private static string Tooltip(Colormap colormap) => colormap == Colormap.Attention
             ? "Green → yellow → red, the classic gaze heatmap look; not perceptually uniform."
             : null;

@@ -21,10 +21,13 @@ namespace PLUME.Viewer.Analysis
 
         public string Category => ViewportViews.Analysis;
 
-        // shortcut: shows the render, the result's panel showing it in every viewport with its show button; drawn
-        // per viewport once results are ported to the viewport redraw.
         public IViewportViewInstance Show(ViewportSlots slots, string savedState)
         {
+            if (Result is MeshHeatmapResult heatmap)
+                return new MeshHeatmapViewInstance(heatmap, slots, savedState);
+
+            // shortcut: shows the render, the result's panel showing it in the scene for every viewport with its show
+            // button; step 4 draws the interaction heatmaps and the trajectories per viewport too.
             slots.HidesOutline = true;
             return new RenderInstance();
         }

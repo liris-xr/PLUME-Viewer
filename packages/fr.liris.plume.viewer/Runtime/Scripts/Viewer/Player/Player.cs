@@ -121,10 +121,8 @@ namespace PLUME.Viewer.Player
         public Action<IHierarchyUpdateEvent> mainContextUpdatedHierarchy;
 
         private AnalysisModule _generatingModule;
-        private AnalysisModule _visibleHeatmapModule;
 
         public Action<AnalysisModule> onGeneratingModuleChanged;
-        public Action<AnalysisModule> onVisibleHeatmapModuleChanged;
 
         [RuntimeInitializeOnLoadMethod]
         public static void OnInitialize()
@@ -745,17 +743,6 @@ namespace PLUME.Viewer.Player
         public AnalysisModule GetModuleGenerating()
         {
             return _generatingModule;
-        }
-
-        public void SetVisibleHeatmapModule(AnalysisModule module)
-        {
-            _visibleHeatmapModule = module;
-            onVisibleHeatmapModuleChanged?.Invoke(module);
-        }
-
-        public AnalysisModule GetVisibleHeatmapModule()
-        {
-            return _visibleHeatmapModule;
         }
     }
 }
