@@ -109,7 +109,7 @@ namespace PLUME.Viewer
             foreach (var candidate in cameraModule.ReplayedCameras)
             {
                 if (candidate == null || !cameraModule.WasEnabled(candidate) ||
-                    !candidate.gameObject.activeInHierarchy || !candidate.CompareTag("MainCamera"))
+                    !ctx.IsActiveInReplay(candidate.gameObject) || !candidate.CompareTag("MainCamera"))
                     continue;
 
                 var scene = candidate.gameObject.scene;
