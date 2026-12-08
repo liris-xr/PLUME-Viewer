@@ -12,8 +12,10 @@ namespace PLUME.Viewer.Visualizers
         public InputActionField GazeRotationActionField { get; private set; }
         public EyeGazeFrameField GazeFrameField { get; private set; }
         public FloatField FovealAngleField { get; private set; }
-        public FloatField NearOffsetField { get; private set; }
-        public FloatField ConeLengthField { get; private set; }
+        public FloatField NSigmasField { get; private set; }
+
+        /// <summary>Why no gaze is shown, or that it lands on no surface.</summary>
+        public Label StatusLabel { get; private set; }
 
         protected new void Awake()
         {
@@ -25,8 +27,10 @@ namespace PLUME.Viewer.Visualizers
             GazeRotationActionField = Options.Q<InputActionField>("gaze-rotation-action");
             GazeFrameField = Options.Q<EyeGazeFrameField>("gaze-frame");
             FovealAngleField = Options.Q<FloatField>("foveal-angle");
-            NearOffsetField = Options.Q<FloatField>("near-offset");
-            ConeLengthField = Options.Q<FloatField>("cone-length");
+            NSigmasField = Options.Q<FloatField>("n-sigmas");
+            StatusLabel = Options.Q<Label>("status");
+            StatusLabel.style.whiteSpace = WhiteSpace.Normal;
+            StatusLabel.style.color = EyeGazeFrameField.WarningColor;
         }
 
         public override string GetTitle() => "Eye Gaze";
