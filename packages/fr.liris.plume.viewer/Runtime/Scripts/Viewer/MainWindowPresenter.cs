@@ -2,6 +2,8 @@
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using Cysharp.Threading.Tasks;
 using PLUME.UI.Element;
 using PLUME.Viewer.Pickers;
 using UnityEngine;
@@ -10,8 +12,10 @@ using UnityEngine.UIElements;
 
 namespace PLUME.Viewer
 {
+    /// <summary>The main window: the loading panel, which asks the record session's questions, then the viewer.
+    /// </summary>
     [RequireComponent(typeof(MainWindowUI))]
-    public class MainWindowPresenter : MonoBehaviour
+    public class MainWindowPresenter : MonoBehaviour, Player.IRecordPrompts
     {
         public bool playOnFinishLoading;
         
@@ -23,8 +27,7 @@ namespace PLUME.Viewer
         private MainWindowUI _mainWindowUI;
 
         private bool _loading = true;
-        private bool _conversionAsked;
-        private bool _fileDialogShown;
+        private UniTaskCompletionSource<bool> _conversionAnswer;
 
         // Seconds the replay waits for frames before the previews show it.
         private const float BufferingIndicatorDelay = 1;
@@ -115,14 +118,23 @@ namespace PLUME.Viewer
         private void AnswerConversionRequest(bool convert)
         {
             _mainWindowUI.ConversionDialog.style.display = DisplayStyle.None;
-            player.AnswerConversionRequest(convert);
+            _conversionAnswer?.TrySetResult(convert);
         }
 
-        // Cleared first: the answer may ask for the next file, e.g. the bundle after the record.
-        private void AnswerFileRequest(string path)
+        public UniTask<string> AskForFileAsync(string title, string extension, string folder,
+            CancellationToken cancellation)
         {
-            _fileDialogShown = false;
-            player.AnswerFileRequest(path);
+            var answer = new UniTaskCompletionSource<string>();
+            FileDialog.Show(_mainWindowUI.LoadingPanel.panel.visualTree, title, extension, folder,
+                path => answer.TrySetResult(path), () => answer.TrySetResult(null));
+            return answer.Task.AttachExternalCancellation(cancellation);
+        }
+
+        public UniTask<bool> AskToConvertAsync(string convertedPath, CancellationToken cancellation)
+        {
+            _conversionAnswer = new UniTaskCompletionSource<bool>();
+            ShowConversionDialog(convertedPath);
+            return _conversionAnswer.Task.AttachExternalCancellation(cancellation);
         }
 
         private void OnPlayerFinishLoading()
@@ -168,6 +180,9 @@ namespace PLUME.Viewer
             _mainWindowUI.PreviousMarkerButton.clicked += () => JumpToMarker(PreviousMarkerTime());
             _mainWindowUI.NextMarkerButton.clicked += () => JumpToMarker(NextMarkerTime());
             _mainWindowUI.SpeedButton.clicked += ShowSpeedMenu;
+
+            // Once the window is set up: the record session asks its questions over it.
+            player.Open(this);
         }
 
         private void Update()
@@ -353,13 +368,15 @@ namespace PLUME.Viewer
 
         public void FixedUpdate()
         {
+            var session = player.Session;
+
             // Checked before anything else: loading can also fail once the record is in, while OnFinishLoading runs.
-            if (player.LoadingError != null)
+            if (session.Error != null)
             {
                 if (!_showedLoadingError)
                 {
                     _showedLoadingError = true;
-                    ShowLoadingError(player.LoadingError);
+                    ShowLoadingError(session.Error);
                 }
 
                 return;
@@ -367,54 +384,19 @@ namespace PLUME.Viewer
 
             if (_loading)
             {
-                var isLoading = !player.IsRecordAssetBundleLoaded || !player.IsRecordLoaded;
-
-                if (isLoading)
+                if (!player.IsRecordLoaded)
                 {
                     _mainWindowUI.ViewerPanel.style.display = DisplayStyle.None;
                     _mainWindowUI.LoadingPanel.style.display = DisplayStyle.Flex;
 
-                    if (player.IsWaitingForRecord && !_showedNoRecord)
+                    if (session.IsWaitingForRecord && !_showedNoRecord)
                     {
                         _showedNoRecord = true;
                         ShowLoadingMessage("no-record", "No record open.");
                     }
 
-                    if (player.FileRequest is { } fileRequest && !_fileDialogShown)
-                    {
-                        _fileDialogShown = true;
-                        FileDialog.Show(_mainWindowUI.LoadingPanel.panel.visualTree, fileRequest.Title,
-                            fileRequest.Extension, fileRequest.Folder, AnswerFileRequest, () => AnswerFileRequest(null));
-                    }
-
-                    if (player.ConversionRequest is { } request && !_conversionAsked)
-                    {
-                        _conversionAsked = true;
-                        ShowConversionDialog(request.ConvertedPath);
-                    }
-
                     _progressBar ??= _mainWindowUI.LoadingPanel.Q<ProgressBar>("progress-bar");
-
-                    if (player.ConversionProgress is { } conversion)
-                    {
-                        _progressBar.value = conversion;
-                        _progressBar.title = $"Converting the record to the current format... {conversion:P}";
-                    }
-                    else if (!player.IsRecordAssetBundleLoaded)
-                    {
-                        _progressBar.value = player.GetRecordAssetBundleLoadingProgress();
-                        _progressBar.title = "Loading asset bundle...";
-                    }
-                    else if (!player.IsRecordLoaded)
-                    {
-                        // Its first frame's assets are loaded meanwhile, and after if they take longer.
-                        var decoding = player.GetRecordLoadingProgress() < 1;
-                        var progress = decoding ? player.GetRecordLoadingProgress() : player.GetAssetsLoadingProgress();
-                        _progressBar.value = progress;
-                        _progressBar.title = decoding
-                            ? $"Loading record... {progress:P}"
-                            : $"Loading assets... {progress:P}";
-                    }
+                    (_progressBar.title, _progressBar.value) = session.Progress;
                 }
                 else
                 {
