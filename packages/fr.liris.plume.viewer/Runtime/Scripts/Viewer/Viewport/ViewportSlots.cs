@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering;
 using UnityEngine.UIElements;
 
 namespace PLUME.Viewer
@@ -15,16 +16,32 @@ namespace PLUME.Viewer
         private readonly List<IDisposable> _owned = new();
         private readonly Action _stateChanged;
 
-        /// <param name="overlay">The layer over the render, emptied when the view is hidden.</param>
+        /// <param name="overlay">The view's UI over the render, emptied when the view is hidden.</param>
+        /// <param name="labels">The labels pinned to the render, emptied when the view is hidden.</param>
         /// <param name="stateChanged">Saves the layout, as <see cref="NotifyStateChanged"/> asks.</param>
-        public ViewportSlots(VisualElement overlay, Action stateChanged)
+        public ViewportSlots(VisualElement overlay, VisualElement labels, Action stateChanged)
         {
             Overlay = overlay;
+            Labels = labels;
             _stateChanged = stateChanged;
         }
 
-        /// <summary>The 2D layer over the render, stretched to it, under the viewport's indicators.</summary>
+        /// <summary>The view's UI over the render, stretched to it, e.g. a tooltip: not in screenshots.</summary>
         public VisualElement Overlay { get; }
+
+        /// <summary>Labels pinned to points of the render, in screenshots too: each placed by its style's left and top,
+        /// in percent of the render, its bottom centre at the point, as the viewport-label style places it.</summary>
+        public VisualElement Labels { get; }
+
+        /// <summary>The view's image, stretched over the render, its alpha the view's opacity; or null.</summary>
+        public RenderTexture Layer { get; set; }
+
+        /// <summary>The view's opacity, which the alpha of its <see cref="Layer"/> holds.</summary>
+        public float Opacity { get; set; } = 1;
+
+        /// <summary>Drawn into the command buffer executed once the viewport's camera rendered, before the
+        /// <see cref="Layer"/> is mixed with the render, e.g. from the camera's buffers; or null.</summary>
+        public Action<CommandBuffer, Camera> AfterRender { get; set; }
 
         /// <summary>The content of the settings popover, its display settings; its button is disabled while null.
         /// </summary>
@@ -47,7 +64,8 @@ namespace PLUME.Viewer
         /// <summary>How far the data shown is generated, null once complete.</summary>
         public ViewportProgress? Progress { get; set; }
 
-        /// <summary>Whether the view covers the whole render, which the camera can then skip.</summary>
+        /// <summary>Whether the <see cref="Layer"/> covers the whole render at full opacity, which the camera can then
+        /// skip: not one transparent in places, nor one drawn from the camera's buffers.</summary>
         public bool CoversRender { get; set; }
 
         /// <summary>Whether the selection's outline is hidden, which would hide the view's colors.</summary>
@@ -82,6 +100,10 @@ namespace PLUME.Viewer
 
             _owned.Clear();
             Overlay.Clear();
+            Labels.Clear();
+            Layer = null;
+            Opacity = 1;
+            AfterRender = null;
             Settings = null;
             ToolbarControl = null;
             Legend = null;

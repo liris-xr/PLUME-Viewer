@@ -76,7 +76,7 @@ namespace PLUME.Tests
 
         public TestViewport(ViewportViews views, string category)
         {
-            Host = new ViewportViewHost(views, new VisualElement(), null);
+            Host = new ViewportViewHost(views, new VisualElement(), new VisualElement(), null);
             ViewCategory = category;
             views.Add(this);
         }

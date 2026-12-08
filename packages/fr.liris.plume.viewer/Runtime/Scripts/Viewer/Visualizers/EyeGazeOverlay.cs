@@ -7,7 +7,8 @@ namespace PLUME.Viewer.Visualizers
     /// <summary>
     /// Shows the <see cref="EyeGazeVisualizer"/> over a preview, kept up to date like a
     /// <see cref="Pickers.PreviewHighlight"/>: its footprint and ray drawn over the render and, when the preview looks
-    /// through the XR camera, a circle of the foveal angle around the gaze.
+    /// through the XR camera, a circle of the foveal angle around the gaze. Placed by its viewport's
+    /// <see cref="ViewportLayers"/>.
     /// </summary>
     public sealed class EyeGazeOverlay : IDisposable
     {
@@ -32,8 +33,6 @@ namespace PLUME.Viewer.Visualizers
             _cursor.style.borderTopColor = _cursor.style.borderBottomColor =
                 _cursor.style.borderLeftColor = _cursor.style.borderRightColor = Color.white;
             _overlay.Add(_cursor);
-            // Under the preview's indicators.
-            preview.Insert(0, _overlay);
             // As a highlight: once the camera has moved and before it renders, whatever the render pipeline.
             Application.onBeforeRender += Render;
         }

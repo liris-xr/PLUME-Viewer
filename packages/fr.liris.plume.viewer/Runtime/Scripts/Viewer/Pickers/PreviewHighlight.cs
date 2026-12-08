@@ -18,11 +18,8 @@ namespace PLUME.Viewer.Pickers
         // Width on screen, in pixels.
         private const float OutlineWidth = 4f;
 
-        public static readonly PreviewHighlight Hover = new(OutlineWidth, 0.35f, () => ReplayObjects.PreviewCamera);
-
-        /// <summary>Class of a preview element showing no highlight, e.g. one showing a buffer view, whose data an
-        /// outline would cover.</summary>
-        public const string HiddenClass = "preview-highlight--hidden";
+        public static readonly PreviewHighlight Hover = new(OutlineWidth, 0.35f, () => ReplayObjects.PreviewCamera,
+            () => Viewport.Active?.Layers.OutlineHidden == true);
 
         private static readonly int OutlineColorProperty = Shader.PropertyToID("_OutlineColor");
         private static readonly int OutlineWidthProperty = Shader.PropertyToID("_OutlineWidth");
@@ -34,6 +31,7 @@ namespace PLUME.Viewer.Pickers
         private readonly float _outlineWidth;
         private readonly float _fillAlpha;
         private readonly Func<Camera> _camera;
+        private readonly Func<bool> _hidden;
         private VisualElement _overlay;
         private RenderTexture _mask;
         private RenderTexture _outline;
@@ -43,17 +41,20 @@ namespace PLUME.Viewer.Pickers
         private readonly List<Renderer> _renderers = new();
         private static readonly List<Renderer> ChildRenderers = new();
 
-        private PreviewHighlight(float outlineWidth, float fillAlpha, Func<Camera> camera)
+        private PreviewHighlight(float outlineWidth, float fillAlpha, Func<Camera> camera, Func<bool> hidden)
         {
             _outlineWidth = outlineWidth;
             _fillAlpha = fillAlpha;
             _camera = camera;
+            _hidden = hidden;
         }
 
         /// <param name="camera">Camera rendering the preview the highlight is shown in.</param>
-        public static PreviewHighlight ForSelection(Func<Camera> camera)
+        /// <param name="hidden">Whether the preview shows no highlight, e.g. over a view whose colors an outline would
+        /// hide, see <see cref="ViewportLayers.OutlineHidden"/>.</param>
+        public static PreviewHighlight ForSelection(Func<Camera> camera, Func<bool> hidden)
         {
-            return new PreviewHighlight(OutlineWidth, 0, camera);
+            return new PreviewHighlight(OutlineWidth, 0, camera, hidden);
         }
 
         /// <param name="preview">Element showing the preview camera's render, stretched to it.</param>
@@ -107,7 +108,7 @@ namespace PLUME.Viewer.Pickers
 
             _renderers.Clear();
 
-            if (ReplayObjects.IsAvailable && _targets != null && !_overlay.parent.ClassListContains(HiddenClass))
+            if (ReplayObjects.IsAvailable && _targets != null && !_hidden())
             {
                 foreach (var go in _targets())
                 {
