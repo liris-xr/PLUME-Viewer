@@ -57,7 +57,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
         /// <summary>Generates a heatmap: run with <see cref="AnalysisModuleWithResults{T}.Generate"/>.</summary>
         public IEnumerator GenerateHeatmap(Record record, RecordAssetBundle assets,
-            EyeGazeAnalysisModuleParameters parameters, Action<EyeGazeAnalysisResult> finishCallback)
+            EyeGazeAnalysisModuleParameters parameters)
         {
             var inputsFailure = CheckProjectionInputs(record, parameters.StartTime, parameters.EndTime,
                 parameters.ReceiversIdentifiers, parameters.SamplePoints);
@@ -164,8 +164,6 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
             Debug.Log($"[EyeGaze] Generated {result.MeshValues.Count} mesh heatmap(s) in " +
                       $"{stopwatch.ElapsedMilliseconds} ms.");
-
-            finishCallback(result);
         }
     }
 }

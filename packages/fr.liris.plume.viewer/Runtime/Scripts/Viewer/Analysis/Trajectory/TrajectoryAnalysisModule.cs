@@ -14,7 +14,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
     {
         /// <summary>Generates a trajectory: run with <see cref="AnalysisModuleWithResults{T}.Generate"/>.</summary>
         public IEnumerator GenerateTrajectory(Record record, RecordAssetBundle recordAssetBundle,
-            TrajectoryAnalysisModuleParameters parameters, Action<TrajectoryAnalysisModuleResult> finishCallback)
+            TrajectoryAnalysisModuleParameters parameters)
         {
             var inputsFailure = record == null ? "Open a record to generate."
                 : parameters.EndTime < parameters.StartTime
@@ -166,7 +166,6 @@ namespace PLUME.Viewer.Analysis.Trajectory
             result.Segments.Clear();
             result.Segments.AddRange(segments);
             result.NotifyValuesAdded();
-            finishCallback(result);
         }
     }
 }

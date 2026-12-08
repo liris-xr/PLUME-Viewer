@@ -719,22 +719,10 @@ namespace PLUME.Viewer.Analysis
             return projectionKernel;
         }
 
-        /// <summary>Removes a result, and releases it.</summary>
-        public override void RemoveResult(T result)
-        {
-            base.RemoveResult(result);
-            result.Dispose();
-        }
-
         protected override void OnDestroy()
         {
             base.OnDestroy();
             DisposeBakedMeshes();
-
-            foreach (var result in GetResults())
-            {
-                result.Dispose();
-            }
 
             // The projection camera may live on another GameObject, which may already have been destroyed since
             // teardown order across GameObjects is undefined.

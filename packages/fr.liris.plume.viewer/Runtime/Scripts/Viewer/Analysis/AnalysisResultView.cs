@@ -27,7 +27,7 @@ namespace PLUME.Viewer.Analysis
         public AnalysisModuleResult Result { get; }
         public string Id { get; }
 
-        /// <summary>Updated by its analysis' panel, e.g. once results before it are deleted.</summary>
+        /// <summary>Updated by its <see cref="AnalysisResults{T}"/>, e.g. once results before it are deleted.</summary>
         public ResultDescription Description { get; set; }
 
         /// <summary>When the result started to be generated.</summary>

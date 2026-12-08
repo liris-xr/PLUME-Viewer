@@ -1,4 +1,3 @@
-using System;
 using System.Collections;
 using System.Diagnostics;
 using System.Linq;
@@ -10,9 +9,7 @@ namespace PLUME.Viewer.Analysis.Interaction
     {
         /// <summary>Generates a heatmap, filled as the interactions are counted: run with
         /// <see cref="AnalysisModuleWithResults{T}.Generate"/>.</summary>
-        public IEnumerator GenerateHeatmap(Record record,
-            InteractionAnalysisModuleParameters parameters,
-            Action<InteractionHeatmapAnalysisResult> finishCallback)
+        public IEnumerator GenerateHeatmap(Record record, InteractionAnalysisModuleParameters parameters)
         {
             var inputsFailure = record == null ? "Open a record to generate."
                 : parameters.EndTime < parameters.StartTime
@@ -77,8 +74,6 @@ namespace PLUME.Viewer.Analysis.Interaction
                                "interactors in this time range.");
                 yield break;
             }
-
-            finishCallback(result);
         }
     }
 }

@@ -45,8 +45,7 @@ namespace PLUME.Viewer.Analysis.Position
 
         /// <summary>Generates a heatmap: run with <see cref="AnalysisModuleWithResults{T}.Generate"/>.</summary>
         public IEnumerator GenerateHeatmap(Record record, RecordAssetBundle assets,
-            PositionHeatmapAnalysisModuleParameters parameters,
-            Action<PositionHeatmapAnalysisResult> finishCallback)
+            PositionHeatmapAnalysisModuleParameters parameters)
         {
             var inputsFailure = CheckProjectionInputs(record, parameters.StartTime, parameters.EndTime,
                 parameters.ReceiversIdentifiers, HeatmapSamplePoints.UniformOverSurfaces);
@@ -115,8 +114,6 @@ namespace PLUME.Viewer.Analysis.Position
 
             Debug.Log($"[PositionHeatmap] Generated {result.MeshValues.Count} mesh heatmap(s) " +
                       $"in {stopwatch.ElapsedMilliseconds} ms.");
-
-            finishCallback(result);
         }
     }
 }
