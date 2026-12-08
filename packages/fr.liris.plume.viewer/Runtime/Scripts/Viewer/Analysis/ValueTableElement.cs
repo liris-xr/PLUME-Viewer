@@ -49,6 +49,8 @@ namespace PLUME.Viewer.Analysis
             {
                 var label = new Label(ValueTable.Display(cell));
                 label.AddToClassList("value-table__cell");
+                // USS has no :first-child.
+                label.EnableInClassList("value-table__cell--name", column == 0);
                 label.EnableInClassList("value-table__cell--number", numeric[column++]);
                 row.Add(label);
             }

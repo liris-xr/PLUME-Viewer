@@ -128,7 +128,7 @@
 }
 
 /* The names of the rows, usually the longest. */
-.value-table__cell:first-child {
+.value-table__cell--name {
     flex-grow: 2;
 }
 
