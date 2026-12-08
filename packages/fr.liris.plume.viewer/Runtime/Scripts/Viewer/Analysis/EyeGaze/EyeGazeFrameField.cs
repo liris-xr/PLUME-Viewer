@@ -32,9 +32,10 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         private static string ShortFrameName(string name) =>
             Array.IndexOf(FrameNames, name) is var index and >= 0 ? ShortFrameNames[index] : "";
 
-        private static readonly Color WarningColor = new(1f, 0.76f, 0.3f);
+        internal static readonly Color WarningColor = new(1f, 0.76f, 0.3f);
 
         private readonly Label _info = new();
+        private readonly EyeGazeExclusionsFoldout _exclusions = new();
         private readonly DropdownField _frame = new("Gaze frame:", FrameNames.ToList(), -1, ShortFrameName);
         private readonly Toggle _useHeadPose = new("Use head pose as gaze:");
         private State _state;
@@ -53,6 +54,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             _info.style.whiteSpace = WhiteSpace.Normal;
             _frame.tooltip = string.Join("\n", FrameNames);
             Add(_info);
+            Add(_exclusions);
             Add(_frame);
             Add(_useHeadPose);
             _frame.RegisterValueChangedCallback(_ => changed?.Invoke());
@@ -116,11 +118,9 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 : tally.HeadPose > 0 ? State.HeadPose
                 : State.Choice;
 
-            var exclusions = tally?.DescribeExclusions();
             _info.text = _state switch
             {
-                State.Recorded => "Gaze frame: XR tracking space (OpenXR eye gaze, recorded)" +
-                                  (exclusions == null ? "" : $". {exclusions}"),
+                State.Recorded => "Gaze frame: XR tracking space (OpenXR eye gaze, recorded)",
                 State.HeadPose => "No eye tracker: the gaze is the head pose. Generate with it only if that suits " +
                                   "the analysis.",
                 State.Choice => tally.NoMetadata > 0
@@ -128,9 +128,8 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                     : $"The gaze's frame is not guaranteed ({tally.MainReason}): choose it.",
                 _ => ""
             };
-            _info.style.color = _state == State.Recorded && exclusions == null
-                ? new StyleColor(StyleKeyword.Null)
-                : WarningColor;
+            _info.style.color = _state == State.Recorded ? new StyleColor(StyleKeyword.Null) : WarningColor;
+            _exclusions.Show(_state == State.Recorded ? tally : null);
 
             _info.style.display = _state == State.NoGaze ? DisplayStyle.None : DisplayStyle.Flex;
             _frame.style.display = _state == State.Choice ? DisplayStyle.Flex : DisplayStyle.None;

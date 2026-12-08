@@ -3,7 +3,6 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
-using System.Runtime.InteropServices;
 using PLUME.Sample;
 using PLUME.Sample.Unity;
 using PLUME.Viewer.Player;
@@ -13,6 +12,11 @@ using Debug = UnityEngine.Debug;
 
 namespace PLUME.Viewer.Analysis.EyeGaze
 {
+    /// <summary>
+    /// The heatmap of where the eye gaze lands. Each frame, the sample points of the receivers seen in a square frustum
+    /// around the gaze, twice the foveal angle wide, get φ(min(r, 1)·nSigmas): the standard normal density at r, their
+    /// distance to the gaze on the frustum's image as a fraction of its half width.
+    /// </summary>
     public class EyeGazeAnalysisModule : MeshHeatmapAnalysisModule<EyeGazeAnalysisResult>
     {
         /**
@@ -59,9 +63,8 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         public IEnumerator GenerateHeatmap(Record record, RecordAssetBundle assets,
             EyeGazeAnalysisModuleParameters parameters, Action<EyeGazeAnalysisResult> finishCallback)
         {
-            const string kernelName = "project_std_normal_distribution";
             var inputsFailure = CheckProjectionInputs(record, parameters.StartTime, parameters.EndTime,
-                parameters.ReceiversIdentifiers, projectionShader, kernelName);
+                parameters.ReceiversIdentifiers, parameters.SamplePoints);
 
             if (inputsFailure == null && parameters.XrCameraIdentifier == Guid.Empty)
                 inputsFailure = "No XR camera selected.";
@@ -81,21 +84,11 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 yield break;
             }
 
-            // key: mesh record id, value: sampled mesh containing values
-            var meshSamplerResults = new Dictionary<int, MeshSamplerResult>();
             UnsampleableMeshes.Clear();
             SkippedSkinnedReceivers.Clear();
 
-            var samplesMinValueBuffer = new ComputeBuffer(1, Marshal.SizeOf(typeof(uint)));
-            var samplesMaxValueBuffer = new ComputeBuffer(1, Marshal.SizeOf(typeof(uint)));
-            var result = new EyeGazeAnalysisResult(parameters, samplesMinValueBuffer, samplesMaxValueBuffer,
-                meshSamplerResults);
+            var result = new EyeGazeAnalysisResult(parameters);
             PendingResult = result;
-
-            samplesMinValueBuffer.SetData(new[] { uint.MaxValue });
-            samplesMaxValueBuffer.SetData(new[] { uint.MinValue });
-
-            var projectionKernel = projectionShader.FindKernel(kernelName);
 
             GenerationContext = PlayerContext.CreatePlayerContext(record, assets);
             GenerationPlayerModules ??= player.CreatePlayerModules();
@@ -106,7 +99,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 parameters.FovealVisionOpticalAxisAngle * 2, 1.0f,
                 ProjectionCamera.nearClipPlane, ProjectionCamera.farClipPlane);
 
-            PrepareProjectionShader(samplesMinValueBuffer, samplesMaxValueBuffer, projectionKernel, parameters.NSigmas);
+            var projectionKernel = PrepareProjectionShader(result, parameters.NSigmas);
 
             var skippedFrames = record.FramesToReplayBefore(parameters.StartTime);
             yield return skippedFrames.WaitUntilDecoded();
@@ -173,8 +166,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                     {
                         var gaze = placer.Place(eyeGazePosition, eyeGazeRotation, xrCamera.transform);
                         projectionCameraTransform.SetPositionAndRotation(gaze.position, gaze.rotation);
-                        Project(GenerationContext, receivers, meshSamplerResults, projectionKernel,
-                            parameters.SamplesPerSquareMeter);
+                        Project(GenerationContext, receivers, result, projectionKernel, parameters.SamplesPerSquareMeter);
                     }
 
                     GenerationProgress = (float)frameIdx / nFrames;
@@ -210,11 +202,11 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
             if (UnsampleableMeshes.Count > 0)
                 Debug.LogWarning($"[EyeGaze] {UnsampleableMeshes.Count} receiver mesh(es) could not be sampled " +
-                                 "and got no heatmap" + (meshSamplerResults.Count == 0
+                                 "and got no heatmap" + (result.MeshValues.Count == 0
                                      ? ", so the heatmap is empty."
                                      : ". See the earlier warnings for which ones."));
 
-            Debug.Log($"[EyeGaze] Generated {meshSamplerResults.Count} sampled mesh(es) over {nFrames} frames in " +
+            Debug.Log($"[EyeGaze] Generated {result.MeshValues.Count} mesh heatmap(s) over {nFrames} frames in " +
                       $"{stopwatch.ElapsedMilliseconds} ms.");
 
             PendingResult = null;
