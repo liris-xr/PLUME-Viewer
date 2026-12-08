@@ -175,8 +175,8 @@ namespace PLUME.Viewer.Pickers
             Graphics.ExecuteCommandBuffer(cmd);
         }
 
-        // A skinned mesh is skinned relative to its root bone, with whose matrix it is drawn.
-        private static Matrix4x4 DrawMatrix(Renderer r)
+        /// <summary>The matrix a renderer is drawn with: a skinned mesh is skinned relative to its root bone.</summary>
+        public static Matrix4x4 DrawMatrix(Renderer r)
         {
             return r is SkinnedMeshRenderer { rootBone: { } rootBone }
                 ? rootBone.localToWorldMatrix

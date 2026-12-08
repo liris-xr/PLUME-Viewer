@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using PLUME.UI.Element;
+using PLUME.Viewer.Analysis;
 using PLUME.Viewer.Pickers;
 using PLUME.Viewer.Player;
 using PLUME.Viewer.Visualizers;
@@ -55,6 +56,7 @@ namespace PLUME.Viewer
         private readonly Func<bool> _isMaximized;
         private readonly PreviewHighlight _selection;
         private readonly EyeGazeOverlay _eyeGaze;
+        private readonly MeshHeatmapOverlay _heatmap;
         private Vector2Int _aspect;
 
         // The recorded size the aspect choices name, null while unknown.
@@ -114,7 +116,11 @@ namespace PLUME.Viewer
             });
 
             _selection = PreviewHighlight.ForSelection(() => Rig.Current.GetCamera());
-            _eyeGaze = new EyeGazeOverlay(Render, () => Rig.Current.GetCamera());
+            // The overlays render before every frame, also while the viewer tears the rig down.
+            Camera OverlayCamera() => Rig != null && Rig.Current != null ? Rig.Current.GetCamera() : null;
+            _eyeGaze = new EyeGazeOverlay(Render, OverlayCamera);
+            // Under the eye gaze.
+            _heatmap = new MeshHeatmapOverlay(Render, OverlayCamera);
             ViewerSelection.changed += OnSelectionChanged;
             OnSelectionChanged(ViewerSelection.GameObject);
             RefreshCameraControls();
@@ -163,6 +169,7 @@ namespace PLUME.Viewer
             ViewerSelection.changed -= OnSelectionChanged;
             _selection.Hide();
             _eyeGaze.Dispose();
+            _heatmap.Dispose();
             _player.ReleasePreviewRig(Rig);
 
             if (Active == this)

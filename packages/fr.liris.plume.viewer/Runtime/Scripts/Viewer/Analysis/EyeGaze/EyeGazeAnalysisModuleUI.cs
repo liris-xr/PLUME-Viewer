@@ -33,6 +33,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             NSigmasField = Options.Q<FloatField>("n-sigmas");
             SamplePointsField = Options.Q<EnumField>("sample-points");
             SamplesPerSquareMeterField = Options.Q<FloatField>("samples-per-sqm");
+            ResultsFoldout.Insert(0, MeshHeatmapOverlay.CreateOpacitySlider());
 
             // The density is that of the points uniform over surfaces.
             SamplePointsField.RegisterValueChangedCallback(_ => ShowDensityField());
