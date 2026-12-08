@@ -19,9 +19,14 @@ namespace PLUME.Viewer.Analysis.Position
             IncludeReceiversChildrenToggle = Options.Q<Toggle>("include-receivers-children");
         }
 
-        protected override (ulong StartTime, ulong EndTime, string Outcome) SummaryOf(
+        protected override string ResultKind => "Position";
+
+        protected override (ulong StartTime, ulong EndTime, string Source, string Outcome) SummaryOf(
             PositionHeatmapAnalysisResult result) =>
-            (result.Parameters.StartTime, result.Parameters.EndTime, $"Peak presence time: {result.MaxValue:0.###} s");
+            (result.Parameters.StartTime, result.Parameters.EndTime,
+                $"{Brief(new[] { result.Parameters.CasterIdentifier }, "objects")} → " +
+                Brief(result.Parameters.ReceiversIdentifiers, "receivers"),
+                $"Peak presence time: {result.MaxValue:0.###} s");
 
         protected override void BindResultEntry(VisualElement resultEntry, PositionHeatmapAnalysisResult result)
         {
@@ -29,8 +34,6 @@ namespace PLUME.Viewer.Analysis.Position
             var caster = new[] { parameters.CasterIdentifier };
             resultEntry.Q<Label>("result-outcome").tooltip =
                 "Accumulated presence time at the most-occupied point, Gaussian-weighted.";
-            resultEntry.Q<Label>("result-source").text =
-                $"{Brief(caster, "objects")} → {Brief(parameters.ReceiversIdentifiers, "receivers")}";
             ShowObjects(resultEntry.Q("projection-caster").Q<Label>("value"), caster);
             resultEntry.Q("projection-caster-offset").Q<Label>("value").text = parameters.CasterOffset.ToString();
             ShowObjects(resultEntry.Q("projection-receivers").Q<Label>("value"), parameters.ReceiversIdentifiers);

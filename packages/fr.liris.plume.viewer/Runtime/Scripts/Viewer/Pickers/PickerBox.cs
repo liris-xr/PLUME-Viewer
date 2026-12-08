@@ -11,9 +11,12 @@ namespace PLUME.Viewer.Pickers
     {
         private readonly Label _text;
         private readonly Button _clearButton;
+        private readonly bool _clearable;
 
+        /// <param name="clear">Clears the value, or null for a value that can't be cleared.</param>
         public PickerBox(Action browse, Action clear)
         {
+            _clearable = clear != null;
             AddToClassList("picker-field__box");
             RegisterCallback<ClickEvent>(_ => browse());
 
@@ -38,7 +41,7 @@ namespace PLUME.Viewer.Pickers
             _text.text = text;
             _text.EnableInClassList("picker-field__empty", isEmpty);
             _text.EnableInClassList("picker-field__value", !isEmpty);
-            _clearButton.style.display = isEmpty ? DisplayStyle.None : DisplayStyle.Flex;
+            _clearButton.style.display = isEmpty || !_clearable ? DisplayStyle.None : DisplayStyle.Flex;
             tooltip = details ?? text;
         }
     }

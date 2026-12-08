@@ -42,8 +42,14 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                     : DisplayStyle.None;
         }
 
-        protected override (ulong StartTime, ulong EndTime, string Outcome) SummaryOf(EyeGazeAnalysisResult result) =>
-            (result.Parameters.StartTime, result.Parameters.EndTime, $"Peak gaze duration: {result.MaxValue:0.###} s");
+        protected override string ResultKind => "Eye gaze";
+
+        protected override (ulong StartTime, ulong EndTime, string Source, string Outcome) SummaryOf(
+            EyeGazeAnalysisResult result) =>
+            (result.Parameters.StartTime, result.Parameters.EndTime,
+                $"{Brief(new[] { result.Parameters.XrCameraIdentifier }, "cameras")} → " +
+                Brief(result.Parameters.ReceiversIdentifiers, "receivers"),
+                $"Peak gaze duration: {result.MaxValue:0.###} s");
 
         protected override void BindResultEntry(VisualElement resultEntry, EyeGazeAnalysisResult result)
         {
@@ -52,8 +58,6 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             resultEntry.Q<Label>("result-outcome").tooltip =
                 "Accumulated gaze duration at the most-viewed point, Gaussian-weighted (like an absolute-duration " +
                 "heatmap, computed from raw gaze rather than fixations).";
-            resultEntry.Q<Label>("result-source").text =
-                $"{Brief(camera, "cameras")} → {Brief(parameters.ReceiversIdentifiers, "receivers")}";
 
             // The gaze used, part of the result's provenance.
             var exclusions = new EyeGazeExclusionsBox();

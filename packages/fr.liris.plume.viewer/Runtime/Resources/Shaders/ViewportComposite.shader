@@ -1,6 +1,7 @@
 // Composes what a viewport shows into one image, as the UI draws it: a layer over the render at its opacity (pass 0),
 // the eye gaze's circle (pass 1), its border inside the circle as a UI border is, and a layer mixed with the render
-// as the display shows their colors (pass 2, see LayerComposite).
+// as the display shows their colors (pass 2, see LayerComposite), and immediate geometry in its vertex colors, at the
+// alpha of _MainTex, e.g. glyphs of a font's texture (pass 3).
 Shader "Hidden/PLUME/ViewportComposite"
 {
     Properties
@@ -87,6 +88,45 @@ Shader "Hidden/PLUME/ViewportComposite"
                 // Clamped as the display shows it.
                 const float3 render = saturate(tex2D(_PlumeRender, i.uv).rgb);
                 return float4(to_linear(lerp(to_srgb(render), to_srgb(saturate(layer.rgb)), layer.a)), 1);
+            }
+            ENDCG
+        }
+
+        // 3: GL geometry in its vertex colors, at the alpha of _MainTex.
+        Pass
+        {
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+
+            sampler2D _MainTex;
+
+            struct appdata
+            {
+                float4 vertex : POSITION;
+                float4 color : COLOR;
+                float2 uv : TEXCOORD0;
+            };
+
+            struct v2f
+            {
+                float4 pos : SV_POSITION;
+                float4 color : COLOR;
+                float2 uv : TEXCOORD0;
+            };
+
+            v2f vert(const appdata v)
+            {
+                v2f o;
+                o.pos = UnityObjectToClipPos(v.vertex);
+                o.color = v.color;
+                o.uv = v.uv;
+                return o;
+            }
+
+            float4 frag(const v2f i) : SV_Target
+            {
+                return float4(i.color.rgb, i.color.a * tex2D(_MainTex, i.uv).a);
             }
             ENDCG
         }

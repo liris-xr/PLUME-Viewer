@@ -177,13 +177,12 @@ namespace PLUME.Viewer.Analysis
             {
                 listed.Add(result);
                 var resultEntry = resultEntryTemplate.Instantiate();
-                var (startTime, endTime, outcome) = SummaryOf(result);
-                resultEntry.Q<Label>("result-summary").text =
-                    $"#{++resultIdx} · {TimeFieldElement.Format(startTime, true)} – {TimeFieldElement.Format(endTime, true)}";
-                resultEntry.Q<Label>("result-outcome").text = outcome;
+                var view = ViewOf(result, ++resultIdx, added);
+                AddName(resultEntry, view);
+                resultEntry.Q<Label>("result-outcome").text = SummaryOf(result).Outcome;
                 resultEntry.Q<Button>("delete-btn").clicked += () => clickedDeleteResult?.Invoke(result);
 
-                AddShowIn(resultEntry, ViewOf(result, $"{GetTitle()} #{resultIdx}", added));
+                AddShowIn(resultEntry, view);
 
                 BindResultEntry(resultEntry, result);
                 if (result.Warnings.Count > 0)
@@ -198,9 +197,7 @@ namespace PLUME.Viewer.Analysis
             // Listed by the viewports, without a card until it is complete.
             var generating = module.GeneratingResult;
             if (generating != null && listed.Add(generating))
-            {
-                ViewOf(generating, $"{GetTitle()} #{resultIdx + 1}", added);
-            }
+                ViewOf(generating, resultIdx + 1, added);
 
             // The viewports showing a deleted or discarded result hide it.
             foreach (var deleted in _views.Keys.Where(result => !listed.Contains(result)).ToList())
@@ -221,19 +218,37 @@ namespace PLUME.Viewer.Analysis
             player.Views.NotifyChanged();
         }
 
-        // The view of a result, listed by the viewports once the result is; in added when it is new.
-        private AnalysisResultView ViewOf(TV result, string name, List<AnalysisResultView> added)
+        // The view of a result, numbered among the results, listed by the viewports once the result is; in added when
+        // it is new.
+        private AnalysisResultView ViewOf(TV result, int number, List<AnalysisResultView> added)
         {
+            var (startTime, endTime, source, _) = SummaryOf(result);
+            var description = new ResultDescription(GetTitle(), ResultKind, $"#{number}", source, startTime, endTime);
             if (_views.TryGetValue(result, out var view))
             {
-                view.Name = name;
+                view.Description = description;
                 return view;
             }
 
-            view = _views[result] = new AnalysisResultView(result, name, module.CancelGeneration);
+            view = _views[result] = new AnalysisResultView(result, description, module.CancelGeneration);
             player.Views.Add(view);
             added.Add(view);
             return view;
+        }
+
+        // The result's name, renamed in place; under it, what it is generated from once it no longer says.
+        private void AddName(VisualElement resultEntry, AnalysisResultView view)
+        {
+            resultEntry.Q(className: "result-header").Insert(0, new ResultNameField(view.Name,
+                view.Description.ShortId, name =>
+                {
+                    view.CustomName = name;
+                    RefreshResults();
+                }));
+
+            var source = resultEntry.Q<Label>("result-source");
+            source.text = view.CustomName == null ? "" : view.Description.DefaultName;
+            source.style.display = view.CustomName == null ? DisplayStyle.None : DisplayStyle.Flex;
         }
 
         // A result just generated, or starting to be, shows in place of the results of this analysis shown, else in a
@@ -357,9 +372,12 @@ namespace PLUME.Viewer.Analysis
             return note;
         }
 
-        /// <summary>The time range of a result and its outcome, e.g. "Peak presence time: 19.2 s", atop its entry.
-        /// </summary>
-        protected abstract (ulong StartTime, ulong EndTime, string Outcome) SummaryOf(TV result);
+        /// <summary>The time range of a result, what it is generated from, e.g. "Main → Ground" (see
+        /// <see cref="Brief"/>), and its outcome, e.g. "Peak presence time: 19.2 s", atop its entry.</summary>
+        protected abstract (ulong StartTime, ulong EndTime, string Source, string Outcome) SummaryOf(TV result);
+
+        /// <summary>What the results are, first in their default name, e.g. "Position".</summary>
+        protected virtual string ResultKind => GetTitle();
 
         /// <summary>Shows the source line and the parameters of the result in its entry, and binds the buttons of its
         /// own.</summary>

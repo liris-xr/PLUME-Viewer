@@ -58,6 +58,38 @@
     height: 18px;
 }
 
+/* The result shown, by its name, cut short: the whole of it is in the tooltip. */
+#result-choice {
+    max-width: 280px;
+}
+
+#result-choice .picker-field__box {
+    height: 18px;
+}
+
+/* The view's one control, the same width whatever the view, so that the toolbar does not move. */
+#preview-toolbar > .toolbar-control {
+    width: 150px;
+}
+
+.toolbar-control {
+    flex-direction: row;
+    align-items: center;
+}
+
+.toolbar-control > .unity-base-field {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+    margin: 0;
+}
+
+.toolbar-control__unit {
+    margin: 0 0 0 3px;
+    padding: 0;
+    color: rgb(150, 150, 150);
+}
+
 .preview-toolbar__btn {
     width: 22px;
     height: 18px;
@@ -110,36 +142,48 @@
     opacity: 0.35;
 }
 
-/* What the viewport says of its view, e.g. why it closed it, atop the render. */
-.viewport-message {
+/* Atop the render, from the top: how far the view is generated, its caption, then the viewport's message. */
+.viewport-top {
     position: absolute;
-    left: 8px;
-    right: 8px;
-    top: 8px;
+    left: 0;
+    right: 0;
+    top: 0;
+}
+
+/* What the view shows, e.g. a result's name: burned into screenshots in this style, see ViewportScreenshot. */
+.viewport-caption {
+    align-self: flex-start;
+    max-width: 90%;
+    margin: 8px 8px 0 8px;
+    padding: 3px 6px;
+    border-radius: 3px;
+    background-color: rgba(0, 0, 0, 0.6);
+    color: rgb(255, 255, 255);
+    font-size: 11px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* What the viewport says of its view, e.g. why it shows none. */
+.viewport-message {
+    margin: 8px 8px 0 8px;
     white-space: normal;
 }
 
 /* Covers the render of a kind of views showing none, e.g. the Analysis view without results, which the camera then
-   skips. */
+   skips; the viewport's message says why. */
 .preview-empty-analysis {
     position: absolute;
     left: 0;
     top: 0;
     right: 0;
     bottom: 0;
-    padding: 16px;
     background-color: rgb(32, 32, 32);
-    color: rgb(150, 150, 150);
-    -unity-text-align: middle-center;
-    white-space: normal;
 }
 
 /* How far the view's data is generated, along the top of the render: the legend is at the bottom. */
 .viewport-progress {
-    position: absolute;
-    left: 0;
-    right: 0;
-    top: 0;
     height: 20px;
     flex-direction: row;
     align-items: center;
@@ -265,12 +309,27 @@
 }
 
 .colormap-legend {
-    flex-direction: row;
-    align-items: center;
     margin-top: 4px;
     padding: 4px 8px;
     border-radius: 4px;
     background-color: rgba(0, 0, 0, 0.6);
+}
+
+.colormap-legend__row {
+    flex-direction: row;
+    align-items: center;
+}
+
+/* What shows the colors, e.g. a result's name, cut short rather than widening the legend much. */
+.colormap-legend__subject {
+    max-width: 320px;
+    margin: 0 0 2px 0;
+    padding: 0;
+    font-size: 10px;
+    color: rgb(190, 190, 190);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .colormap-legend__name {
