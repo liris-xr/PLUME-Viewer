@@ -86,10 +86,10 @@ namespace PLUME.Viewer.Visualizers
     }
 
     /// <summary>
-    /// Draws the buffer view of a preview, which a <see cref="BuffersOverlay"/> shows over it. From the camera's own
-    /// buffers: the depth, in the colors of a color map, from <see cref="BufferViewSettings.near"/> to
+    /// Draws the buffer view of a viewport, which a <see cref="BufferViewInstance"/> shows over it. From the camera's
+    /// own buffers: the depth, in the colors of a color map, from <see cref="BufferViewSettings.near"/> to
     /// <see cref="BufferViewSettings.far"/> or the nearest and farthest surfaces in view; the shading normals; the world
-    /// positions, in a grid of cells. Or, by drawing the surfaces as <see cref="ObjectIdRenderer"/> does, the address by
+    /// positions, in a grid of cells. Or, by drawing the surfaces again (<see cref="ViewportRedraw"/>), the address by
     /// which the heatmaps attach heat to a surface: its object, its triangle, the barycentric coordinates in it, each in
     /// colors, and the position in the object's mesh. Triangles, barycentric coordinates and positions stay on the
     /// surface a skinned mesh deforms.
@@ -125,10 +125,9 @@ namespace PLUME.Viewer.Visualizers
         private Material _depthMaterial;
         private Material _normalsMaterial;
         private Material _idsMaterial;
-        private readonly List<Renderer> _seen = new();
+        private readonly ViewportRedraw _redraw = new();
 
-        // What the address view drew last, and what was drawn to describe a point, as it was then.
-        private readonly List<Component> _drawn = new();
+        // What was drawn to describe a point, as it was then.
         private readonly List<Component> _described = new();
 
         // The object's and the triangle's ids at the point described, read back a frame or so late.
@@ -150,6 +149,7 @@ namespace PLUME.Viewer.Visualizers
             CoreUtils.Destroy(_depthMaterial);
             CoreUtils.Destroy(_normalsMaterial);
             CoreUtils.Destroy(_idsMaterial);
+            _redraw.Dispose();
             _noRestPositions?.Release();
             if (_describedIds != null)
                 _describedIds.Release();
@@ -218,23 +218,24 @@ namespace PLUME.Viewer.Visualizers
         }
 
         /// <summary>Draws the address view of what <paramref name="camera"/> sees on <paramref name="target"/>,
-        /// cleared, with a depth buffer.</summary>
-        public void DrawIds(RenderTexture target, Camera camera)
+        /// cleared, with a depth buffer; again only when the camera, the replay or the settings changed.</summary>
+        /// <param name="replayVersion">See <see cref="ViewportFrame.ReplayVersion"/>.</param>
+        /// <param name="settingsVersion">Changes whenever the settings changed.</param>
+        public void DrawIds(RenderTexture target, Camera camera, int replayVersion, int settingsVersion)
         {
-            CollectDrawn(camera);
-
+            CreateIdsMaterial();
             // In the order of SurfaceIds' passes.
             var pass = _settings.view - BufferView.ObjectId;
-            ObjectIdRenderer.Draw(target, camera.worldToCameraMatrix, camera.projectionMatrix, _drawn,
-                _ => Vector4.zero, _idsMaterial, pass, SetUp);
+            _redraw.Draw(target, camera, replayVersion, settingsVersion, (cmd, drawn) =>
+            {
+                ObjectIdRenderer.Record(cmd, target, camera.worldToCameraMatrix, camera.projectionMatrix, drawn,
+                    _ => Vector4.zero, _idsMaterial, pass, SetUp);
 
-            // Where no surface was drawn, the depth the clear left.
-            var cmd = new CommandBuffer { name = "PLUME no surface" };
-            cmd.SetRenderTarget(target);
-            cmd.SetGlobalVector(ObjectIdProperty, new Vector4(0, _settings.opacity));
-            cmd.DrawProcedural(Matrix4x4.identity, _idsMaterial, NoSurfacePass, MeshTopology.Triangles, 3);
-            Graphics.ExecuteCommandBuffer(cmd);
-            cmd.Release();
+                // Where no surface was drawn, the depth the clear left.
+                cmd.SetRenderTarget(target);
+                cmd.SetGlobalVector(ObjectIdProperty, new Vector4(0, _settings.opacity));
+                cmd.DrawProcedural(Matrix4x4.identity, _idsMaterial, NoSurfacePass, MeshTopology.Triangles, 3);
+            });
         }
 
         /// <summary>
@@ -245,7 +246,7 @@ namespace PLUME.Viewer.Visualizers
         /// <returns>The components drawn, the id of each its index + 1.</returns>
         public List<Component> DrawRaw(RenderTexture target, Camera camera)
         {
-            CollectDrawn(camera);
+            CreateIdsMaterial();
             var mode = _settings.view switch
             {
                 BufferView.Barycentrics => 1,
@@ -253,35 +254,19 @@ namespace PLUME.Viewer.Visualizers
                 _ => 0
             };
             Shader.SetGlobalFloat(RawModeProperty, mode);
-            ObjectIdRenderer.Draw(target, camera.worldToCameraMatrix, camera.projectionMatrix, _drawn,
-                index => new Vector4(index + 1, 0), _idsMaterial, RawPass, SetUpPositions);
-            return new List<Component>(_drawn);
+            _redraw.DrawNow(camera, (cmd, drawn) => ObjectIdRenderer.Record(cmd, target,
+                camera.worldToCameraMatrix, camera.projectionMatrix, drawn, index => new Vector4(index + 1, 0),
+                _idsMaterial, RawPass, SetUpPositions));
+            return new List<Component>(_redraw.Drawn);
         }
 
-        // The renderers, terrains and graphics the camera sees, in _drawn.
-        private void CollectDrawn(Camera camera)
+        private void CreateIdsMaterial()
         {
-            if (_idsMaterial == null)
-            {
-                _idsMaterial = CreateMaterial("Shaders/SurfaceIds");
-                _noRestPositions = new GraphicsBuffer(GraphicsBuffer.Target.Raw, 3, sizeof(float));
-            }
+            if (_idsMaterial != null)
+                return;
 
-            ObjectIdRenderer.Cull(ReplayObjects.Renderers, ReplayObjects.LodGroups, camera.worldToCameraMatrix,
-                camera.projectionMatrix, r => ObjectIdRenderer.IsDrawn(r, camera), _seen);
-            _drawn.Clear();
-            _drawn.AddRange(_seen);
-            foreach (var terrain in ReplayObjects.Terrains)
-            {
-                if (ObjectIdRenderer.IsDrawn(terrain, camera.cullingMask))
-                    _drawn.Add(terrain);
-            }
-
-            foreach (var graphic in ReplayObjects.Graphics)
-            {
-                if (ObjectIdRenderer.IsDrawn(graphic, camera))
-                    _drawn.Add(graphic);
-            }
+            _idsMaterial = CreateMaterial("Shaders/SurfaceIds");
+            _noRestPositions = new GraphicsBuffer(GraphicsBuffer.Target.Raw, 3, sizeof(float));
         }
 
         /// <summary>
@@ -300,7 +285,7 @@ namespace PLUME.Viewer.Visualizers
                     { hideFlags = HideFlags.HideAndDontSave };
 
             _described.Clear();
-            _described.AddRange(_drawn);
+            _described.AddRange(_redraw.Drawn);
             var triangles = _settings.view == BufferView.TriangleId;
             var projection = ObjectIdRenderer.PixelProjection(camera, viewportPoint);
             var pixel = RenderTexture.GetTemporary(

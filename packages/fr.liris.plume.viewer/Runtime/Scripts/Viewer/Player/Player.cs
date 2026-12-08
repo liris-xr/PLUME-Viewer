@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Threading;
 using PLUME.Viewer.Analysis;
+using PLUME.Viewer.Visualizers;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.HighDefinition;
@@ -113,6 +114,9 @@ namespace PLUME.Viewer.Player
         /// <summary>Rig of the preview last used (hovered or focused), whose camera
         /// <see cref="GetCurrentPreviewCamera"/> is.</summary>
         public PreviewCameraRig ActivePreviewRig { get; private set; }
+
+        /// <summary>The views the viewports can show, and the viewports open.</summary>
+        public ViewportViews Views { get; } = new(BufferViewportView.All());
 
         public Action<IHierarchyUpdateEvent> mainContextUpdatedHierarchy;
 

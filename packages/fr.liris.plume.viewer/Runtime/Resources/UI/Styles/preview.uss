@@ -83,7 +83,26 @@
 }
 
 /* The view's settings, under its button, as the pickers' filter popups. */
-/* Covers the render of an Analysis view showing no result, which the camera then skips. */
+/* The layer the view draws on, stretched over the render. */
+.viewport-overlay {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+}
+
+/* What the viewport says of its view, e.g. why it closed it, atop the render. */
+.viewport-message {
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    top: 8px;
+    white-space: normal;
+}
+
+/* Covers the render of a kind of views showing none, e.g. the Analysis view without results, which the camera then
+   skips. */
 .preview-empty-analysis {
     position: absolute;
     left: 0;

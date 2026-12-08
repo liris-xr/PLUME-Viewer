@@ -80,7 +80,10 @@ namespace PLUME.Viewer.Analysis
         private HelpBox _generationMessage;
 
         // The viewports each result card says the result is shown in.
-        private readonly List<(Label Label, IViewportResult Result)> _shownIn = new();
+        private readonly List<(Label Label, AnalysisResultView View)> _shownIn = new();
+
+        // The results as the viewports list them.
+        private readonly Dictionary<TV, AnalysisResultView> _views = new();
 
         protected new void Awake()
         {
@@ -153,15 +156,16 @@ namespace PLUME.Viewer.Analysis
         protected new void Start()
         {
             base.Start();
-            ViewportResults.changed += RefreshShownIn;
-            ViewportResults.AddSource(GetTitle(), module.GetResults);
+            player.Views.Changed += RefreshShownIn;
             RefreshResults();
         }
 
         protected void OnDestroy()
         {
-            ViewportResults.changed -= RefreshShownIn;
-            ViewportResults.RemoveSource(GetTitle());
+            player.Views.Changed -= RefreshShownIn;
+            foreach (var view in _views.Values)
+                player.Views.Remove(view);
+            _views.Clear();
         }
 
         public void RefreshTimeRangeLimits()
@@ -179,9 +183,11 @@ namespace PLUME.Viewer.Analysis
             _shownIn.Clear();
 
             var shown = new List<int>();
+            var listed = new HashSet<TV>();
             var resultIdx = 0;
             foreach (var result in module.GetResults())
             {
+                listed.Add(result);
                 var resultEntry = resultEntryTemplate.Instantiate();
                 var (startTime, endTime, outcome) = SummaryOf(result);
                 resultEntry.Q<Label>("result-summary").text =
@@ -195,8 +201,7 @@ namespace PLUME.Viewer.Analysis
                     shown.Add(resultIdx);
                 showButton.toggled += state => toggledResultVisibility?.Invoke(result, state);
 
-                if (result is IViewportResult viewportResult)
-                    AddShowIn(resultEntry, viewportResult);
+                AddShowIn(resultEntry, ViewOf(result, $"{GetTitle()} #{resultIdx}"));
 
                 BindResultEntry(resultEntry, result);
                 if (result.Warnings.Count > 0)
@@ -214,21 +219,44 @@ namespace PLUME.Viewer.Analysis
 
             _shown.text = $"Showing: {GetTitle()} {string.Join(", ", shown.Select(index => $"#{index}"))}";
             _shown.style.display = shown.Count > 0 ? DisplayStyle.Flex : DisplayStyle.None;
-            ViewportResults.NotifyChanged();
+
+            // The viewports showing a deleted result hide it.
+            foreach (var deleted in _views.Keys.Where(result => !listed.Contains(result)).ToList())
+            {
+                player.Views.Remove(_views[deleted]);
+                _views.Remove(deleted);
+            }
+
+            // Numbered again.
+            player.Views.NotifyChanged();
+        }
+
+        // The view of a result, listed by the viewports once the result is.
+        private AnalysisResultView ViewOf(TV result, string name)
+        {
+            if (_views.TryGetValue(result, out var view))
+            {
+                view.Name = name;
+                return view;
+            }
+
+            view = _views[result] = new AnalysisResultView(result, name);
+            player.Views.Add(view);
+            return view;
         }
 
         // A menu of the viewports to show the result in, a new one beside them last, and where it is shown.
-        private void AddShowIn(VisualElement resultEntry, IViewportResult result)
+        private void AddShowIn(VisualElement resultEntry, AnalysisResultView view)
         {
             var showIn = new Button { text = "Show in ▾", tooltip = "Show this result in a viewport" };
             showIn.AddToClassList("result-controls__show-in");
             showIn.clicked += () =>
             {
                 var menu = new PopupMenu();
-                foreach (var viewport in ViewportResults.Viewports)
-                    menu.AddItem(viewport.Name, viewport.Result == result, () => viewport.Show(result));
+                foreach (var viewport in player.Views.Viewports)
+                    menu.AddItem(viewport.Name, viewport.View == view, () => viewport.Show(view));
                 menu.AddSeparator();
-                menu.AddItem("New Viewport", false, () => ViewportResults.OpenNewViewport(result));
+                menu.AddItem("New Viewport", false, () => player.Views.OpenNewViewport(view));
                 menu.Show(showIn, new Vector2(showIn.worldBound.xMin, showIn.worldBound.yMax));
             };
             resultEntry.Q("result-controls").Insert(0, showIn);
@@ -237,15 +265,15 @@ namespace PLUME.Viewer.Analysis
             shownIn.AddToClassList("result-shown-in");
             var outcome = resultEntry.Q<Label>("result-outcome");
             outcome.parent.Insert(outcome.parent.IndexOf(outcome) + 1, shownIn);
-            _shownIn.Add((shownIn, result));
+            _shownIn.Add((shownIn, view));
             RefreshShownIn();
         }
 
         private void RefreshShownIn()
         {
-            foreach (var (label, result) in _shownIn)
+            foreach (var (label, view) in _shownIn)
             {
-                var viewports = ViewportResults.Viewports.Where(viewport => viewport.Result == result)
+                var viewports = player.Views.Viewports.Where(viewport => viewport.View == view)
                     .Select(viewport => viewport.Name).ToList();
                 label.text = viewports.Count > 0 ? $"Shown in: {string.Join(", ", viewports)}" : "Not shown";
                 label.EnableInClassList("result-shown-in--none", viewports.Count == 0);

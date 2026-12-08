@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using PLUME.UI.Element.Docking;
-using PLUME.Viewer.Analysis;
 using PLUME.Viewer.Inspector;
 using UnityEngine.UIElements;
 
@@ -47,15 +46,15 @@ namespace PLUME.Viewer
             { Name = name, Family = "Analysis", Icon = IconsPath + "analysis", Scrollable = true };
 
         /// <summary>The previews open, updated every frame by the main window.</summary>
-        public IReadOnlyCollection<PreviewPanel> Previews => _previews.Values;
+        public IReadOnlyCollection<Viewport> Previews => _previews.Values;
 
         private readonly MainWindowUI _ui;
         private readonly Player.Player _player;
-        private readonly Dictionary<DockPanel, PreviewPanel> _previews = new();
+        private readonly Dictionary<DockPanel, Viewport> _previews = new();
         private DockPanel _hierarchy;
 
-        // The result the preview being opened shows, by its Analysis view.
-        private IViewportResult _openedResult;
+        // The view the preview being opened shows.
+        private IViewportView _openedView;
 
         public ViewerDockPanels(MainWindowUI ui, Player.Player player)
         {
@@ -63,31 +62,31 @@ namespace PLUME.Viewer
             _player = player;
 
             ViewerSelection.revealRequested += OnRevealRequested;
-            ViewportResults.openNewViewport = OpenPreview;
+            player.Views.openNewViewport = OpenPreview;
         }
 
         // The previews' overlays render in hooks of their own: torn down with the viewer, e.g. on exiting play mode.
         public void Dispose()
         {
             ViewerSelection.revealRequested -= OnRevealRequested;
-            ViewportResults.openNewViewport = null;
+            _player.Views.openNewViewport = null;
 
             foreach (var preview in _previews.Values)
                 preview.Dispose();
             _previews.Clear();
         }
 
-        // Beside the other previews, showing the result.
-        private void OpenPreview(IViewportResult result)
+        // Beside the other previews, showing the view.
+        private void OpenPreview(IViewportView view)
         {
-            _openedResult = result;
+            _openedView = view;
             try
             {
                 _ui.Dock.Open(Preview, Preview);
             }
             finally
             {
-                _openedResult = null;
+                _openedView = null;
             }
         }
 
@@ -142,7 +141,7 @@ namespace PLUME.Viewer
             if (_previews.Remove(panel, out var preview))
             {
                 preview.Dispose();
-                PreviewPanel.ActivateIfNone(_previews.Values.FirstOrDefault());
+                Viewport.ActivateIfNone(_previews.Values.FirstOrDefault());
             }
             else if (panel.Kind != Inspector)
             {
@@ -178,8 +177,8 @@ namespace PLUME.Viewer
         private DockPanel CreatePreview(string state)
         {
             DockPanel panel = null;
-            PreviewPanel preview = null;
-            preview = new PreviewPanel(_player, state,
+            Viewport preview = null;
+            preview = new Viewport(_player, state,
                 () => _ui.Dock.ToggleMaximize(panel.Tabs), () => panel.Tabs != null && _ui.Dock.IsMaximized(panel.Tabs),
                 () =>
                 {
@@ -189,8 +188,8 @@ namespace PLUME.Viewer
             panel = new DockPanel(Preview, preview.Root) { Title = preview.Title, SaveState = preview.SaveState };
             _previews.Add(panel, preview);
 
-            if (_openedResult != null)
-                preview.Show(_openedResult);
+            if (_openedView != null)
+                preview.Show(_openedView);
 
             return panel;
         }

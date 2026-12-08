@@ -35,7 +35,7 @@ namespace PLUME.Viewer.Pickers
 
         /// <summary>The element showing the render of the active preview (see <see cref="PreviewCamera"/>), or null
         /// when no preview is open.</summary>
-        public static VisualElement ActivePreview => PreviewPanel.Active?.Render;
+        public static VisualElement ActivePreview => Viewport.Active?.Render;
 
         /// <summary>
         /// Name at the replayed time of the GameObject of <paramref name="guid"/>, or null when it does not exist then.

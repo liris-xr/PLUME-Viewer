@@ -1,17 +1,115 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace PLUME.Viewer.Visualizers
 {
     /// <summary>
     /// The data a buffer view shows, rather than its colors, as 32-bit floats, rows from the bottom: e.g. the depth in
-    /// metres, or the ids of the objects seen. Made by <see cref="BuffersOverlay.ReadRaw"/>, for an EXR file.
+    /// metres, or the ids of the objects seen. Made by <see cref="Read"/>, for an EXR file.
     /// </summary>
     public sealed class RawView
     {
         /// <summary>Largest integer a float holds exactly, 2^24: ids are refused beyond.</summary>
         public const float MaxExactInteger = 16777216f;
+
+        /// <summary>
+        /// Reads <paramref name="source"/>, which shows <paramref name="view"/> of <paramref name="camera"/>, a frame
+        /// or so later and without stalling: the render's linear colors, the depth, the normals, the world positions,
+        /// the ids, the barycentric coordinates or the positions in the meshes. Given to <paramref name="failed"/>
+        /// instead when it fails.
+        /// </summary>
+        /// <param name="objects">The components the ids stand for, for the id views.</param>
+        /// <param name="read">Called once read, after <paramref name="readBack"/>.</param>
+        /// <param name="readBack">Called once the source was read back, e.g. to release it, even on a failure.
+        /// </param>
+        public static void Read(Texture source, BufferView view, Camera camera, IReadOnlyList<Component> objects,
+            Action<RawView> read, Action<string> failed, Action readBack = null)
+        {
+            // Captured now: the camera may move meanwhile.
+            var far = camera.farClipPlane;
+            var projection = camera.projectionMatrix;
+            var cameraToWorld = camera.cameraToWorldMatrix;
+            var orthographic = camera.orthographic;
+
+            var depth = view is BufferView.Depth or BufferView.WorldPosition;
+            AsyncGPUReadback.Request(source, 0, depth ? TextureFormat.RFloat : TextureFormat.RGBAFloat, request =>
+            {
+                readBack?.Invoke();
+                if (request.hasError)
+                {
+                    failed("Reading the view back from the GPU failed.");
+                    return;
+                }
+
+                var pixels = request.GetData<float>().ToArray();
+                var raw = new RawView { Width = request.width, Height = request.height };
+
+                try
+                {
+                    switch (view)
+                    {
+                        case BufferView.Rgb:
+                            (raw.Pixels, raw.Channels) = (pixels, 4);
+                            raw.Meaning = new[] { "RGBA: the render's linear colors, after the camera's post-processing" };
+                            break;
+                        case BufferView.Depth:
+                            (raw.Pixels, raw.Channels) = (Depth(pixels, far), 1);
+                            raw.Meaning = new[]
+                                { "Y: depth along the camera's view axis, in metres; +inf where there is no surface" };
+                            break;
+                        case BufferView.WorldPosition:
+                            raw.Pixels = WorldPositions(pixels, raw.Width, raw.Height, projection, cameraToWorld,
+                                orthographic, far);
+                            raw.Channels = 3;
+                            raw.Meaning = new[] { "RGB: world position XYZ, in metres; NaN where there is no surface" };
+                            break;
+                        case BufferView.Normals:
+                            (raw.Pixels, raw.Channels) = (Masked(pixels, 3), 3);
+                            raw.Meaning = new[]
+                            {
+                                "RGB: world space shading normal XYZ, normal maps included, unit length; NaN where " +
+                                "there is no surface"
+                            };
+                            break;
+                        case BufferView.Barycentrics:
+                            (raw.Pixels, raw.Channels) = (Masked(pixels, 3), 3);
+                            raw.Meaning = new[]
+                            {
+                                "RGB: barycentric coordinates in the triangle, of its vertices 0, 1 and 2, summing " +
+                                "to 1; NaN where there is no surface"
+                            };
+                            break;
+                        case BufferView.LocalPosition:
+                            (raw.Pixels, raw.Channels) = (Masked(pixels, 3), 3);
+                            raw.Meaning = new[]
+                            {
+                                "RGB: position XYZ in the object's mesh, in its units (metres unless the mesh is " +
+                                "scaled), a skinned mesh's in its bind pose; NaN where there is no surface"
+                            };
+                            break;
+                        default:
+                            (raw.Pixels, raw.Channels, raw.Objects) = (Ids(pixels), 2, objects);
+                            raw.Meaning = new[]
+                            {
+                                "R: object id, an index into this file's objects; 0 where there is no surface",
+                                "G: triangle index in the object's mesh, its submeshes' triangles counted in order; " +
+                                "0 where there is no surface (where R is 0)",
+                                "B: unused, written as 1 by Unity's EXR encoder"
+                            };
+                            break;
+                    }
+                }
+                catch (OverflowException e)
+                {
+                    failed(e.Message);
+                    return;
+                }
+
+                read(raw);
+            });
+        }
 
         public int Width;
         public int Height;
