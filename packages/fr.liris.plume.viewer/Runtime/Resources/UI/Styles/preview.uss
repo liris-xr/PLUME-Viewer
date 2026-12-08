@@ -188,6 +188,8 @@
     flex-direction: row;
     align-items: center;
     justify-content: center;
+    /* Clear of Cancel on both sides, the label staying centered. */
+    padding: 0 64px;
     background-color: rgba(0, 0, 0, 0.6);
 }
 
@@ -204,6 +206,10 @@
     padding: 0;
     font-size: 12px;
     color: rgb(255, 255, 255);
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .viewport-progress__cancel {
@@ -233,8 +239,10 @@
     background-color: rgb(56, 56, 56);
 }
 
+/* Wrapped: a result's name can be wider than the popover. */
 .view-settings__title {
     -unity-font-style: bold;
+    white-space: normal;
     padding: 0;
     margin: 0 3px 4px 3px;
 }
