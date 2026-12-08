@@ -1,0 +1,23 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements" xmlns:uie="UnityEditor.UIElements" editor-extension-mode="False">
+    <ui:VisualElement>
+        <ui:HelpBox name="unavailable" message-type="Warning" style="display: none;"/>
+        <ui:Toggle label="Enabled:" name="enabled" value="false"/>
+        <ui:EnumField label="View:" name="view"/>
+        <ui:VisualElement name="depth-settings">
+            <ui:EnumField label="Scale:" name="scale" tooltip="Inverse: detail near the camera (common in depth papers); Linear: read distances directly."/>
+            <ui:Toggle label="Auto range:" name="auto-range" value="true"/>
+            <ui:FloatField label="Near (m):" name="near" value="0.1"/>
+            <ui:FloatField label="Far (m):" name="far" value="20"/>
+        </ui:VisualElement>
+        <ui:VisualElement name="normals-settings">
+            <ui:Toggle label="View space:" name="view-space" value="false" tooltip="Shading normals as the camera rendered them, normal maps included: in world space, or in the camera's (+Z towards it)."/>
+        </ui:VisualElement>
+        <ui:VisualElement name="world-position-settings">
+            <ui:FloatField label="Cell size (m):" name="cell-size" value="1" tooltip="The colors repeat every cell, as a grid over the world."/>
+        </ui:VisualElement>
+        <ui:VisualElement name="local-position-settings">
+            <ui:Toggle label="Metric stripes:" name="metric-stripes" value="false" tooltip="Stripes every 10 cm of the object's space, rather than its bounds from black to white."/>
+        </ui:VisualElement>
+        <ui:Slider label="Opacity:" name="opacity" low-value="0" high-value="1" value="1" show-input-field="true"/>
+    </ui:VisualElement>
+</ui:UXML>

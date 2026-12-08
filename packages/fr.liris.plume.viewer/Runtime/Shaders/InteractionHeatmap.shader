@@ -5,10 +5,10 @@ Shader "Unlit/InteractionHeatmap"
     Properties
     {
         [Toggle] _Shading("Enable shading", Float) = 1
+        // Declared so that the copies a terrain draws with keep it.
+        _PlumeHeatmapColormap("Color map", 2D) = "white" {}
         _InteractionCount("InteractionCount", Float) = 0
         _MaxInteractionCount("MaxInteractionCount", Float) = 100
-        _StartColor("StartColor", Color) = (0, 0, 0, 0)
-        _EndColor("EndColor", Color) = (1, 1, 1, 1)
     }
     SubShader
     {
@@ -29,8 +29,6 @@ Shader "Unlit/InteractionHeatmap"
             uniform float _Shading;
             int _InteractionCount;
             int _MaxInteractionCount;
-            float4 _StartColor;
-            float4 _EndColor;
 
             struct v2f
             {
@@ -50,7 +48,7 @@ Shader "Unlit/InteractionHeatmap"
 
             float4 frag(v2f i) : SV_Target
             {
-                const float4 color = lerp(_StartColor, _EndColor, float(_InteractionCount) / float(_MaxInteractionCount));
+                const float4 color = float4(value_to_color(_InteractionCount, 0, max(_MaxInteractionCount, 1)), 1);
                 return _Shading ? shade(color.rgb, i.normal_view, i.pos_view) : color;
             }
             ENDCG

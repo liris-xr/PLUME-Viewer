@@ -15,8 +15,10 @@ using Debug = UnityEngine.Debug;
 namespace PLUME.Viewer.Analysis
 {
     /// <summary>A heatmap on the meshes of its receivers, at its sample points, with the range of its values.</summary>
-    public abstract class MeshHeatmapResult : AnalysisModuleResult, IDisposable
+    public abstract class MeshHeatmapResult : AnalysisModuleResult, IDisposable, IHeatmapResult
     {
+        public float Opacity { get; set; } = 1;
+
         public HeatmapSamplePoints SamplePoints { get; }
         public ComputeBuffer MinValueBuffer { get; }
         public ComputeBuffer MaxValueBuffer { get; }
@@ -32,11 +34,13 @@ namespace PLUME.Viewer.Analysis
 
         private static readonly int MinValueProperty = Shader.PropertyToID("samples_min_value");
         private static readonly int MaxValueProperty = Shader.PropertyToID("samples_max_value");
+        private static readonly int ColormapProperty = Shader.PropertyToID("_PlumeHeatmapColormap");
 
         // The material of each submesh with values, and of the receivers without, under (null, 0).
         private readonly Dictionary<(MeshHeatmapValues Values, int SubMesh), Material> _materials = new();
 
         private Vector2 _range;
+        private Texture _colormap;
         private int _rangeReadsPending;
 
         protected MeshHeatmapResult(HeatmapSamplePoints samplePoints)
@@ -123,6 +127,20 @@ namespace PLUME.Viewer.Analysis
             return MeshValues.GetValueOrDefault(HashCode.Combine(gameObjectIdentifier, meshIdentifier));
         }
 
+        /// <summary>The colors of the values, from the lowest one's, in a texture one texel high.</summary>
+        public Texture Colormap
+        {
+            set
+            {
+                if (_colormap == value)
+                    return;
+
+                _colormap = value;
+                foreach (var material in _materials.Values)
+                    material.SetTexture(ColormapProperty, value);
+            }
+        }
+
         /// <summary>
         /// The material showing <paramref name="values"/> on a submesh, in the minimum color when the submesh has none
         /// or <paramref name="values"/> is null.
@@ -139,6 +157,7 @@ namespace PLUME.Viewer.Analysis
             values?.SetValues(material, subMesh);
             material.SetBuffer(MinValueProperty, MinValueBuffer);
             material.SetBuffer(MaxValueProperty, MaxValueBuffer);
+            material.SetTexture(ColormapProperty, _colormap);
 
             _materials.Add(key, material);
             return material;
@@ -178,8 +197,7 @@ namespace PLUME.Viewer.Analysis
     public abstract class MeshHeatmapAnalysisModule<T> : AnalysisModuleWithResults<T>, IHeatmapLegend
         where T : MeshHeatmapResult
     {
-        // The colors of MeshHeatmap.cginc's value_to_color: hues from blue to red.
-        private static Texture2D _gradient;
+        public Colormap Colormap { get; set; } = Colormap.Turbo;
 
         /**
          * Number of sigmas included in the projection. We take nSigma=4 to cover 99.99% of values.
@@ -235,6 +253,7 @@ namespace PLUME.Viewer.Analysis
         private readonly List<int> _receiverIds = new();
         private readonly HashSet<int> _receiverIdSet = new();
         private readonly List<Renderer> _renderers = new();
+        private readonly List<Component> _drawn = new();
         private readonly List<Renderer> _receiverRenderers = new();
         private readonly HashSet<LODGroup> _lodGroups = new();
         private readonly List<Material> _materials = new();
@@ -421,12 +440,21 @@ namespace PLUME.Viewer.Analysis
 
             _segmentedObjectDepthMaterial.SetMatrix(ViewProperty, ProjectionCamera.worldToCameraMatrix);
             _segmentedObjectDepthMaterial.SetFloat(OrthographicProperty, ProjectionCamera.orthographic ? 1 : 0);
-            // The id's bits, as the projection reads them back; 0, no receiver's, for the terrains.
+            _drawn.Clear();
+            _drawn.AddRange(_renderers);
+            foreach (var terrain in Terrain.activeTerrains)
+            {
+                if (ctx.ContainsScene(terrain.gameObject.scene) &&
+                    ObjectIdRenderer.IsDrawn(terrain, ProjectionCamera.cullingMask))
+                    _drawn.Add(terrain);
+            }
+
+            // The id's bits, as the projection reads them back; 0, no receiver's, for the terrains, as occluders.
             ObjectIdRenderer.Draw(ProjectionCamera.targetTexture, ProjectionCamera.worldToCameraMatrix,
-                ProjectionCamera.projectionMatrix, _renderers,
-                index => new Vector4(BitConverter.Int32BitsToSingle(_renderers[index].gameObject.GetInstanceID()), 0, 0,
-                    0), _segmentedObjectDepthMaterial, 0,
-                Terrain.activeTerrains.Where(t => ctx.ContainsScene(t.gameObject.scene)), ProjectionCamera.cullingMask);
+                ProjectionCamera.projectionMatrix, _drawn,
+                index => index < _renderers.Count
+                    ? new Vector4(BitConverter.Int32BitsToSingle(_renderers[index].gameObject.GetInstanceID()), 0, 0, 0)
+                    : Vector4.zero, _segmentedObjectDepthMaterial, 0);
 
             var planes = GeometryUtility.CalculateFrustumPlanes(ProjectionCamera);
 
@@ -695,7 +723,7 @@ namespace PLUME.Viewer.Analysis
         public bool TryGetLegend(out string name, out Texture2D gradient, out Vector2 range, out string unit)
         {
             name = LegendName;
-            gradient = _gradient ??= ColormapLegend.Gradient(t => Color.HSVToRGB(0.66f * (1 - t), 1, 1));
+            gradient = ColormapField.Texture(Colormap);
             range = _visibleResult?.Range ?? Vector2.zero;
             unit = "s";
             return _visibleResult != null;
@@ -726,7 +754,8 @@ namespace PLUME.Viewer.Analysis
             if (_visibleResult == null || ctx == null)
                 return;
 
-            HeatmapMaterials.SwapBackgrounds(solidBackground);
+            HeatmapMaterials.Show(ColormapField.FirstColor(Colormap), _visibleResult.Opacity);
+            _visibleResult.Colormap = ColormapField.Texture(Colormap);
 
             if (HeatmapMaterials.IsSwappedFor(ctx, _visibleResult, _visibleResult.MeshValues.Count))
                 return;

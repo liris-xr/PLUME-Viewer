@@ -4,6 +4,7 @@ using System.Linq;
 using PLUME.Viewer.Player.Module.Unity;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.UI;
 using Object = UnityEngine.Object;
 
 namespace PLUME.Viewer.Pickers
@@ -11,16 +12,19 @@ namespace PLUME.Viewer.Pickers
     /// <summary>
     /// Draws renderers seen by a camera in flat colors: to find the renderer under a pixel, each in a color identifying
     /// it, or to draw the silhouette of some of them. Works with any render pipeline and without colliders or
-    /// readable meshes.
+    /// readable meshes. Also draws terrains and the quads of UI graphics, which are not renderers.
     /// </summary>
     public static class ObjectIdRenderer
     {
         private static readonly int ObjectIdProperty = Shader.PropertyToID("_PlumeObjectId");
         private static readonly int ObjectToWorldProperty = Shader.PropertyToID("_PlumeObjectToWorld");
         private static readonly int ViewProjectionProperty = Shader.PropertyToID("_PlumeViewProjection");
+        private static readonly int FirstTriangleProperty = Shader.PropertyToID("_PlumeFirstTriangle");
 
         private static Material _material;
         private static Texture2D _readback;
+        private static Texture2D _pixelReadback;
+        private static readonly Renderer[] Single = new Renderer[1];
 
         // Reused by every draw, on the main thread.
         private static readonly CommandBuffer CommandBuffer = new() { name = "PLUME object ids" };
@@ -36,6 +40,16 @@ namespace PLUME.Viewer.Pickers
         // shortcut: occluders only need the terrain's shape, a few cm of error; raise it if thin occluders leak.
         private const int TerrainMeshResolution = 129;
         private static readonly Dictionary<TerrainData, (Mesh Mesh, Vector3 Size)> TerrainMeshes = new();
+
+        // Between the quads of a canvas's successive graphics, in metres: well above the depth buffer's precision.
+        private const float GraphicSpacing = 5e-4f;
+
+        // The quads of the graphics of a draw, by their order in it.
+        private static readonly List<Mesh> Quads = new();
+        private static readonly Vector3[] QuadCorners = new Vector3[4];
+        private static readonly int[] QuadTriangles = { 0, 1, 2, 0, 2, 3 };
+        private static readonly List<RectMask2D> RectMasks = new();
+        private static readonly List<Mask> Masks = new();
 
         static ObjectIdRenderer()
         {
@@ -123,13 +137,37 @@ namespace PLUME.Viewer.Pickers
 
             foreach (var pixel in _readback.GetPixels32())
             {
-                var id = pixel.r | pixel.g << 8 | pixel.b << 16;
+                var id = DecodeId(pixel);
 
                 if (id > 0 && id <= candidates.Count)
                     ids.Add(id - 1);
             }
 
             return ids;
+        }
+
+        /// <returns>The color in which a pass of <paramref name="material"/>, drawn as by Draw, draws
+        /// <paramref name="renderer"/> at that point of the viewport of <paramref name="camera"/>, (0, 0) at bottom
+        /// left; clear where it is not.</returns>
+        public static Color32 ReadPixel(Camera camera, Vector2 viewportPoint, Renderer renderer, Material material,
+            int pass, Action<CommandBuffer, Component> setUp = null)
+        {
+            var target = RenderTexture.GetTemporary(
+                new RenderTextureDescriptor(1, 1, RenderTextureFormat.ARGB32, 24) { sRGB = false });
+            Single[0] = renderer;
+            Draw(target, camera.worldToCameraMatrix, PixelProjection(camera, viewportPoint), Single, _ => Vector4.zero,
+                material, pass, setUp);
+
+            if (_pixelReadback == null)
+                _pixelReadback = new Texture2D(1, 1, TextureFormat.RGBA32, false, true)
+                    { hideFlags = HideFlags.HideAndDontSave };
+
+            var previousActive = RenderTexture.active;
+            RenderTexture.active = target;
+            _pixelReadback.ReadPixels(new Rect(0, 0, 1, 1), 0, 0);
+            RenderTexture.active = previousActive;
+            RenderTexture.ReleaseTemporary(target);
+            return _pixelReadback.GetPixel(0, 0);
         }
 
         /// <summary>Draws the silhouette of <paramref name="renderers"/> seen by the camera, in white.</summary>
@@ -144,6 +182,40 @@ namespace PLUME.Viewer.Pickers
             }
 
             Draw(target, camera, Matrix4x4.identity, Drawn, _ => Vector4.one);
+        }
+
+        /// <summary>The material drawing each object in its color, which <see cref="EncodeId"/> makes an id.
+        /// </summary>
+        public static Material IdMaterial => _material != null
+            ? _material
+            : _material = new Material(Resources.Load<Shader>("Shaders/ObjectId"))
+                { hideFlags = HideFlags.HideAndDontSave };
+
+        /// <summary>The projection of <paramref name="camera"/> zoomed on the pixel at that point of its viewport,
+        /// (0, 0) at bottom left, so that a target of one pixel shows it.</summary>
+        public static Matrix4x4 PixelProjection(Camera camera, Vector2 viewportPoint) =>
+            ViewportRectMatrix(new Rect(viewportPoint, Vector2.zero), camera.pixelWidth, camera.pixelHeight) *
+            camera.projectionMatrix;
+
+        /// <summary>Whether a camera of that culling mask draws the terrain's heightmap.</summary>
+        public static bool IsDrawn(Terrain terrain, int cullingMask)
+        {
+            return terrain != null && terrain.drawHeightmap && terrain.terrainData != null &&
+                   (cullingMask & (1 << terrain.gameObject.layer)) != 0;
+        }
+
+        /// <summary>Whether the camera draws the UI graphic: visible, on a world space canvas or a screen space one of
+        /// that camera. Overlay canvases are drawn over the cameras', by none.</summary>
+        public static bool IsDrawn(Graphic graphic, Camera camera)
+        {
+            if (graphic == null || !graphic.isActiveAndEnabled || graphic.canvas == null ||
+                graphic.canvasRenderer.cull || (camera.cullingMask & (1 << graphic.gameObject.layer)) == 0 ||
+                graphic.canvasRenderer.GetInheritedAlpha() * graphic.color.a <= 0)
+                return false;
+
+            var canvas = graphic.canvas.rootCanvas;
+            return canvas.renderMode == RenderMode.WorldSpace ||
+                   canvas.renderMode == RenderMode.ScreenSpaceCamera && canvas.worldCamera == camera;
         }
 
         /// <summary>Whether the camera can render it: an object it does not show must not be picked.</summary>
@@ -228,23 +300,6 @@ namespace PLUME.Viewer.Pickers
             }
         }
 
-        // The terrains the culling mask shows, as occluders in the given color.
-        private static void DrawTerrains(CommandBuffer cmd, IEnumerable<Terrain> terrains, int cullingMask,
-            Vector4 color, Material material, int pass)
-        {
-            cmd.SetGlobalVector(ObjectIdProperty, color);
-
-            foreach (var terrain in terrains)
-            {
-                if (terrain == null || !terrain.drawHeightmap || terrain.terrainData == null ||
-                    (cullingMask & (1 << terrain.gameObject.layer)) == 0)
-                    continue;
-
-                cmd.SetGlobalMatrix(ObjectToWorldProperty, Matrix4x4.Translate(terrain.GetPosition()));
-                cmd.DrawMesh(TerrainMesh(terrain.terrainData), Matrix4x4.identity, material, 0, pass);
-            }
-        }
-
         // The heightmap as a mesh in the terrain's space, downsampled, built again when the heightmap or size change.
         private static Mesh TerrainMesh(TerrainData data)
         {
@@ -291,49 +346,143 @@ namespace PLUME.Viewer.Pickers
         private static void Draw(RenderTexture target, Camera camera, Matrix4x4 projectionOffset,
             IReadOnlyList<Renderer> renderers, Func<int, Vector4> color)
         {
-            if (_material == null)
-                _material = new Material(Resources.Load<Shader>("Shaders/ObjectId"))
-                    { hideFlags = HideFlags.HideAndDontSave };
-
             Draw(target, camera.worldToCameraMatrix, projectionOffset * camera.projectionMatrix, renderers, color,
-                _material, 0);
+                IdMaterial, 0);
         }
 
         /// <summary>
-        /// Clears the target and draws the renderers with a pass of <paramref name="material"/>, whose shader reads
-        /// the matrices and color as ObjectId's does.
+        /// Clears the target and draws renderers, terrains and UI graphics with a pass of <paramref name="material"/>,
+        /// whose shader reads the matrices and color as ObjectId's does, and the index of the first triangle of the
+        /// submesh drawn in its mesh as SurfaceIds's does. A terrain is drawn as its heightmap, downsampled; a graphic
+        /// as its rectangle, clipped by the masks above it that are rectangles too.
         /// </summary>
         /// <param name="view">World to view matrix, looking along -Z.</param>
         /// <param name="projection">Projection matrix, in OpenGL convention.</param>
-        /// <param name="color">The color of each renderer, by its index.</param>
-        /// <param name="terrains">Drawn after the renderers as occluders, in the color 0, by
-        /// <see cref="DrawTerrains"/>.</param>
+        /// <param name="drawn">Renderers, terrains and graphics; any other component is not drawn.</param>
+        /// <param name="color">The color of each drawn component, by its index.</param>
+        /// <param name="setUp">Sets more properties of a component, before it is drawn.</param>
         public static void Draw(RenderTexture target, Matrix4x4 view, Matrix4x4 projection,
-            IReadOnlyList<Renderer> renderers, Func<int, Vector4> color, Material material, int pass,
-            IEnumerable<Terrain> terrains = null, int terrainCullingMask = ~0)
+            IReadOnlyList<Component> drawn, Func<int, Vector4> color, Material material, int pass,
+            Action<CommandBuffer, Component> setUp = null)
         {
             var cmd = CommandBuffer;
             cmd.Clear();
             cmd.SetRenderTarget(target);
             cmd.ClearRenderTarget(true, true, Color.clear);
             cmd.SetGlobalMatrix(ViewProjectionProperty, GL.GetGPUProjectionMatrix(projection, true) * view);
+            var quads = 0;
 
-            for (var i = 0; i < renderers.Count; i++)
+            for (var i = 0; i < drawn.Count; i++)
             {
                 cmd.SetGlobalVector(ObjectIdProperty, color(i));
-                cmd.SetGlobalMatrix(ObjectToWorldProperty, DrawMatrix(renderers[i]));
+                cmd.SetGlobalFloat(FirstTriangleProperty, 0);
 
-                // One submesh per material, as the renderer draws them.
-                renderers[i].GetSharedMaterials(Materials);
-                var subMeshCount = Mathf.Max(1, Materials.Count);
-                for (var subMesh = 0; subMesh < subMeshCount; subMesh++)
-                    cmd.DrawRenderer(renderers[i], material, subMesh, pass);
+                switch (drawn[i])
+                {
+                    case Renderer r:
+                        cmd.SetGlobalMatrix(ObjectToWorldProperty, DrawMatrix(r));
+                        setUp?.Invoke(cmd, r);
+
+                        // One submesh per material, as the renderer draws them.
+                        r.GetSharedMaterials(Materials);
+                        var subMeshCount = Mathf.Max(1, Materials.Count);
+                        var mesh = SharedMesh(r);
+                        for (var subMesh = 0; subMesh < subMeshCount; subMesh++)
+                        {
+                            // shortcut: assumes the submeshes before are triangles, as Unity's mesh importers make
+                            // them.
+                            cmd.SetGlobalFloat(FirstTriangleProperty, mesh != null && mesh.subMeshCount > 0
+                                ? mesh.GetIndexStart(Mathf.Min(subMesh, mesh.subMeshCount - 1)) / 3
+                                : 0);
+                            cmd.DrawRenderer(r, material, subMesh, pass);
+                        }
+
+                        break;
+                    case Terrain terrain:
+                        cmd.SetGlobalMatrix(ObjectToWorldProperty, Matrix4x4.Translate(terrain.GetPosition()));
+                        setUp?.Invoke(cmd, terrain);
+                        cmd.DrawMesh(TerrainMesh(terrain.terrainData), Matrix4x4.identity, material, 0, pass);
+                        break;
+                    case Graphic graphic when ClippedRect(graphic) is { } rect:
+                        // Coplanar, drawn without depth by the canvas in their order: each nearer than those before.
+                        // shortcut: nearer along the canvas's front, farther for a canvas seen from behind.
+                        var t = graphic.transform;
+                        var nearer = Mathf.Max(graphic.depth, 0) * GraphicSpacing /
+                                     Mathf.Max(Mathf.Abs(t.lossyScale.z), 1e-6f);
+                        cmd.SetGlobalMatrix(ObjectToWorldProperty,
+                            t.localToWorldMatrix * Matrix4x4.Translate(new Vector3(0, 0, -nearer)));
+                        setUp?.Invoke(cmd, graphic);
+                        cmd.DrawMesh(Quad(quads++, rect), Matrix4x4.identity, material, 0, pass);
+                        break;
+                }
             }
 
-            if (terrains != null)
-                DrawTerrains(cmd, terrains, terrainCullingMask, Vector4.zero, material, pass);
-
             Graphics.ExecuteCommandBuffer(cmd);
+        }
+
+        // The rectangle of the graphic in its space, clipped by its masks that are rectangles in that space, i.e. only
+        // moved and scaled relative to it; null when they clip it all.
+        private static Rect? ClippedRect(Graphic graphic)
+        {
+            var rect = graphic.rectTransform.rect;
+            if (graphic is not MaskableGraphic { maskable: true })
+                return rect;
+
+            graphic.GetComponentsInParent(false, RectMasks);
+            graphic.GetComponentsInParent(false, Masks);
+            var worldToGraphic = graphic.transform.worldToLocalMatrix;
+            foreach (var mask in RectMasks.Where(m => m.enabled).Cast<Component>()
+                         .Concat(Masks.Where(m => m.MaskEnabled())))
+            {
+                var toGraphic = worldToGraphic * mask.transform.localToWorldMatrix;
+                if (!IsMovedAndScaled(toGraphic))
+                    continue;
+
+                var maskRect = ((RectTransform)mask.transform).rect;
+                Vector2 a = toGraphic.MultiplyPoint3x4(maskRect.min);
+                Vector2 b = toGraphic.MultiplyPoint3x4(maskRect.max);
+                rect = Rect.MinMaxRect(Mathf.Max(rect.xMin, Mathf.Min(a.x, b.x)),
+                    Mathf.Max(rect.yMin, Mathf.Min(a.y, b.y)), Mathf.Min(rect.xMax, Mathf.Max(a.x, b.x)),
+                    Mathf.Min(rect.yMax, Mathf.Max(a.y, b.y)));
+                if (rect.width <= 0 || rect.height <= 0)
+                    return null;
+            }
+
+            return rect;
+        }
+
+        // Whether the matrix maps the XY plane onto itself without rotating it: x and y only scaled, z left 0.
+        private static bool IsMovedAndScaled(Matrix4x4 m)
+        {
+            const float tolerance = 1e-4f;
+            return Mathf.Abs(m.m01) + Mathf.Abs(m.m10) + Mathf.Abs(m.m20) + Mathf.Abs(m.m21) <=
+                   tolerance * (Mathf.Abs(m.m00) + Mathf.Abs(m.m11));
+        }
+
+        // A quad over the rectangle, the order-th of a draw: each graphic of a draw needs its own.
+        private static Mesh Quad(int order, Rect rect)
+        {
+            if (order == Quads.Count)
+                Quads.Add(new Mesh { name = "PLUME graphic quad", hideFlags = HideFlags.HideAndDontSave });
+
+            QuadCorners[0] = new Vector3(rect.xMin, rect.yMin);
+            QuadCorners[1] = new Vector3(rect.xMin, rect.yMax);
+            QuadCorners[2] = new Vector3(rect.xMax, rect.yMax);
+            QuadCorners[3] = new Vector3(rect.xMax, rect.yMin);
+            var mesh = Quads[order];
+            mesh.vertices = QuadCorners;
+            mesh.triangles = QuadTriangles;
+            return mesh;
+        }
+
+        private static Mesh SharedMesh(Renderer r)
+        {
+            return r switch
+            {
+                SkinnedMeshRenderer skinned => skinned.sharedMesh,
+                MeshRenderer when r.TryGetComponent<MeshFilter>(out var filter) => filter.sharedMesh,
+                _ => null
+            };
         }
 
         // A skinned mesh is skinned relative to its root bone, with whose matrix it is drawn.
@@ -359,9 +508,17 @@ namespace PLUME.Viewer.Pickers
             return matrix;
         }
 
-        private static Vector4 EncodeId(int id)
+        /// <summary>The color of an id, from 1 to 2^24 - 1, as <see cref="IdMaterial"/> draws it; 0 is none.
+        /// </summary>
+        public static Vector4 EncodeId(int id)
         {
             return new Vector4(id & 0xFF, (id >> 8) & 0xFF, (id >> 16) & 0xFF, 255) / 255f;
+        }
+
+        /// <summary>The id of a color <see cref="EncodeId"/> made, read back.</summary>
+        public static int DecodeId(Color32 color)
+        {
+            return color.r | color.g << 8 | color.b << 16;
         }
     }
 }

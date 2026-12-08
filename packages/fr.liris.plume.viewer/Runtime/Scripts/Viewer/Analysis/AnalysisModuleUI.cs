@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using PLUME.UI.Element;
 using PLUME.Viewer.Pickers;
+using PLUME.Viewer.Visualizers;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -92,9 +93,12 @@ namespace PLUME.Viewer.Analysis
             ResultsEmptyLabel = Container.Q<Label>("no-results-label");
             ResultsEmptyLabel.style.display = DisplayStyle.Flex;
 
-            var background = new DropdownField("Background:", new List<string> { "Solid", "Scene" }, 0);
-            background.RegisterValueChangedCallback(_ => module.solidBackground = background.index == 0);
-            ResultsFoldout.Insert(0, background);
+            if (module is IHeatmapLegend heatmap)
+            {
+                var colormap = new ColormapField("Color map:", heatmap.Colormap);
+                colormap.RegisterValueChangedCallback(evt => heatmap.Colormap = evt.newValue);
+                ResultsFoldout.Insert(0, colormap);
+            }
 
             GenerateButton = Options.Q<Button>("generate-btn");
             GeneratingPanel = Options.Q("generating");
@@ -164,6 +168,13 @@ namespace PLUME.Viewer.Analysis
                 showButton.toggled += state => toggledResultVisibility?.Invoke(result, state);
 
                 BindResultEntry(resultEntry, result);
+                if (result is IHeatmapResult heatmap)
+                {
+                    var opacity = new Slider("Opacity:", 0, 1) { showInputField = true, value = heatmap.Opacity };
+                    opacity.RegisterValueChangedCallback(evt => heatmap.Opacity = evt.newValue);
+                    resultEntry.Add(opacity);
+                }
+
                 Results.Add(resultEntry);
             }
         }

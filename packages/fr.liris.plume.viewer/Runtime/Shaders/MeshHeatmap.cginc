@@ -1,4 +1,5 @@
-// What the mesh heatmap shaders share: the range of the values, their colors from blue to red, and the lighting.
+// What the mesh heatmap shaders share: the range of the values, their colors in the chosen color map, and the
+// lighting.
 #ifndef PLUME_MESH_HEATMAP_CG_INCLUDED
 #define PLUME_MESH_HEATMAP_CG_INCLUDED
 
@@ -7,6 +8,8 @@
 
 StructuredBuffer<uint> samples_min_value;
 StructuredBuffer<uint> samples_max_value;
+// The chosen color map, from the lowest value's color, one texel high.
+sampler2D _PlumeHeatmapColormap;
 
 struct appdata
 {
@@ -18,13 +21,8 @@ struct appdata
 float3 value_to_color(const float val, const float min_value, const float max_value)
 {
     const float mapped_val = saturate(map(val, min_value, max_value, 0, 1));
-    // Lerp from blue (h=0.66) to red (h=0)
-    const float h = 0.66f - lerp(0, 0.66f, mapped_val);
-    float3 color = saturate(float3(abs(h * 6 - 3) - 1, 2 - abs(h * 6 - 2), 2 - abs(h * 6 - 4)));
-    #ifndef UNITY_COLORSPACE_GAMMA
-    color = GammaToLinearSpace(color);
-    #endif
-    return color;
+    // An sRGB texture: sampled in the color space the shader writes.
+    return tex2Dlod(_PlumeHeatmapColormap, float4(mapped_val, 0.5, 0, 0)).rgb;
 }
 
 // Lit from the camera, in view space: the same in every pipeline, also with HDRP's camera relative rendering.
