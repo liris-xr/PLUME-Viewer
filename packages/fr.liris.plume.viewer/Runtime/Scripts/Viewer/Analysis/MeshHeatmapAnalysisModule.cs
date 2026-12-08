@@ -312,19 +312,12 @@ namespace PLUME.Viewer.Analysis
                 ? (vertexProjectionShader, "project_eye_gaze_to_vertices")
                 : (projectionShader, "project_std_normal_distribution");
 
-        /// <summary>Why a heatmap projected on receivers cannot be generated with these inputs, for the user, or null.
-        /// </summary>
-        public string CheckProjectionInputs(Record record, ulong startTime, ulong endTime,
-            IReadOnlyCollection<Guid> receivers, HeatmapSamplePoints samplePoints)
+        /// <summary>Why this GPU cannot project a heatmap onto these sample points, for the user, or null: checked
+        /// once the parameters are complete (see <see cref="IAnalysisParameters.MissingInput"/>).</summary>
+        public string CheckProjectionSupport(HeatmapSamplePoints samplePoints)
         {
             var (projectionShader, kernel) = ProjectionOf(samplePoints);
 
-            if (record == null)
-                return "Open a record to generate.";
-            if (endTime < startTime)
-                return "The time range ends before it starts. Move the end after the start.";
-            if (receivers == null || receivers.Count == 0)
-                return "Add at least one receiver to generate.";
             if (!SystemInfo.supportsComputeShaders || projectionShader == null || !projectionShader.HasKernel(kernel) ||
                 !projectionShader.IsSupported(projectionShader.FindKernel(kernel)))
                 return "This GPU can't run the heatmap projection (compute shader missing or unsupported).";

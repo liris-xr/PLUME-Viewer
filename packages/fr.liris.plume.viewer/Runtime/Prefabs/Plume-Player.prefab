@@ -300,7 +300,6 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 4454652510001682268}
-  - component: {fileID: 279451085691771137}
   - component: {fileID: 7626689580427658376}
   m_Layer: 0
   m_Name: PositionHeatmap
@@ -324,7 +323,7 @@ Transform:
   m_Children: []
   m_Father: {fileID: 1958352958516699224}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &279451085691771137
+--- !u!114 &7626689580427658376
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -339,22 +338,6 @@ MonoBehaviour:
   module: {fileID: 4331296388567707955}
   modulesListUI: {fileID: 8530944816231792193}
   optionsTemplate: {fileID: 9197481963319205126, guid: 0046be5576cc3b24ba6b673a860d684a, type: 3}
-  player: {fileID: 1041767726375591474}
-  resultEntryTemplate: {fileID: 9197481963319205126, guid: d2a7c48c48845e94cbcd565b44928040, type: 3}
---- !u!114 &7626689580427658376
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 962664515658892076}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: e09ee271d4b3479da6b5ab7c6b88e56b, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
-  module: {fileID: 4331296388567707955}
-  ui: {fileID: 279451085691771137}
   player: {fileID: 1041767726375591474}
   defaultProjectionCasterId: 
   defaultProjectionReceiversIds: 
@@ -411,7 +394,6 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 8423791213808948060}
-  - component: {fileID: 5232064632826512931}
   - component: {fileID: 8286422931029270945}
   m_Layer: 0
   m_Name: Trajectory
@@ -435,7 +417,7 @@ Transform:
   m_Children: []
   m_Father: {fileID: 1958352958516699224}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &5232064632826512931
+--- !u!114 &8286422931029270945
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -450,22 +432,6 @@ MonoBehaviour:
   module: {fileID: 8640656389747226445}
   modulesListUI: {fileID: 8530944816231792193}
   optionsTemplate: {fileID: 9197481963319205126, guid: e360b0d2ffbce7144a41eae6b15cccc1, type: 3}
-  player: {fileID: 1041767726375591474}
-  resultEntryTemplate: {fileID: 9197481963319205126, guid: 424f1fe9d2ead094988ec2b09b0cc715, type: 3}
---- !u!114 &8286422931029270945
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1704936295001893484}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 65edecf255ce475c81f431503218ad06, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
-  module: {fileID: 8640656389747226445}
-  ui: {fileID: 5232064632826512931}
   player: {fileID: 1041767726375591474}
   defaultObjectId: 
   defaultMarkers: 
@@ -873,7 +839,6 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 3635774220632407127}
-  - component: {fileID: 4997423126220047357}
   - component: {fileID: 153223054718299161}
   m_Layer: 0
   m_Name: EyeGazeHeatmap
@@ -897,7 +862,7 @@ Transform:
   m_Children: []
   m_Father: {fileID: 4673496362744762800}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &4997423126220047357
+--- !u!114 &153223054718299161
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -913,27 +878,11 @@ MonoBehaviour:
   modulesListUI: {fileID: 8530944816231792193}
   optionsTemplate: {fileID: 9197481963319205126, guid: f37ad0d84c5ed0a4787aefab661380c1, type: 3}
   player: {fileID: 1041767726375591474}
-  resultEntryTemplate: {fileID: 9197481963319205126, guid: 85e58189d5b29a243b91eecb52241ba1, type: 3}
---- !u!114 &153223054718299161
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 3481754180818090205}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: d5e5a1848d234654872abe0ad2ec48e9, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
-  player: {fileID: 1041767726375591474}
   defaultXrCameraId: 33b60d91957b471caf8b05fbcfd37d5d
   defaultProjectionReceiversIds: eff8c3343341490e902a0c4a24ea12c0,b507c89f32e34f53a8467bda16b67400,c9515f9fa25549bcbe001fd97a3627b7,9cba7a46d6b145d79c53dc9a802c0e3f,0b85fe0febdd4abe9f5600ad30902015,222c32f08ecb4bd2a350caf86392a9af,724845965db1492a8546b3ee69f9acce,3d0ffc7f53c94a25bd32f90c295d9022,e802dd7ca0fb412eb28a4509cebf8bf4,6ae3ea8c98a14585b5070799a7a57da3,d431ae4868ee41aaa29a6addff6a7a77,4b1765337c844d619a4e23d0a5cacf62,2425bf36288a4265879cda31cad50e1d,ac6c22c54c624599b2ef9a527d79c0b9,7a5e7664a16f4914819e946b97404d7b,6b5cb1fb4c414623a751015d281fb0d4,a424c73c158b40a0a559fa30656bf047,d1c19d282f47433ca0edcd56b7062616,eb852e276a8f4de5844efb64c8eed496,fa7fab7c9195438083b63222bc19195d,207e8dcd1e754079b269c4451dd8d854,9721437ede2d4716b78110475638f34e,0982134598f84dc09929cf81170a76d8,40298d078b87450085ad6a589b04e005
   defaultFovealVisionOpticalAxisAngle: 2.5
   defaultNSigmas: 4
   defaultSamplesPerSquareMeter: 1000
-  module: {fileID: 2728483317540770746}
-  ui: {fileID: 4997423126220047357}
 --- !u!1 &3516899517384557287
 GameObject:
   m_ObjectHideFlags: 0
@@ -2633,7 +2582,6 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 3163293180548638114}
-  - component: {fileID: 2936078069946846588}
   - component: {fileID: 5635019901420886447}
   m_Layer: 0
   m_Name: InteractionHeatmap
@@ -2657,7 +2605,7 @@ Transform:
   m_Children: []
   m_Father: {fileID: 4673496362744762800}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &2936078069946846588
+--- !u!114 &5635019901420886447
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -2673,25 +2621,9 @@ MonoBehaviour:
   modulesListUI: {fileID: 8530944816231792193}
   optionsTemplate: {fileID: 9197481963319205126, guid: aca77b222484e534f8d0b3da17cf8661, type: 3}
   player: {fileID: 1041767726375591474}
-  resultEntryTemplate: {fileID: 9197481963319205126, guid: c457bc613f12fd74db8ad8269efaa65b, type: 3}
---- !u!114 &5635019901420886447
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 7341086260575507621}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 1e4423cb6d1437f46bedcff07e5366c0, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
-  player: {fileID: 1041767726375591474}
   defaultInteractorsIds: 
   defaultInteractablesIds: 
   defaultInteractionType: 0
-  module: {fileID: 871839542513580591}
-  ui: {fileID: 2936078069946846588}
 --- !u!1 &7495415888736364317
 GameObject:
   m_ObjectHideFlags: 0

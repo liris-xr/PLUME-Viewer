@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using PLUME.UI.Element;
@@ -43,26 +44,31 @@ namespace PLUME.Viewer.Analysis
         public abstract string GetTitle();
     }
 
-    public abstract class AnalysisModuleWithResultsUI<TU, TV> : AnalysisModuleUI<TU>
-        where TU : AnalysisModuleWithResults<TV> where TV : AnalysisModuleResult
+    /// <summary>
+    /// The panel of an analysis with results: its options, read as its parameters, gating and starting its
+    /// generation, then a card per result, drawn from what its parameters describe.
+    /// </summary>
+    /// <typeparam name="TP">The parameters of a generation, read from the options.</typeparam>
+    public abstract class AnalysisModuleWithResultsUI<TU, TV, TP> : AnalysisModuleUI<TU>
+        where TU : AnalysisModuleWithResults<TV> where TV : AnalysisModuleResult where TP : IAnalysisParameters
     {
+        // The card of every analysis' results, its parameters drawn as rows.
+        private const string ResultCardTemplatePath = "UI/Uxml/Analysis/result_card";
+
         public Player.Player player;
 
-        /// <summary>Entry of the results list, with an index and a delete button.</summary>
-        public VisualTreeAsset resultEntryTemplate;
+        private VisualTreeAsset _resultCardTemplate;
+        private Button _generateButton;
 
-        public Button GenerateButton { get; private set; }
+        // Shown instead of the generate button while generating, null for modules generating at once.
+        private VisualElement _generatingPanel;
+        private Button _cancelButton;
+        private ProgressBar _generationProgressBar;
 
-        /// <summary>Shown instead of the generate button while generating, null for modules generating at once.
-        /// </summary>
-        public VisualElement GeneratingPanel { get; private set; }
-
-        public Button CancelButton { get; private set; }
-        public ProgressBar GenerationProgressBar { get; private set; }
-        public TimeRangeElement TimeRange { get; private set; }
+        protected TimeRangeElement TimeRange { get; private set; }
 
         /// <summary>Objects the heatmap is projected on, null for modules without: generating needs one.</summary>
-        public ObjectPickerField ProjectionReceiversField { get; private set; }
+        protected ObjectPickerField ProjectionReceiversField { get; private set; }
 
         // The module's results, drawn as cards, or a label while there are none.
         private AnalysisResults<TV> _results;
@@ -79,6 +85,7 @@ namespace PLUME.Viewer.Analysis
         {
             base.Awake();
 
+            _resultCardTemplate = Resources.Load<VisualTreeAsset>(ResultCardTemplatePath);
             var title = new Label("Results");
             title.AddToClassList("module-section__title");
             Panel.Add(title);
@@ -89,16 +96,16 @@ namespace PLUME.Viewer.Analysis
             _cards = new VisualElement();
             Panel.Add(_cards);
 
-            GenerateButton = Options.Q<Button>("generate-btn");
-            GeneratingPanel = Options.Q("generating");
-            CancelButton = GeneratingPanel?.Q<Button>("cancel-btn");
-            GenerationProgressBar = GeneratingPanel?.Q<ProgressBar>("progress-bar");
+            _generateButton = Options.Q<Button>("generate-btn");
+            _generatingPanel = Options.Q("generating");
+            _cancelButton = _generatingPanel?.Q<Button>("cancel-btn");
+            _generationProgressBar = _generatingPanel?.Q<ProgressBar>("progress-bar");
             TimeRange = Options.Q<TimeRangeElement>("time-range");
             ProjectionReceiversField = Options.Q<ObjectPickerField>("projection-receivers");
 
             _generationMessage = new HelpBox { name = "generation-message" };
             _generationMessage.style.display = DisplayStyle.None;
-            GenerateButton.parent.Insert(GenerateButton.parent.IndexOf(GenerateButton), _generationMessage);
+            _generateButton.parent.Insert(_generateButton.parent.IndexOf(_generateButton), _generationMessage);
 
             // The message is about the inputs it was generated with.
             Options.RegisterCallback<ChangeEvent<string>>(OnInputChanged);
@@ -115,9 +122,8 @@ namespace PLUME.Viewer.Analysis
                 module.ClearGenerationMessage();
         }
 
-        /// <summary>Shows why the last generation did not finish, or what to know of its result, or nothing for null.
-        /// </summary>
-        public void SetGenerationMessage((string Text, HelpBoxMessageType Type)? message)
+        // Shows why the last generation did not finish, or what to know of its result, or nothing for null.
+        private void SetGenerationMessage((string Text, HelpBoxMessageType Type)? message)
         {
             _generationMessage.style.display = message == null ? DisplayStyle.None : DisplayStyle.Flex;
             if (message == null)
@@ -130,10 +136,16 @@ namespace PLUME.Viewer.Analysis
         protected new void Start()
         {
             base.Start();
+            TimeRange.LowLimit = 0u;
+            TimeRange.HighLimit = player.Record.Duration;
+            TimeRange.Reset();
+            _generateButton.clicked += () => module.Generate(GenerationOf(ReadParameters()));
+            _cancelButton.clicked += module.CancelGeneration;
+
             _results = new AnalysisResults<TV>(module, player.Views, (result, number) =>
             {
-                var (startTime, endTime, source, _) = SummaryOf(result);
-                return new ResultDescription(GetTitle(), number, source, startTime, endTime);
+                var card = CardOf(result, NameOf);
+                return new ResultDescription(GetTitle(), number, card.Source, card.StartTime, card.EndTime);
             });
             _results.Changed += DrawResults;
             player.Views.Changed += RefreshShownIn;
@@ -146,13 +158,52 @@ namespace PLUME.Viewer.Analysis
             _results?.Dispose();
         }
 
-        public void RefreshTimeRangeLimits()
+        // Generating is offered while no module generates, and once the inputs are complete, the first missing one
+        // named above the button; the generation of this module shows its progress instead, and can be cancelled.
+        protected virtual void FixedUpdate()
         {
-            TimeRange.LowLimit = 0u;
-            TimeRange.HighLimit = player.Record.Duration;
+            var generating = module.IsGenerating;
+            var otherModuleGenerating = player.GetModuleGenerating() != null && player.GetModuleGenerating() != module;
+            var missingInput = generating ? null : MissingInput(ReadParameters());
+            _generateButton.SetEnabled(!generating && !otherModuleGenerating && missingInput == null);
+            SetGenerationMessage(generating ? null
+                : missingInput != null ? (missingInput, HelpBoxMessageType.Error)
+                : module.GenerationMessage);
+
+            if (_generatingPanel == null)
+                return;
+
+            _generateButton.style.display = generating ? DisplayStyle.None : DisplayStyle.Flex;
+            _generatingPanel.style.display = generating ? DisplayStyle.Flex : DisplayStyle.None;
+            _cancelButton.SetEnabled(generating);
+
+            if (generating)
+                _generationProgressBar.value = module.GenerationProgress;
         }
 
-        // The card of each result, from the results' state.
+        /// <summary>The parameters the options are set to, the time range's included.</summary>
+        protected abstract TP ReadParameters();
+
+        /// <summary>The generation of a result with these parameters, e.g. the module's GenerateHeatmap.</summary>
+        protected abstract IEnumerator GenerationOf(TP parameters);
+
+        /// <summary>
+        /// The first input missing to generate, as what to do, for the user, or null: generating waits for it, the
+        /// button telling why. That of the parameters (see <see cref="IAnalysisParameters.MissingInput"/>), which the
+        /// module checks again once generating; an analysis adds what only its options or its module tell.
+        /// </summary>
+        protected virtual string MissingInput(TP parameters) => parameters.MissingInput(player.Record);
+
+        /// <summary>What the card of a result tells, as the parameters it was generated with describe it.</summary>
+        /// <param name="nameOf">The name the hierarchy shows of an object.</param>
+        protected abstract ResultCard CardOf(TV result, Func<Guid, string> nameOf);
+
+        /// <summary>Adds to the notes of a result's card what only this analysis tells, before its warnings.</summary>
+        protected virtual void AddNotes(VisualElement notes, TV result)
+        {
+        }
+
+        // The card of each result, from the results' state and what its parameters describe.
         private void DrawResults()
         {
             var hasResults = _results.All.Count > 0;
@@ -163,33 +214,67 @@ namespace PLUME.Viewer.Analysis
 
             foreach (var result in _results.All)
             {
-                var resultEntry = resultEntryTemplate.Instantiate();
+                var card = CardOf(result, NameOf);
+                var resultEntry = _resultCardTemplate.Instantiate();
                 var view = _results.ViewOf(result);
                 resultEntry.Q(className: "result-header").Insert(0,
                     new ResultNameField(view.Name, name => _results.Rename(result, name)));
-                resultEntry.Q<Label>("result-outcome").text = SummaryOf(result).Outcome;
-                resultEntry.Q("result-time-range").Q<Label>("value").text = view.Description.TimeRange;
+                var outcome = resultEntry.Q<Label>("result-outcome");
+                outcome.text = card.Outcome;
+                outcome.tooltip = card.OutcomeTooltip;
                 resultEntry.Q<Button>("delete-btn").clicked += () => _results.Delete(result);
 
                 if (AnalysisResultView.CanShow(result))
                     AddShowIn(resultEntry, view);
 
-                BindResultEntry(resultEntry, result);
-                if (result.Table is { } table)
+                // Heatmaps on meshes export their values, the button hidden for the other results.
+                if (result is MeshHeatmapResult heatmap)
                 {
-                    var parameters = resultEntry.Q("result-parameters");
-                    parameters.parent.Insert(parameters.parent.IndexOf(parameters),
-                        new ValueTableElement(table, () => ExportTable(result, table)));
+                    var exportButton = resultEntry.Q<Button>("export-btn");
+                    exportButton.style.display = DisplayStyle.Flex;
+                    exportButton.clicked += () => ExportToFolder(result,
+                        (folder, name) => MeshHeatmapExport.Existing(heatmap, folder, name),
+                        (folder, name) => MeshHeatmapExport.Write(heatmap, folder, name));
                 }
 
+                var parameters = resultEntry.Q("result-parameters");
+                AddParameter(parameters, new ResultParameter("Time range", view.Description.TimeRange));
+                foreach (var parameter in card.Parameters)
+                    AddParameter(parameters, parameter);
+
+                if (result.Table is { } table)
+                    parameters.parent.Insert(parameters.parent.IndexOf(parameters),
+                        new ValueTableElement(table, () => ExportTable(result, table)));
+
+                var notes = resultEntry.Q("result-notes");
+                AddNotes(notes, result);
                 if (result.Warnings.Count > 0)
-                    resultEntry.Q("result-notes").Add(new HelpBox(result.WarningsText,
-                        HelpBoxMessageType.Warning));
+                    notes.Add(new HelpBox(result.WarningsText, HelpBoxMessageType.Warning));
                 if (_results.ExportOf(result) is { } export)
-                    resultEntry.Q("result-notes").Add(ExportNote(export));
+                    notes.Add(ExportNote(export));
 
                 _cards.Add(resultEntry);
             }
+        }
+
+        // A row of a card's parameters: its label, then its value, objects by their names.
+        private void AddParameter(VisualElement parameters, ResultParameter parameter)
+        {
+            var row = new VisualElement();
+            row.AddToClassList("result-field");
+            var label = new Label(parameter.Label);
+            label.AddToClassList("result-field__label");
+            row.Add(label);
+            var value = new Label();
+            value.AddToClassList("result-field__value");
+            if (parameter.Objects != null)
+                ShowObjects(value, parameter.Objects);
+            else
+                value.text = parameter.Text;
+            if (parameter.IsPlaceholder)
+                value.style.unityFontStyleAndWeight = FontStyle.Italic;
+            row.Add(value);
+            parameters.Add(row);
         }
 
         // A menu of the viewports to show the result in, a new one beside them last, and where it is shown.
@@ -234,7 +319,7 @@ namespace PLUME.Viewer.Analysis
         /// <param name="existing">How many files exporting into a folder, under a result's name, would replace.
         /// </param>
         /// <param name="write">Writes the files into a folder, under a result's name, and returns how many.</param>
-        protected void ExportToFolder(TV result, Func<string, string, int> existing, Func<string, string, int> write)
+        private void ExportToFolder(TV result, Func<string, string, int> existing, Func<string, string, int> write)
         {
             var name = _results.ViewOf(result).Name;
             FileDialog.ChooseFolder(Panel.panel.visualTree, $"Export {name}", folder => existing(folder, name),
@@ -272,17 +357,9 @@ namespace PLUME.Viewer.Analysis
             return note;
         }
 
-        /// <summary>The time range of a result, what it is generated from, e.g. "Main → Ground" (see
-        /// <see cref="Brief"/>), and its outcome, e.g. "Peak presence time: 19.2 s", atop its entry.</summary>
-        protected abstract (ulong StartTime, ulong EndTime, string Source, string Outcome) SummaryOf(TV result);
-
-        /// <summary>Shows the parameters of the result in its entry, but its time range, and binds the buttons of its
-        /// own.</summary>
-        protected abstract void BindResultEntry(VisualElement resultEntry, TV result);
-
         /// <summary>Shows <paramref name="objects"/>, GameObjects or components, by the names the hierarchy shows,
         /// with their paths, component types and ids in the tooltip.</summary>
-        protected void ShowObjects(Label label, IEnumerable<Guid> objects)
+        private void ShowObjects(Label label, IEnumerable<Guid> objects)
         {
             var catalog = RecordObjectCatalog.For(player.Record);
             var entities = objects.Select(guid => (Guid: guid, Entity: catalog.TryGetEntity(guid, out var e) ? e : null))
@@ -295,22 +372,10 @@ namespace PLUME.Viewer.Analysis
                     : $"{o.Entity.GameObject.Path} ({o.Entity.Type}) (ID: {o.Guid:N})"));
         }
 
-        /// <summary>
-        /// <paramref name="objects"/> in a few words, for a caption: their names up to two, else their count,
-        /// e.g. "22 receivers"; their details are in the parameters.
-        /// </summary>
-        protected string Brief(IReadOnlyCollection<Guid> objects, string plural)
-        {
-            if (objects.Count > 2)
-                return $"{objects.Count} {plural}";
-
-            var catalog = RecordObjectCatalog.For(player.Record);
-            return string.Join(", ", objects.Select(guid => NameOf(guid, catalog.TryGetEntity(guid, out var e) ? e : null)));
-        }
+        private string NameOf(Guid guid) =>
+            NameOf(guid, RecordObjectCatalog.For(player.Record).TryGetEntity(guid, out var entity) ? entity : null);
 
         private static string NameOf(Guid guid, RecordEntity entity) =>
             entity?.GameObject.Name ?? guid.ToString("N");
-
-        protected static string YesNo(bool value) => value ? "Yes" : "No";
     }
 }

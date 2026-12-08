@@ -1,5 +1,4 @@
-﻿using System;
-using System.Collections;
+﻿using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using PLUME.Sample;
@@ -16,11 +15,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
         public IEnumerator GenerateTrajectory(Record record, RecordAssetBundle recordAssetBundle,
             TrajectoryAnalysisModuleParameters parameters)
         {
-            var inputsFailure = record == null ? "Open a record to generate."
-                : parameters.EndTime < parameters.StartTime
-                    ? "The time range ends before it starts. Move the end after the start."
-                : parameters.ObjectIdentifier == Guid.Empty ? "Choose an object to generate."
-                : null;
+            var inputsFailure = parameters.MissingInput(record);
 
             if (inputsFailure != null)
             {
