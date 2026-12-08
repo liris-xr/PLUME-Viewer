@@ -23,6 +23,10 @@ namespace PLUME.UI.Element
     /// --plume-menu-max-width: 360px;   /* or none */
     /// --plume-menu-overflow: scrollbar; /* or ellipsis, hidden */
     /// </code>
+    /// The text of a closed field follows the overflow once laid out for <see cref="FittedEnumField"/> and
+    /// <see cref="FittedDropdownField"/>, but only once hovered for other fields: UI Toolkit tells a panel of no element
+    /// added to it. With <c>hidden</c>, also set <c>text-overflow: clip</c> on their
+    /// <c>.unity-base-popup-field__text</c> and <c>.unity-enum-field__text</c>.
     /// </summary>
     public readonly struct PopupMenuStyle
     {
