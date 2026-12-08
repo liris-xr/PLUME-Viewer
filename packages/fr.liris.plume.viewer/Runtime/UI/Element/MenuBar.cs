@@ -34,6 +34,12 @@ namespace PLUME.UI.Element
             Add(label);
         }
 
+        /// <summary>Closes the menu open, if any.</summary>
+        public void Close()
+        {
+            _openOverlay?.RemoveFromHierarchy();
+        }
+
         private void Open(Label title)
         {
             _openOverlay?.RemoveFromHierarchy();

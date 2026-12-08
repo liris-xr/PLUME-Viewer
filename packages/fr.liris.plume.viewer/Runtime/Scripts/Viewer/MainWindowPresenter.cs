@@ -331,6 +331,7 @@ namespace PLUME.Viewer
 
             _mainWindowUI.ViewerPanel.style.display = DisplayStyle.Flex;
             _mainWindowUI.LoadingPanel.style.display = DisplayStyle.None;
+            _menu.CloseMenus();
 
             _mainWindowUI.RefreshTimelineScale();
             _mainWindowUI.RefreshDuration();
