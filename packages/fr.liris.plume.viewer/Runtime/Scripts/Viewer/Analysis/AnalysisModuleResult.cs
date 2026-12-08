@@ -5,11 +5,14 @@ namespace PLUME.Viewer.Analysis
 {
     public abstract class AnalysisModuleResult
     {
-        /// <summary>What to know of the result before using it, e.g. that it is empty, for the user.</summary>
-        public readonly List<string> Warnings = new();
+        private readonly List<string> _warnings = new();
 
-        /// <summary>The <see cref="Warnings"/>, one per line, as its card and its views show them.</summary>
-        public string WarningsText => string.Join("\n", Warnings);
+        /// <summary>What to know of the result before using it, e.g. why it is empty, for the user: told by its
+        /// analysis as it generates, and shown by its card, its views and the files exported of it.</summary>
+        public IReadOnlyList<string> Warnings => _warnings;
+
+        /// <summary>The <see cref="Warnings"/>, one per line.</summary>
+        public string WarningsText => string.Join("\n", _warnings);
 
         /// <summary>Changes whenever values are added to the result as it is generated: its views draw it again.
         /// </summary>
@@ -21,6 +24,8 @@ namespace PLUME.Viewer.Analysis
         /// <summary>The values computed, shown on the result's card with Copy and Export CSV; null for none. A result
         /// no viewport can show (see <see cref="AnalysisResultView.CanShow"/>) is its values only.</summary>
         public virtual ValueTable Table => null;
+
+        internal void AddWarning(string warning) => _warnings.Add(warning);
 
         /// <summary>Tells the views of the result that values were added to it.</summary>
         public void NotifyValuesAdded() => Version++;

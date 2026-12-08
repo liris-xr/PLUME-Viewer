@@ -348,8 +348,8 @@ namespace PLUME.Viewer.Analysis
             {
                 Debug.LogWarning($"{LogTag} {neverResolved.Count} of {receiversCount} projection receivers never " +
                                  $"appeared in the time range and received nothing: {string.Join(", ", neverResolved)}");
-                result.Warnings.Add($"{neverResolved.Count} of {receiversCount} receivers aren't in the scene during " +
-                                    "this range and got no heat.");
+                result.AddWarning($"{neverResolved.Count} of {receiversCount} receivers aren't in the scene during " +
+                                  "this range and got no heat.");
             }
 
             if (unresolvedChildLookups > 0)
@@ -357,28 +357,28 @@ namespace PLUME.Viewer.Analysis
                 Debug.LogWarning($"{LogTag} {unresolvedChildLookups} receiver lookup(s) resolved to something that is " +
                                  "not a GameObject, so their children were skipped. The receiver identifiers are " +
                                  "probably transform, component or asset identifiers rather than GameObject ones.");
-                result.Warnings.Add($"Children of {unresolvedChildLookups} receivers couldn't be included. Pick the " +
-                                    "GameObjects, not their components.");
+                result.AddWarning($"Children of {unresolvedChildLookups} receivers couldn't be included. Pick the " +
+                                  "GameObjects, not their components.");
             }
 
             if (UnsampleableMeshes.Count > 0)
             {
                 Debug.LogWarning($"{LogTag} {UnsampleableMeshes.Count} receiver mesh(es) could not be sampled and got " +
                                  "no heatmap. See the earlier warnings for which ones.");
-                result.Warnings.Add($"{UnsampleableMeshes.Count} receivers were skipped: their mesh is too large to " +
-                                    $"sample. {SamplingAdvice}");
+                result.AddWarning($"{UnsampleableMeshes.Count} receivers were skipped: their mesh is too large to " +
+                                  $"sample. {SamplingAdvice}");
             }
 
             foreach (var (name, reason) in _receiversWithoutHeat.Values)
                 Debug.LogWarning($"{LogTag} Receiver '{name}' was projected on but got no heat: {reason}.");
-            result.Warnings.AddRange(_receiversWithoutHeat.Values.Take(ReceiversWithoutHeatShown)
-                .Select(receiver => $"'{receiver.Name}' got no heat: {receiver.Reason}."));
+            foreach (var (name, reason) in _receiversWithoutHeat.Values.Take(ReceiversWithoutHeatShown))
+                result.AddWarning($"'{name}' got no heat: {reason}.");
             if (_receiversWithoutHeat.Count > ReceiversWithoutHeatShown)
-                result.Warnings.Add($"{_receiversWithoutHeat.Count - ReceiversWithoutHeatShown} more receivers got " +
-                                    "no heat, listed in the log.");
+                result.AddWarning($"{_receiversWithoutHeat.Count - ReceiversWithoutHeatShown} more receivers got " +
+                                  "no heat, listed in the log.");
 
             if (!(result.MaxValue > 0))
-                result.Warnings.Add($"No heat on any receiver. {noHeatAdvice}");
+                result.AddWarning($"No heat on any receiver. {noHeatAdvice}");
         }
 
         /// <summary>

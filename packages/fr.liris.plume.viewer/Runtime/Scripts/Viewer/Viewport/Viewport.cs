@@ -547,6 +547,7 @@ namespace PLUME.Viewer
         public void TakeScreenshot()
         {
             var view = _host.View?.Name ?? ViewKindNames[(int)ViewKind.Rgb];
+            var warnings = (_host.View as AnalysisResultView)?.Result.Warnings.ToArray() ?? Array.Empty<string>();
             var time = _player.GetCurrentPlayTimeInNanoseconds();
             var record = _player.RecordPath;
             Texture2D image = null;
@@ -568,7 +569,7 @@ namespace PLUME.Viewer
                 try
                 {
                     if (data && raw != null)
-                        ViewportScreenshot.WriteData(raw, path, record, time, view);
+                        ViewportScreenshot.WriteData(raw, path, record, time, view, warnings);
                     else if (!data && image != null)
                         ViewportScreenshot.WriteImage(image, path);
                     else
@@ -744,18 +745,24 @@ namespace PLUME.Viewer
             if (message is { } shown && !Equals(_shownMessage, message))
             {
                 _shownMessage = shown;
-                var lines = shown.Text.Split('\n');
-                var cut = lines.Length > MessageLinesShown;
-                _message.text = cut
-                    ? string.Join("\n", lines.Take(MessageLinesShown - 1)) +
-                      $"\nand {lines.Length - MessageLinesShown + 1} more"
-                    : shown.Text;
-                _message.tooltip = cut ? shown.Text : null;
-                _message.pickingMode = cut ? PickingMode.Position : PickingMode.Ignore;
+                (_message.text, _message.tooltip) = Abridged(shown.Text);
+                _message.pickingMode = _message.tooltip != null ? PickingMode.Position : PickingMode.Ignore;
                 _message.messageType = shown.Type;
             }
 
             _emptyView.style.display = ShowsNoView ? DisplayStyle.Flex : DisplayStyle.None;
+        }
+
+        /// <summary>A message of more lines than shown cut after the first ones, with how many more, whole in its
+        /// tooltip; null without a cut.</summary>
+        internal static (string Text, string Tooltip) Abridged(string message)
+        {
+            var lines = message.Split('\n');
+            if (lines.Length <= MessageLinesShown)
+                return (message, null);
+
+            var kept = MessageLinesShown - 1;
+            return ($"{string.Join("\n", lines.Take(kept))}\nand {lines.Length - kept} more", message);
         }
 
         private string EmptyViewText()

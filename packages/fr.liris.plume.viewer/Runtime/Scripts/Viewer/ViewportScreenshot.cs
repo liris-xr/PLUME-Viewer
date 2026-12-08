@@ -207,6 +207,7 @@ namespace PLUME.Viewer
             public int height;
             public string[] channels;
             public DescribedObject[] objects;
+            public string[] warnings;
         }
 
         [Serializable]
@@ -221,11 +222,14 @@ namespace PLUME.Viewer
 
         /// <summary>
         /// Writes the data in an EXR file, as 32-bit floats, and beside it, in <c>path.json</c>, the record, time and
-        /// view it comes from, what each channel holds, and the objects whose ids it holds, by their record GUID.
+        /// view it comes from, what each channel holds, the objects whose ids it holds, by their record GUID, and the
+        /// warnings of the result it shows, if any.
         /// </summary>
         /// <param name="viewName">What the viewport shows, e.g. "World Position".</param>
+        /// <param name="warnings">The <see cref="Analysis.AnalysisModuleResult.Warnings"/> of the result shown, empty
+        /// for none.</param>
         public static void WriteData(RawView raw, string path, string recordPath, ulong timeNanoseconds,
-            string viewName)
+            string viewName, string[] warnings)
         {
             var format = raw.Channels switch
             {
@@ -245,7 +249,8 @@ namespace PLUME.Viewer
                 width = raw.Width,
                 height = raw.Height,
                 channels = raw.Meaning,
-                objects = raw.Objects == null ? Array.Empty<DescribedObject>() : DescribeObjects(raw)
+                objects = raw.Objects == null ? Array.Empty<DescribedObject>() : DescribeObjects(raw),
+                warnings = warnings
             };
             File.WriteAllText(path + ".json", JsonUtility.ToJson(description, true));
         }
