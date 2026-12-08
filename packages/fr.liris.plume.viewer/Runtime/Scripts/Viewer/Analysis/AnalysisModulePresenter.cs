@@ -1,5 +1,4 @@
-﻿using System.Collections.Generic;
-using UnityEngine;
+﻿using UnityEngine;
 using UnityEngine.UIElements;
 
 namespace PLUME.Viewer.Analysis
@@ -13,53 +12,10 @@ namespace PLUME.Viewer.Analysis
         public TU module;
         public TW ui;
 
-        // The module generating, and the results of this one shown when it started.
-        private AnalysisModule _generatingModule;
-        private readonly List<TV> _shownBeforeGeneration = new();
-
         protected virtual void Start()
         {
             ui.RefreshTimeRangeLimits();
             ui.TimeRange.Reset();
-
-            player.onGeneratingModuleChanged += OnGeneratingModuleChanged;
-        }
-
-        protected virtual void OnDestroy()
-        {
-            if (player == null)
-                return;
-
-            player.onGeneratingModuleChanged -= OnGeneratingModuleChanged;
-        }
-
-        // Any generation hides the results shown in the scene, this module's too: they are shown again if it is
-        // cancelled or fails.
-        private void OnGeneratingModuleChanged(AnalysisModule generatingModule)
-        {
-            if (generatingModule != null)
-            {
-                _generatingModule = generatingModule;
-                _shownBeforeGeneration.Clear();
-                _shownBeforeGeneration.AddRange(module.VisibleResults);
-
-                module.HideResults();
-                ui.RefreshResults();
-                return;
-            }
-
-            if (_generatingModule == null || _generatingModule.LastGenerationCompleted)
-                return;
-
-            _generatingModule = null;
-
-            foreach (var result in _shownBeforeGeneration)
-            {
-                if (module.GetResultIndex(result) >= 0)
-                    module.ShowResult(result);
-            }
-
-            ui.RefreshResults();
         }
 
         /// <summary>

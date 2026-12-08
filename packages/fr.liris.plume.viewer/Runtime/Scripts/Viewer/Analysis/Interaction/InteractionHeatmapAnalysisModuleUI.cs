@@ -19,11 +19,6 @@ namespace PLUME.Viewer.Analysis.Interaction
             InteractionTypeEnumField = Options.Q<EnumField>("interaction-type");
         }
 
-        protected override bool IsShown(InteractionHeatmapAnalysisResult result)
-        {
-            return module.GetVisibleResult() == result;
-        }
-
         protected override (ulong StartTime, ulong EndTime, string Outcome) SummaryOf(
             InteractionHeatmapAnalysisResult result) =>
             (result.GenerationParameters.StartTime, result.GenerationParameters.EndTime,

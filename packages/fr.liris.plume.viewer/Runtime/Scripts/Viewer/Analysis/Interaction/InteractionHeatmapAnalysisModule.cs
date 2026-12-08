@@ -3,46 +3,11 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using PLUME.Sample.Unity.XRITK;
-using PLUME.Viewer.Player;
-using PLUME.Viewer.Visualizers;
-using UnityEngine;
-using UnityEngine.UI;
 
 namespace PLUME.Viewer.Analysis.Interaction
 {
     public class InteractionHeatmapAnalysisModule : AnalysisModuleWithResults<InteractionHeatmapAnalysisResult>
     {
-        // shortcut: fixed until step 4 shows the interaction heatmap in viewports, with their color map setting.
-        private const Colormap HeatmapColormap = Colormap.Turbo;
-
-        public Shader interactionHeatmapShader;
-        public Shader defaultHeatmapShader;
-
-        private Material _interactionHeatmapMaterial;
-        private Material _defaultHeatmapMaterial;
-
-        private InteractionHeatmapAnalysisResult _visibleResult;
-
-        private static readonly int HeatmapColormapProperty = Shader.PropertyToID("_PlumeHeatmapColormap");
-        private static readonly int InteractionCount = Shader.PropertyToID("_InteractionCount");
-        private static readonly int MaxInteractionCount = Shader.PropertyToID("_MaxInteractionCount");
-
-        // The material of each interactions count of the visible result.
-        private readonly Dictionary<int, Material> _countMaterials = new();
-
-        // Reused every LateUpdate.
-        private readonly List<Material> _materials = new();
-
-        // The count materials are copies of the interaction one, with its color map.
-        private void Awake()
-        {
-            var texture = ColormapField.Texture(HeatmapColormap);
-            _defaultHeatmapMaterial = new Material(defaultHeatmapShader);
-            _interactionHeatmapMaterial = new Material(interactionHeatmapShader);
-            _defaultHeatmapMaterial.SetTexture(HeatmapColormapProperty, texture);
-            _interactionHeatmapMaterial.SetTexture(HeatmapColormapProperty, texture);
-        }
-
         /// <summary>Generates a heatmap, at once: run with <see cref="AnalysisModuleWithResults{T}.Generate"/>.
         /// </summary>
         public IEnumerator GenerateHeatmap(Record record,
@@ -110,121 +75,6 @@ namespace PLUME.Viewer.Analysis.Interaction
 
             finishCallback(result);
             yield break;
-        }
-
-        // Whenever the replay changes, since it may give the renderers their recorded materials again: the interacted
-        // objects in their counts' colors, the rest in the lowest one.
-        private void LateUpdate()
-        {
-            var ctx = PlayerContext.GetActiveContext();
-
-            if (_visibleResult == null || ctx == null)
-                return;
-
-            // Counts, as the name tells.
-            InteractionMaterialSwap.Show(new LegendSpec("Interactions", ColormapField.Texture(HeatmapColormap), 0,
-                _visibleResult.MaxInteractionCount, ""));
-
-            if (InteractionMaterialSwap.IsSwappedFor(ctx, _visibleResult))
-                return;
-
-            foreach (var go in ctx.GetAllGameObjects())
-            {
-                if (go.TryGetComponent<Terrain>(out var terrain))
-                    InteractionMaterialSwap.Swap(terrain, _defaultHeatmapMaterial);
-
-                if (go.TryGetComponent<Graphic>(out var graphic))
-                    InteractionMaterialSwap.Hide(graphic);
-
-                if (!go.TryGetComponent<Renderer>(out var r))
-                    continue;
-
-                var material = MaterialOf(InteractionsCount(ctx, go.transform));
-                r.GetSharedMaterials(_materials);
-                for (var slot = 0; slot < _materials.Count; slot++)
-                    _materials[slot] = material;
-
-                InteractionMaterialSwap.Swap(r, _materials);
-            }
-        }
-
-        // The count of the nearest interacted object up from t, itself included: an interacted object inside another
-        // one shows its own count. 0 when none is.
-        private int InteractionsCount(PlayerContext ctx, Transform t)
-        {
-            for (; t != null; t = t.parent)
-            {
-                var gameObjectGuid = ctx.GetRecordIdentifier(t.gameObject.GetInstanceID());
-
-                if (gameObjectGuid != Guid.Empty &&
-                    _visibleResult.Interactions.TryGetValue(gameObjectGuid, out var interactionsCount) &&
-                    interactionsCount > 0)
-                    return interactionsCount;
-            }
-
-            return 0;
-        }
-
-        private Material MaterialOf(int interactionsCount)
-        {
-            if (interactionsCount == 0)
-                return _defaultHeatmapMaterial;
-
-            if (_countMaterials.TryGetValue(interactionsCount, out var material))
-                return material;
-
-            material = new Material(_interactionHeatmapMaterial) { hideFlags = HideFlags.HideAndDontSave };
-            material.SetInt(InteractionCount, interactionsCount);
-            material.SetInt(MaxInteractionCount, _visibleResult.MaxInteractionCount);
-            _countMaterials.Add(interactionsCount, material);
-            return material;
-        }
-
-        public override void RemoveResult(InteractionHeatmapAnalysisResult result)
-        {
-            base.RemoveResult(result);
-
-            if (result == _visibleResult)
-                SetVisibleResult(null);
-        }
-
-        public override void HideResults()
-        {
-            SetVisibleResult(null);
-        }
-
-        public override IEnumerable<InteractionHeatmapAnalysisResult> VisibleResults =>
-            _visibleResult == null ? Array.Empty<InteractionHeatmapAnalysisResult>() : new[] { _visibleResult };
-
-        public override void ShowResult(InteractionHeatmapAnalysisResult result)
-        {
-            SetVisibleResult(result);
-        }
-
-        public void SetVisibleResult(InteractionHeatmapAnalysisResult result)
-        {
-            if (_visibleResult != null)
-                InteractionMaterialSwap.Restore();
-
-            foreach (var material in _countMaterials.Values)
-                Destroy(material);
-            _countMaterials.Clear();
-
-            _visibleResult = result;
-        }
-
-        public InteractionHeatmapAnalysisResult GetVisibleResult()
-        {
-            return _visibleResult;
-        }
-
-        // E.g. the record unloaded or play mode stopped.
-        protected override void OnDestroy()
-        {
-            base.OnDestroy();
-            SetVisibleResult(null);
-            Destroy(_defaultHeatmapMaterial);
-            Destroy(_interactionHeatmapMaterial);
         }
     }
 }

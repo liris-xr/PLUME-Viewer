@@ -79,6 +79,22 @@ namespace PLUME.Viewer
         }
     }
 
+    /// <summary>How far the data a view shows is generated, which the viewport shows with a way to cancel it.</summary>
+    public readonly struct ViewportProgress
+    {
+        /// <summary>From 0 to 1.</summary>
+        public float Value { get; }
+
+        /// <summary>Stops generating, which removes the view.</summary>
+        public Action Cancel { get; }
+
+        public ViewportProgress(float value, Action cancel)
+        {
+            Value = value;
+            Cancel = cancel;
+        }
+    }
+
     /// <summary>A legend the viewport draws in its corner for a view, e.g. "Depth 0.4 m [gradient] 7.8 m".</summary>
     public readonly struct LegendSpec
     {

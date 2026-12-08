@@ -27,16 +27,6 @@ namespace PLUME.Tests
     {
         public readonly List<bool> Ended = new();
 
-        public override void HideResults()
-        {
-        }
-
-        public override IEnumerable<TestGenerationResult> VisibleResults => Array.Empty<TestGenerationResult>();
-
-        public override void ShowResult(TestGenerationResult result)
-        {
-        }
-
         protected override void OnGenerationEnded(bool completed) => Ended.Add(completed);
 
         public IEnumerator FailingAfterOneStep(string message)

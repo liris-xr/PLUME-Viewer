@@ -1089,5 +1089,25 @@ namespace PLUME.Viewer.Player
             return _active;
         }
 
+        /// <summary>
+        /// Whether <paramref name="go"/> is active as this context replays it, also while another context is active,
+        /// e.g. a generation's, and this one's roots are deactivated.
+        /// </summary>
+        public bool IsActiveInReplay(GameObject go)
+        {
+            if (_active)
+                return go.activeInHierarchy;
+
+            var t = go.transform;
+            for (; t.parent != null; t = t.parent)
+            {
+                if (!t.gameObject.activeSelf)
+                    return false;
+            }
+
+            return _cachedSceneRootObjectsActive.TryGetValue(go.scene, out var activeRoots) && activeRoots != null &&
+                   activeRoots.Contains(t.gameObject);
+        }
+
     }
 }

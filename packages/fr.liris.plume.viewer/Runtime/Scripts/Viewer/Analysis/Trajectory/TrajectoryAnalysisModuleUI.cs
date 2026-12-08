@@ -29,11 +29,6 @@ namespace PLUME.Viewer.Analysis.Trajectory
             IncludeRotations = Options.Q<Toggle>("include-rotations");
         }
 
-        protected override bool IsShown(TrajectoryAnalysisModuleResult result)
-        {
-            return module.GetVisibleResults().Contains(result);
-        }
-
         protected override (ulong StartTime, ulong EndTime, string Outcome) SummaryOf(
             TrajectoryAnalysisModuleResult result) =>
             (result.GenerationParameters.StartTime, result.GenerationParameters.EndTime,

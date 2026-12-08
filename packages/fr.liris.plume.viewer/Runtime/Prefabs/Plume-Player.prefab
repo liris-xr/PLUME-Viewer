@@ -979,8 +979,6 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   player: {fileID: 1041767726375591474}
-  interactionHeatmapShader: {fileID: 4800000, guid: 2f03d10e36a1a6d43adc41f25fa81276, type: 3}
-  defaultHeatmapShader: {fileID: 4800000, guid: 9496290519b54d9f8191a6aa01bd3543, type: 3}
 --- !u!1 &3573076031656703496
 GameObject:
   m_ObjectHideFlags: 0
@@ -2219,10 +2217,6 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   player: {fileID: 1041767726375591474}
-  fullLineMaterial: {fileID: 2100000, guid: 2422d58f9515981489d972d4e9fe9f96, type: 2}
-  dottedLineMaterial: {fileID: 2100000, guid: 7bd2fd48ed965d04ea70714bd950749d, type: 2}
-  rotationAxesPrefab: {fileID: 7484443110919441014, guid: 25b5a20bfcebcde4f80741bebcfe447c, type: 3}
-  markerLabelPrefab: {fileID: 8799035669158534199, guid: 7166d2d80da3af04cbba8322ed89fae5, type: 3}
 --- !u!1 &5925700914892593912
 GameObject:
   m_ObjectHideFlags: 0

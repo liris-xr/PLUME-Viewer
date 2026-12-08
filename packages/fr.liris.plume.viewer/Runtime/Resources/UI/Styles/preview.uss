@@ -92,6 +92,19 @@
     bottom: 0;
 }
 
+/* A label a view pins to a point of the render, e.g. a marker's: its bottom centre at the point. */
+.viewport-label {
+    position: absolute;
+    translate: -50% -100%;
+    margin: 0 0 4px 0;
+    padding: 1px 4px;
+    border-radius: 3px;
+    background-color: rgba(0, 0, 0, 0.6);
+    color: rgb(255, 255, 255);
+    font-size: 11px;
+    white-space: nowrap;
+}
+
 /* What the viewport says of its view, e.g. why it closed it, atop the render. */
 .viewport-message {
     position: absolute;
@@ -114,6 +127,43 @@
     color: rgb(150, 150, 150);
     -unity-text-align: middle-center;
     white-space: normal;
+}
+
+/* How far the view's data is generated, along the top of the render: the legend is at the bottom. */
+.viewport-progress {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 20px;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    background-color: rgba(0, 0, 0, 0.6);
+}
+
+.viewport-progress__fill {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    height: 3px;
+    background-color: rgb(0, 143, 255);
+}
+
+.viewport-progress__label {
+    margin: 0;
+    padding: 0;
+    font-size: 12px;
+    color: rgb(255, 255, 255);
+}
+
+.viewport-progress__cancel {
+    position: absolute;
+    right: 4px;
+    height: 16px;
+    margin: 0;
+    padding: 0 6px;
+    font-size: 11px;
 }
 
 .view-settings__overlay {
@@ -230,8 +280,9 @@
     text-overflow: ellipsis;
 }
 
+/* Wider for long units, e.g. "6 interactions". */
 .colormap-legend__label {
-    width: 56px;
+    min-width: 56px;
     margin: 0;
     padding: 0;
     font-size: 11px;

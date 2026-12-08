@@ -28,9 +28,9 @@ namespace PLUME.Viewer
         /// </summary>
         public event Action Changed;
 
-        /// <summary>Raised when a view is removed, before <see cref="Changed"/>: the viewports showing it hide it.
-        /// </summary>
-        public event Action<IViewportView> Removed;
+        /// <summary>Raised when a view is removed, with why for the user or null, before <see cref="Changed"/>: the
+        /// viewports showing it hide it.</summary>
+        public event Action<IViewportView, string> Removed;
 
         /// <summary>Opens a viewport showing a view, set by the main window.</summary>
         internal Action<IViewportView> openNewViewport;
@@ -51,12 +51,14 @@ namespace PLUME.Viewer
             NotifyChanged();
         }
 
-        public void Remove(IViewportView view)
+        /// <param name="why">Why it was removed, e.g. "Generation cancelled.", told by the viewports that showed it;
+        /// null for a deletion.</param>
+        public void Remove(IViewportView view, string why = null)
         {
             if (!_views.Remove(view))
                 return;
 
-            Removed?.Invoke(view);
+            Removed?.Invoke(view, why);
             NotifyChanged();
         }
 

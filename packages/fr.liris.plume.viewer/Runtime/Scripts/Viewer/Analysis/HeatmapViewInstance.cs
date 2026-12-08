@@ -9,13 +9,16 @@ using UnityEngine.UIElements;
 namespace PLUME.Viewer.Analysis
 {
     /// <summary>
-    /// A mesh heatmap shown in one viewport, with display settings of its own: what the viewport's camera sees, drawn
-    /// again (see <see cref="ViewportRedraw"/>) with the receivers in the colors of their values, the other objects as
-    /// receivers without, and the no surface style behind them. Without post-processing: the colors are the color
-    /// map's, lit from the camera. Covers the render at full opacity, blended over it otherwise.
+    /// A heatmap shown in one viewport, with display settings of its own: what the viewport's camera sees, drawn
+    /// again (see <see cref="ViewportRedraw"/>) in the colors of the values of its source, the objects without at the
+    /// value 0, and the no surface style behind them. Without post-processing: the colors are the color map's, lit
+    /// from the camera. Covers the render at full opacity, blended over it otherwise.
     /// </summary>
-    public sealed class MeshHeatmapViewInstance : IViewportViewInstance
+    public sealed class HeatmapViewInstance : IViewportViewInstance
     {
+        /// <summary>Draws the values of a heatmap, see <c>MeshHeatmap.cginc</c>.</summary>
+        public static Shader Shader => Resources.Load<Shader>("Shaders/MeshHeatmap");
+
         private static readonly int EyeProperty = Shader.PropertyToID("_PlumeEye");
         private static readonly int MappingProperty = Shader.PropertyToID("_PlumeHeatmapMapping");
         private static readonly int OpacityProperty = Shader.PropertyToID("_PlumeHeatmapOpacity");
@@ -29,23 +32,18 @@ namespace PLUME.Viewer.Analysis
         private const string DefaultsPrefsKey = "PLUME.Viewer.HeatmapDisplay.";
 
         private static readonly List<string> RangeChoices = new() { "Auto", "Manual" };
-        private static readonly List<string> ValuesChoices = new() { "Absolute (s)", "Relative (%)" };
-
-        private readonly MeshHeatmapResult _result;
+        private readonly IHeatmapSource _source;
         private readonly ViewportSlots _slots;
         private readonly HeatmapDisplaySettings _settings;
         private readonly ViewportRedraw _redraw = new();
         private readonly VisualElement _image = new() { pickingMode = PickingMode.Ignore };
-        private RenderTexture _target;
 
-        // Changes with the settings: the heatmap is drawn again.
-        private int _settingsVersion;
+        // Draws the objects whose values are whole, by the value of each draw.
+        private readonly Material _objectValues = new(Shader) { hideFlags = HideFlags.HideAndDontSave };
+        private RenderTexture _target;
 
         // The mapping last drawn, which Manual starts from.
         private HeatmapMapping _mapping;
-
-        // The values of the renderer drawn, set before its submeshes are.
-        private MeshHeatmapValues _drawnValues;
 
         // Fields whose label, value or state follow other settings.
         private FloatField _minField;
@@ -54,9 +52,9 @@ namespace PLUME.Viewer.Analysis
 
         /// <param name="savedState">The <see cref="SaveState"/> of a layout, or null for the settings last used.
         /// </param>
-        public MeshHeatmapViewInstance(MeshHeatmapResult result, ViewportSlots slots, string savedState)
+        public HeatmapViewInstance(IHeatmapSource source, ViewportSlots slots, string savedState)
         {
-            _result = result;
+            _source = source;
             _slots = slots;
             var state = string.IsNullOrEmpty(savedState)
                 ? PlayerPrefs.GetString(DefaultsKey, "")
@@ -73,19 +71,19 @@ namespace PLUME.Viewer.Analysis
             slots.HidesOutline = true;
         }
 
-        private string DefaultsKey => DefaultsPrefsKey + _result.GetType().Name;
+        private string DefaultsKey => DefaultsPrefsKey + _source.GetType().Name;
 
-        // The values' unit shown, and what turns seconds into it.
-        private (string Unit, float Factor) Unit => _settings.relative && _result.DurationSeconds > 0
-            ? ("%", 100 / _result.DurationSeconds)
-            : ("s", 1);
+        // The values' unit shown, and what turns the source's into it.
+        private (string Unit, float Factor) ShownUnit => _settings.relative && _source.Total.Value > 0
+            ? ("%", 100 / _source.Total.Value)
+            : (_source.Unit, 1);
 
         public string SaveState() => JsonUtility.ToJson(_settings);
 
         public void Update(in ViewportFrame frame)
         {
             var camera = frame.Camera;
-            var range = _result.Range;
+            var range = _source.Range;
             var shown = camera != null && ReplayObjects.IsAvailable && range != null;
             _image.style.display = shown ? DisplayStyle.Flex : DisplayStyle.None;
             if (!shown)
@@ -96,23 +94,26 @@ namespace PLUME.Viewer.Analysis
             }
 
             var percentiles = _settings.percentileRange && !_settings.manualRange
-                ? HeatmapMapping.Percentiles(_result.SortedValues, _settings.lowPercentile, _settings.highPercentile)
+                ? HeatmapMapping.Percentiles(_source.SortedValues, _settings.lowPercentile, _settings.highPercentile)
                 : null;
             _mapping = HeatmapMapping.Of(_settings, range.Value.y, percentiles);
             _slots.CoversRender = _settings.opacity >= 1 && !_mapping.Transparent;
-            _slots.Legend = Legend();
+            // None until the auto range has values, rather than an empty one.
+            _slots.Legend = _settings.manualRange || range.Value.y > 0 ? Legend() : null;
 
             var target = Target(camera.pixelWidth, camera.pixelHeight);
-            var settings = HashCode.Combine(_mapping.ShaderParameters, _settings.opacity, _settings.colormap,
-                _settingsVersion);
-            _redraw.Draw(target, camera, frame.ReplayVersion, settings, (cmd, drawn) => Record(cmd, target, camera,
-                drawn));
+            // While the result fills, only the values and the range change: the draws are executed again, unrecorded.
+            var imageVersion = HashCode.Combine(_mapping.ShaderParameters, _settings.opacity, _settings.colormap,
+                _source.Version);
+            _redraw.Draw(target, camera, frame.ReplayVersion, _source.MaterialsVersion,
+                (cmd, drawn) => Record(cmd, target, camera, drawn), cmd => SetParameters(cmd, camera), imageVersion);
             _image.MarkDirtyRepaint();
         }
 
         public void Dispose()
         {
             _redraw.Dispose();
+            CoreUtils.Destroy(_objectValues);
             if (_target == null)
                 return;
 
@@ -121,8 +122,8 @@ namespace PLUME.Viewer.Analysis
             _target = null;
         }
 
-        // The receivers with their values, the other objects as the value 0, then the no surface style behind them.
-        private void Record(CommandBuffer cmd, RenderTexture target, Camera camera, IReadOnlyList<Component> drawn)
+        // The colors of this viewport, read by the draws.
+        private void SetParameters(CommandBuffer cmd, Camera camera)
         {
             var eye = camera.orthographic
                 ? (Vector4)(-camera.transform.forward)
@@ -131,16 +132,19 @@ namespace PLUME.Viewer.Analysis
             cmd.SetGlobalVector(MappingProperty, _mapping.ShaderParameters);
             cmd.SetGlobalFloat(OpacityProperty, _settings.opacity);
             cmd.SetGlobalTexture(ColormapProperty, ColormapField.Texture(_settings.colormap));
+        }
 
-            var noValues = _result.MaterialOf(null, 0);
+        // The objects with their values, then the no surface style behind them.
+        private void Record(CommandBuffer cmd, RenderTexture target, Camera camera, IReadOnlyList<Component> drawn)
+        {
+            // The value of each draw is the object's, as MeshHeatmap.cginc reads it.
             ObjectIdRenderer.Record(cmd, target, camera.worldToCameraMatrix, camera.projectionMatrix, drawn,
-                _ => Vector4.zero, noValues, ValuesPass,
-                (_, component) => _drawnValues = component is Renderer r ? _result.ValuesOf(r) : null,
-                (_, subMesh) => _result.MaterialOf(_drawnValues, subMesh));
+                i => new Vector4(_source.ValueOf(drawn[i]), 0, 0, 0), _objectValues, ValuesPass,
+                materialOf: _source.MaterialOf);
 
             // Where no surface was drawn, the depth the clear left.
             cmd.SetRenderTarget(target);
-            cmd.DrawProcedural(Matrix4x4.identity, noValues, NoSurfacePass, MeshTopology.Triangles, 3);
+            cmd.DrawProcedural(Matrix4x4.identity, _objectValues, NoSurfacePass, MeshTopology.Triangles, 3);
         }
 
         // The target shown, of that size, with a depth buffer and no multisampling.
@@ -164,10 +168,10 @@ namespace PLUME.Viewer.Analysis
         // The mapping as drawn, in the unit shown, its scale named when it is not linear.
         private LegendSpec Legend()
         {
-            var (unit, factor) = Unit;
+            var (unit, factor) = ShownUnit;
             var title = _settings.scale == HeatmapScale.Linear
-                ? _result.ValueName
-                : $"{_result.ValueName} ({ScaleName(_settings.scale)})";
+                ? _source.ValueName
+                : $"{_source.ValueName} ({ScaleName(_settings.scale)})";
             return new LegendSpec(title, ColormapField.Texture(_settings.colormap), _mapping.Min * factor,
                 _mapping.Max * factor, unit, _mapping.Ticks(factor), _mapping.ClipsAbove);
         }
@@ -187,7 +191,6 @@ namespace PLUME.Viewer.Analysis
                 field.RegisterValueChangedCallback(evt =>
                 {
                     set(evt.newValue);
-                    _settingsVersion++;
                     RefreshSettings();
                     PlayerPrefs.SetString(DefaultsKey, SaveState());
                     _slots.NotifyStateChanged();
@@ -203,13 +206,13 @@ namespace PLUME.Viewer.Analysis
                     if (!_settings.manualRange && v == RangeChoices[1])
                         (_settings.min, _settings.max) = _mapping.Max > _mapping.Min
                             ? (_mapping.Min, _mapping.Max)
-                            : (0, _result.Range?.y ?? 1);
+                            : (0, _source.Range?.y ?? 1);
                     _settings.manualRange = v == RangeChoices[1];
                 }, "Auto: from 0 to the highest value. Manual: values above Max get its color.");
             _minField = new FloatField();
             _maxField = new FloatField();
-            Add(fields, _minField, 0, v => _settings.min = Mathf.Max(0, v / Unit.Factor));
-            Add(fields, _maxField, 0, v => _settings.max = Mathf.Max(0, v / Unit.Factor));
+            Add(fields, _minField, 0, v => _settings.min = Mathf.Max(0, v / ShownUnit.Factor));
+            Add(fields, _maxField, 0, v => _settings.max = Mathf.Max(0, v / ShownUnit.Factor));
             Add(fields, new Slider("Opacity:", 0, 1) { showInputField = true }, _settings.opacity,
                 v => _settings.opacity = v, "Blends the heatmap over the render.");
 
@@ -230,9 +233,14 @@ namespace PLUME.Viewer.Analysis
             Add(advanced, new EnumField("Below min:", HeatmapBelowMin.ColormapMinimum), _settings.belowMin,
                 v => _settings.belowMin = (HeatmapBelowMin)v,
                 "Transparent: values at or below Min, and what is not a receiver, show the render under the heatmap.");
-            Add(advanced, new DropdownField("Values:", ValuesChoices, 0), ValuesChoices[_settings.relative ? 1 : 0],
-                v => _settings.relative = v == ValuesChoices[1],
-                "Relative: as a share of the duration analysed. The data exported stays in seconds.");
+            var total = _source.Total;
+            if (total.Value > 0)
+            {
+                var valuesChoices = new List<string> { $"Absolute ({_source.Unit})", "Relative (%)" };
+                Add(advanced, new DropdownField("Values:", valuesChoices, 0), valuesChoices[_settings.relative ? 1 : 0],
+                    v => _settings.relative = v == valuesChoices[1],
+                    $"Relative: as a share of {total.Name}. Exports keep the absolute values.");
+            }
 
             RefreshSettings();
             return fields;
@@ -241,7 +249,7 @@ namespace PLUME.Viewer.Analysis
         // The manual range in the unit shown, only when manual; the percentiles only for the auto range.
         private void RefreshSettings()
         {
-            var (unit, factor) = Unit;
+            var (unit, factor) = ShownUnit;
             _minField.label = $"Min ({unit}):";
             _maxField.label = $"Max ({unit}):";
             _minField.SetValueWithoutNotify(_settings.min * factor);

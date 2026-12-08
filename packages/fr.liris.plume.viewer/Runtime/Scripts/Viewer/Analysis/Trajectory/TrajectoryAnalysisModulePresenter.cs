@@ -29,7 +29,6 @@ namespace PLUME.Viewer.Analysis.Trajectory
             ui.IncludeRotations.value = defaultIncludeRotations;
 
             ui.clickedDeleteResult += OnClickDeleteResult;
-            ui.toggledResultVisibility += OnToggleResultVisibility;
         }
 
         protected override string MissingInput() =>
@@ -47,7 +46,6 @@ namespace PLUME.Viewer.Analysis.Trajectory
             var onFinishCallback = new Action<TrajectoryAnalysisModuleResult>(result =>
             {
                 module.AddResult(result);
-                module.SetResultVisibility(result, true);
                 ui.RefreshResults();
             });
 
@@ -73,17 +71,6 @@ namespace PLUME.Viewer.Analysis.Trajectory
         private void OnClickDeleteResult(TrajectoryAnalysisModuleResult result)
         {
             module.RemoveResult(result);
-            ui.RefreshResults();
-        }
-
-        private void OnToggleResultVisibility(TrajectoryAnalysisModuleResult result, bool visible)
-        {
-            // Disable show/hide when generating
-            if (player.GetModuleGenerating() == null)
-            {
-                module.SetResultVisibility(result, visible);
-            }
-
             ui.RefreshResults();
         }
     }

@@ -83,6 +83,10 @@ namespace PLUME.Viewer.Pickers
             return Player.GetMainPlayerContext().GetGameObjectTag(go.GetInstanceID());
         }
 
+        /// <summary>Whether the main replay shows <paramref name="go"/>, also while a generation replays in its place.
+        /// </summary>
+        public static bool IsActiveInReplay(GameObject go) => Player.GetMainPlayerContext().IsActiveInReplay(go);
+
         public static Camera PreviewCamera => Player.GetCurrentPreviewCamera().GetCamera();
 
         /// <summary>The replayed renderers, listed again only when the replay's components change.</summary>

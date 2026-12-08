@@ -30,6 +30,7 @@ namespace PLUME.Viewer
         // Inside the view's Show or Update, whose removal then waits for it to return.
         private bool _calling;
         private bool _removedWhileCalling;
+        private string _removalReason;
 
         /// <param name="overlay">The layer over the render the views draw on, see
         /// <see cref="ViewportSlots.Overlay"/>.</param>
@@ -55,6 +56,9 @@ namespace PLUME.Viewer
 
         /// <summary>Whether the view last shown was closed as it was removed.</summary>
         public bool WasRemoved { get; private set; }
+
+        /// <summary>Why the view last shown was removed, e.g. "Generation cancelled."; null for a deletion.</summary>
+        public string RemovalReason { get; private set; }
 
         /// <summary>Changes every time a view is shown or hidden: data read for a view is dropped once it changed.
         /// </summary>
@@ -92,6 +96,7 @@ namespace PLUME.Viewer
             Hide();
             Failure = null;
             WasRemoved = false;
+            RemovalReason = null;
             if (view == null)
                 return;
 
@@ -235,19 +240,26 @@ namespace PLUME.Viewer
                 return;
 
             _removedWhileCalling = false;
-            Close(() => WasRemoved = true);
+            CloseRemoved();
         }
 
-        private void OnRemoved(IViewportView view)
+        private void OnRemoved(IViewportView view, string why)
         {
             if (view != View)
                 return;
 
+            _removalReason = why;
             if (_calling)
                 _removedWhileCalling = true;
             else
-                Close(() => WasRemoved = true);
+                CloseRemoved();
         }
+
+        private void CloseRemoved() => Close(() =>
+        {
+            WasRemoved = true;
+            RemovalReason = _removalReason;
+        });
 
         // Hides the view as the host decided, then tells the viewport why.
         private void Close(Action why)

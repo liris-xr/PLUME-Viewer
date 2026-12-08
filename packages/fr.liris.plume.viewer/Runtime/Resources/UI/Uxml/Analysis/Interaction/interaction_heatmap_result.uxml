@@ -4,9 +4,6 @@
         <ui:VisualElement class="result-header">
             <ui:Label name="result-summary" class="result-summary"/>
             <ui:VisualElement name="result-controls" class="result-controls">
-                <PLUME.UI.Element.ToggleButton name="show-btn" tooltip="Show or hide this result" class="result-controls__btn">
-                    <ui:VisualElement class="img"/>
-                </PLUME.UI.Element.ToggleButton>
                 <ui:Button name="delete-btn" tooltip="Delete this result" class="result-controls__btn">
                     <ui:VisualElement class="img" style="background-image: resource(&apos;UI/Images/delete&apos;);"/>
                 </ui:Button>

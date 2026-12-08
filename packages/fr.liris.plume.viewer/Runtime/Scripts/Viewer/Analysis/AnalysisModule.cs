@@ -37,23 +37,25 @@ namespace PLUME.Viewer.Analysis
         /// <summary>Whether a result is being generated, over several frames.</summary>
         public bool IsGenerating { get; private set; }
 
-        public float GenerationProgress { get; protected set; }
+        private float _generationProgress;
 
-        // shortcut: the results shown in the scene, for every viewport at once, by the modules whose cards have a show
-        // button (Interaction, Trajectory); step 4 shows them in viewports, as views, and deletes these.
-
-        /// <summary>Hides the results shown in the scene, e.g. while a generation replays it.</summary>
-        public virtual void HideResults()
+        public float GenerationProgress
         {
+            get => _generationProgress;
+            protected set
+            {
+                _generationProgress = value;
+                if (GeneratingResult != null)
+                    GeneratingResult.Progress = value;
+            }
         }
 
-        /// <summary>The results shown in the scene.</summary>
-        public virtual IEnumerable<T> VisibleResults => Array.Empty<T>();
+        /// <summary>The result being generated, shown as it fills; null while none is.</summary>
+        public T GeneratingResult { get; private set; }
 
-        /// <summary>Shows a result in the scene, as its show button does.</summary>
-        public virtual void ShowResult(T result)
-        {
-        }
+        /// <summary>Raised once a generation started filling <see cref="GeneratingResult"/>, and once it ended: the
+        /// result is then among the results if it completed, else discarded right after.</summary>
+        public event Action GeneratingResultChanged;
 
         /// <summary>A time range for the user, e.g. "between 0:00:01.000 and 0:00:05.000".</summary>
         protected static string Between(ulong startTime, ulong endTime) =>
@@ -84,6 +86,17 @@ namespace PLUME.Viewer.Analysis
 
             _failure = ("Generation cancelled. Earlier results are unchanged.", HelpBoxMessageType.Info);
             EndGeneration(false);
+        }
+
+        /// <summary>
+        /// Shows <paramref name="result"/> while the generation running fills it, as <see cref="GeneratingResult"/>:
+        /// the generation hands it over with <see cref="AddResult"/> once complete, else it is discarded.
+        /// </summary>
+        protected void BeginResult(T result)
+        {
+            GeneratingResult = result;
+            result.Progress = GenerationProgress;
+            GeneratingResultChanged?.Invoke();
         }
 
         /// <summary>
@@ -169,6 +182,7 @@ namespace PLUME.Viewer.Analysis
             IsGenerating = false;
             LastGenerationCompleted = completed;
             GenerationMessage = completed ? null : _failure;
+            EndResult(completed);
 
             if (player == null)
                 return;
@@ -179,6 +193,28 @@ namespace PLUME.Viewer.Analysis
 
             if (player.GetModuleGenerating() == this)
                 player.SetModuleGenerating(null);
+        }
+
+        // The result generated is complete, or hidden by the viewports showing it before it is released.
+        private void EndResult(bool completed)
+        {
+            var result = GeneratingResult;
+            if (result == null)
+                return;
+
+            GeneratingResult = null;
+            result.Progress = null;
+            try
+            {
+                GeneratingResultChanged?.Invoke();
+            }
+            catch (Exception e)
+            {
+                Debug.LogException(e);
+            }
+
+            if (!completed)
+                (result as IDisposable)?.Dispose();
         }
 
         /// <summary>

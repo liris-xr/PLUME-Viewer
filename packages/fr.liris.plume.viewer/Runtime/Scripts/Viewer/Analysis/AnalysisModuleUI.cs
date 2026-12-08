@@ -48,11 +48,10 @@ namespace PLUME.Viewer.Analysis
     {
         public Player.Player player;
 
-        /// <summary>Entry of the results list, with an index, a delete button and a show button.</summary>
+        /// <summary>Entry of the results list, with an index and a delete button.</summary>
         public VisualTreeAsset resultEntryTemplate;
 
         public Action<TV> clickedDeleteResult;
-        public Action<TV, bool> toggledResultVisibility;
 
         public Button GenerateButton { get; private set; }
 
@@ -79,6 +78,11 @@ namespace PLUME.Viewer.Analysis
 
         // The results as the viewports list them.
         private readonly Dictionary<TV, AnalysisResultView> _views = new();
+
+        // The result generated when the results were last refreshed, and the views of this analysis it replaced in
+        // viewports, shown again if it is discarded.
+        private TV _generating;
+        private readonly List<(Viewport Viewport, IViewportView Replaced)> _replacedByGenerating = new();
 
         // Where each result was last exported, or why it was not, told on its card.
         private readonly Dictionary<TV, (string Text, string Folder, bool Failed)> _exports = new();
@@ -139,12 +143,14 @@ namespace PLUME.Viewer.Analysis
         {
             base.Start();
             player.Views.Changed += RefreshShownIn;
+            module.GeneratingResultChanged += RefreshResults;
             RefreshResults();
         }
 
         protected void OnDestroy()
         {
             player.Views.Changed -= RefreshShownIn;
+            module.GeneratingResultChanged -= RefreshResults;
             foreach (var view in _views.Values)
                 player.Views.Remove(view);
             _views.Clear();
@@ -165,6 +171,7 @@ namespace PLUME.Viewer.Analysis
             _shownIn.Clear();
 
             var listed = new HashSet<TV>();
+            var added = new List<AnalysisResultView>();
             var resultIdx = 0;
             foreach (var result in module.GetResults())
             {
@@ -176,14 +183,7 @@ namespace PLUME.Viewer.Analysis
                 resultEntry.Q<Label>("result-outcome").text = outcome;
                 resultEntry.Q<Button>("delete-btn").clicked += () => clickedDeleteResult?.Invoke(result);
 
-                // Of the results shown in the scene, for every viewport at once.
-                if (resultEntry.Q<ToggleButton>("show-btn") is { } showButton)
-                {
-                    showButton.SetStateWithoutNotify(IsShown(result));
-                    showButton.toggled += state => toggledResultVisibility?.Invoke(result, state);
-                }
-
-                AddShowIn(resultEntry, ViewOf(result, $"{GetTitle()} #{resultIdx}"));
+                AddShowIn(resultEntry, ViewOf(result, $"{GetTitle()} #{resultIdx}", added));
 
                 BindResultEntry(resultEntry, result);
                 if (result.Warnings.Count > 0)
@@ -195,20 +195,34 @@ namespace PLUME.Viewer.Analysis
                 _results.Add(resultEntry);
             }
 
-            // The viewports showing a deleted result hide it.
+            // Listed by the viewports, without a card until it is complete.
+            var generating = module.GeneratingResult;
+            if (generating != null && listed.Add(generating))
+            {
+                ViewOf(generating, $"{GetTitle()} #{resultIdx + 1}", added);
+            }
+
+            // The viewports showing a deleted or discarded result hide it.
             foreach (var deleted in _views.Keys.Where(result => !listed.Contains(result)).ToList())
             {
-                player.Views.Remove(_views[deleted]);
+                player.Views.Remove(_views[deleted], deleted == _generating ? DiscardReason(_views[deleted]) : null);
                 _views.Remove(deleted);
                 _exports.Remove(deleted);
             }
+
+            if (_generating != null && _generating != generating)
+                EndGenerating(listed.Contains(_generating));
+            _generating = generating;
+
+            foreach (var view in added)
+                ShowNew(view);
 
             // Numbered again.
             player.Views.NotifyChanged();
         }
 
-        // The view of a result, listed by the viewports once the result is.
-        private AnalysisResultView ViewOf(TV result, string name)
+        // The view of a result, listed by the viewports once the result is; in added when it is new.
+        private AnalysisResultView ViewOf(TV result, string name, List<AnalysisResultView> added)
         {
             if (_views.TryGetValue(result, out var view))
             {
@@ -216,9 +230,52 @@ namespace PLUME.Viewer.Analysis
                 return view;
             }
 
-            view = _views[result] = new AnalysisResultView(result, name);
+            view = _views[result] = new AnalysisResultView(result, name, module.CancelGeneration);
             player.Views.Add(view);
+            added.Add(view);
             return view;
+        }
+
+        // A result just generated, or starting to be, shows in place of the results of this analysis shown, else in a
+        // new viewport.
+        private void ShowNew(AnalysisResultView view)
+        {
+            _replacedByGenerating.Clear();
+            foreach (var viewport in player.Views.Viewports.ToList())
+            {
+                if (viewport.View is not AnalysisResultView { Result: TV } shown || shown == view)
+                    continue;
+
+                if (view.Result == module.GeneratingResult)
+                    _replacedByGenerating.Add((viewport, shown));
+                viewport.Show(view);
+            }
+
+            if (player.Views.Viewports.All(viewport => viewport.View != view))
+                player.Views.OpenNewViewport(view);
+        }
+
+        // Why the viewports that showed a result being generated no longer do, e.g. "Position Heatmap #2 was cancelled."
+        private string DiscardReason(AnalysisResultView view) =>
+            module.GenerationMessage is { Type: HelpBoxMessageType.Error } failure
+                ? $"{view.Name} failed: {failure.Text}"
+                : $"{view.Name} was cancelled.";
+
+        // The viewports a discarded result was shown in instead of other results show them again, if they show
+        // nothing else since.
+        private void EndGenerating(bool completed)
+        {
+            if (!completed)
+            {
+                foreach (var (viewport, replaced) in _replacedByGenerating)
+                {
+                    if (player.Views.Viewports.Contains(viewport) && viewport.View == null &&
+                        player.Views.All.Contains(replaced))
+                        viewport.Show(replaced);
+                }
+            }
+
+            _replacedByGenerating.Clear();
         }
 
         // A menu of the viewports to show the result in, a new one beside them last, and where it is shown.
@@ -299,9 +356,6 @@ namespace PLUME.Viewer.Analysis
             note.Add(folder);
             return note;
         }
-
-        /// <summary>Whether a result is shown in the scene, by the modules whose cards have a show button.</summary>
-        protected virtual bool IsShown(TV result) => false;
 
         /// <summary>The time range of a result and its outcome, e.g. "Peak presence time: 19.2 s", atop its entry.
         /// </summary>

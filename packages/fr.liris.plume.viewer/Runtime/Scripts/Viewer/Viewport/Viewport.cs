@@ -2,8 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using Cysharp.Threading.Tasks;
 using PLUME.UI.Element;
-using PLUME.Viewer.Analysis.Interaction;
 using PLUME.Viewer.Pickers;
 using PLUME.Viewer.Player;
 using PLUME.Viewer.Visualizers;
@@ -93,11 +93,15 @@ namespace PLUME.Viewer
         private readonly VisualElement _bufferingIndicator;
         private readonly VisualElement _bufferingSpinner;
         private readonly Label _generatingLabel;
+
+        // How far the data of the view shown is generated, with a way to cancel it.
+        private readonly VisualElement _progress = new();
+        private readonly VisualElement _progressFill = new() { pickingMode = PickingMode.Ignore };
+        private readonly Label _progressLabel = new() { pickingMode = PickingMode.Ignore };
         private const float SpinnerDegreesPerSecond = 360;
         private readonly Func<bool> _isMaximized;
         private readonly PreviewHighlight _selection;
         private readonly EyeGazeOverlay _eyeGaze;
-        private readonly ColormapLegend _sceneHeatmapLegend = new();
         private readonly ColormapLegend _viewLegend = new();
 
         // The settings popover open, of the view's settings; null while closed.
@@ -111,6 +115,8 @@ namespace PLUME.Viewer
         // Whether the free camera was placed in this viewport: it starts from the main camera's view, then stays where
         // it was left.
         private bool _freeCameraPlaced;
+
+        private bool _disposed;
 
         /// <param name="state">The <see cref="SaveState"/> of a saved layout, or null.</param>
         /// <param name="toggleMaximize">Maximizes the viewport in the main window, or restores it.</param>
@@ -178,6 +184,16 @@ namespace PLUME.Viewer
             Render.Insert(0, _message);
             Render.Insert(0, _emptyView);
             Render.Insert(0, _overlay);
+            _progress.AddToClassList("viewport-progress");
+            _progressFill.AddToClassList("viewport-progress__fill");
+            _progressLabel.AddToClassList("viewport-progress__label");
+            var cancelGeneration = new Button(() => _host.Slots.Progress?.Cancel?.Invoke())
+                { text = "Cancel", tooltip = "Cancel the generation, as its analysis panel does" };
+            cancelGeneration.AddToClassList("viewport-progress__cancel");
+            _progress.Add(_progressFill);
+            _progress.Add(_progressLabel);
+            _progress.Add(cancelGeneration);
+            Render.Add(_progress);
 
             Root.RegisterCallback<PointerEnterEvent>(_ => Activate());
             Render.RegisterCallback<FocusInEvent>(_ => Activate());
@@ -196,11 +212,10 @@ namespace PLUME.Viewer
             // The overlays render before every frame, also while the viewer tears the rig down.
             Camera OverlayCamera() => Rig != null && Rig.Current != null ? Rig.Current.GetCamera() : null;
             _eyeGaze = new EyeGazeOverlay(Render, OverlayCamera);
-            // The legend of each color map shown, in one corner of the viewport, the scene's first: in the bars
-            // around the render when it is letterboxed.
+            // The legend of the view's color map, in one corner of the viewport: in the bars around the render when it
+            // is letterboxed.
             var legends = new VisualElement { pickingMode = PickingMode.Ignore };
             legends.AddToClassList("colormap-legends");
-            legends.Add(_sceneHeatmapLegend);
             legends.Add(_viewLegend);
             Root.Q("render-container").Add(legends);
             ViewerSelection.changed += OnSelectionChanged;
@@ -210,8 +225,7 @@ namespace PLUME.Viewer
             _host = new ViewportViewHost(_views, _overlay, stateChanged);
             _host.Closed += OnViewClosed;
             RestoreView(saved);
-            // Updated before the camera renders, as late as possible: it may have moved during the frame.
-            Application.onBeforeRender += UpdateView;
+            PlayerLoopHelper.AddAction(PlayerLoopTiming.PostLateUpdate, new ViewUpdates(this));
 
             _views.Add(this);
             _title = Title;
@@ -267,7 +281,12 @@ namespace PLUME.Viewer
         /// "Viewport · Depth" or "Viewport · Position Heatmap #2".</summary>
         public string Title => _viewKind == ViewKind.Rgb
             ? Name
-            : $"{Name} · {_host.View?.Name ?? ViewKindNames[(int)_viewKind]}";
+            : $"{Name} · {_host.View?.Name ?? ViewKindNames[(int)_viewKind]}{ProgressText(" · ")}";
+
+        // How far the data of the view shown is generated, after the separator, e.g. " · 45 %"; empty once complete.
+        private string ProgressText(string separator) => _host.Slots.Progress is { } progress
+            ? $"{separator}{Mathf.FloorToInt(progress.Value * 100)} %"
+            : "";
 
         /// <summary>The view shown, null for the render or none.</summary>
         public IViewportView View => _host.View;
@@ -349,7 +368,18 @@ namespace PLUME.Viewer
                 return;
 
             _maximizeButton.SetStateWithoutNotify(_isMaximized());
-            _generatingLabel.style.display = generating ? DisplayStyle.Flex : DisplayStyle.None;
+            var progress = _host.Slots.Progress;
+            _progress.style.display = progress != null ? DisplayStyle.Flex : DisplayStyle.None;
+            _generatingLabel.style.display = generating && progress == null ? DisplayStyle.Flex : DisplayStyle.None;
+            if (progress is { } shown)
+            {
+                _progressFill.style.width = Length.Percent(shown.Value * 100);
+                _progressLabel.text = $"Generating {_host.View.Name}{ProgressText(" · ")}";
+            }
+
+            if (Title != _title)
+                TitleChanged();
+
             _bufferingIndicator.style.display = buffering ? DisplayStyle.Flex : DisplayStyle.None;
             if (buffering)
                 _bufferingSpinner.style.rotate = new Rotate(new Angle(Time.unscaledTime * SpinnerDegreesPerSecond % 360));
@@ -361,18 +391,12 @@ namespace PLUME.Viewer
             if (_screenshotButton.tooltip != tooltip)
                 _screenshotButton.tooltip = tooltip;
 
-            // shortcut: the interaction heatmap, shown in the scene for every viewport; a view of its own in step 4.
-            if (InteractionMaterialSwap.Legend is { } sceneHeatmap)
-                _sceneHeatmapLegend.Show(sceneHeatmap);
-            else
-                _sceneHeatmapLegend.Hide();
-
             RefreshViewSlots();
         }
 
         public void Dispose()
         {
-            Application.onBeforeRender -= UpdateView;
+            _disposed = true;
             ViewerSelection.changed -= OnSelectionChanged;
             _selection.Hide();
             _eyeGaze.Dispose();
@@ -414,7 +438,28 @@ namespace PLUME.Viewer
             _player.SetActivePreviewRig(Rig);
         }
 
-        // Before the camera renders, while the viewport is visible.
+        /// <summary>
+        /// Updates the view once a frame, while the viewport is visible: after every LateUpdate, the camera then placed
+        /// for the frame, e.g. following the recorded one; and before the renderers are gathered to render, for the
+        /// meshes a view draws for its camera to be drawn in every render pipeline, which
+        /// <see cref="Application.onBeforeRender"/> is too late for in URP.
+        /// </summary>
+        private sealed class ViewUpdates : IPlayerLoopItem
+        {
+            private readonly Viewport _viewport;
+
+            public ViewUpdates(Viewport viewport) => _viewport = viewport;
+
+            public bool MoveNext()
+            {
+                if (_viewport._disposed)
+                    return false;
+
+                _viewport.UpdateView();
+                return true;
+            }
+        }
+
         private void UpdateView()
         {
             var camera = Rig.Current != null ? Rig.Current.GetCamera() : null;
@@ -668,9 +713,11 @@ namespace PLUME.Viewer
         private string EmptyViewText()
         {
             var label = ViewChoiceLabels[(int)_viewKind];
+            var noResults = _viewKind == ViewKind.Analysis && ViewsOf(ViewKind.Analysis).Count == 0;
             if (_host.WasRemoved)
-                return $"{label} deleted. Choose another in {label}.";
-            if (_viewKind != ViewKind.Analysis || ViewsOf(ViewKind.Analysis).Count > 0)
+                return $"{_host.RemovalReason ?? $"{label} deleted."} " +
+                       (noResults ? "Generate one from Window ▸ Analysis." : $"Choose another in {label}.");
+            if (!noResults)
                 return $"No {label.ToLowerInvariant()} shown. Choose one in {label}.";
             return "No result to show. Generate one from Window ▸ Analysis.";
         }

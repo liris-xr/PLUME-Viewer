@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using PLUME.Viewer.Pickers;
+using UnityEngine;
 
 namespace PLUME.Viewer.Analysis.Interaction
 {
@@ -20,7 +23,8 @@ namespace PLUME.Viewer.Analysis.Interaction
         public ulong EndTime;
     }
 
-    public class InteractionHeatmapAnalysisResult : AnalysisModuleResult
+    /// <summary>How many times each interactable was interacted with: a heatmap of one value per object.</summary>
+    public class InteractionHeatmapAnalysisResult : AnalysisModuleResult, IHeatmapSource
     {
         public InteractionAnalysisModuleParameters GenerationParameters { get; }
 
@@ -30,6 +34,8 @@ namespace PLUME.Viewer.Analysis.Interaction
         public readonly int TotalInteractionCount;
 
         public readonly int MaxInteractionCount;
+
+        private List<float> _sortedCounts;
 
         public InteractionHeatmapAnalysisResult()
         {
@@ -43,6 +49,36 @@ namespace PLUME.Viewer.Analysis.Interaction
             TotalInteractionCount = totalInteractionCount;
             MaxInteractionCount = maxInteractionCount;
         }
+
+        public string ValueName => "Interactions";
+
+        public string Unit => "interactions";
+
+        public (string Name, float Value) Total => ("all interactions", TotalInteractionCount);
+
+        public Vector2? Range => new Vector2(0, MaxInteractionCount);
+
+        public IReadOnlyList<float> SortedValues => _sortedCounts ??=
+            Interactions.Values.Where(count => count > 0).Select(count => (float)count).OrderBy(count => count).ToList();
+
+        /// <summary>The count of the nearest interacted object up from the one drawn, itself included: an interacted
+        /// object inside another shows its own count.</summary>
+        public float ValueOf(Component drawn)
+        {
+            for (var t = drawn.transform; t != null; t = t.parent)
+            {
+                var id = ReplayObjects.GetRecordIdentifier(t.gameObject);
+                if (id != Guid.Empty && Interactions.TryGetValue(id, out var count) && count > 0)
+                    return count;
+            }
+
+            return 0;
+        }
+
+        public int MaterialsVersion => 0;
+
+        // One value for the whole object.
+        public Material MaterialOf(Component drawn, int subMesh) => null;
 
         public override void Save(Stream outputStream)
         {
