@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using PLUME.Viewer.Analysis.Trajectory;
 
 namespace PLUME.Viewer.Analysis
@@ -44,18 +45,12 @@ namespace PLUME.Viewer.Analysis
         /// <summary>E.g. "Position Heatmap 3", or the name the user gave it.</summary>
         public string Name => CustomName ?? Description.DefaultName;
 
-        /// <summary>Its name, cut short with an ellipsis if the user gave it a long one: for a tab.</summary>
-        public string ShortName => Name.Length <= MaxShortNameLength
-            ? Name
-            : Name[..(MaxShortNameLength - 1)].TrimEnd() + "…";
-
-        private const int MaxShortNameLength = 24;
-
         /// <summary>Atop the viewports showing it: its name, followed by what it is generated from, e.g. "Position
         /// Heatmap 3 · Main → PB Ground · 0:00–0:19.7".</summary>
         public string Caption => $"{Name} · {Description.Summary}";
 
         public string Category => ViewportViews.Analysis;
+        public IReadOnlyList<string> Warnings => Result.Warnings;
 
         /// <summary>Whether a viewport can show <paramref name="result"/>, rather than its values only (see
         /// <see cref="AnalysisModuleResult.Table"/>): its view is then listed and offered in "Show in".</summary>

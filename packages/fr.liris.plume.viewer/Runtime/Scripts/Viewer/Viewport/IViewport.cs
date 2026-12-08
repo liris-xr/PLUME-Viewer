@@ -2,7 +2,7 @@ namespace PLUME.Viewer
 {
     /// <summary>
     /// A viewport as <see cref="ViewportViews"/> lists it: the view it shows, which the analyses place their results
-    /// in. A <see cref="Viewport"/>, or one without a player in tests.
+    /// in. A <see cref="ViewportViewModel"/>, or a stand-in in tests.
     /// </summary>
     public interface IViewport
     {
