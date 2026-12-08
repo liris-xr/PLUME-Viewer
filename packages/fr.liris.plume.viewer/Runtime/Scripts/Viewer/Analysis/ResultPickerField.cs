@@ -61,7 +61,7 @@ namespace PLUME.Viewer.Analysis
             search.RegisterValueChangedCallback(evt =>
             {
                 filter = evt.newValue ?? "";
-                window?.Reload();
+                window?.Refilter();
             });
 
             window = PickerWindow<AnalysisResultView>.Show(panel.visualTree, new PickerRequest<AnalysisResultView>
@@ -79,7 +79,7 @@ namespace PLUME.Viewer.Analysis
                     new PickerColumn<AnalysisResultView>
                     {
                         Title = "#", Width = 36, Text = result => result.Description.ShortId,
-                        SortKey = result => result.Description.ShortId
+                        SortKey = result => int.Parse(result.Description.ShortId.TrimStart('#'))
                     },
                     new PickerColumn<AnalysisResultView>
                     {
@@ -111,6 +111,15 @@ namespace PLUME.Viewer.Analysis
                 Toolbar = search,
                 Confirmed = picked => value = picked.FirstOrDefault()?.Id ?? value
             });
+            // The statuses of the results generating, as they progress, until complete.
+            var wasGenerating = false;
+            window.schedule.Execute(() =>
+            {
+                var generating = grouped.Any(result => result.Result.Progress != null);
+                if (generating || wasGenerating)
+                    window.Refilter();
+                wasGenerating = generating;
+            }).Every(500);
             search.Focus();
         }
 
