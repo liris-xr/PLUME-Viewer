@@ -21,9 +21,13 @@ namespace PLUME.Viewer.Analysis
         }
     }
 
-    public abstract class AnalysisModuleWithResults<T> : AnalysisModule, IDisposable where T : AnalysisModuleResult
+    public abstract class AnalysisModuleWithResults<T> : AnalysisModule where T : AnalysisModuleResult
     {
         public Player.Player player;
+
+        /// <summary>Whether the previews clear to a neutral background while a result is shown, or draw the scene's.
+        /// </summary>
+        [NonSerialized] public bool solidBackground = true;
 
         private readonly List<T> _results = new();
 
@@ -204,10 +208,6 @@ namespace PLUME.Viewer.Analysis
         public int GetResultsCount()
         {
             return _results.Count;
-        }
-
-        public virtual void Dispose()
-        {
         }
     }
 }
