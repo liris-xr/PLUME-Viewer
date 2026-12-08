@@ -25,6 +25,12 @@ namespace PLUME.Viewer.Analysis.Position
             ui.toggledResultVisibility += OnToggleResultVisibility;
         }
 
+        protected override string MissingInput() =>
+            ui.ProjectionCasterField.References.Count == 0
+                ? "Choose a caster to generate."
+                : module.CheckProjectionInputs(player.Record, ui.TimeRange.StartTime, ui.TimeRange.EndTime,
+                    ui.ProjectionReceiversField.References, HeatmapSamplePoints.UniformOverSurfaces);
+
         private void OnClickGenerate()
         {
             var parameters = new PositionHeatmapAnalysisModuleParameters

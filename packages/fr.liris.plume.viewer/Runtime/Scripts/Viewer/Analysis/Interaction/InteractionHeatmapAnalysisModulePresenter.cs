@@ -16,6 +16,7 @@ namespace PLUME.Viewer.Analysis.Interaction
             base.Start();
 
             ui.GenerateButton.clicked += OnClickGenerate;
+            ui.CancelButton.clicked += module.CancelGeneration;
             ui.InteractorsField.Hint = ObjectHints.Guids(defaultInteractorsIds);
             ui.InteractablesField.Hint = ObjectHints.Guids(defaultInteractablesIds);
             ui.InteractionTypeEnumField.value = defaultInteractionType;
@@ -23,6 +24,9 @@ namespace PLUME.Viewer.Analysis.Interaction
             ui.clickedDeleteResult += OnClickDeleteResult;
             ui.toggledResultVisibility += OnToggleResultVisibility;
         }
+
+        protected override string MissingInput() =>
+            ui.InteractorsField.References.Count == 0 ? "Add at least one interactor to generate." : null;
 
         private void OnClickGenerate()
         {

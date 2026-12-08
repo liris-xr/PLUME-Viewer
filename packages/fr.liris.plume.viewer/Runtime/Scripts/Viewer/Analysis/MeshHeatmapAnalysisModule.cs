@@ -35,12 +35,17 @@ namespace PLUME.Viewer.Analysis
         private static readonly int MinValueProperty = Shader.PropertyToID("samples_min_value");
         private static readonly int MaxValueProperty = Shader.PropertyToID("samples_max_value");
         private static readonly int ColormapProperty = Shader.PropertyToID("_PlumeHeatmapColormap");
+        private static readonly int LowestColorProperty = Shader.PropertyToID("_PlumeHeatmapLowestColor");
 
         // The material of each submesh with values, and of the receivers without, under (null, 0).
         private readonly Dictionary<(MeshHeatmapValues Values, int SubMesh), Material> _materials = new();
 
+        // Of the objects that are not receivers, shared by all of them.
+        private Material _lowestMaterial;
+
         private Vector2 _range;
-        private Texture _colormap;
+        private Colormap? _colormap;
+        private Texture _colormapTexture;
         private int _rangeReadsPending;
 
         protected MeshHeatmapResult(HeatmapSamplePoints samplePoints)
@@ -127,8 +132,8 @@ namespace PLUME.Viewer.Analysis
             return MeshValues.GetValueOrDefault(HashCode.Combine(gameObjectIdentifier, meshIdentifier));
         }
 
-        /// <summary>The colors of the values, from the lowest one's, in a texture one texel high.</summary>
-        public Texture Colormap
+        /// <summary>The color map of the values, from the lowest one's color.</summary>
+        public Colormap Colormap
         {
             set
             {
@@ -136,8 +141,28 @@ namespace PLUME.Viewer.Analysis
                     return;
 
                 _colormap = value;
+                _colormapTexture = ColormapField.Texture(value);
                 foreach (var material in _materials.Values)
-                    material.SetTexture(ColormapProperty, value);
+                    material.SetTexture(ColormapProperty, _colormapTexture);
+                if (_lowestMaterial != null)
+                    _lowestMaterial.SetColor(LowestColorProperty, ColormapField.LowestColor(value));
+            }
+        }
+
+        /// <summary>The material of the objects that are not receivers, as if they got no value: in the lowest color.
+        /// </summary>
+        public Material LowestMaterial
+        {
+            get
+            {
+                if (_lowestMaterial != null)
+                    return _lowestMaterial;
+
+                _lowestMaterial = new Material(Resources.Load<Shader>("Shaders/HeatmapLowest"))
+                    { hideFlags = HideFlags.HideAndDontSave };
+                if (_colormap is { } colormap)
+                    _lowestMaterial.SetColor(LowestColorProperty, ColormapField.LowestColor(colormap));
+                return _lowestMaterial;
             }
         }
 
@@ -157,7 +182,7 @@ namespace PLUME.Viewer.Analysis
             values?.SetValues(material, subMesh);
             material.SetBuffer(MinValueProperty, MinValueBuffer);
             material.SetBuffer(MaxValueProperty, MaxValueBuffer);
-            material.SetTexture(ColormapProperty, _colormap);
+            material.SetTexture(ColormapProperty, _colormapTexture);
 
             _materials.Add(key, material);
             return material;
@@ -168,6 +193,7 @@ namespace PLUME.Viewer.Analysis
             foreach (var material in _materials.Values)
                 UnityEngine.Object.Destroy(material);
             _materials.Clear();
+            UnityEngine.Object.Destroy(_lowestMaterial);
 
             foreach (var meshValues in MeshValues.Values)
             {
@@ -268,7 +294,7 @@ namespace PLUME.Viewer.Analysis
         protected abstract string ExportFolder { get; }
 
         /// <summary>What to change when a receiver mesh is too large to be sampled.</summary>
-        protected virtual string SamplingAdvice => "Use a smaller receiver mesh.";
+        protected virtual string SamplingAdvice => "Use smaller receiver meshes.";
 
         protected virtual void Awake()
         {
@@ -283,21 +309,58 @@ namespace PLUME.Viewer.Analysis
 
         /// <summary>Why a heatmap projected on receivers cannot be generated with these inputs, for the user, or null.
         /// </summary>
-        protected string CheckProjectionInputs(Record record, ulong startTime, ulong endTime,
+        public string CheckProjectionInputs(Record record, ulong startTime, ulong endTime,
             IReadOnlyCollection<Guid> receivers, HeatmapSamplePoints samplePoints)
         {
             var (projectionShader, kernel) = ProjectionOf(samplePoints);
 
             if (record == null)
-                return "No record is loaded.";
+                return "Open a record to generate.";
             if (endTime < startTime)
-                return "The time range ends before it starts.";
+                return "The time range ends before it starts. Move the end after the start.";
             if (receivers == null || receivers.Count == 0)
-                return "No projection receivers selected.";
+                return "Add at least one receiver to generate.";
             if (!SystemInfo.supportsComputeShaders || projectionShader == null || !projectionShader.HasKernel(kernel) ||
                 !projectionShader.IsSupported(projectionShader.FindKernel(kernel)))
-                return "The projection shader is missing, or not supported by this GPU.";
+                return "This GPU can't run the heatmap projection (compute shader missing or unsupported).";
             return null;
+        }
+
+        /// <summary>
+        /// Tells, in the result and the log, what its projection left out: receivers absent from the time range,
+        /// children not looked up, meshes too large to sample, and no heat at all.
+        /// </summary>
+        /// <param name="noHeatAdvice">What to check when no receiver got heat.</param>
+        protected void WarnOfSkipped(T result, int receiversCount, IReadOnlyCollection<Guid> neverResolved,
+            int unresolvedChildLookups, string noHeatAdvice)
+        {
+            if (neverResolved.Count > 0)
+            {
+                Debug.LogWarning($"{LogTag} {neverResolved.Count} of {receiversCount} projection receivers never " +
+                                 $"appeared in the time range and received nothing: {string.Join(", ", neverResolved)}");
+                result.Warnings.Add($"{neverResolved.Count} of {receiversCount} receivers aren't in the scene during " +
+                                    "this range and got no heat.");
+            }
+
+            if (unresolvedChildLookups > 0)
+            {
+                Debug.LogWarning($"{LogTag} {unresolvedChildLookups} receiver lookup(s) resolved to something that is " +
+                                 "not a GameObject, so their children were skipped. The receiver identifiers are " +
+                                 "probably transform, component or asset identifiers rather than GameObject ones.");
+                result.Warnings.Add($"Children of {unresolvedChildLookups} receivers couldn't be included. Pick the " +
+                                    "GameObjects, not their components.");
+            }
+
+            if (UnsampleableMeshes.Count > 0)
+            {
+                Debug.LogWarning($"{LogTag} {UnsampleableMeshes.Count} receiver mesh(es) could not be sampled and got " +
+                                 "no heatmap. See the earlier warnings for which ones.");
+                result.Warnings.Add($"{UnsampleableMeshes.Count} receivers were skipped: their mesh is too large to " +
+                                    $"sample. {SamplingAdvice}");
+            }
+
+            if (!(result.MaxValue > 0))
+                result.Warnings.Add($"No heat on any receiver. {noHeatAdvice}");
         }
 
         /// <summary>
@@ -743,10 +806,15 @@ namespace PLUME.Viewer.Analysis
                 HeatmapMaterials.Restore();
 
             _visibleResult = result;
+
+            // Before any of its materials is made, whichever path shows it (a generation or the show button).
+            if (result != null)
+                result.Colormap = Colormap;
         }
 
         // Whenever the receivers may appear, get values or be given their recorded materials again by the replay.
-        // The other renderers keep their materials. The replay shown is the generation's while it runs.
+        // The other objects are drawn as receivers without values, for the receivers to stand out from them. The
+        // replay shown is the generation's while it runs.
         private void LateUpdate()
         {
             var ctx = PlayerContext.GetActiveContext();
@@ -755,10 +823,28 @@ namespace PLUME.Viewer.Analysis
                 return;
 
             HeatmapMaterials.Show(_visibleResult.Opacity);
-            _visibleResult.Colormap = ColormapField.Texture(Colormap);
+            _visibleResult.Colormap = Colormap;
 
             if (HeatmapMaterials.IsSwappedFor(ctx, _visibleResult, _visibleResult.MeshValues.Count))
                 return;
+
+            var lowest = _visibleResult.LowestMaterial;
+            foreach (var go in ctx.GetAllGameObjects())
+            {
+                if (go.TryGetComponent<Terrain>(out var terrain))
+                    HeatmapMaterials.Swap(terrain, lowest);
+
+                if (!go.TryGetComponent<Renderer>(out var r))
+                    continue;
+
+                r.GetSharedMaterials(_materials);
+                for (var slot = 0; slot < _materials.Count; slot++)
+                    _materials[slot] = lowest;
+
+                HeatmapMaterials.Swap(r, _materials);
+            }
+
+            // Their own materials, in place of the lowest one.
 
             foreach (var receiver in _visibleResult.Receivers)
             {

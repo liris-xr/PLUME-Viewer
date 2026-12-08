@@ -35,7 +35,7 @@ namespace PLUME.Viewer
         private ProgressBar _progressBar;
 
         // Saved per version of the default layout: a new panel kind must not be missing from an older save.
-        private const string LayoutPrefsKey = "PLUME.Viewer.Layout.2";
+        private const string LayoutPrefsKey = "PLUME.Viewer.Layout.3";
 
         /// <summary>Playback speeds offered, slowest first.</summary>
         public static readonly float[] SpeedPresets = { 0.1f, 0.25f, 0.5f, 0.75f, 1, 1.5f, 2, 4 };

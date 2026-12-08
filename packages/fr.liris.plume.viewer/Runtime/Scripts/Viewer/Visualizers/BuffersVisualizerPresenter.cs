@@ -24,6 +24,7 @@ namespace PLUME.Viewer.Visualizers
 
             // Only the settings of the view shown; the manual range, unused while the range is automatic.
             Show(ui.DepthSettings, module.view == BufferView.Depth);
+            Show(ui.ColormapField, module.view == BufferView.Depth);
             Show(ui.NormalsSettings, module.view == BufferView.Normals);
             Show(ui.WorldPositionSettings, module.view == BufferView.WorldPosition);
             Show(ui.LocalPositionSettings, module.view == BufferView.LocalPosition);

@@ -81,10 +81,8 @@ namespace PLUME.Viewer.Analysis
         protected Label ResultsEmptyLabel;
         protected Foldout ResultsFoldout;
 
-        protected static readonly Color WarningColor = new(1f, 0.76f, 0.3f);
-
         // Why the last generation did not finish, or what to know of its result, above the generate button.
-        private Label _generationMessage;
+        private HelpBox _generationMessage;
 
         protected new void Awake()
         {
@@ -95,9 +93,11 @@ namespace PLUME.Viewer.Analysis
             ResultsEmptyLabel = Container.Q<Label>("no-results-label");
             ResultsEmptyLabel.style.display = DisplayStyle.Flex;
 
+            // Of the module and its legend, above the results rather than in the first one.
             if (module is IHeatmapLegend heatmap)
             {
                 var colormap = new ColormapField("Color map:", heatmap.Colormap);
+                colormap.AddToClassList("results-display");
                 colormap.RegisterValueChangedCallback(evt => heatmap.Colormap = evt.newValue);
                 ResultsFoldout.Insert(0, colormap);
             }
@@ -109,10 +109,7 @@ namespace PLUME.Viewer.Analysis
             TimeRange = Options.Q<TimeRangeElement>("time-range");
             ProjectionReceiversField = Options.Q<ObjectPickerField>("projection-receivers");
 
-            _generationMessage = new Label { name = "generation-message" };
-            _generationMessage.AddToClassList("analysis-module__generation-message");
-            _generationMessage.style.whiteSpace = WhiteSpace.Normal;
-            _generationMessage.style.color = WarningColor;
+            _generationMessage = new HelpBox { name = "generation-message" };
             _generationMessage.style.display = DisplayStyle.None;
             GenerateButton.parent.Insert(GenerateButton.parent.IndexOf(GenerateButton), _generationMessage);
 
@@ -133,10 +130,14 @@ namespace PLUME.Viewer.Analysis
 
         /// <summary>Shows why the last generation did not finish, or what to know of its result, or nothing for null.
         /// </summary>
-        public void SetGenerationMessage(string message)
+        public void SetGenerationMessage((string Text, HelpBoxMessageType Type)? message)
         {
-            ((INotifyValueChanged<string>)_generationMessage).SetValueWithoutNotify(message ?? "");
             _generationMessage.style.display = message == null ? DisplayStyle.None : DisplayStyle.Flex;
+            if (message == null)
+                return;
+
+            _generationMessage.text = message.Value.Text;
+            _generationMessage.messageType = message.Value.Type;
         }
 
         protected new void Start()
@@ -154,6 +155,7 @@ namespace PLUME.Viewer.Analysis
         public void RefreshResults()
         {
             var hasResults = module.GetResultsCount() > 0;
+            ResultsFoldout.text = $"Results ({module.GetResultsCount()})";
             ResultsEmptyLabel.style.display = hasResults ? DisplayStyle.None : DisplayStyle.Flex;
             ResultsFoldout.style.display = hasResults ? DisplayStyle.Flex : DisplayStyle.None;
 
@@ -163,7 +165,10 @@ namespace PLUME.Viewer.Analysis
             foreach (var result in module.GetResults())
             {
                 var resultEntry = resultEntryTemplate.Instantiate();
-                resultEntry.Q<Label>("result-index").text = $"#{++resultIdx}";
+                var (startTime, endTime, outcome) = SummaryOf(result);
+                resultEntry.Q<Label>("result-summary").text =
+                    $"#{++resultIdx} · {TimeFieldElement.Format(startTime, true)} – {TimeFieldElement.Format(endTime, true)}";
+                resultEntry.Q<Label>("result-outcome").text = outcome;
                 resultEntry.Q<Button>("delete-btn").clicked += () => clickedDeleteResult?.Invoke(result);
 
                 var showButton = resultEntry.Q<ToggleButton>("show-btn");
@@ -171,11 +176,14 @@ namespace PLUME.Viewer.Analysis
                 showButton.toggled += state => toggledResultVisibility?.Invoke(result, state);
 
                 BindResultEntry(resultEntry, result);
+                if (result.Warnings.Count > 0)
+                    resultEntry.Q("result-notes").Add(new HelpBox(string.Join("\n", result.Warnings),
+                        HelpBoxMessageType.Warning));
                 if (result is IHeatmapResult heatmap)
                 {
                     var opacity = new Slider("Opacity:", 0, 1) { showInputField = true, value = heatmap.Opacity };
                     opacity.RegisterValueChangedCallback(evt => heatmap.Opacity = evt.newValue);
-                    resultEntry.Add(opacity);
+                    resultEntry.Q(className: "result-entry").Add(opacity);
                 }
 
                 Results.Add(resultEntry);
@@ -184,7 +192,12 @@ namespace PLUME.Viewer.Analysis
 
         protected abstract bool IsShown(TV result);
 
-        /// <summary>Shows the parameters of the result in its entry, and binds the buttons of its own.</summary>
+        /// <summary>The time range of a result and its outcome, e.g. "Peak presence time: 19.2 s", atop its entry.
+        /// </summary>
+        protected abstract (ulong StartTime, ulong EndTime, string Outcome) SummaryOf(TV result);
+
+        /// <summary>Shows the source line and the parameters of the result in its entry, and binds the buttons of its
+        /// own.</summary>
         protected abstract void BindResultEntry(VisualElement resultEntry, TV result);
 
         /// <summary>Shows <paramref name="objects"/>, GameObjects or components, by the names the hierarchy shows,
@@ -194,7 +207,7 @@ namespace PLUME.Viewer.Analysis
             var catalog = RecordObjectCatalog.For(player.Record);
             var entities = objects.Select(guid => (Guid: guid, Entity: catalog.TryGetEntity(guid, out var e) ? e : null))
                 .ToList();
-            label.text = string.Join(", ", entities.Select(o => o.Entity?.GameObject.Name ?? o.Guid.ToString("N")));
+            label.text = string.Join(", ", entities.Select(o => NameOf(o.Guid, o.Entity)));
             label.tooltip = string.Join("\n", entities.Select(o => o.Entity == null
                 ? $"Missing object (ID: {o.Guid:N})"
                 : o.Entity.Component == null
@@ -202,17 +215,22 @@ namespace PLUME.Viewer.Analysis
                     : $"{o.Entity.GameObject.Path} ({o.Entity.Type}) (ID: {o.Guid:N})"));
         }
 
-        /// <summary>Shows a heatmap's maximum dwell, in seconds, with a warning when nothing was projected.</summary>
-        protected static void ShowMaxDwell(Label label, float maxDwell)
+        /// <summary>
+        /// <paramref name="objects"/> in a few words, for a source line: their names up to two, else their count,
+        /// e.g. "22 receivers"; their details are in the parameters.
+        /// </summary>
+        protected string Brief(IReadOnlyCollection<Guid> objects, string plural)
         {
-            var projected = maxDwell > 0;
-            label.text = projected ? $"{maxDwell:0.###} s" : "0 s: nothing was projected";
-            label.style.color = projected ? new StyleColor(StyleKeyword.Null) : WarningColor;
+            if (objects.Count > 2)
+                return $"{objects.Count} {plural}";
+
+            var catalog = RecordObjectCatalog.For(player.Record);
+            return string.Join(", ", objects.Select(guid => NameOf(guid, catalog.TryGetEntity(guid, out var e) ? e : null)));
         }
 
-        protected static string FormatTime(ulong nanoseconds)
-        {
-            return TimeSpan.FromMilliseconds(nanoseconds / 1_000_000.0).ToString(@"hh\:mm\:ss\.fff");
-        }
+        private static string NameOf(Guid guid, RecordEntity entity) =>
+            entity?.GameObject.Name ?? guid.ToString("N");
+
+        protected static string YesNo(bool value) => value ? "Yes" : "No";
     }
 }

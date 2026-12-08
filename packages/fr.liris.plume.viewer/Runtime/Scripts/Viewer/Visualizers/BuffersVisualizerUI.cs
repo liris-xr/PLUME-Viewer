@@ -32,8 +32,9 @@ namespace PLUME.Viewer.Visualizers
                                 "included) and world positions; or the address heat is attached to: the object, " +
                                 "its triangle, the barycentric coordinates in it, the position in its mesh.";
             DepthSettings = Options.Q("depth-settings");
+            // A display setting, beside the opacity, of the views that have a color map.
             ColormapField = new ColormapField("Color map:");
-            DepthSettings.Insert(0, ColormapField);
+            Options.Q("colormap-slot").Add(ColormapField);
             ScaleField = Options.Q<EnumField>("scale");
             ScaleField.Init(DepthScale.Inverse);
             AutoRangeToggle = Options.Q<Toggle>("auto-range");

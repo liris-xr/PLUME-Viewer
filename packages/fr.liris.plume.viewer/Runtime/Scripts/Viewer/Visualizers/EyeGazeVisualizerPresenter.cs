@@ -52,10 +52,10 @@ namespace PLUME.Viewer.Visualizers
             }
             module.halfAngleDeg = ui.FovealAngleField.value;
             module.nSigmas = ui.NSigmasField.value;
-            ui.StatusLabel.text = module.Status;
-            ui.StatusLabel.style.display = module.isEnabled && module.Status != null
-                ? DisplayStyle.Flex
-                : DisplayStyle.None;
+            // A slot kept while enabled, hidden but laid out without a status, for playback not to shift the panel.
+            ui.StatusBox.text = module.Status ?? "";
+            ui.StatusBox.style.display = module.isEnabled ? DisplayStyle.Flex : DisplayStyle.None;
+            ui.StatusBox.style.visibility = module.Status != null ? Visibility.Visible : Visibility.Hidden;
         }
     }
 }

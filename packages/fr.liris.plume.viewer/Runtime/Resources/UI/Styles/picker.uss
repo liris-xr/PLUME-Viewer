@@ -139,6 +139,11 @@
     -unity-background-image-tint-color: rgb(255, 255, 255);
 }
 
+.picker-field__browse:focus {
+    -unity-background-image-tint-color: rgb(255, 255, 255);
+    border-color: var(--unity-colors-button-border_accent-focus);
+}
+
 .picker-field__pick {
     width: 20px;
     height: 20px;
@@ -159,7 +164,17 @@
     background-color: rgba(255, 255, 255, 0.1);
 }
 
+.picker-field__pick:focus {
+    border-width: 1px;
+    border-color: var(--unity-colors-button-border_accent-focus);
+}
+
 /* Several references: a list like an array of the Unity inspector. */
+
+/* About five rows, scrolled beyond, for the fields below to stay in view. */
+.picker-field--multiple .unity-list-view__scroll-view {
+    max-height: 100px;
+}
 
 .picker-field--multiple .unity-list-view__footer {
     flex-direction: row;
@@ -571,7 +586,7 @@
 .file-dialog__section {
     margin: 0;
     padding: 8px 10px 3px 10px;
-    font-size: 10px;
+    font-size: 11px;
     -unity-font-style: bold;
     color: rgb(125, 125, 125);
 }
@@ -653,4 +668,10 @@
 
 .picker-field.drop-target--refused .unity-list-view {
     background-color: rgba(180, 70, 70, 0.15);
+}
+
+/* A dropdown with nothing chosen yet shows its placeholder as the pickers show "required". */
+.dropdown--placeholder .unity-base-popup-field__text {
+    -unity-font-style: italic;
+    color: rgb(125, 125, 125);
 }

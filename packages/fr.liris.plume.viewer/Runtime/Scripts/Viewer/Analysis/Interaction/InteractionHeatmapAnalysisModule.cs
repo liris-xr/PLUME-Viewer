@@ -71,9 +71,11 @@ namespace PLUME.Viewer.Analysis.Interaction
             var totalInteractionsCount = 0;
             var maxInteractionsCount = 0;
 
-            var inputsFailure = record == null ? "No record is loaded."
-                : parameters.EndTime < parameters.StartTime ? "The time range ends before it starts."
-                : parameters.InteractorsIds == null || parameters.InteractorsIds.Length == 0 ? "No interactors selected."
+            var inputsFailure = record == null ? "Open a record to generate."
+                : parameters.EndTime < parameters.StartTime
+                    ? "The time range ends before it starts. Move the end after the start."
+                : parameters.InteractorsIds == null || parameters.InteractorsIds.Length == 0
+                    ? "Add at least one interactor to generate."
                 : null;
 
             if (inputsFailure != null)

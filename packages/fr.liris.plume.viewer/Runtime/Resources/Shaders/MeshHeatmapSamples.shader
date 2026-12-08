@@ -2,6 +2,12 @@
 // triangle and barycentric weights, which the values are interpolated with.
 Shader "Hidden/PLUME/MeshHeatmapSamples"
 {
+    Properties
+    {
+        // Declared for the material to keep the color map it is given: an undeclared texture can be dropped,
+        // leaving the default grey.
+        _PlumeHeatmapColormap("Color map", 2D) = "white" {}
+    }
     SubShader
     {
         Tags

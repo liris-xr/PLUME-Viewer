@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using PLUME.Sample.Unity;
+using PLUME.UI.Element;
 using UnityEngine;
 
 namespace PLUME.Viewer.Analysis.EyeGaze
@@ -55,7 +56,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
     /// </summary>
     public sealed class EyeGazeSourceTally
     {
-        private const string HeadPoseReason = "gaze is the head pose, no eye tracker";
+        private const string HeadPoseReason = "no eye tracker: the gaze is the head pose";
 
         public ulong Total { get; private set; }
         public ulong Used { get; private set; }
@@ -92,7 +93,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 EyeGazeSourceVerdict.Guaranteed => (null, null),
                 EyeGazeSourceVerdict.HeadPose => useHeadPose ? (null, null) : ("head pose", HeadPoseReason),
                 EyeGazeSourceVerdict.NoMetadata =>
-                    ("no metadata", "the record does not tell where the gaze comes from"),
+                    ("no metadata", "the record doesn't say where the gaze comes from"),
                 _ => (source.ShortReason, source.Reason)
             };
 
@@ -123,8 +124,8 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         }
 
         /// <summary>
-        /// How much gaze is used and the main reasons the rest is left out, in a line, e.g. "75% used · 20% not tracked
-        /// · 4% head pose · 1% other"; null when none is left out.
+        /// How much gaze is used and the main reasons the rest is left out, in a sentence, e.g. "Gaze usable 75% of the
+        /// time range: 20% not tracked, 4% head pose, 1% other."; null when none is left out.
         /// </summary>
         public string Summarize()
         {
@@ -134,22 +135,22 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             var shares = _excluded.GroupBy(e => e.Key.ShortReason, e => e.Value)
                 .Select(g => (ShortReason: g.Key, Time: g.Aggregate(0UL, (sum, time) => sum + time)))
                 .OrderByDescending(e => e.Time).ToList();
-            var parts = shares.Take(2).Select(e => $"{Percent(e.Time)} {e.ShortReason}")
-                .Prepend($"{Percent(Used)} used");
+            var parts = shares.Take(2).Select(e => $"{Percent(e.Time)} {e.ShortReason}");
             if (shares.Count > 2)
                 parts = parts.Append($"{Percent(shares.Skip(2).Aggregate(0UL, (sum, e) => sum + e.Time))} other");
-            return string.Join(" · ", parts);
+            return $"Gaze usable {Percent(Used)} of the time range: {string.Join(", ", parts)}.";
         }
 
         /// <summary>
-        /// How much gaze is left out for each reason, then the longest spans left out, e.g. "12% excluded: eye tracker
-        /// not tracked" and "31.2 s to 45.0 s: gaze is the head pose, no eye tracker"; none when none is.
+        /// How much gaze is left out for each reason, then the longest spans left out, e.g. "12% excluded: the eye
+        /// tracker lost tracking" and "0:00:31.200 – 0:00:45.000: no eye tracker: the gaze is the head pose"; none when
+        /// none is.
         /// </summary>
         public IEnumerable<string> DescribeExclusionsByLine() =>
             _excluded.OrderByDescending(e => e.Value).Select(e => $"{Percent(e.Value)} excluded: {e.Key.Reason}")
                 .Concat(_runs.Where(r => r.End - r.Start >= 1_000_000_000UL).Take(3)
-                    .Select(r => FormattableString.Invariant(
-                        $"{r.Start / 1e9:0.0} s to {r.End / 1e9:0.0} s: {r.Reason}")));
+                    .Select(r => $"{TimeFieldElement.Format(r.Start, true)} – " +
+                                 $"{TimeFieldElement.Format(r.End, true)}: {r.Reason}"));
 
         /// <summary><see cref="DescribeExclusionsByLine"/> in one sentence, or null when no gaze is left out.</summary>
         public string DescribeExclusions() =>

@@ -17,8 +17,8 @@ namespace PLUME.Viewer.Analysis
     /// Shows a heatmap on the replayed objects in place of their materials, only while a camera draws the heatmap: the
     /// render pipeline draws it as it draws them, the same in all of them, and the replay and the rest of the viewer
     /// keep seeing the recorded materials. At full opacity the preview cameras draw the heatmap, a camera given to
-    /// <see cref="Render"/> otherwise, to be blended over the preview; each clears to a solid background instead of
-    /// drawing the sky, without the post-processing that would change its colors (e.g. tonemapping, bloom), and with
+    /// <see cref="Render"/> otherwise, to be blended over the preview; each draws the Buffers views' no surface style
+    /// instead of the sky, with a quad of its own just inside its far plane, without the post-processing that would change its colors (e.g. tonemapping, bloom), and with
     /// HDRP at the exposure of the replay, which its dark background would otherwise brighten. The heatmap shown plans
     /// the materials again whenever the replay changes (see <see cref="IsSwappedFor"/>), and <see cref="Restore"/>
     /// forgets them, and gives back what it hid, once hidden.
@@ -70,9 +70,13 @@ namespace PLUME.Viewer.Analysis
         // The replay and heatmap the materials were last planned for.
         private static (PlayerContext Context, int SamplesVersion, object Heatmap, int HeatmapVersion) _swappedFor;
 
-        // Neutral, as no color map's colors are: the receivers stand out from it, also those without heat, in the
-        // lowest color, black in some maps.
-        private static readonly Color Background = new(0.3f, 0.3f, 0.3f);
+        // The darker gray of the no surface style (NoSurface.hlsl), under the quads drawing it.
+        private static readonly Color Background = new(0.14f, 0.14f, 0.14f);
+
+        // The quad drawing the no surface style behind all a heatmap camera draws, as the sky has no material to swap,
+        // only while that camera draws: not in the replay, nor for the other cameras.
+        private static readonly Dictionary<Camera, MeshRenderer> Backdrops = new();
+        private static Material _backdropMaterial;
 
         private static Camera _blendCamera;
         private static Camera _blendScene;
@@ -85,8 +89,8 @@ namespace PLUME.Viewer.Analysis
         public static float Opacity { get; private set; } = 1;
 
         /// <summary>
-        /// Shows the heatmap whose materials are planned with <see cref="Swap(Renderer, List{Material})"/>, over a
-        /// neutral background. Called every frame.
+        /// Shows the heatmap whose materials are planned with <see cref="Swap(Renderer, List{Material})"/>, over the
+        /// no surface style. Called every frame.
         /// </summary>
         public static void Show(float opacity)
         {
@@ -96,7 +100,7 @@ namespace PLUME.Viewer.Analysis
                 RenderPipelineManager.endContextRendering += OnEndContextRendering;
                 RenderPipelineManager.beginCameraRendering += OnBeginCameraRendering;
                 RenderPipelineManager.endCameraRendering += OnEndCameraRendering;
-                Camera.onPreRender += OnPreRender;
+                Camera.onPreCull += OnPreCull;
                 Camera.onPostRender += OnPostRender;
                 IsShown = true;
             }
@@ -197,7 +201,7 @@ namespace PLUME.Viewer.Analysis
                 return;
             }
 
-            SwapMaterials();
+            SwapMaterials(camera);
 #if HDRP_ENABLED
             KeepSceneExposure(camera);
 #endif
@@ -206,14 +210,14 @@ namespace PLUME.Viewer.Analysis
         private static void OnEndCameraRendering(ScriptableRenderContext context, Camera camera) =>
             RestoreMaterials();
 
-        // The built-in pipeline's, for each camera.
-        private static void OnPreRender(Camera camera)
+        // The built-in pipeline's, for each camera, before it culls the backdrop.
+        private static void OnPreCull(Camera camera)
         {
             if (!DrawsHeatmap(camera))
                 return;
 
             SwapBackground(camera);
-            SwapMaterials();
+            SwapMaterials(camera);
         }
 
         private static void OnPostRender(Camera camera)
@@ -232,12 +236,13 @@ namespace PLUME.Viewer.Analysis
         // The camera rendering the replay the heatmap is drawn over.
         private static Camera SceneOf(Camera camera) => camera == _blendCamera ? _blendScene : camera;
 
-        private static void SwapMaterials()
+        private static void SwapMaterials(Camera camera)
         {
             if (_drawing)
                 return;
 
             _drawing = true;
+            ShowBackdrop(camera);
             foreach (var (r, swapped) in SwappedRenderers)
             {
                 if (r == null)
@@ -268,6 +273,12 @@ namespace PLUME.Viewer.Analysis
                 return;
 
             _drawing = false;
+            foreach (var backdrop in Backdrops.Values)
+            {
+                if (backdrop != null)
+                    backdrop.enabled = false;
+            }
+
             foreach (var r in SwappedRenderers.Keys)
             {
                 if (r != null && RecordedRenderers.TryGetValue(r, out var recorded))
@@ -284,6 +295,40 @@ namespace PLUME.Viewer.Analysis
             }
 
             RecordedTerrains.Clear();
+        }
+
+        // Facing the camera just inside its far plane, over all its view, which every object is drawn over.
+        private static void ShowBackdrop(Camera camera)
+        {
+            if (!Backdrops.TryGetValue(camera, out var backdrop) || backdrop == null)
+            {
+                if (_backdropMaterial == null)
+                    _backdropMaterial = new Material(Resources.Load<Shader>("Shaders/HeatmapBackground"))
+                        { hideFlags = HideFlags.HideAndDontSave };
+
+                var go = new GameObject("Heatmap Background") { hideFlags = HideFlags.HideAndDontSave };
+                go.AddComponent<MeshFilter>().sharedMesh = Resources.GetBuiltinResource<Mesh>("Quad.fbx");
+                backdrop = go.AddComponent<MeshRenderer>();
+                backdrop.sharedMaterial = _backdropMaterial;
+                backdrop.shadowCastingMode = ShadowCastingMode.Off;
+                backdrop.receiveShadows = false;
+                backdrop.lightProbeUsage = LightProbeUsage.Off;
+                backdrop.reflectionProbeUsage = ReflectionProbeUsage.Off;
+                Backdrops[camera] = backdrop;
+            }
+
+            var t = backdrop.transform;
+            var distance = camera.farClipPlane * 0.99f;
+            var height = camera.orthographic
+                ? 2 * camera.orthographicSize
+                : 2 * distance * Mathf.Tan(camera.fieldOfView * 0.5f * Mathf.Deg2Rad);
+            // Twice the view, for lens shift and the like.
+            t.localScale = new Vector3(2 * height * camera.aspect, 2 * height, 1);
+            t.SetPositionAndRotation(camera.transform.position + camera.transform.forward * distance,
+                camera.transform.rotation);
+            // In a layer the camera draws: its lowest.
+            backdrop.gameObject.layer = Mathf.Max(0, (int)Mathf.Log(camera.cullingMask & -camera.cullingMask, 2));
+            backdrop.enabled = true;
         }
 
         private static void SwapBackground(Camera camera)
@@ -435,7 +480,7 @@ namespace PLUME.Viewer.Analysis
                 RenderPipelineManager.endContextRendering -= OnEndContextRendering;
                 RenderPipelineManager.beginCameraRendering -= OnBeginCameraRendering;
                 RenderPipelineManager.endCameraRendering -= OnEndCameraRendering;
-                Camera.onPreRender -= OnPreRender;
+                Camera.onPreCull -= OnPreCull;
                 Camera.onPostRender -= OnPostRender;
                 IsShown = false;
             }
@@ -450,6 +495,13 @@ namespace PLUME.Viewer.Analysis
                     graphic.enabled = true;
             }
 
+            foreach (var backdrop in Backdrops.Values)
+            {
+                if (backdrop != null)
+                    UnityEngine.Object.DestroyImmediate(backdrop.gameObject);
+            }
+
+            Backdrops.Clear();
             SwappedRenderers.Clear();
             SwappedTerrains.Clear();
             RecordedRenderers.Clear();

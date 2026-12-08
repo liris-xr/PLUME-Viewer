@@ -88,6 +88,9 @@
 .dock-tabs__tab > Label {
     padding: 0;
     margin: 0;
+    /* A label too long for its group gives way, cut short, not the tab's padding. */
+    flex-shrink: 1;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
 }

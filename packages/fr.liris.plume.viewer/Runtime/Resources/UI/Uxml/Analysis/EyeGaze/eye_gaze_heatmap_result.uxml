@@ -1,50 +1,60 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements" xmlns:uie="UnityEditor.UIElements" editor-extension-mode="False">
-    <Style src="project://database/Packages/fr.liris.plume.viewer/Runtime/Resources/UI/Styles/position_heatmap_module.uss?fileID=7433441132597879392&amp;guid=5bdf89c930640cf429376d6e120cb9e3&amp;type=3#position_heatmap_module"/>
+    <Style src="project://database/Packages/fr.liris.plume.viewer/Runtime/Resources/UI/Styles/analysis_module.uss?fileID=7433441132597879392&amp;guid=5bdf89c930640cf429376d6e120cb9e3&amp;type=3#analysis_module"/>
     <ui:VisualElement class="result-entry">
-        <ui:Label text="#1" display-tooltip-when-elided="true" name="result-index" class="result-index"/>
-        <ui:VisualElement name="result-fields" class="result-fields">
-            <ui:VisualElement name="sample-points" class="result-field">
-                <ui:Label text="Sample points" class="result-field__label"/>
-                <ui:Label text="Value" name="value" class="result-field__value"/>
+        <ui:VisualElement class="result-header">
+            <ui:Label name="result-summary" class="result-summary"/>
+            <ui:VisualElement name="result-controls" class="result-controls">
+                <PLUME.UI.Element.ToggleButton name="show-btn" tooltip="Show or hide this result" class="result-controls__btn">
+                    <ui:VisualElement class="img"/>
+                </PLUME.UI.Element.ToggleButton>
+                <ui:Button name="export-btn" tooltip="Export this result" class="result-controls__btn">
+                    <ui:VisualElement class="img" style="background-image: resource(&apos;UI/Images/download&apos;);"/>
+                </ui:Button>
+                <ui:Button name="delete-btn" tooltip="Delete this result" class="result-controls__btn">
+                    <ui:VisualElement class="img" style="background-image: resource(&apos;UI/Images/delete&apos;);"/>
+                </ui:Button>
             </ui:VisualElement>
+        </ui:VisualElement>
+        <ui:Label name="result-outcome" class="result-outcome"/>
+        <ui:Label name="result-source" class="result-source"/>
+        <ui:VisualElement name="result-notes"/>
+        <ui:Foldout name="result-parameters" text="Parameters" value="false" class="result-parameters">
             <ui:VisualElement name="xr-camera" class="result-field">
                 <ui:Label text="XR camera" class="result-field__label"/>
-                <ui:Label text="Value" name="value" class="result-field__value"/>
+                <ui:Label name="value" class="result-field__value"/>
+            </ui:VisualElement>
+            <ui:VisualElement name="gaze-position-action" class="result-field">
+                <ui:Label text="Position action" class="result-field__label"/>
+                <ui:Label name="value" class="result-field__value"/>
+            </ui:VisualElement>
+            <ui:VisualElement name="gaze-rotation-action" class="result-field">
+                <ui:Label text="Rotation action" class="result-field__label"/>
+                <ui:Label name="value" class="result-field__value"/>
+            </ui:VisualElement>
+            <ui:VisualElement name="gaze-frame" class="result-field">
+                <ui:Label text="Gaze relative to" class="result-field__label"/>
+                <ui:Label name="value" class="result-field__value"/>
             </ui:VisualElement>
             <ui:VisualElement name="projection-receivers" class="result-field">
                 <ui:Label text="Receivers" class="result-field__label"/>
-                <ui:Label text="Value" name="value" class="result-field__value"
-                          style="flex-shrink: 1; max-height: 100px; overflow: hidden;"/>
+                <ui:Label name="value" class="result-field__value"/>
             </ui:VisualElement>
-            <ui:VisualElement name="max-value" class="result-field">
-                <ui:Label text="Max dwell" class="result-field__label"/>
-                <ui:Label text="Value" name="value" class="result-field__value"/>
+            <ui:VisualElement name="include-children" class="result-field">
+                <ui:Label text="Include children" class="result-field__label"/>
+                <ui:Label name="value" class="result-field__value"/>
             </ui:VisualElement>
-            <ui:VisualElement name="start-time" class="result-field">
-                <ui:Label text="Start time" class="result-field__label"/>
-                <ui:Label text="Value" name="value" class="result-field__value"/>
+            <ui:VisualElement name="foveal-angle" class="result-field">
+                <ui:Label text="Foveal angle (°)" class="result-field__label"/>
+                <ui:Label name="value" class="result-field__value"/>
             </ui:VisualElement>
-            <ui:VisualElement name="end-time" class="result-field">
-                <ui:Label text="End time" class="result-field__label"/>
-                <ui:Label text="Value" name="value" class="result-field__value"/>
+            <ui:VisualElement name="n-sigmas" class="result-field">
+                <ui:Label text="Spread (σ)" class="result-field__label"/>
+                <ui:Label name="value" class="result-field__value"/>
             </ui:VisualElement>
-            <ui:VisualElement name="gaze-frame" class="result-field">
-                <ui:Label text="Gaze frame" class="result-field__label"/>
-                <ui:VisualElement name="frame" style="flex-shrink: 1;">
-                    <ui:Label text="Value" name="value" class="result-field__value" style="white-space: normal;"/>
-                </ui:VisualElement>
+            <ui:VisualElement name="sample-points" class="result-field">
+                <ui:Label text="Sample points" class="result-field__label"/>
+                <ui:Label name="value" class="result-field__value"/>
             </ui:VisualElement>
-        </ui:VisualElement>
-        <ui:VisualElement name="result-controls" class="result-controls">
-            <PLUME.UI.Element.ToggleButton name="show-btn" class="result-controls__btn">
-                <ui:VisualElement class="img"/>
-            </PLUME.UI.Element.ToggleButton>
-            <ui:Button name="export-btn" class="result-controls__btn">
-                <ui:VisualElement class="img" style="background-image: resource(&apos;UI/Images/download&apos;);"/>
-            </ui:Button>
-            <ui:Button display-tooltip-when-elided="true" name="delete-btn" class="result-controls__btn">
-                <ui:VisualElement class="img" style="background-image: resource(&apos;UI/Images/delete&apos;);"/>
-            </ui:Button>
-        </ui:VisualElement>
+        </ui:Foldout>
     </ui:VisualElement>
 </ui:UXML>

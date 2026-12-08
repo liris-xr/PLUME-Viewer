@@ -214,7 +214,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
             var controls = Latest(controlsHistory, time);
             if (controls == null)
-                return EyeGazeSource.NotGuaranteed("controls not recorded", "its bound controls are not recorded yet");
+                return EyeGazeSource.NotGuaranteed("controls not recorded", "its bound controls weren't recorded");
 
             // As the fallback composite of the XR Interaction Toolkit: its first part when bound to a control, even
             // untracked, else its second part; or the controls of a binding outside a composite.
@@ -226,7 +226,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 source = controls.Controls.Where(c => c.Part == "").ToList();
 
             if (source.Count == 0)
-                return EyeGazeSource.NotGuaranteed("no control bound", "no control is bound");
+                return EyeGazeSource.NotGuaranteed("no control bound", "the action has no bound control");
 
             // The kind of source first (eye tracker, or headset in its place), then the conditions they share: the head
             // pose reaches the world through the same anchor as the gaze.
@@ -234,7 +234,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             {
                 // Looked up over the whole record: the controls can be bound a few ms before the device is recorded.
                 if (!_devices.TryGetValue(control.Device, out var device))
-                    return EyeGazeSource.NotGuaranteed("device not recorded", "its device is not recorded");
+                    return EyeGazeSource.NotGuaranteed("device not recorded", "its device wasn't recorded");
 
                 if (fallback)
                 {
@@ -252,15 +252,15 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                         $"its device is not an eye tracker ({device.Layout})");
                 if (control.Space != ControlSpace.Tracking)
                     return EyeGazeSource.NotGuaranteed("not tracking space",
-                        "its control is not in the XR tracking space");
+                        "its control isn't in XR tracking space");
 
                 var tracking = _trackingStates.TryGetValue(device.Id, out var states) ? Latest(states, time) : null;
                 if (tracking is not { Position: true, Rotation: true })
-                    return EyeGazeSource.NotGuaranteed("not tracked", "eye tracker not tracked");
+                    return EyeGazeSource.NotGuaranteed("not tracked", "the eye tracker lost tracking");
             }
 
             if (ChangesNear(_originChanges, time))
-                return EyeGazeSource.NotGuaranteed("recenter", "tracking origin changed (recenter)");
+                return EyeGazeSource.NotGuaranteed("recenter", "the tracking origin was reset (recenter)");
             if (_controlsChanges.TryGetValue(action, out var changes) && ChangesNear(changes, time))
                 return EyeGazeSource.NotGuaranteed("controls changed", "its bound controls changed");
 

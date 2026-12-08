@@ -13,8 +13,8 @@ namespace PLUME.Viewer.Analysis.Trajectory
         public ObjectPickerField ObjectField { get; private set; }
         public MarkerPickerField MarkersField { get; private set; }
         public Toggle TeleportationSegments { get; private set; }
-        public TextField TeleportationToleranceTextField { get; private set; }
-        public TextField DecimationToleranceTextField { get; private set; }
+        public FloatField TeleportationToleranceField { get; private set; }
+        public FloatField DecimationToleranceField { get; private set; }
         public Toggle IncludeRotations { get; private set; }
 
         protected new void Awake()
@@ -24,8 +24,8 @@ namespace PLUME.Viewer.Analysis.Trajectory
             ObjectField = Options.Q<ObjectPickerField>("object-id");
             MarkersField = Options.Q<MarkerPickerField>("markers");
             TeleportationSegments = Options.Q<Toggle>("teleportation-segments");
-            TeleportationToleranceTextField = Options.Q<TextField>("teleportation-tolerance");
-            DecimationToleranceTextField = Options.Q<TextField>("decimation-tolerance");
+            TeleportationToleranceField = Options.Q<FloatField>("teleportation-tolerance");
+            DecimationToleranceField = Options.Q<FloatField>("decimation-tolerance");
             IncludeRotations = Options.Q<Toggle>("include-rotations");
         }
 
@@ -34,24 +34,28 @@ namespace PLUME.Viewer.Analysis.Trajectory
             return module.GetVisibleResults().Contains(result);
         }
 
+        protected override (ulong StartTime, ulong EndTime, string Outcome) SummaryOf(
+            TrajectoryAnalysisModuleResult result) =>
+            (result.GenerationParameters.StartTime, result.GenerationParameters.EndTime,
+                $"Segments: {result.Segments.Length}");
+
         protected override void BindResultEntry(VisualElement resultEntry, TrajectoryAnalysisModuleResult result)
         {
             var parameters = result.GenerationParameters;
-            var markersStr = string.Join(",", parameters.VisibleMarkers);
+            var markersStr = string.Join(", ", parameters.VisibleMarkers);
+            var trajectoryObject = new[] { parameters.ObjectIdentifier };
 
-            ShowObjects(resultEntry.Q("object-id").Q<Label>("value"), new[] { parameters.ObjectIdentifier });
+            resultEntry.Q<Label>("result-source").text = Brief(trajectoryObject, "objects");
+            ShowObjects(resultEntry.Q("object-id").Q<Label>("value"), trajectoryObject);
             resultEntry.Q("markers").Q<Label>("value").text = markersStr.Length > 0 ? markersStr : "None";
             resultEntry.Q("markers").Q<Label>("value").style.unityFontStyleAndWeight =
                 markersStr.Length > 0 ? FontStyle.Normal : FontStyle.Italic;
+            resultEntry.Q("include-rotations").Q<Label>("value").text = YesNo(parameters.IncludeRotations);
             resultEntry.Q("teleportation-tolerance").Q<Label>("value").text =
                 parameters.TeleportationTolerance.ToString(CultureInfo.InvariantCulture);
+            resultEntry.Q("teleportation-segments").Q<Label>("value").text = YesNo(parameters.TeleportationSegments);
             resultEntry.Q("decimation-tolerance").Q<Label>("value").text =
                 parameters.DecimationTolerance.ToString(CultureInfo.InvariantCulture);
-            resultEntry.Q("include-rotations").Q<Toggle>("value").value = parameters.IncludeRotations;
-            resultEntry.Q("include-rotations").Q<Toggle>("value").SetEnabled(false);
-            resultEntry.Q("start-time").Q<Label>("value").text = FormatTime(parameters.StartTime);
-            resultEntry.Q("end-time").Q<Label>("value").text = FormatTime(parameters.EndTime);
-            resultEntry.Q("segments-count").Q<Label>("value").text = result.Segments.Length.ToString();
         }
 
         public override string GetTitle()

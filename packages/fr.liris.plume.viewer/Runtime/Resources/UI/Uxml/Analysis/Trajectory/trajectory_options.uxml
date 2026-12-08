@@ -1,18 +1,21 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements" xmlns:uie="UnityEditor.UIElements" editor-extension-mode="False">
-    <Style src="project://database/Packages/fr.liris.plume.viewer/Runtime/Resources/UI/Styles/trajectory_module.uss?fileID=7433441132597879392&amp;guid=9d72ddf75e2746018e5bc508e5c3f08b&amp;type=3#trajectory_module"/>
+    <Style src="project://database/Packages/fr.liris.plume.viewer/Runtime/Resources/UI/Styles/analysis_module.uss?fileID=7433441132597879392&amp;guid=5bdf89c930640cf429376d6e120cb9e3&amp;type=3#analysis_module"/>
     <ui:VisualElement>
-        <PLUME.Viewer.Pickers.ObjectPickerField label="Object:" required-components="Transform" reference="Component" name="object-id"/>
-        <PLUME.Viewer.Pickers.MarkerPickerField label="Markers:" name="markers"/>
-        <ui:TextField picking-mode="Ignore" label="Teleportation tolerance:" text="Enter tolerance (m)"
-                      is-delayed="true" name="teleportation-tolerance" style="color: rgb(255, 255, 255);"/>
-        <ui:Toggle label="Teleportation segments:" value="true" name="teleportation-segments"/>
-        <ui:TextField picking-mode="Ignore" label="Decimation tolerance:" text="Enter tolerance" is-delayed="true"
-                      name="decimation-tolerance" style="color: rgb(255, 255, 255);"/>
+        <ui:Label text="Source" class="module-section__title"/>
+        <PLUME.Viewer.Pickers.ObjectPickerField label="Object:" empty-text="required" required-components="Transform" reference="Component" name="object-id"/>
+        <ui:Label text="Settings" class="module-section__title"/>
         <ui:Toggle label="Include rotations:" value="false" name="include-rotations"/>
-        <ui:Label text="Time range:" display-tooltip-when-elided="true" class="unity-base-field__label"
-                  style="padding-left: 0; padding-right: 0; padding-top: 0; padding-bottom: 0; margin-left: 3px;"/>
-        <PLUME.UI.Element.TimeRangeElement name="time-range"
-                                style="padding-left: 2px; padding-right: 2px; padding-top: 2px; padding-bottom: 2px;"/>
+        <ui:Foldout text="Advanced" value="false" class="module-advanced">
+            <ui:FloatField label="Teleport tolerance (m):" value="0.1" is-delayed="true" name="teleportation-tolerance"
+                           tooltip="A move longer than this between two frames is a teleport."/>
+            <ui:Toggle label="Teleport segments:" value="true" name="teleportation-segments"
+                       tooltip="Splits the trajectory at teleports rather than drawing them."/>
+            <ui:FloatField label="Decimation (m):" value="0.01" is-delayed="true" name="decimation-tolerance"
+                           tooltip="Decimation tolerance: points closer than this to the simplified line are dropped."/>
+        </ui:Foldout>
+        <ui:Label text="Time range" class="module-section__title"/>
+        <PLUME.UI.Element.TimeRangeElement name="time-range"/>
+        <PLUME.Viewer.Pickers.MarkerPickerField label="Markers:" name="markers"/>
         <ui:Button text="Generate" display-tooltip-when-elided="true" name="generate-btn"/>
         <ui:VisualElement name="generating" style="flex-grow: 1; display: none;">
             <ui:ProgressBar value="0" title="Generating..." name="progress-bar" high-value="1"/>

@@ -19,25 +19,25 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         {
         }
 
-        /// <summary>The names of the frames, by <see cref="EyeGazeCoordinateSystem"/>, with what they are relative to.
+        /// <summary>What the gaze poses are relative to, by <see cref="EyeGazeCoordinateSystem"/>.
         /// </summary>
-        public static readonly string[] FrameNames =
+        public static readonly string[] FrameNames = { "XR rig", "World", "Head" };
+
+        private static readonly string[] FrameHints =
         {
-            "XR tracking space (relative to the XR rig)", "World space", "Head space (relative to the camera)"
+            "XR rig: poses in the XR tracking space, e.g. OpenXR eye gaze.",
+            "World: poses already in world coordinates.",
+            "Head: poses relative to the camera, e.g. SRanipal GetGazeRay."
         };
 
-        // Shown once chosen, the panels being narrow; the list keeps the explanations.
-        private static readonly string[] ShortFrameNames = { "XR tracking space", "World space", "Head space" };
+        private const string Placeholder = "Choose…";
 
-        private static string ShortFrameName(string name) =>
-            Array.IndexOf(FrameNames, name) is var index and >= 0 ? ShortFrameNames[index] : "";
-
-        internal static readonly Color WarningColor = new(1f, 0.76f, 0.3f);
-
-        private readonly Label _info = new();
-        private readonly EyeGazeExclusionsFoldout _exclusions = new();
-        private readonly DropdownField _frame = new("Gaze frame:", FrameNames.ToList(), -1, ShortFrameName);
+        private readonly VisualElement _recorded = new();
+        private readonly DropdownField _frame = new("Gaze relative to:", FrameNames.ToList(), -1,
+            name => Array.IndexOf(FrameNames, name) >= 0 ? name : Placeholder);
+        private readonly HelpBox _warning = new("", HelpBoxMessageType.Warning);
         private readonly Toggle _useHeadPose = new("Use head pose as gaze:");
+        private readonly EyeGazeExclusionsBox _exclusions = new();
         private State _state;
         private string _shownInputs;
 
@@ -51,13 +51,27 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
         public EyeGazeFrameField()
         {
-            _info.style.whiteSpace = WhiteSpace.Normal;
-            _frame.tooltip = string.Join("\n", FrameNames);
-            Add(_info);
-            Add(_exclusions);
+            styleSheets.Add(Resources.Load<StyleSheet>("UI/Styles/picker"));
+
+            // Read-only, as a field the record fills in.
+            _recorded.AddToClassList(BaseField<string>.ussClassName);
+            var recordedLabel = new Label("Gaze relative to:");
+            recordedLabel.AddToClassList(BaseField<string>.labelUssClassName);
+            _recorded.Add(recordedLabel);
+            _recorded.Add(new Label("XR rig · recorded (OpenXR)")
+                { tooltip = "OpenXR eye gaze is in the XR tracking space; the record guarantees its source." });
+
+            _frame.tooltip = string.Join("\n", FrameHints);
+            Add(_recorded);
             Add(_frame);
+            Add(_warning);
             Add(_useHeadPose);
-            _frame.RegisterValueChangedCallback(_ => changed?.Invoke());
+            Add(_exclusions);
+            _frame.RegisterValueChangedCallback(_ =>
+            {
+                ShowState();
+                changed?.Invoke();
+            });
             _useHeadPose.RegisterValueChangedCallback(_ => changed?.Invoke());
             Show(null);
         }
@@ -94,6 +108,11 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             _ => true
         };
 
+        /// <summary>What to do before generating, for the user, or null when <see cref="ReadyToGenerate"/>.</summary>
+        public string MissingInput => ReadyToGenerate ? null
+            : _state == State.Choice ? "Choose the gaze frame to generate."
+            : "Tick \"Use head pose as gaze\" to generate without an eye tracker.";
+
         /// <summary>Shows how the gaze of these bindings is read over the time range, once they change.</summary>
         public void Refresh(Record record, Guid camera, string positionAction, string rotationAction,
             ulong startTime, ulong endTime)
@@ -118,21 +137,28 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 : tally.HeadPose > 0 ? State.HeadPose
                 : State.Choice;
 
-            _info.text = _state switch
+            _warning.text = _state switch
             {
-                State.Recorded => "Gaze frame: XR tracking space (OpenXR eye gaze, recorded)",
-                State.HeadPose => "No eye tracker: the gaze is the head pose. Generate with it only if that suits " +
-                                  "the analysis.",
+                State.HeadPose => "This record has no eye tracker. The only gaze is the head direction. Use it only " +
+                                  "if head direction suits your analysis.",
                 State.Choice => tally.NoMetadata > 0
-                    ? "The record does not tell the gaze's frame: choose it."
-                    : $"The gaze's frame is not guaranteed ({tally.MainReason}): choose it.",
+                    ? "This record doesn't say which frame the gaze is in. Choose the frame its eye tracker reports."
+                    : $"The gaze frame can't be confirmed: {tally.MainReason}. Choose the frame its eye tracker " +
+                      "reports.",
                 _ => ""
             };
-            _info.style.color = _state == State.Recorded ? new StyleColor(StyleKeyword.Null) : WarningColor;
             _exclusions.Show(_state == State.Recorded ? tally : null);
+            ShowState();
+        }
 
-            _info.style.display = _state == State.NoGaze ? DisplayStyle.None : DisplayStyle.Flex;
+        private void ShowState()
+        {
+            var unchosen = _state == State.Choice && _frame.index < 0;
+            _recorded.style.display = _state == State.Recorded ? DisplayStyle.Flex : DisplayStyle.None;
             _frame.style.display = _state == State.Choice ? DisplayStyle.Flex : DisplayStyle.None;
+            _frame.EnableInClassList("dropdown--placeholder", unchosen);
+            // The choice made, the warning has done its part.
+            _warning.style.display = unchosen || _state == State.HeadPose ? DisplayStyle.Flex : DisplayStyle.None;
             _useHeadPose.style.display = _state == State.HeadPose ? DisplayStyle.Flex : DisplayStyle.None;
         }
     }

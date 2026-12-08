@@ -18,7 +18,7 @@ namespace PLUME.Viewer.Analysis.Position
         public float radius = 0.5f;
 
         protected override string LogTag => "[PositionHeatmap]";
-        protected override string LegendName => "Position";
+        protected override string LegendName => "Presence time";
 
         protected override string ExportFolder => "PositionHeatmaps";
 
@@ -57,7 +57,7 @@ namespace PLUME.Viewer.Analysis.Position
                 parameters.ReceiversIdentifiers, HeatmapSamplePoints.UniformOverSurfaces);
 
             if (inputsFailure == null && parameters.CasterIdentifier == Guid.Empty)
-                inputsFailure = "No projection caster selected.";
+                inputsFailure = "Choose a caster to generate.";
 
             if (inputsFailure != null)
             {
@@ -111,30 +111,13 @@ namespace PLUME.Viewer.Analysis.Position
 
             if (projectionCasterNeverFound)
             {
-                FailGeneration("The projection caster never appears in this time range.");
+                FailGeneration($"The caster isn't in the scene {Between(parameters.StartTime, parameters.EndTime)}. " +
+                               "Choose another object or widen the time range.");
                 yield break;
             }
 
-            if (receiversNeverResolved.Count > 0)
-                Debug.LogWarning($"[PositionHeatmap] {receiversNeverResolved.Count} of " +
-                                 $"{parameters.ReceiversIdentifiers.Length} projection receivers never appeared in " +
-                                 $"[{parameters.StartTime}, {parameters.EndTime}] and received nothing: " +
-                                 string.Join(", ", receiversNeverResolved));
-
-            if (unresolvedChildLookups > 0)
-                Debug.LogWarning($"[PositionHeatmap] {unresolvedChildLookups} receiver lookup(s) resolved to " +
-                                 "something that is not a GameObject, so their children were skipped. The receiver " +
-                                 "identifiers are probably transform, component or asset identifiers rather than " +
-                                 "GameObject ones.");
-
-            if (UnsampleableMeshes.Count > 0)
-                Debug.LogWarning($"[PositionHeatmap] {UnsampleableMeshes.Count} receiver mesh(es) could not be " +
-                                 "sampled and got no heatmap" + (result.MeshValues.Count == 0
-                                     ? ", so the heatmap is empty."
-                                     : ". See the earlier warnings for which ones."));
-
-            if (!(result.MaxValue > 0))
-                WarnGeneration("Nothing was projected onto the receivers: check the caster offset or the receivers.");
+            WarnOfSkipped(result, parameters.ReceiversIdentifiers.Length, receiversNeverResolved,
+                unresolvedChildLookups, "The caster may never be above them: check the caster and its offset.");
 
             Debug.Log($"[PositionHeatmap] Generated {result.MeshValues.Count} mesh heatmap(s) " +
                       $"in {stopwatch.ElapsedMilliseconds} ms.");

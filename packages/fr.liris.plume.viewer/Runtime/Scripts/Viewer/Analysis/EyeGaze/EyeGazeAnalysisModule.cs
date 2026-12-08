@@ -29,11 +29,11 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         public Transform projectionCameraTransform;
 
         protected override string LogTag => "[EyeGaze]";
-        protected override string LegendName => "Eye gaze";
+        protected override string LegendName => "Gaze duration";
 
         protected override string ExportFolder => "EyeGazeHeatmaps";
 
-        protected override string SamplingAdvice => "Lower the samples per m² or use a smaller receiver mesh.";
+        protected override string SamplingAdvice => "Lower the density (samples/m²) or use smaller receiver meshes.";
 
         protected override void Awake()
         {
@@ -68,7 +68,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 parameters.ReceiversIdentifiers, parameters.SamplePoints);
 
             if (inputsFailure == null && parameters.XrCameraIdentifier == Guid.Empty)
-                inputsFailure = "No XR camera selected.";
+                inputsFailure = "Choose the XR camera to generate.";
 
             // From the whole record: a value holds until the next sample, which can be before the time range.
             var eyeGazePositionSamples = EyeGazeSamples.Of(record?.InputActions,
@@ -152,37 +152,23 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
             if (cameraNeverFound)
             {
-                FailGeneration("The XR camera never appears in this time range.");
+                FailGeneration($"The XR camera isn't in the scene {Between(parameters.StartTime, parameters.EndTime)}" +
+                               ". Choose another camera or widen the time range.");
                 yield break;
             }
 
             if (placer.Tally.WithGaze > 0 && placer.Tally.Used == 0)
             {
-                FailGeneration("No gaze is left to project: " + placer.Tally.DescribeExclusions());
+                FailGeneration($"No usable gaze {Between(parameters.StartTime, parameters.EndTime)}. Most of it is " +
+                               $"excluded because {placer.Tally.MainReason}.\n" +
+                               string.Join("\n",placer.Tally.DescribeExclusionsByLine()));
                 yield break;
             }
 
             result.GazeFrame = placer.Report;
 
-            if (receiversNeverResolved.Count > 0)
-                Debug.LogWarning($"[EyeGaze] {receiversNeverResolved.Count} of " +
-                                 $"{parameters.ReceiversIdentifiers.Length} projection receivers never appeared in " +
-                                 $"[{parameters.StartTime}, {parameters.EndTime}] and received no gaze: " +
-                                 string.Join(", ", receiversNeverResolved));
-
-            if (unresolvedChildLookups > 0)
-                Debug.LogWarning($"[EyeGaze] {unresolvedChildLookups} receiver lookup(s) resolved to something that " +
-                                 "is not a GameObject, so their children were skipped. The receiver identifiers are " +
-                                 "probably transform, component or asset identifiers rather than GameObject ones.");
-
-            if (UnsampleableMeshes.Count > 0)
-                Debug.LogWarning($"[EyeGaze] {UnsampleableMeshes.Count} receiver mesh(es) could not be sampled " +
-                                 "and got no heatmap" + (result.MeshValues.Count == 0
-                                     ? ", so the heatmap is empty."
-                                     : ". See the earlier warnings for which ones."));
-
-            if (!(result.MaxValue > 0))
-                WarnGeneration("Nothing was projected onto the receivers: check the receivers.");
+            WarnOfSkipped(result, parameters.ReceiversIdentifiers.Length, receiversNeverResolved,
+                unresolvedChildLookups, "The gaze never hits these receivers.");
 
             Debug.Log($"[EyeGaze] Generated {result.MeshValues.Count} mesh heatmap(s) in " +
                       $"{stopwatch.ElapsedMilliseconds} ms.");

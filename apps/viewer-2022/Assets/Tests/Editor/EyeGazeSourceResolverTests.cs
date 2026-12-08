@@ -147,7 +147,7 @@ namespace PLUME.Tests
             Assert.AreEqual(EyeGazeSourceVerdict.Guaranteed, Resolve(2000 * Ms));
             var source = Resolver().Resolve(Action, 4000 * Ms, Camera);
             Assert.AreEqual(EyeGazeSourceVerdict.NotGuaranteed, source.Verdict);
-            StringAssert.Contains("not tracked", source.Reason);
+            StringAssert.Contains("lost tracking", source.Reason);
         }
 
         [Test]
@@ -243,9 +243,9 @@ namespace PLUME.Tests
                     : new EyeGazeSource(EyeGazeSourceVerdict.Guaranteed), false);
 
             Assert.AreEqual(50 * 100 * Ms, tally.Used);
-            Assert.AreEqual("50% excluded: gaze is the head pose, no eye tracker; 0.0 s to 5.0 s: gaze is the " +
-                            "head pose, no eye tracker", tally.DescribeExclusions());
-            Assert.AreEqual("50% used · 50% head pose", tally.Summarize());
+            Assert.AreEqual("50% excluded: no eye tracker: the gaze is the head pose; 0:00:00.000 – 0:00:05.000: no " +
+                            "eye tracker: the gaze is the head pose", tally.DescribeExclusions());
+            Assert.AreEqual("Gaze usable 50% of the time range: 50% head pose.", tally.Summarize());
         }
 
         // Gaze samples of the action at these times, positions or rotations.
@@ -315,7 +315,7 @@ namespace PLUME.Tests
 
             // The 290 ms the frames from 110 ms hold it, of the 390 ms of the range, not 1 of the 10 samples.
             Assert.AreEqual(390 * Ms, tally.Total);
-            StringAssert.StartsWith("74% excluded: eye tracker not tracked", tally.DescribeExclusions());
+            StringAssert.StartsWith("74% excluded: the eye tracker lost tracking", tally.DescribeExclusions());
         }
 
         [Test]
