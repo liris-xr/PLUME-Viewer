@@ -88,13 +88,6 @@
     padding: 0 6px;
 }
 
-.result-source {
-    padding: 0 2px;
-    color: rgb(125, 125, 125);
-    margin: 1px 0 2px 0;
-    white-space: normal;
-}
-
 /* The values a result computed: a compact table, its header dimmed, then its Copy and Export CSV buttons. */
 .value-table {
     margin: 2px 0 4px 0;

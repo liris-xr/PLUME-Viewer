@@ -180,6 +180,7 @@ namespace PLUME.Viewer.Analysis
                 var view = ViewOf(result, ++resultIdx, added);
                 AddName(resultEntry, view);
                 resultEntry.Q<Label>("result-outcome").text = SummaryOf(result).Outcome;
+                resultEntry.Q("time-range").Q<Label>("value").text = view.Description.TimeRange;
                 resultEntry.Q<Button>("delete-btn").clicked += () => clickedDeleteResult?.Invoke(result);
 
                 if (AnalysisResultView.CanShow(result))
@@ -247,7 +248,7 @@ namespace PLUME.Viewer.Analysis
             return view;
         }
 
-        // The result's name, renamed in place; under it, what it is generated from.
+        // The result's name, renamed in place.
         private void AddName(VisualElement resultEntry, AnalysisResultView view)
         {
             resultEntry.Q(className: "result-header").Insert(0, new ResultNameField(view.Name, name =>
@@ -255,7 +256,6 @@ namespace PLUME.Viewer.Analysis
                 view.CustomName = name;
                 RefreshResults();
             }));
-            resultEntry.Q<Label>("result-source").text = view.Description.Summary;
         }
 
         // A result just generated, or starting to be, shows where ViewportViews.PlacesOfNewResult says.
@@ -406,7 +406,7 @@ namespace PLUME.Viewer.Analysis
         /// <see cref="Brief"/>), and its outcome, e.g. "Peak presence time: 19.2 s", atop its entry.</summary>
         protected abstract (ulong StartTime, ulong EndTime, string Source, string Outcome) SummaryOf(TV result);
 
-        /// <summary>Shows the source line and the parameters of the result in its entry, and binds the buttons of its
+        /// <summary>Shows the parameters of the result in its entry, but its time range, and binds the buttons of its
         /// own.</summary>
         protected abstract void BindResultEntry(VisualElement resultEntry, TV result);
 
@@ -426,7 +426,7 @@ namespace PLUME.Viewer.Analysis
         }
 
         /// <summary>
-        /// <paramref name="objects"/> in a few words, for a source line: their names up to two, else their count,
+        /// <paramref name="objects"/> in a few words, for a caption: their names up to two, else their count,
         /// e.g. "22 receivers"; their details are in the parameters.
         /// </summary>
         protected string Brief(IReadOnlyCollection<Guid> objects, string plural)
