@@ -29,6 +29,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         public Transform projectionCameraTransform;
 
         protected override string LogTag => "[EyeGaze]";
+        protected override string LegendName => "Eye gaze";
 
         protected override string ExportFolder => "EyeGazeHeatmaps";
 
@@ -101,16 +102,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
             var projectionKernel = PrepareProjectionShader(result, parameters.NSigmas);
 
-            var skippedFrames = record.FramesToReplayBefore(parameters.StartTime);
-            yield return skippedFrames.WaitUntilDecoded();
-            GenerationContext.PlayFrames(GenerationPlayerModules, skippedFrames);
-
             var stopwatch = Stopwatch.StartNew();
-            var lastYieldTime = stopwatch.ElapsedMilliseconds;
-
-            var frames = record.Frames.GetInTimeRange(parameters.StartTime, parameters.EndTime);
-
-            var nFrames = frames.Count;
 
             var inputActionSamples = record.InputActions.GetInTimeRange(parameters.StartTime, parameters.EndTime);
 
@@ -125,29 +117,13 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             var receiversNeverResolved = new HashSet<Guid>(parameters.ReceiversIdentifiers);
             var unresolvedChildLookups = 0;
 
-            for (var frameIdx = 0; frameIdx < nFrames; ++frameIdx)
+            yield return ReplayHeldFrames(record, parameters.StartTime, parameters.EndTime, (time, held) =>
             {
-                var frame = frames[frameIdx];
-
-                var time = stopwatch.ElapsedMilliseconds;
-
-                // Yield every 33ms (~30fps) to avoid freezing the game
-                if (time - lastYieldTime > 33)
-                {
-                    lastYieldTime = time;
-                    yield return null;
-                }
-
-                while (!frame.IsDecoded())
-                    yield return null;
-
-                GenerationContext.PlayFrame(GenerationPlayerModules, frame);
-
-                // Judged and counted every frame, as the gaze frame field counts it, whether or not it is projected.
-                var eyeGazePosition = EyeGazeSamples.At(eyeGazePositionSamples, frame.Timestamp);
-                var eyeGazeRotation = EyeGazeSamples.At(eyeGazeRotationSamples, frame.Timestamp);
-                var gazeAdmitted = eyeGazePosition != null && eyeGazeRotation != null &&
-                                   placer.Admits(eyeGazePosition, eyeGazeRotation);
+                // Judged and counted for the time held, as the gaze frame field counts it, whether or not it is
+                // projected.
+                var eyeGazePosition = EyeGazeSamples.At(eyeGazePositionSamples, time);
+                var eyeGazeRotation = EyeGazeSamples.At(eyeGazeRotationSamples, time);
+                var gazeAdmitted = placer.Admits(eyeGazePosition, eyeGazeRotation, time, held);
 
                 var replayCameraId = GenerationContext.GetReplayInstanceId(parameters.XrCameraIdentifier);
                 var receivers = ResolveReceivers(parameters.ReceiversIdentifiers,
@@ -166,12 +142,11 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                     {
                         var gaze = placer.Place(eyeGazePosition, eyeGazeRotation, xrCamera.transform);
                         projectionCameraTransform.SetPositionAndRotation(gaze.position, gaze.rotation);
-                        Project(GenerationContext, receivers, result, projectionKernel, parameters.SamplesPerSquareMeter);
+                        Project(GenerationContext, receivers, result, projectionKernel, parameters.SamplesPerSquareMeter,
+                            held);
                     }
-
-                    GenerationProgress = (float)frameIdx / nFrames;
                 }
-            }
+            });
 
             GenerationProgress = 1;
 
@@ -181,7 +156,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 yield break;
             }
 
-            if (placer.Tally.Total > 0 && placer.Tally.Used == 0)
+            if (placer.Tally.WithGaze > 0 && placer.Tally.Used == 0)
             {
                 FailGeneration("No gaze is left to project: " + placer.Tally.DescribeExclusions());
                 yield break;
@@ -206,7 +181,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                                      ? ", so the heatmap is empty."
                                      : ". See the earlier warnings for which ones."));
 
-            Debug.Log($"[EyeGaze] Generated {result.MeshValues.Count} mesh heatmap(s) over {nFrames} frames in " +
+            Debug.Log($"[EyeGaze] Generated {result.MeshValues.Count} mesh heatmap(s) in " +
                       $"{stopwatch.ElapsedMilliseconds} ms.");
 
             PendingResult = null;

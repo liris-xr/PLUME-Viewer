@@ -1,6 +1,4 @@
 ﻿using System;
-using System.Collections.Generic;
-using System.Linq;
 using PLUME.Viewer.Pickers;
 using UnityEngine.UIElements;
 
@@ -59,10 +57,9 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 parameters.SamplePoints == HeatmapSamplePoints.UniformOverSurfaces
                     ? $"Uniform over surfaces ({parameters.SamplesPerSquareMeter:0.##}/m²)"
                     : "Mesh vertices";
-            var catalog = RecordObjectCatalog.For(player.Record);
-            ShowObjects(resultEntry.Q("xr-camera").Q<Label>("value"), catalog, new[] { parameters.XrCameraIdentifier });
-            ShowObjects(resultEntry.Q("projection-receivers").Q<Label>("value"), catalog,
-                parameters.ReceiversIdentifiers);
+            ShowObjects(resultEntry.Q("xr-camera").Q<Label>("value"), new[] { parameters.XrCameraIdentifier });
+            ShowObjects(resultEntry.Q("projection-receivers").Q<Label>("value"), parameters.ReceiversIdentifiers);
+            resultEntry.Q("max-value").Q<Label>("value").text = $"{result.MaxValue:0.###} s";
             resultEntry.Q("start-time").Q<Label>("value").text = FormatTime(parameters.StartTime);
             resultEntry.Q("end-time").Q<Label>("value").text = FormatTime(parameters.EndTime);
             resultEntry.Q("gaze-frame").Q<Label>("value").text = result.GazeFrame?.ToString() ?? "";
@@ -70,15 +67,6 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             exclusions.Show(result.GazeFrame?.Tally);
             resultEntry.Q("gaze-frame").Q("frame").Add(exclusions);
             resultEntry.Q<Button>("export-btn").clicked += () => clickedExportResult?.Invoke(result);
-        }
-
-        // The objects by the names the hierarchy shows, with their paths and ids in the tooltip.
-        private static void ShowObjects(Label label, RecordObjectCatalog catalog, IEnumerable<Guid> objects)
-        {
-            var infos = objects.Select(guid => (Guid: guid, Info: catalog.TryGet(guid, out var info) ? info : null))
-                .ToList();
-            label.text = string.Join(", ", infos.Select(o => o.Info?.Name ?? o.Guid.ToString("N")));
-            label.tooltip = string.Join("\n", infos.Select(o => $"{o.Info?.Path ?? "Missing object"} (ID: {o.Guid:N})"));
         }
 
         public override string GetTitle()

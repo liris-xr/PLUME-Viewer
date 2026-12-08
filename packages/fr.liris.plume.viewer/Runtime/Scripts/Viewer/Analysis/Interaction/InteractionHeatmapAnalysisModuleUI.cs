@@ -27,11 +27,14 @@ namespace PLUME.Viewer.Analysis.Interaction
         protected override void BindResultEntry(VisualElement resultEntry, InteractionHeatmapAnalysisResult result)
         {
             var parameters = result.GenerationParameters;
-            resultEntry.Q("interactors").Q<Label>("value").text = string.Join(",", parameters.InteractorsIds);
-            resultEntry.Q("interactables").Q<Label>("value").text = parameters.InteractablesIds.Length == 0
-                ? "All"
-                : string.Join(",", parameters.InteractablesIds);
+            ShowObjects(resultEntry.Q("interactors").Q<Label>("value"), parameters.InteractorsIds);
+            var interactables = resultEntry.Q("interactables").Q<Label>("value");
+            if (parameters.InteractablesIds.Length == 0)
+                interactables.text = "All";
+            else
+                ShowObjects(interactables, parameters.InteractablesIds);
             resultEntry.Q("interaction-type").Q<Label>("value").text = parameters.InteractionType.ToString();
+            resultEntry.Q("max-value").Q<Label>("value").text = $"{result.MaxInteractionCount} interactions";
             resultEntry.Q("start-time").Q<Label>("value").text = FormatTime(parameters.StartTime);
             resultEntry.Q("end-time").Q<Label>("value").text = FormatTime(parameters.EndTime);
         }

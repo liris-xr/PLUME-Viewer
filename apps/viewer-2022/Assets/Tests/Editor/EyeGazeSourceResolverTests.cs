@@ -6,6 +6,7 @@ using NUnit.Framework;
 using PLUME.Sample.Unity;
 using PLUME.Sample.Unity.Settings;
 using PLUME.Sample.Unity.XR;
+using PLUME.Viewer.Analysis;
 using PLUME.Viewer.Analysis.EyeGaze;
 using InputDevice = PLUME.Sample.Unity.InputDevice;
 
@@ -237,12 +238,12 @@ namespace PLUME.Tests
         {
             var tally = new EyeGazeSourceTally();
             for (ulong t = 0; t < 100; t++)
-                tally.Add(t * 100 * Ms, t < 50
+                tally.Add(t * 100 * Ms, 100 * Ms, t < 50
                     ? new EyeGazeSource(EyeGazeSourceVerdict.HeadPose)
                     : new EyeGazeSource(EyeGazeSourceVerdict.Guaranteed), false);
 
-            Assert.AreEqual(50, tally.Used);
-            Assert.AreEqual("50% excluded: gaze is the head pose, no eye tracker; 0.0 s to 4.9 s: gaze is the " +
+            Assert.AreEqual(50 * 100 * Ms, tally.Used);
+            Assert.AreEqual("50% excluded: gaze is the head pose, no eye tracker; 0.0 s to 5.0 s: gaze is the " +
                             "head pose, no eye tracker", tally.DescribeExclusions());
             Assert.AreEqual("50% used · 50% head pose", tally.Summarize());
         }
@@ -263,24 +264,28 @@ namespace PLUME.Tests
             return list.AsReadOnly();
         }
 
-        // The tally the gaze frame field and the analyses show, over these frames.
-        private EyeGazeSourceTally Over(IEnumerable<ulong> frames, ulong[] sampleTimes) =>
-            EyeGazeSourceTally.Over(new EyeGazePlacer(Resolver(), Frames[0], Camera, null, false), frames,
-                Gaze(false, sampleTimes), Gaze(true, sampleTimes));
-
-        private static IEnumerable<ulong> FramesUntil(ulong endMs) => Frames.Where(time => time <= endMs * Ms);
+        // The tally the gaze frame field and the analyses show, from the first frame (10 ms) to endMs: each frame
+        // held 10 ms, the one at endMs none.
+        private EyeGazeSourceTally Over(ulong endMs, ulong[] sampleTimes)
+        {
+            var frames = Frames.Where(time => time <= endMs * Ms).ToList();
+            return EyeGazeSourceTally.Over(new EyeGazePlacer(Resolver(), Frames[0], Camera, null, false), frames,
+                HeldFrames.Weights(frames, Frames[0], endMs * Ms), Gaze(false, sampleTimes), Gaze(true, sampleTimes));
+        }
 
         [Test]
-        public void GazeBeforeTheFirstFrame_IsNeitherPlacedNorCounted()
+        public void GazeBeforeTheFirstFrame_IsNotPlacedButCountedAsExcluded()
         {
             StandardRig();
 
             // Sampled at 4 ms, before the first frame (10 ms), then at 15 ms.
-            var tally = Over(FramesUntil(100), new[] { 4 * Ms, 15 * Ms });
+            var tally = Over(100, new[] { 4 * Ms, 15 * Ms });
 
-            // The frame at 10 ms holds the 4 ms sample: left out of the count, not reported as excluded.
-            Assert.AreEqual(9, tally.Total);
-            Assert.IsNull(tally.DescribeExclusions());
+            // The frame at 10 ms holds the 4 ms sample: its 10 ms are left out, of the 90 ms of the range.
+            Assert.AreEqual(90 * Ms, tally.Total);
+            Assert.AreEqual(80 * Ms, tally.Used);
+            StringAssert.StartsWith("11% excluded: gaze sampled before the record's first frame",
+                tally.DescribeExclusions());
         }
 
         [Test]
@@ -288,11 +293,13 @@ namespace PLUME.Tests
         {
             StandardRig();
 
-            // A single sample: held from the frame after it to the end.
-            var tally = Over(FramesUntil(100), new[] { 15 * Ms });
+            // A single sample: held from the frame after it to the end; none at the frame before it.
+            var tally = Over(100, new[] { 15 * Ms });
 
-            Assert.AreEqual(9, tally.Total);
-            Assert.AreEqual(9, tally.Guaranteed);
+            Assert.AreEqual(90 * Ms, tally.Total);
+            Assert.AreEqual(80 * Ms, tally.WithGaze);
+            Assert.AreEqual(80 * Ms, tally.Guaranteed);
+            StringAssert.StartsWith("11% excluded: no gaze sampled yet", tally.DescribeExclusions());
         }
 
         [Test]
@@ -304,11 +311,11 @@ namespace PLUME.Tests
             // reports changes only.
             var samples = Enumerable.Range(0, 9).Select(i => (ulong)(15 + 10 * i) * Ms).Append(105 * Ms).ToArray();
 
-            var tally = Over(FramesUntil(400), samples);
+            var tally = Over(400, samples);
 
-            // 30 of the 39 frames, not 1 of the 10 samples.
-            Assert.AreEqual(39, tally.Total);
-            StringAssert.StartsWith("77% excluded: eye tracker not tracked", tally.DescribeExclusions());
+            // The 290 ms the frames from 110 ms hold it, of the 390 ms of the range, not 1 of the 10 samples.
+            Assert.AreEqual(390 * Ms, tally.Total);
+            StringAssert.StartsWith("74% excluded: eye tracker not tracked", tally.DescribeExclusions());
         }
 
         [Test]
@@ -335,7 +342,7 @@ namespace PLUME.Tests
         {
             var tally = new EyeGazeSourceTally();
             for (ulong t = 0; t < 200; t++)
-                tally.Add(t * Ms, t == 0
+                tally.Add(t * Ms, Ms, t == 0
                     ? EyeGazeSource.NotGuaranteed("not tracked", "eye tracker not tracked")
                     : new EyeGazeSource(EyeGazeSourceVerdict.Guaranteed), false);
 

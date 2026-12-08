@@ -4,12 +4,14 @@ using System.Collections.Generic;
 using System.Linq;
 using PLUME.Sample.Unity.XRITK;
 using PLUME.Viewer.Player;
+using PLUME.Viewer.Visualizers;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace PLUME.Viewer.Analysis.Interaction
 {
-    public class InteractionHeatmapAnalysisModule : AnalysisModuleWithResults<InteractionHeatmapAnalysisResult>
+    public class InteractionHeatmapAnalysisModule : AnalysisModuleWithResults<InteractionHeatmapAnalysisResult>,
+        IHeatmapLegend
     {
         public Shader interactionHeatmapShader;
         public Shader defaultHeatmapShader;
@@ -19,6 +21,7 @@ namespace PLUME.Viewer.Analysis.Interaction
 
         private Material _interactionHeatmapMaterial;
         private Material _defaultHeatmapMaterial;
+        private Texture2D _gradient;
 
         private InteractionHeatmapAnalysisResult _visibleResult;
 
@@ -189,6 +192,18 @@ namespace PLUME.Viewer.Analysis.Interaction
             SetVisibleResult(null);
         }
 
+        public bool TryGetLegend(out string name, out Texture2D gradient, out Vector2 range, out string unit)
+        {
+            name = "Interactions";
+            // As the shader blends the colors: in linear space.
+            gradient = _gradient ??=
+                ColormapLegend.Gradient(t => Color.Lerp(startColor.linear, endColor.linear, t).gamma);
+            range = new Vector2(0, _visibleResult?.MaxInteractionCount ?? 0);
+            // Counts, as the name tells.
+            unit = "";
+            return _visibleResult != null;
+        }
+
         public override IEnumerable<InteractionHeatmapAnalysisResult> VisibleResults =>
             _visibleResult == null ? Array.Empty<InteractionHeatmapAnalysisResult>() : new[] { _visibleResult };
 
@@ -221,6 +236,7 @@ namespace PLUME.Viewer.Analysis.Interaction
             SetVisibleResult(null);
             Destroy(_defaultHeatmapMaterial);
             Destroy(_interactionHeatmapMaterial);
+            Destroy(_gradient);
         }
     }
 }

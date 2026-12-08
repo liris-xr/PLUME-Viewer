@@ -50,9 +50,14 @@ namespace PLUME.Viewer
             ViewerSelection.revealRequested += OnRevealRequested;
         }
 
+        // The previews' overlays render in hooks of their own: torn down with the viewer, e.g. on exiting play mode.
         public void Dispose()
         {
             ViewerSelection.revealRequested -= OnRevealRequested;
+
+            foreach (var preview in _previews.Values)
+                preview.Dispose();
+            _previews.Clear();
         }
 
         // Brings the hierarchy forward, wherever it is docked, to show a revealed object.

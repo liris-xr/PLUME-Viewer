@@ -1,0 +1,41 @@
+// The nearest and farthest depths of a linear eye depth texture, every texel of it, sky excluded: each group reduces
+// its texels in shared memory, then merges them into the two values of _PlumeDepthRange, to clear beforehand to
+// (FLT_MAX, 0). Positive floats order as their bits do, so they are compared as uints with the atomics.
+#pragma kernel Reduce
+
+Texture2D<float> _PlumeLinearDepth;
+RWStructuredBuffer<uint> _PlumeDepthRange;
+// x, y the texture's size, z the depth from which a texel is sky.
+float4 _PlumeDepthRangeParams;
+
+groupshared uint group_min;
+groupshared uint group_max;
+
+[numthreads(16, 16, 1)]
+void Reduce(uint3 id : SV_DispatchThreadID, uint index : SV_GroupIndex)
+{
+    if (index == 0)
+    {
+        group_min = 0x7F7FFFFF;
+        group_max = 0;
+    }
+    GroupMemoryBarrierWithGroupSync();
+
+    if (all(id.xy < (uint2)_PlumeDepthRangeParams.xy))
+    {
+        const float depth = _PlumeLinearDepth[id.xy];
+        // Neither NaN nor the sky, nor what the texture holds before the camera first rendered.
+        if (depth > 0 && depth < _PlumeDepthRangeParams.z)
+        {
+            InterlockedMin(group_min, asuint(depth));
+            InterlockedMax(group_max, asuint(depth));
+        }
+    }
+    GroupMemoryBarrierWithGroupSync();
+
+    if (index == 0)
+    {
+        InterlockedMin(_PlumeDepthRange[0], group_min);
+        InterlockedMax(_PlumeDepthRange[1], group_max);
+    }
+}
