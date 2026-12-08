@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using Google.Protobuf;
+using Google.Protobuf.Reflection;
 using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.UIElements;
@@ -56,6 +58,23 @@ namespace PLUME.Viewer.Pickers
         public static Guid GetRecordIdentifier(UnityEngine.Object replayed)
         {
             return Player.GetMainPlayerContext().GetRecordIdentifier(replayed.GetInstanceID());
+        }
+
+        public static RecordIds Ids => Player.GetMainPlayerContext().Ids;
+
+        /// <summary>Replayed object of <paramref name="guid"/>, null when absent at the replayed time.</summary>
+        public static UnityEngine.Object FindReplayed(Guid guid)
+        {
+            var instanceId = Player.GetMainPlayerContext().GetReplayInstanceId(guid);
+            return instanceId.HasValue ? ObjectExtensions.FindObjectFromInstanceID(instanceId.Value) : null;
+        }
+
+        /// <summary>
+        /// What the record says of a replayed component at the replayed time: its update samples merged, by type.
+        /// </summary>
+        public static IReadOnlyDictionary<MessageDescriptor, IMessage> GetRecordedUpdates(Component replayed)
+        {
+            return Player.GetMainPlayerContext().GetRecordedUpdates(GetRecordIdentifier(replayed));
         }
 
         /// <summary>Recorded tag of a replayed GameObject, or null when not recorded.</summary>

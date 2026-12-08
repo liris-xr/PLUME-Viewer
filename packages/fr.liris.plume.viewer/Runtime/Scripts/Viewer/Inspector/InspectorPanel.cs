@@ -28,10 +28,19 @@ namespace PLUME.Viewer.Inspector
         private readonly VisualElement _components;
 
         // Value labels of the shown components, updated in place while the structure stays the same.
-        private readonly List<(Label Label, Component Component, ComponentProperty Property)> _values = new();
+        private readonly List<(InspectorRow Row, Component Component, ComponentProperty Property)> _values = new();
+        private readonly List<(Toggle Toggle, Component Component, ComponentProperty Property)> _enabledToggles = new();
+
+        // Whether the sections of each component type, and their other members, are unfolded: kept for the session,
+        // like the Unity inspector's.
+        private static readonly Dictionary<Type, bool> SectionFoldStates = new();
+        private static readonly Dictionary<Type, bool> OtherMembersFoldStates = new();
         private readonly List<Component> _shownComponents = new();
+        // Number of update sample types recorded so far for each shown component: their fields are its rows.
+        private readonly List<int> _shownUpdateTypeCounts = new();
         // Reused by every refresh.
         private readonly List<Component> _currentComponents = new();
+        private readonly List<int> _currentUpdateTypeCounts = new();
         private Toggle _activeToggle;
         private Label _nameLabel;
         private Label _pathLabel;
@@ -39,6 +48,11 @@ namespace PLUME.Viewer.Inspector
         private GameObject _shownGameObject;
         private Guid? _lockedObject;
         private readonly Button _lockButton;
+        // Feedback of every copy, in the title row.
+        private readonly Label _copiedLabel;
+        private IVisualElementScheduledItem _hideCopied;
+        // The row under the pointer, which Ctrl+C copies.
+        private InspectorRow _hoveredRow;
 
         /// <summary>The GameObject inspected: the selected one, unless locked on another.</summary>
         public Guid Inspected => _lockedObject ?? ViewerSelection.GameObject;
@@ -83,9 +97,7 @@ namespace PLUME.Viewer.Inspector
             styleSheets.Add(Resources.Load<StyleSheet>("UI/Styles/inspector"));
             AddToClassList("inspector");
 
-            // At the top right, like the Unity inspector's.
-            var toolbar = new VisualElement();
-            toolbar.AddToClassList("inspector__toolbar");
+            // In the object's title row, rather than in a toolbar of its own.
             _lockButton = new Button(() =>
             {
                 if (IsLocked)
@@ -95,10 +107,24 @@ namespace PLUME.Viewer.Inspector
             });
             _lockButton.AddToClassList("inspector__lock");
             _lockButton.tooltip = "Lock: keep showing this object";
-            toolbar.Add(_lockButton);
-            Add(toolbar);
 
-            // Under the toolbar, the object scrolls whole, its header included, like in the Unity inspector.
+            _copiedLabel = new Label("Copied") { pickingMode = PickingMode.Ignore };
+            _copiedLabel.AddToClassList("inspector__copied");
+            _copiedLabel.style.display = DisplayStyle.None;
+
+            // Ctrl+C copies the value of the row under the pointer. Focused on click to receive the keys.
+            focusable = true;
+            RegisterCallback<PointerDownEvent>(_ => Focus());
+            RegisterCallback<KeyDownEvent>(evt =>
+            {
+                if (evt.keyCode != KeyCode.C || !evt.actionKey || _hoveredRow?.panel == null)
+                    return;
+
+                Copy(ComponentProperties.FormatCopiedValue(_hoveredRow.Value));
+                evt.StopPropagation();
+            });
+
+            // The object scrolls whole, its header included, like in the Unity inspector.
             var body = new ScrollView();
             body.AddToClassList("inspector__body");
             Add(body);
@@ -139,18 +165,47 @@ namespace PLUME.Viewer.Inspector
             var guid = Inspected;
             var go = guid != Guid.Empty && ReplayObjects.IsAvailable ? ReplayObjects.FindGameObject(guid) : null;
             _currentComponents.Clear();
+            _currentUpdateTypeCounts.Clear();
 
             if (go != null)
+            {
                 CollectRecordedComponents(go, _currentComponents);
+                _currentUpdateTypeCounts.AddRange(
+                    _currentComponents.Select(component => ReplayObjects.GetRecordedUpdates(component).Count));
+            }
 
-            if (go != _shownGameObject || !_currentComponents.SequenceEqual(_shownComponents))
+            if (go != _shownGameObject || !_currentComponents.SequenceEqual(_shownComponents) ||
+                !_currentUpdateTypeCounts.SequenceEqual(_shownUpdateTypeCounts))
                 Rebuild(guid, go, _currentComponents);
 
             if (go != null)
                 RefreshHeader(guid, go);
 
-            foreach (var (label, component, property) in _values)
-                label.text = component != null ? ReadValue(component, property) : "";
+            foreach (var (toggle, component, property) in _enabledToggles)
+            {
+                var value = component != null ? property.Get(component) : null;
+                toggle.SetValueWithoutNotify(value is true);
+                toggle.tooltip = value == ComponentProperties.NotRecordedYet
+                    ? "Enabled: not recorded yet at the current time"
+                    : $"Enabled (recorded): {ComponentProperties.Format(value)}";
+            }
+
+            foreach (var (value, component, property) in _values)
+            {
+                // Destroyed since the last rebuild.
+                if (component == null)
+                    continue;
+
+                try
+                {
+                    value.Show(property.Get(component), ComponentProperties.IsMask(property.Name));
+                }
+                catch (Exception e)
+                {
+                    // Some getters throw when unsupported by the pipeline or platform replayed.
+                    value.ShowUnavailable($"Not available in the replay: {(e.InnerException ?? e).Message}");
+                }
+            }
         }
 
         private void Rebuild(Guid guid, GameObject go, List<Component> components)
@@ -158,7 +213,10 @@ namespace PLUME.Viewer.Inspector
             _shownGameObject = go;
             _shownComponents.Clear();
             _shownComponents.AddRange(components);
+            _shownUpdateTypeCounts.Clear();
+            _shownUpdateTypeCounts.AddRange(_currentUpdateTypeCounts);
             _values.Clear();
+            _enabledToggles.Clear();
             _components.Clear();
             _header.Clear();
             _header.style.display = go != null ? DisplayStyle.Flex : DisplayStyle.None;
@@ -187,7 +245,17 @@ namespace PLUME.Viewer.Inspector
                 title.Add(MakeIcon(Icons.GameObject));
                 title.Add(_activeToggle = new Toggle { name = "active", focusable = false, tooltip = "Active" });
                 title.Add(_nameLabel = new Label { name = "name" });
-                title.Add(new CopyReferenceButton(guid, "GameObject"));
+                title.Add(_copiedLabel);
+                title.Add(_lockButton);
+                var menuButton = MakeMenuButton("GameObject menu");
+                title.Add(menuButton);
+                AddContextMenu(title, menuButton, menu =>
+                {
+                    menu.AddItem("Copy name", false, () => Copy(_shownGameObject.name));
+                    menu.AddItem("Copy path", false, () => Copy(ObjectPath(_shownGameObject.transform)));
+                    // Accepted by the object fields (Ctrl+V).
+                    menu.AddItem("Copy GUID", false, () => Copy(GuidList.Format(new[] { guid })));
+                });
                 title.AddManipulator(new DragSource(() => DraggedEntity(guid), _ => _shownGameObject.name));
                 _header.Add(title);
                 _header.Add(_pathLabel = new Label { name = "path" });
@@ -197,7 +265,13 @@ namespace PLUME.Viewer.Inspector
 
             _activeToggle.SetValueWithoutNotify(go.activeSelf);
             _nameLabel.text = go.name;
-            _pathLabel.text = GetPath(go.transform);
+            var parents = ParentNames(go.transform);
+            // A root object shows its recorded scene instead, so that the line is never blank.
+            _pathLabel.text = parents.Count > 0
+                ? string.Join("  ›  ", parents)
+                : ReplayObjects.Catalog.TryGet(guid, out var info) && info.SceneName != null
+                    ? $"Scene {info.SceneName}"
+                    : "";
             // The recorded layer number: the viewer's own layer names say nothing of the recorded application.
             _detailsLabel.text = $"Tag {ReplayTag(go)}   ·   Layer {go.layer}";
         }
@@ -205,30 +279,165 @@ namespace PLUME.Viewer.Inspector
         private VisualElement MakeComponentSection(Component component)
         {
             var type = component.GetType();
-            var section = new Foldout { text = type.Name, value = true };
+            var properties = ComponentProperties.For(type, ReplayObjects.GetRecordedUpdates(component).Keys);
+            var enabled = properties.FirstOrDefault(property => property.Recorded && property.Name == "enabled");
+            var rows = properties.Where(property => property.Name != "enabled").ToArray();
+            var recordedCount = rows.Count(property => property.Recorded);
+
+            // Folded like the last component of its type, else when the record holds none of its values.
+            var section = new Foldout
+                { text = type.Name, value = SectionFoldStates.GetValueOrDefault(type, recordedCount > 0) };
             section.AddToClassList("inspector__component");
+            section.RegisterValueChangedCallback(evt =>
+            {
+                if (evt.target == section)
+                    SectionFoldStates[type] = evt.newValue;
+            });
 
             var reference = ReplayObjects.GetRecordIdentifier(component);
             var toggle = section.Q<Toggle>();
+            var toggleInput = toggle.Q(className: Toggle.inputUssClassName);
             // Between the foldout arrow and the name, like the Unity inspector.
-            toggle.Q(className: Toggle.inputUssClassName).Insert(1, MakeIcon(Icons.ForComponent(type.Name)));
-            toggle.Add(new CopyReferenceButton(reference, type.Name));
+            toggleInput.Insert(1, MakeIcon(Icons.ForComponent(type.Name)));
+
+            // The recorded state, which the replayed component may not have (e.g. the cameras are disabled).
+            if (enabled.Get != null)
+            {
+                var enabledToggle = new Toggle { name = "enabled", focusable = false, tooltip = "Enabled (recorded)" };
+                enabledToggle.SetEnabled(false);
+                toggleInput.Insert(2, enabledToggle);
+                _enabledToggles.Add((enabledToggle, component, enabled));
+            }
+
+            var menuButton = MakeMenuButton($"{type.Name} menu");
+            toggle.Add(menuButton);
+            AddContextMenu(toggle, menuButton, menu =>
+            {
+                menu.AddItem("Copy as TSV", false, () => CopyComponent(component, asJson: false));
+                menu.AddItem("Copy as JSON", false, () => CopyComponent(component, asJson: true));
+                menu.AddSeparator();
+                // Accepted by the object fields (Ctrl+V).
+                menu.AddItem("Copy GUID", false, () => Copy(GuidList.Format(new[] { reference })));
+            });
             // The component itself, when its GameObject has several that a field could take.
             toggle.AddManipulator(new DragSource(() => DraggedEntity(reference), _ => type.Name));
 
-            foreach (var property in ComponentProperties.For(type))
+            foreach (var property in rows.Where(property => property.Recorded))
+                section.Add(MakeRow(component, property));
+
+            if (recordedCount == rows.Length)
+                return section;
+
+            var others = new Foldout
             {
-                var row = new VisualElement();
-                row.AddToClassList("inspector__property");
-                row.Add(new Label(ComponentProperties.DisplayName(property.Name))
-                    { name = "name", tooltip = property.Name });
-                var value = new Label { name = "value" };
-                row.Add(value);
-                section.Add(row);
-                _values.Add((value, component, property));
+                text = $"Other members ({rows.Length - recordedCount})",
+                value = OtherMembersFoldStates.GetValueOrDefault(type, false),
+                tooltip = "Values of the replayed object in the viewer: the record does not hold them"
+            };
+            others.AddToClassList("inspector__other-members");
+            others.RegisterValueChangedCallback(evt =>
+            {
+                if (evt.target == others)
+                    OtherMembersFoldStates[type] = evt.newValue;
+            });
+
+            foreach (var property in rows.Where(property => !property.Recorded))
+                others.Add(MakeRow(component, property));
+
+            section.Add(others);
+            return section;
+        }
+
+        private InspectorRow MakeRow(Component component, ComponentProperty property)
+        {
+            var origin = property.Recorded ? "recorded" : "value of the replayed object, not in the record";
+            var row = new InspectorRow(property.Label, property.Name, $"{property.Label} ({property.Name}), {origin}",
+                (shown, line) => SetUpRow(component, shown, line));
+            _values.Add((row, component, property));
+            return row;
+        }
+
+        // The row's copies, of its own value: a child row (e.g. the center of bounds) copies only its part.
+        private void SetUpRow(Component component, InspectorRow row, VisualElement line)
+        {
+            line.RegisterCallback<PointerEnterEvent>(_ => _hoveredRow = row);
+            line.RegisterCallback<PointerLeaveEvent>(_ =>
+            {
+                if (_hoveredRow == row)
+                    _hoveredRow = null;
+            });
+            AddContextMenu(line, null, menu =>
+            {
+                var copied = ComponentProperties.FormatCopiedValue(row.Value);
+                menu.AddItem("Copy value", false, () => Copy(copied));
+                menu.AddItem("Copy name and value", false, () => Copy($"{row.Label}\t{copied}"));
+                menu.AddItem("Copy property path", false,
+                    () => Copy($"{ObjectPath(component.transform)}/{component.GetType().Name}.{row.MemberPath}"));
+            });
+        }
+
+        // A right-click on the target, or a click on its menu button if any, opens the menu that fill makes.
+        private static void AddContextMenu(VisualElement target, VisualElement menuButton, Action<PopupMenu> fill)
+        {
+            void Open(Vector2 position)
+            {
+                var menu = new PopupMenu();
+                fill(menu);
+                menu.Show(target, position);
             }
 
-            return section;
+            target.RegisterCallback<PointerDownEvent>(evt =>
+            {
+                if (evt.button != (int)MouseButton.RightMouse)
+                    return;
+
+                Open(evt.position);
+                evt.StopPropagation();
+            });
+
+            if (menuButton is Button button)
+                button.clicked += () => Open(new Vector2(button.worldBound.xMin, button.worldBound.yMax));
+        }
+
+        private static Button MakeMenuButton(string tooltip)
+        {
+            var button = new Button { tooltip = tooltip };
+            button.AddToClassList("inspector__menu");
+            return button;
+        }
+
+        private void Copy(string text)
+        {
+            GUIUtility.systemCopyBuffer = text;
+            _copiedLabel.style.display = DisplayStyle.Flex;
+            _hideCopied?.Pause();
+            _hideCopied = _copiedLabel.schedule.Execute(() => _copiedLabel.style.display = DisplayStyle.None)
+                .StartingIn(1200);
+        }
+
+        private void CopyComponent(Component component, bool asJson)
+        {
+            var go = component.gameObject;
+            var context = new CopyContext(go.name, ObjectPath(go.transform), component.GetType().Name,
+                ReplayObjects.GetRecordIdentifier(component), ReplayObjects.CurrentTime);
+            var values = ComponentProperties
+                .For(component.GetType(), ReplayObjects.GetRecordedUpdates(component).Keys)
+                .Select(property => new CopiedValue(property.Label, property.Name,
+                    ComponentProperties.FormatExact(ReadForCopy(component, property)), property.Recorded));
+            Copy(asJson ? ComponentProperties.ToJson(context, values) : ComponentProperties.ToTsv(context, values));
+        }
+
+        // The value, or null when the getter throws: copied empty.
+        private static object ReadForCopy(Component component, ComponentProperty property)
+        {
+            try
+            {
+                return component != null ? property.Get(component) : null;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
         }
 
         private static RecordEntity DraggedEntity(Guid guid)
@@ -251,26 +460,20 @@ namespace PLUME.Viewer.Inspector
                 component == null || ReplayObjects.GetRecordIdentifier(component) == Guid.Empty);
         }
 
-        private static string ReadValue(Component component, ComponentProperty property)
-        {
-            try
-            {
-                return ComponentProperties.Format(property.Get(component));
-            }
-            catch (Exception)
-            {
-                // Some getters throw when unsupported by the pipeline or platform replayed.
-                return "—";
-            }
-        }
-
         // The tag of the replayed object is only set when known to the viewer's project, unlike the recorded one.
         private static string ReplayTag(GameObject go)
         {
             return ReplayObjects.GetRecordedTag(go) ?? go.tag;
         }
 
-        private static string GetPath(Transform t)
+        private static string ObjectPath(Transform t)
+        {
+            var names = ParentNames(t);
+            names.Add(t.name);
+            return string.Join("/", names);
+        }
+
+        private static List<string> ParentNames(Transform t)
         {
             var names = new List<string>();
 
@@ -278,7 +481,7 @@ namespace PLUME.Viewer.Inspector
                 names.Add(parent.name);
 
             names.Reverse();
-            return string.Join("/", names);
+            return names;
         }
     }
 }

@@ -188,26 +188,6 @@
     margin-right: 2px;
 }
 
-/* Copy reference buttons (inspector) */
-
-.copy-reference-button {
-    width: 18px;
-    height: 18px;
-    margin: 0 2px;
-    padding: 0;
-    border-width: 0;
-    background-color: rgba(0, 0, 0, 0);
-    background-image: resource("UI/Images/Dark/link");
-    background-size: 16px 16px;
-    -unity-background-image-tint-color: rgb(170, 170, 170);
-    flex-shrink: 0;
-}
-
-.copy-reference-button:hover {
-    -unity-background-image-tint-color: rgb(255, 255, 255);
-    background-color: rgba(255, 255, 255, 0.1);
-}
-
 /* Window */
 
 .picker-window {

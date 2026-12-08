@@ -1,7 +1,10 @@
 ﻿using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using Cysharp.Threading.Tasks;
+using Google.Protobuf;
+using Google.Protobuf.Reflection;
 using PLUME.Sample;
 using PLUME.Sample.Unity;
 using UnityEngine;
@@ -84,6 +87,14 @@ namespace PLUME.Viewer.Player
 
         // Assets created by the player for the record's runtime assets (e.g. material instances), not in the bundle.
         private readonly Dictionary<Guid, Object> _runtimeAssets = new();
+
+        // What the record says of each component at the replayed time: its update samples merged in play order, by
+        // type. The replayed components cannot tell it: the player modules apply some fields only, and the viewer
+        // changes others (e.g. the replayed cameras are disabled).
+        private readonly Dictionary<Guid, Dictionary<MessageDescriptor, IMessage>> _recordedUpdates = new();
+
+        // The "component" field of each update sample type, null for the samples that are not component updates.
+        private readonly Dictionary<MessageDescriptor, FieldDescriptor> _updatedComponentFields = new();
 
         /// <summary>
         /// Time steps of the recorded application frames played by the current frame, for simulations to step exactly
@@ -219,6 +230,8 @@ namespace PLUME.Viewer.Player
                 RemoveIdentifierCorrespondence(guid);
             _runtimeAssets.Clear();
             _pendingSiblingIndices.Clear();
+            // The keyframe records again the whole state of the objects it holds.
+            _recordedUpdates.Clear();
             _framePlayed = false;
             _replayingFromKeyframe = true;
         }
@@ -407,6 +420,16 @@ namespace PLUME.Viewer.Player
         {
             SamplesVersion++;
 
+            try
+            {
+                KeepRecordedUpdate(sample.Payload);
+            }
+            catch (KeyNotFoundException e)
+            {
+                if (_reportedPlaybackFailures.Add((typeof(PlayerContext), sample.Payload.GetType())))
+                    Debug.LogWarning($"A {sample.Payload.Descriptor.Name} sample is not kept as recorded state: {e}");
+            }
+
             foreach (var playerModule in playerModules)
             {
                 try
@@ -418,6 +441,87 @@ namespace PLUME.Viewer.Player
                     if (_reportedPlaybackFailures.Add((playerModule.GetType(), sample.Payload.GetType())))
                         Debug.LogWarning($"{playerModule.GetType().Name} failed to replay a " +
                                          $"{sample.Payload.Descriptor.Name} sample, which is skipped: {e}");
+                }
+            }
+        }
+
+        /// <summary>
+        /// The update samples of a component played so far, by type, merged: each field holds its last recorded value,
+        /// unset when never recorded. Empty for a component without updates.
+        /// </summary>
+        public IReadOnlyDictionary<MessageDescriptor, IMessage> GetRecordedUpdates(Guid component)
+        {
+            return _recordedUpdates.TryGetValue(component, out var updates) ? updates : NoRecordedUpdates;
+        }
+
+        private static readonly Dictionary<MessageDescriptor, IMessage> NoRecordedUpdates = new();
+
+        private void KeepRecordedUpdate(IMessage payload)
+        {
+            var descriptor = payload.Descriptor;
+
+            if (!_updatedComponentFields.TryGetValue(descriptor, out var componentField))
+            {
+                componentField = descriptor.Name.EndsWith("Update", StringComparison.Ordinal)
+                    ? descriptor.FindFieldByName("component")
+                    : null;
+
+                if (componentField?.FieldType != FieldType.Message ||
+                    componentField.MessageType != ComponentIdentifier.Descriptor)
+                    componentField = null;
+
+                _updatedComponentFields[descriptor] = componentField;
+            }
+
+            if (componentField?.Accessor.GetValue(payload) is not ComponentIdentifier component)
+                return;
+
+            var guid = Ids.GetGuid(component);
+
+            if (!_recordedUpdates.TryGetValue(guid, out var updates))
+                _recordedUpdates[guid] = updates = new Dictionary<MessageDescriptor, IMessage>();
+
+            if (!updates.TryGetValue(descriptor, out var recorded))
+                updates[descriptor] = recorded = (IMessage)Activator.CreateInstance(descriptor.ClrType);
+
+            MergeRecordedFields(recorded, payload);
+        }
+
+        // Unlike MessageExtensions.MergeFrom, replaces rather than merges messages and lists: a sample's list is the
+        // whole list (e.g. a renderer's materials), not items to add.
+        private static void MergeRecordedFields(IMessage recorded, IMessage update)
+        {
+            foreach (var field in update.Descriptor.Fields.InDeclarationOrder())
+            {
+                var accessor = field.Accessor;
+
+                if (field.IsMap)
+                {
+                    var source = (IDictionary)accessor.GetValue(update);
+
+                    if (source.Count == 0)
+                        continue;
+
+                    var map = (IDictionary)accessor.GetValue(recorded);
+                    map.Clear();
+                    foreach (DictionaryEntry entry in source)
+                        map[entry.Key] = entry.Value;
+                }
+                else if (field.IsRepeated)
+                {
+                    var source = (IList)accessor.GetValue(update);
+
+                    if (source.Count == 0)
+                        continue;
+
+                    var list = (IList)accessor.GetValue(recorded);
+                    list.Clear();
+                    foreach (var item in source)
+                        list.Add(item);
+                }
+                else if (!field.HasPresence || accessor.HasValue(update))
+                {
+                    accessor.SetValue(recorded, accessor.GetValue(update));
                 }
             }
         }
@@ -903,6 +1007,7 @@ namespace PLUME.Viewer.Player
         public void TryDestroyComponentByIdentifier(ComponentIdentifier identifier)
         {
             var guid = Ids.GetGuid(identifier);
+            _recordedUpdates.Remove(guid);
             var componentReplayInstanceId = GetReplayInstanceId(guid);
 
             if (!componentReplayInstanceId.HasValue)
