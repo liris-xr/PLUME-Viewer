@@ -1,48 +1,54 @@
+using System;
+using System.Collections;
+using System.Linq;
 using PLUME.Viewer.Pickers;
 using UnityEngine.UIElements;
 
 namespace PLUME.Viewer.Analysis.Interaction
 {
     public class InteractionHeatmapAnalysisModuleUI : AnalysisModuleWithResultsUI<InteractionHeatmapAnalysisModule,
-        InteractionHeatmapAnalysisResult>
+        InteractionHeatmapAnalysisResult, InteractionAnalysisModuleParameters>
     {
-        public ObjectPickerField InteractorsField { get; private set; }
-        public ObjectPickerField InteractablesField { get; private set; }
-        public EnumField InteractionTypeEnumField { get; private set; }
+        public string defaultInteractorsIds = "";
+        public string defaultInteractablesIds = "";
+        public InteractionType defaultInteractionType = InteractionType.Hover;
+
+        private ObjectPickerField _interactorsField;
+        private ObjectPickerField _interactablesField;
+        private EnumField _interactionTypeEnumField;
 
         protected new void Awake()
         {
             base.Awake();
 
-            InteractorsField = Options.Q<ObjectPickerField>("interactors");
-            InteractablesField = Options.Q<ObjectPickerField>("interactables");
-            InteractionTypeEnumField = Options.Q<EnumField>("interaction-type");
+            _interactorsField = Options.Q<ObjectPickerField>("interactors");
+            _interactablesField = Options.Q<ObjectPickerField>("interactables");
+            _interactionTypeEnumField = Options.Q<EnumField>("interaction-type");
         }
 
-        protected override (ulong StartTime, ulong EndTime, string Source, string Outcome) SummaryOf(
-            InteractionHeatmapAnalysisResult result)
+        protected new void Start()
         {
-            var parameters = result.GenerationParameters;
-            var interactables = parameters.InteractablesIds.Length == 0
-                ? "all interactables"
-                : Brief(parameters.InteractablesIds, "interactables");
-            return (parameters.StartTime, parameters.EndTime,
-                $"{Brief(parameters.InteractorsIds, "interactors")} → {interactables}",
-                $"Max interactions: {result.MaxInteractionCount}");
+            base.Start();
+
+            _interactorsField.Hint = ObjectHints.Guids(defaultInteractorsIds);
+            _interactablesField.Hint = ObjectHints.Guids(defaultInteractablesIds);
+            _interactionTypeEnumField.value = defaultInteractionType;
         }
 
-        protected override void BindResultEntry(VisualElement resultEntry, InteractionHeatmapAnalysisResult result)
+        protected override InteractionAnalysisModuleParameters ReadParameters() => new()
         {
-            var parameters = result.GenerationParameters;
-            var allInteractables = parameters.InteractablesIds.Length == 0;
-            ShowObjects(resultEntry.Q("interactors").Q<Label>("value"), parameters.InteractorsIds);
-            var interactables = resultEntry.Q("interactables").Q<Label>("value");
-            if (allInteractables)
-                interactables.text = "All";
-            else
-                ShowObjects(interactables, parameters.InteractablesIds);
-            resultEntry.Q("interaction-type").Q<Label>("value").text = parameters.InteractionType.ToString();
-        }
+            InteractorsIds = _interactorsField.References.ToArray(),
+            InteractablesIds = _interactablesField.References.ToArray(),
+            InteractionType = (InteractionType)_interactionTypeEnumField.value,
+            StartTime = TimeRange.StartTime,
+            EndTime = TimeRange.EndTime
+        };
+
+        protected override IEnumerator GenerationOf(InteractionAnalysisModuleParameters parameters) =>
+            module.GenerateHeatmap(player.Record, parameters);
+
+        protected override ResultCard CardOf(InteractionHeatmapAnalysisResult result, Func<Guid, string> nameOf) =>
+            result.GenerationParameters.Describe(result.MaxInteractionCount, nameOf);
 
         public override string GetTitle()
         {

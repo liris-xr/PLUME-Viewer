@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using Cysharp.Threading.Tasks;
 using PLUME.UI.Element;
@@ -19,7 +18,7 @@ namespace PLUME.Viewer
     /// and the view: the render, a buffer or an analysis' result (see <see cref="IViewportView"/>). The viewport last
     /// hovered or focused is the active one, whose camera the pickers and analyses use.
     /// </summary>
-    public sealed class Viewport : IDisposable
+    public sealed class Viewport : IViewport, IDisposable
     {
         /// <summary>The viewport last hovered or focused, or null when none is open.</summary>
         public static Viewport Active { get; private set; }
@@ -39,6 +38,9 @@ namespace PLUME.Viewer
         public VisualElement Render { get; }
 
         public PreviewCameraRig Rig { get; }
+
+        /// <summary>What it draws over the render, in the order its screenshots draw it too.</summary>
+        public ViewportLayers Layers { get; }
 
         private readonly Player.Player _player;
         private readonly ViewportViews _views;
@@ -75,20 +77,14 @@ namespace PLUME.Viewer
         private readonly ToolbarControlField _toolbarControl = new();
         private readonly Button _viewSettingsButton;
 
-        // Covers the render while a kind of views shows none.
-        private readonly VisualElement _emptyView = new() { pickingMode = PickingMode.Ignore };
         private readonly HelpBox _message = new() { pickingMode = PickingMode.Ignore };
         private (string Text, HelpBoxMessageType Type)? _shownMessage;
 
         // A message of more lines shows the first ones and how many more, all of them in its tooltip.
         private const int MessageLinesShown = 3;
 
-        private readonly Label _caption = new() { pickingMode = PickingMode.Ignore };
         private readonly Action _stateChanged;
         private readonly ViewportViewHost _host;
-
-        // The layer the views draw on, over the render.
-        private readonly VisualElement _overlay = new() { pickingMode = PickingMode.Ignore };
         private ViewKind _viewKind;
 
         // The view each kind last showed, and the display settings each view last had, kept while another is shown.
@@ -115,7 +111,6 @@ namespace PLUME.Viewer
         private const float SpinnerDegreesPerSecond = 360;
         private readonly Func<bool> _isMaximized;
         private readonly PreviewHighlight _selection;
-        private readonly EyeGazeOverlay _eyeGaze;
         private readonly ColormapLegend _viewLegend = new();
 
         // The settings popover open, of the view's settings and of its toolbar control while narrow; null while closed.
@@ -161,7 +156,6 @@ namespace PLUME.Viewer
 
             Rig = player.AcquirePreviewRig();
             Rig.SetCurrent(PreviewCameraType.Main);
-            Render.style.backgroundImage = Background.FromRenderTexture(Rig.Texture);
 
             _cameraField.choices = CameraChoices.Select(choice => choice.Name).ToList();
             _cameraField.index = 0;
@@ -200,20 +194,10 @@ namespace PLUME.Viewer
             _screenshotButton = Root.Q<Button>("screenshot");
             _screenshotButton.clicked += TakeScreenshot;
 
-            // Under the viewport's indicators: the views' layer, then the cover of no view. Atop them, from the top: how
-            // far the view is generated, its caption, then the viewport's message.
-            _overlay.AddToClassList("viewport-overlay");
-            _emptyView.AddToClassList("preview-empty-analysis");
-            Render.Insert(0, _emptyView);
-            Render.Insert(0, _overlay);
-            var top = new VisualElement { pickingMode = PickingMode.Ignore };
-            top.AddToClassList("viewport-top");
-            _caption.AddToClassList("viewport-caption");
+            // The layers render before every frame, also while the viewer tears the rig down.
+            Camera LayersCamera() => Rig != null && Rig.Current != null ? Rig.Current.GetCamera() : null;
+            Layers = new ViewportLayers(Render, Rig.Texture, LayersCamera, _progress, _message);
             _message.AddToClassList("viewport-message");
-            top.Add(_progress);
-            top.Add(_caption);
-            top.Add(_message);
-            Render.Add(top);
             _progress.AddToClassList("viewport-progress");
             _progressFill.AddToClassList("viewport-progress__fill");
             _progressLabel.AddToClassList("viewport-progress__label");
@@ -237,10 +221,7 @@ namespace PLUME.Viewer
                     _aspectRatio.Blur();
             });
 
-            _selection = PreviewHighlight.ForSelection(() => Rig.Current.GetCamera());
-            // The overlays render before every frame, also while the viewer tears the rig down.
-            Camera OverlayCamera() => Rig != null && Rig.Current != null ? Rig.Current.GetCamera() : null;
-            _eyeGaze = new EyeGazeOverlay(Render, OverlayCamera);
+            _selection = PreviewHighlight.ForSelection(() => Rig.Current.GetCamera(), () => Layers.OutlineHidden);
             // The legend of the view's color map, in one corner of the viewport: in the bars around the render when it
             // is letterboxed.
             var legends = new VisualElement { pickingMode = PickingMode.Ignore };
@@ -251,7 +232,7 @@ namespace PLUME.Viewer
             OnSelectionChanged(ViewerSelection.GameObject);
             RefreshCameraControls();
 
-            _host = new ViewportViewHost(_views, _overlay, stateChanged);
+            _host = new ViewportViewHost(_views, Layers.Overlay, Layers.Labels, stateChanged);
             _host.Closed += OnViewClosed;
             RestoreView(saved);
             PlayerLoopHelper.AddAction(PlayerLoopTiming.PostLateUpdate, new ViewUpdates(this));
@@ -398,7 +379,7 @@ namespace PLUME.Viewer
             // A viewport in a tab not shown renders nothing, for no cost; nor one a view covers.
             var visible = IsVisible;
             var camera = Rig.Current.GetCamera();
-            var renders = visible && !_host.Slots.CoversRender && !ShowsNoView;
+            var renders = visible && Layers.CameraRenders;
 
             if (camera.enabled != renders)
                 camera.enabled = renders;
@@ -438,10 +419,10 @@ namespace PLUME.Viewer
             _disposed = true;
             ViewerSelection.changed -= OnSelectionChanged;
             _selection.Hide();
-            _eyeGaze.Dispose();
             CloseViewSettings();
             _host.Closed -= OnViewClosed;
             _host.Dispose();
+            Layers.Dispose();
             _views.Changed -= OnViewsChanged;
             _views.Remove(this);
             _player.ReleasePreviewRig(Rig);
@@ -508,6 +489,8 @@ namespace PLUME.Viewer
             var replayVersion = _player.GetMainPlayerContext()?.SamplesVersion ?? 0;
             _host.Update(new ViewportFrame(camera, _player.GetCurrentPlayTimeInNanoseconds(),
                 new Vector2Int(camera.pixelWidth, camera.pixelHeight), replayVersion, _pointer));
+            // What the view drew for this frame.
+            Layers.Show(_host.Slots, ShowsNoView);
         }
 
         private void OnPointerMove(PointerMoveEvent evt)
@@ -552,89 +535,12 @@ namespace PLUME.Viewer
         }
 
         /// <summary>Saves a screenshot of the viewport where the user chooses, as its camera button does.</summary>
-        // Captured at once, the image and the view's data, then saved where chosen once read back: the replay may move
-        // meanwhile.
         public void TakeScreenshot()
         {
-            var view = _host.View?.Name ?? ViewKindNames[(int)ViewKind.Rgb];
             var warnings = (_host.View as AnalysisResultView)?.Result.Warnings.ToArray() ?? Array.Empty<string>();
-            var time = _player.GetCurrentPlayTimeInNanoseconds();
-            var record = _player.RecordPath;
-            Texture2D image = null;
-            RawView raw = null;
-            string imageError = null;
-            var rawError = RawUnavailability;
-            string path = null;
-            var done = false;
-
-            void SaveWhenReady()
-            {
-                var data = Path.GetExtension(path ?? "").Equals("." + ViewportScreenshot.DataFormat,
-                    StringComparison.OrdinalIgnoreCase);
-                var reading = data ? raw == null && rawError == null : image == null && imageError == null;
-                if (done || path == null || reading)
-                    return;
-
-                done = true;
-                try
-                {
-                    if (data && raw != null)
-                        ViewportScreenshot.WriteData(raw, path, record, time, view, warnings);
-                    else if (!data && image != null)
-                        ViewportScreenshot.WriteImage(image, path);
-                    else
-                        throw new IOException(data ? rawError : imageError);
-
-                    Debug.Log($"Saved the screenshot of the viewport to {path}");
-                }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-                {
-                    Debug.LogError($"The screenshot of the viewport can't be saved to {path}: {e.Message}");
-                }
-                finally
-                {
-                    UnityEngine.Object.Destroy(image);
-                }
-            }
-
-            // In the order the viewport draws them.
-            var layers = _overlay.Children().Append(_eyeGaze.Layer).ToList();
-            ViewportScreenshot.CaptureImage(Rig.Texture, Render, layers, _eyeGaze.Cursor, _host.Slots.Caption, captured =>
-                {
-                    image = captured;
-                    if (done)
-                        UnityEngine.Object.Destroy(image);
-                    SaveWhenReady();
-                }, error =>
-                {
-                    imageError = error;
-                    SaveWhenReady();
-                });
-
-            if (rawError == null)
-                ReadRaw(read =>
-                {
-                    raw = read;
-                    SaveWhenReady();
-                }, error =>
-                {
-                    rawError = error;
-                    SaveWhenReady();
-                });
-
-            var formats = rawError == null
-                ? new[] { "png", "jpg", ViewportScreenshot.DataFormat }
-                : new[] { "png", "jpg" };
-            var name = ViewportScreenshot.DefaultName(record, time, view);
-            FileDialog.Save(Root.panel.visualTree, "Save screenshot", name, formats, chosen =>
-                {
-                    path = chosen;
-                    SaveWhenReady();
-                }, () =>
-                {
-                    done = true;
-                    UnityEngine.Object.Destroy(image);
-                });
+            ViewportScreenshot.Take(Layers, Root.panel.visualTree, _player.RecordPath,
+                _player.GetCurrentPlayTimeInNanoseconds(), _host.View?.Name ?? ViewKindNames[(int)ViewKind.Rgb],
+                warnings, RawUnavailability, ReadRaw);
         }
 
         // The views a kind offers in the field beside it, none for the render.
@@ -733,15 +639,12 @@ namespace PLUME.Viewer
             _toolbarControl.Show(narrow ? null : slots.ToolbarControl);
             _popoverControl?.Show(narrow ? slots.ToolbarControl : null);
             _viewSettingsButton.SetEnabled(slots.Settings != null || narrow && slots.ToolbarControl != null);
-            Render.EnableInClassList(PreviewHighlight.HiddenClass, slots.HidesOutline || ShowsNoView);
+            Layers.Show(slots, ShowsNoView);
 
             if (slots.Legend is { } legend)
                 _viewLegend.Show(legend, _host.View.Name);
             else
                 _viewLegend.Hide();
-
-            _caption.style.display = slots.Caption != null ? DisplayStyle.Flex : DisplayStyle.None;
-            _caption.text = slots.Caption;
 
             // Of a view hidden, or whose settings changed; or now offering its control in its toolbar instead.
             if (_settingsShown != slots.Settings || _settingsGeneration != _host.Generation || _narrow != narrow)
@@ -759,8 +662,6 @@ namespace PLUME.Viewer
                 _message.pickingMode = _message.tooltip != null ? PickingMode.Position : PickingMode.Ignore;
                 _message.messageType = shown.Type;
             }
-
-            _emptyView.style.display = ShowsNoView ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
         /// <summary>A message of more lines than shown cut after the first ones, with how many more, whole in its

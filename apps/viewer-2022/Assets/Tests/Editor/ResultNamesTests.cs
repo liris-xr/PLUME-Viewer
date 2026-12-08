@@ -77,7 +77,8 @@ namespace PLUME.Tests
         public void HidingAViewClearsItsCaptionAndToolbarControl()
         {
             var view = new CaptionedView();
-            var host = new ViewportViewHost(new ViewportViews(new IViewportView[] { view }), new VisualElement(), null);
+            var host = new ViewportViewHost(new ViewportViews(new IViewportView[] { view }), new VisualElement(),
+                new VisualElement(), null);
             try
             {
                 host.Show(view, null);

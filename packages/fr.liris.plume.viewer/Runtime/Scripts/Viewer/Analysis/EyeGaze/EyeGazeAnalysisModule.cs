@@ -5,7 +5,6 @@ using System.Diagnostics;
 using System.Linq;
 using PLUME.Sample;
 using PLUME.Sample.Unity;
-using PLUME.Viewer.Player;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
 using Debug = UnityEngine.Debug;
@@ -58,22 +57,9 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
         /// <summary>Generates a heatmap: run with <see cref="AnalysisModuleWithResults{T}.Generate"/>.</summary>
         public IEnumerator GenerateHeatmap(Record record, RecordAssetBundle assets,
-            EyeGazeAnalysisModuleParameters parameters, Action<EyeGazeAnalysisResult> finishCallback)
+            EyeGazeAnalysisModuleParameters parameters)
         {
-            var inputsFailure = CheckProjectionInputs(record, parameters.StartTime, parameters.EndTime,
-                parameters.ReceiversIdentifiers, parameters.SamplePoints);
-
-            if (inputsFailure == null && parameters.XrCameraIdentifier == Guid.Empty)
-                inputsFailure = "Choose the XR camera to generate.";
-
-            // From the whole record: a value holds until the next sample, which can be before the time range.
-            var eyeGazePositionSamples = EyeGazeSamples.Of(record?.InputActions,
-                parameters.GazePositionAction, InputAction.ValueOneofCase.Vector3);
-            var eyeGazeRotationSamples = EyeGazeSamples.Of(record?.InputActions,
-                parameters.GazeRotationAction, InputAction.ValueOneofCase.Quaternion);
-
-            inputsFailure ??= EyeGazeDiagnostics.DescribeMissingSamples(record.InputActions, eyeGazePositionSamples,
-                parameters.GazePositionAction, eyeGazeRotationSamples, parameters.GazeRotationAction);
+            var inputsFailure = parameters.MissingInput(record) ?? CheckProjectionSupport(parameters.SamplePoints);
 
             if (inputsFailure != null)
             {
@@ -81,14 +67,19 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 yield break;
             }
 
+            // From the whole record: a value holds until the next sample, which can be before the time range.
+            var eyeGazePositionSamples = EyeGazeSamples.Of(record.InputActions,
+                parameters.GazePositionAction, InputAction.ValueOneofCase.Vector3);
+            var eyeGazeRotationSamples = EyeGazeSamples.Of(record.InputActions,
+                parameters.GazeRotationAction, InputAction.ValueOneofCase.Quaternion);
+
             UnsampleableMeshes.Clear();
             SkippedSkinnedReceivers.Clear();
 
             var result = new EyeGazeAnalysisResult(parameters);
             BeginResult(result);
 
-            GenerationContext = PlayerContext.CreatePlayerContext(record, assets);
-            GenerationPlayerModules ??= player.CreatePlayerModules();
+            OpenReplay(record, assets);
 
             ProjectionCamera.projectionMatrix = Matrix4x4.Perspective(
                 parameters.FovealVisionOpticalAxisAngle * 2, 1.0f,
@@ -119,7 +110,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 var eyeGazeRotation = EyeGazeSamples.At(eyeGazeRotationSamples, time);
                 var gazeAdmitted = placer.Admits(eyeGazePosition, eyeGazeRotation, time, held);
 
-                var replayCameraId = GenerationContext.GetReplayInstanceId(parameters.XrCameraIdentifier);
+                var replayCameraId = GenerationReplay.Context.GetReplayInstanceId(parameters.XrCameraIdentifier);
                 var receivers = ResolveReceivers(parameters.ReceiversIdentifiers,
                     parameters.IncludeReceiversChildren, receiversNeverResolved, ref unresolvedChildLookups);
 
@@ -128,7 +119,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                     cameraNeverFound = false;
 
                     var xrCamera = receivers.Length > 0
-                        ? GenerationContext.FindGameObjectByInstanceId(replayCameraId.Value)
+                        ? GenerationReplay.Context.FindGameObjectByInstanceId(replayCameraId.Value)
                         : null;
 
                     // No gaze to project before the first sample, while tracking is lost, or when left out.
@@ -136,8 +127,8 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                     {
                         var gaze = placer.Place(eyeGazePosition, eyeGazeRotation, xrCamera.transform);
                         projectionCameraTransform.SetPositionAndRotation(gaze.position, gaze.rotation);
-                        Project(GenerationContext, receivers, result, projectionKernel, parameters.SamplesPerSquareMeter,
-                            held);
+                        Project(GenerationReplay.Context, receivers, result, projectionKernel,
+                            parameters.SamplesPerSquareMeter, held);
                     }
                 }
             });
@@ -166,8 +157,6 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
             Debug.Log($"[EyeGaze] Generated {result.MeshValues.Count} mesh heatmap(s) in " +
                       $"{stopwatch.ElapsedMilliseconds} ms.");
-
-            finishCallback(result);
         }
     }
 }

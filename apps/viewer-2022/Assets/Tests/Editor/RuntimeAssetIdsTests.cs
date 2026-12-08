@@ -11,6 +11,7 @@ using PLUME.Sample.Unity.Settings;
 using PLUME.Viewer.Player;
 using PLUME.Viewer.Player.Module.Unity;
 using UnityEngine;
+using UnityEngine.TestTools;
 using Object = UnityEngine.Object;
 
 namespace PLUME.Tests
@@ -64,18 +65,18 @@ namespace PLUME.Tests
         public void RuntimeAssetCreatedAgainFromAKeyframe_ResolvesToItsGuid()
         {
             using var record = LoadRecord();
-            var host = new GameObject("Modules");
-            var modules = new PlayerModule[] { host.AddComponent<MeshPlayerModule>() };
-            var ctx = PlayerContext.CreatePlayerContext(record, null);
+            var host = new GameObject("Modules", typeof(MeshPlayerModule));
+            var replay = new Replay(record, null, host.transform, true);
+            var ctx = replay.Context;
             Mesh first = null, second = null;
             try
             {
-                ctx.PlayFrame(modules, record.Keyframes[0]);
+                ReplayTests.Seek(replay, 0);
                 first = ctx.GetOrDefaultAssetByIdentifier<Mesh>(MeshId);
 
-                // As a jump back in time does; the module would destroy the first mesh.
-                ctx.ReplayFromKeyframe();
-                ctx.PlayFrame(modules, record.Keyframes[1]);
+                // From the keyframe at 30, which resets the module: it destroys the first mesh.
+                LogAssert.Expect(LogType.Error, ReplayTests.EditModeDestroy);
+                ReplayTests.Seek(replay, 30);
                 second = ctx.GetOrDefaultAssetByIdentifier<Mesh>(MeshId);
 
                 Assert.AreNotSame(first, second);
@@ -85,8 +86,9 @@ namespace PLUME.Tests
             }
             finally
             {
-                // Reset destroys at the end of the frame, which edit mode does not allow.
-                PlayerContext.Destroy(ctx);
+                // Resets the module again, which destroys the second mesh.
+                LogAssert.Expect(LogType.Error, ReplayTests.EditModeDestroy);
+                replay.Dispose();
                 Object.DestroyImmediate(first);
                 Object.DestroyImmediate(second);
                 Object.DestroyImmediate(host);
@@ -97,7 +99,9 @@ namespace PLUME.Tests
         public void SubAssetsOfAFile_EachResolveToItsGuid()
         {
             using var record = LoadRecord();
-            var ctx = PlayerContext.CreatePlayerContext(record, null);
+            var host = new GameObject("Modules");
+            var replay = new Replay(record, null, host.transform, true);
+            var ctx = replay.Context;
             var mesh = new Mesh();
             var otherMesh = new Mesh();
             try
@@ -110,9 +114,10 @@ namespace PLUME.Tests
             }
             finally
             {
-                PlayerContext.Destroy(ctx);
+                replay.Dispose();
                 Object.DestroyImmediate(mesh);
                 Object.DestroyImmediate(otherMesh);
+                Object.DestroyImmediate(host);
             }
         }
     }
