@@ -1,5 +1,6 @@
 // A mesh heatmap drawn over a preview, with explicit matrices as ObjectId so that it works with any render pipeline:
-// the surfaces without values only hide those behind them, the others show their values from blue to red.
+// the surfaces without values only hide those behind them, the others show their values from blue to red, the
+// receivers that got none in blue.
 Shader "Hidden/PLUME/MeshHeatmap"
 {
     CGINCLUDE
@@ -242,6 +243,41 @@ Shader "Hidden/PLUME/MeshHeatmap"
             {
                 // The vertex projection tracks no minimum.
                 return shade(value_to_color(i.value, 0, asfloat(samples_max_value[0])), i.normal_dir, i.pos_world);
+            }
+            ENDCG
+        }
+
+        // 3: a receiver that got no values, at the minimum of the colors.
+        Pass
+        {
+            Cull Back
+            ZWrite On
+            ZTest LEqual
+
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+
+            struct v2f
+            {
+                float4 vertex : SV_POSITION;
+                float3 pos_world : TEXCOORD0;
+                float3 normal_dir : TEXCOORD1;
+            };
+
+            v2f vert(appdata v)
+            {
+                v2f o;
+                const float4 world = mul(_PlumeObjectToWorld, float4(v.vertex.xyz, 1));
+                o.vertex = clip_pos(world);
+                o.pos_world = world.xyz;
+                o.normal_dir = world_normal(v.normal);
+                return o;
+            }
+
+            float4 frag(v2f i) : SV_Target
+            {
+                return shade(value_to_color(0, 0, 1), i.normal_dir, i.pos_world);
             }
             ENDCG
         }

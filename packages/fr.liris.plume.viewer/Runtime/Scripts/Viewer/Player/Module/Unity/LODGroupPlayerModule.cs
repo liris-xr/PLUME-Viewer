@@ -12,6 +12,9 @@ namespace PLUME.Viewer.Player.Module.Unity
     {
         private readonly List<Renderer> _renderers = new();
 
+        /// <summary>Incremented when the levels of a replayed LOD group change.</summary>
+        public static int LodsChanges { get; private set; }
+
         public override void PlaySample(PlayerContext ctx, RawSample rawSample)
         {
             switch (rawSample.Payload)
@@ -43,7 +46,10 @@ namespace PLUME.Viewer.Player.Module.Unity
                     if (lodGroupUpdate.HasAnimateCrossFading)
                         lodGroup.animateCrossFading = lodGroupUpdate.AnimateCrossFading;
                     if (lodGroupUpdate.Lods != null)
+                    {
                         lodGroup.SetLODs(ToEngineType(ctx, lodGroupUpdate.Lods));
+                        LodsChanges++;
+                    }
                     break;
                 }
             }

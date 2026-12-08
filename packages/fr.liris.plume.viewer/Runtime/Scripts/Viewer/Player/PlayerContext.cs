@@ -53,6 +53,10 @@ namespace PLUME.Viewer.Player
         private readonly Dictionary<int, Transform> _transformsByInstanceId = new();
         private readonly Dictionary<int, Component> _componentByInstanceId = new();
 
+        /// <summary>Changes whenever a component is added to or removed from the replay, see
+        /// <see cref="GetAllComponents"/>.</summary>
+        public int ComponentsVersion { get; private set; }
+
         // Instance ids that FindObjectFromInstanceID could not resolve, so the lookup is attempted only once.
         private readonly HashSet<int> _unresolvableComponentInstanceIds = new();
 
@@ -109,6 +113,7 @@ namespace PLUME.Viewer.Player
             ctx._gameObjectsTagByInstanceId.Clear();
             ctx._transformsByInstanceId.Clear();
             ctx._componentByInstanceId.Clear();
+            ctx.ComponentsVersion++;
             ctx._unresolvableComponentInstanceIds.Clear();
             ctx.ReleaseCachedRootGameObjects();
 
@@ -235,6 +240,7 @@ namespace PLUME.Viewer.Player
                 else if (_componentByInstanceId.TryGetValue(instanceId, out var component))
                 {
                     _componentByInstanceId.Remove(instanceId);
+                    ComponentsVersion++;
                     if (component != null)
                         Object.DestroyImmediate(component);
                 }
@@ -642,6 +648,7 @@ namespace PLUME.Viewer.Player
                 else
                 {
                     _componentByInstanceId.Remove(instanceId);
+                    ComponentsVersion++;
                     _unresolvableComponentInstanceIds.Remove(instanceId);
                 }
 
@@ -804,7 +811,10 @@ namespace PLUME.Viewer.Player
                     if (knownComponent == null)
                         _unresolvableComponentInstanceIds.Add(replayComponentInstanceId.Value);
                     else
+                    {
                         _componentByInstanceId[replayComponentInstanceId.Value] = knownComponent;
+                        ComponentsVersion++;
+                    }
                 }
 
                 return type.IsInstanceOfType(knownComponent) ? knownComponent : null;
@@ -824,6 +834,7 @@ namespace PLUME.Viewer.Player
                 return null;
 
             _componentByInstanceId[component.GetInstanceID()] = component;
+            ComponentsVersion++;
             TryAddIdentifierCorrespondence(componentGuid, component.GetInstanceID());
             return component;
         }
@@ -898,6 +909,7 @@ namespace PLUME.Viewer.Player
             if (component != null)
             {
                 _componentByInstanceId.Remove(component.GetInstanceID());
+                ComponentsVersion++;
                 Object.DestroyImmediate(component);
             }
         }

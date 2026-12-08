@@ -80,7 +80,6 @@ namespace PLUME.Viewer.Visualizers
         private readonly List<Renderer> _renderers = new();
         private readonly List<Renderer> _seen = new();
         private readonly Dictionary<Renderer, int> _ids = new();
-        private readonly Plane[] _frustum = new Plane[6];
         private readonly List<Renderer> _drawn = new();
         private readonly List<int> _drawnIds = new();
 
@@ -163,17 +162,12 @@ namespace PLUME.Viewer.Visualizers
         {
             RenderGazeDepth();
 
-            // Every renderer the camera shows hides the gaze behind it, and gets its footprint if the gaze sees it.
-            _drawn.Clear();
+            // Every renderer the camera sees hides the gaze behind it, and gets its footprint if the gaze sees it.
+            ObjectIdRenderer.Cull(_renderers, ReplayObjects.LodGroups, camera.worldToCameraMatrix,
+                camera.projectionMatrix, r => ObjectIdRenderer.IsDrawn(r, camera), _drawn);
             _drawnIds.Clear();
-            foreach (var r in _renderers)
-            {
-                if (!ObjectIdRenderer.IsDrawn(r, camera))
-                    continue;
-
-                _drawn.Add(r);
+            foreach (var r in _drawn)
                 _drawnIds.Add(_ids.TryGetValue(r, out var id) ? id : 0);
-            }
 
             ObjectIdRenderer.Draw(target, camera.worldToCameraMatrix, camera.projectionMatrix, _drawn,
                 index => new Vector4(_drawnIds[index], 0, 0, 0), _material, 1);
@@ -226,18 +220,13 @@ namespace PLUME.Viewer.Visualizers
 
             // What the XR camera renders, in the gaze's frustum.
             var xrCamera = XrCamera.GetComponent<Camera>();
-            GeometryUtility.CalculateFrustumPlanes(_projection * _view, _frustum);
-            _seen.Clear();
+            ObjectIdRenderer.Cull(_renderers, ReplayObjects.LodGroups, _view, _projection,
+                r => xrCamera == null
+                    ? r != null && r.enabled && r.gameObject.activeInHierarchy
+                    : ObjectIdRenderer.IsDrawn(r, xrCamera), _seen);
             _ids.Clear();
-            foreach (var r in _renderers)
-            {
-                if ((xrCamera == null ? r != null && r.enabled && r.gameObject.activeInHierarchy
-                        : ObjectIdRenderer.IsDrawn(r, xrCamera)) && GeometryUtility.TestPlanesAABB(_frustum, r.bounds))
-                {
-                    _seen.Add(r);
-                    _ids[r] = _seen.Count;
-                }
-            }
+            for (var i = 0; i < _seen.Count; i++)
+                _ids[_seen[i]] = i + 1;
 
             ObjectIdRenderer.Draw(_depth, _view, _projection, _seen, index => new Vector4(index + 1, 0, 0, 0),
                 _material, 0);
