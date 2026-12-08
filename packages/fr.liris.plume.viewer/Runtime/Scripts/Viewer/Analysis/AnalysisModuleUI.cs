@@ -79,6 +79,9 @@ namespace PLUME.Viewer.Analysis
         // Why the last generation did not finish, or what to know of its result, above the generate button.
         private HelpBox _generationMessage;
 
+        // The viewports each result card says the result is shown in.
+        private readonly List<(Label Label, IViewportResult Result)> _shownIn = new();
+
         protected new void Awake()
         {
             base.Awake();
@@ -150,7 +153,15 @@ namespace PLUME.Viewer.Analysis
         protected new void Start()
         {
             base.Start();
+            ViewportResults.changed += RefreshShownIn;
+            ViewportResults.AddSource(GetTitle(), module.GetResults);
             RefreshResults();
+        }
+
+        protected void OnDestroy()
+        {
+            ViewportResults.changed -= RefreshShownIn;
+            ViewportResults.RemoveSource(GetTitle());
         }
 
         public void RefreshTimeRangeLimits()
@@ -165,6 +176,7 @@ namespace PLUME.Viewer.Analysis
             _noResults.style.display = hasResults ? DisplayStyle.None : DisplayStyle.Flex;
             _results.style.display = hasResults ? DisplayStyle.Flex : DisplayStyle.None;
             _resultCards.Clear();
+            _shownIn.Clear();
 
             var shown = new List<int>();
             var resultIdx = 0;
@@ -183,6 +195,9 @@ namespace PLUME.Viewer.Analysis
                     shown.Add(resultIdx);
                 showButton.toggled += state => toggledResultVisibility?.Invoke(result, state);
 
+                if (result is IViewportResult viewportResult)
+                    AddShowIn(resultEntry, viewportResult);
+
                 BindResultEntry(resultEntry, result);
                 if (result.Warnings.Count > 0)
                     resultEntry.Q("result-notes").Add(new HelpBox(string.Join("\n", result.Warnings),
@@ -199,6 +214,42 @@ namespace PLUME.Viewer.Analysis
 
             _shown.text = $"Showing: {GetTitle()} {string.Join(", ", shown.Select(index => $"#{index}"))}";
             _shown.style.display = shown.Count > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+            ViewportResults.NotifyChanged();
+        }
+
+        // A menu of the viewports to show the result in, a new one beside them last, and where it is shown.
+        private void AddShowIn(VisualElement resultEntry, IViewportResult result)
+        {
+            var showIn = new Button { text = "Show in ▾", tooltip = "Show this result in a viewport" };
+            showIn.AddToClassList("result-controls__show-in");
+            showIn.clicked += () =>
+            {
+                var menu = new PopupMenu();
+                foreach (var viewport in ViewportResults.Viewports)
+                    menu.AddItem(viewport.Name, viewport.Result == result, () => viewport.Show(result));
+                menu.AddSeparator();
+                menu.AddItem("New Viewport", false, () => ViewportResults.OpenNewViewport(result));
+                menu.Show(showIn, new Vector2(showIn.worldBound.xMin, showIn.worldBound.yMax));
+            };
+            resultEntry.Q("result-controls").Insert(0, showIn);
+
+            var shownIn = new Label();
+            shownIn.AddToClassList("result-shown-in");
+            var outcome = resultEntry.Q<Label>("result-outcome");
+            outcome.parent.Insert(outcome.parent.IndexOf(outcome) + 1, shownIn);
+            _shownIn.Add((shownIn, result));
+            RefreshShownIn();
+        }
+
+        private void RefreshShownIn()
+        {
+            foreach (var (label, result) in _shownIn)
+            {
+                var viewports = ViewportResults.Viewports.Where(viewport => viewport.Result == result)
+                    .Select(viewport => viewport.Name).ToList();
+                label.text = viewports.Count > 0 ? $"Shown in: {string.Join(", ", viewports)}" : "Not shown";
+                label.EnableInClassList("result-shown-in--none", viewports.Count == 0);
+            }
         }
 
         protected abstract bool IsShown(TV result);

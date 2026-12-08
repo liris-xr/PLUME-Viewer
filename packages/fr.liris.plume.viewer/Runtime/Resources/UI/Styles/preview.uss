@@ -83,6 +83,20 @@
 }
 
 /* The view's settings, under its button, as the pickers' filter popups. */
+/* Covers the render of an Analysis view showing no result, which the camera then skips. */
+.preview-empty-analysis {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    padding: 16px;
+    background-color: rgb(32, 32, 32);
+    color: rgb(150, 150, 150);
+    -unity-text-align: middle-center;
+    white-space: normal;
+}
+
 .view-settings__overlay {
     position: absolute;
     left: 0;

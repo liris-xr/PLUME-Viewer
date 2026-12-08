@@ -20,9 +20,13 @@ namespace PLUME.Viewer.Analysis.Interaction
         public ulong EndTime;
     }
 
-    public class InteractionHeatmapAnalysisResult : AnalysisModuleResult, IHeatmapResult
+    public class InteractionHeatmapAnalysisResult : AnalysisModuleResult, IHeatmapResult, IViewportResult
     {
         public float Opacity { get; set; } = 1;
+        // shortcut: no per-viewport display yet: the show button of its panel shows it in every viewport. Drawn per
+        // viewport once the rendering design is settled.
+        public IViewportDisplay CreateDisplay() => null;
+
 
         public InteractionAnalysisModuleParameters GenerationParameters { get; }
 
