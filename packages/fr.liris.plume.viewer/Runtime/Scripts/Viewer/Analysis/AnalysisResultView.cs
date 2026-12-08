@@ -50,6 +50,11 @@ namespace PLUME.Viewer.Analysis
 
         public string Category => ViewportViews.Analysis;
 
+        /// <summary>Whether a viewport can show <paramref name="result"/>, rather than its values only (see
+        /// <see cref="AnalysisModuleResult.Table"/>): its view is then listed and offered in "Show in".</summary>
+        public static bool CanShow(AnalysisModuleResult result) =>
+            result is IHeatmapSource or TrajectoryAnalysisModuleResult;
+
         public IViewportViewInstance Show(ViewportSlots slots, string savedState)
         {
             IViewportViewInstance shown = Result switch
