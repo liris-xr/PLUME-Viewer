@@ -20,6 +20,10 @@ namespace PLUME.Viewer.Pickers
 
         public static readonly PreviewHighlight Hover = new(OutlineWidth, 0.35f, () => ReplayObjects.PreviewCamera);
 
+        /// <summary>Class of a preview element showing no highlight, e.g. one showing a buffer view, whose data an
+        /// outline would cover.</summary>
+        public const string HiddenClass = "preview-highlight--hidden";
+
         private static readonly int OutlineColorProperty = Shader.PropertyToID("_OutlineColor");
         private static readonly int OutlineWidthProperty = Shader.PropertyToID("_OutlineWidth");
         private static readonly int FillAlphaProperty = Shader.PropertyToID("_FillAlpha");
@@ -102,7 +106,7 @@ namespace PLUME.Viewer.Pickers
 
             _renderers.Clear();
 
-            if (ReplayObjects.IsAvailable && _targets != null)
+            if (ReplayObjects.IsAvailable && _targets != null && !_overlay.parent.ClassListContains(HiddenClass))
             {
                 foreach (var go in _targets())
                 {

@@ -75,6 +75,139 @@ namespace PLUME.Viewer.Visualizers
         /// </summary>
         public bool CoversCamera { get; private set; }
 
+        /// <summary>The element showing the view over the render.</summary>
+        public VisualElement Layer => _overlay;
+
+        /// <summary>Why <see cref="ReadRaw"/> can't read the view's data now, null when it can.</summary>
+        public string RawUnavailability =>
+            _settings.CameraBuffer != null && (_shownCamera == null || _buffer.Texture == null)
+                ? PreviewBuffer.Unavailability ?? "The view isn't shown."
+                : null;
+
+        /// <summary>
+        /// Reads the data of the view shown, a frame or so later and without stalling, at the camera's resolution:
+        /// the render's linear colors, the depth, the normals, the world positions, the ids, the barycentric
+        /// coordinates or the positions in the meshes. Given to <paramref name="failed"/> instead when it fails.
+        /// </summary>
+        public void ReadRaw(Action<RawView> read, Action<string> failed)
+        {
+            var camera = _camera();
+            var unavailability = camera == null ? "No camera renders the viewport." : RawUnavailability;
+            if (unavailability != null)
+            {
+                failed(unavailability);
+                return;
+            }
+
+            var view = _settings.view;
+            var far = camera.farClipPlane;
+            var projection = camera.projectionMatrix;
+            var cameraToWorld = camera.cameraToWorldMatrix;
+            var orthographic = camera.orthographic;
+            List<Component> objects = null;
+            RenderTexture drawn = null;
+            Texture source;
+
+            switch (view)
+            {
+                case BufferView.Rgb:
+                    source = camera.targetTexture;
+                    break;
+                case BufferView.Depth or BufferView.WorldPosition or BufferView.Normals:
+                    source = _buffer.Texture;
+                    break;
+                default:
+                    // Not multisampled, nor filtered: ids are read exact.
+                    drawn = new RenderTexture(camera.pixelWidth, camera.pixelHeight, 24,
+                        RenderTextureFormat.ARGBFloat) { filterMode = FilterMode.Point };
+                    objects = _renderer.DrawRaw(drawn, camera);
+                    source = drawn;
+                    break;
+            }
+
+            var depth = view is BufferView.Depth or BufferView.WorldPosition;
+            AsyncGPUReadback.Request(source, 0, depth ? TextureFormat.RFloat : TextureFormat.RGBAFloat, request =>
+            {
+                if (drawn != null)
+                {
+                    drawn.Release();
+                    CoreUtils.Destroy(drawn);
+                }
+
+                if (request.hasError)
+                {
+                    failed("Reading the view back from the GPU failed.");
+                    return;
+                }
+
+                var pixels = request.GetData<float>().ToArray();
+                var raw = new RawView { Width = request.width, Height = request.height };
+
+                try
+                {
+                    switch (view)
+                    {
+                        case BufferView.Rgb:
+                            (raw.Pixels, raw.Channels) = (pixels, 4);
+                            raw.Meaning = new[] { "RGBA: the render's linear colors, after the camera's post-processing" };
+                            break;
+                        case BufferView.Depth:
+                            (raw.Pixels, raw.Channels) = (RawView.Depth(pixels, far), 1);
+                            raw.Meaning = new[]
+                                { "Y: depth along the camera's view axis, in metres; +inf where there is no surface" };
+                            break;
+                        case BufferView.WorldPosition:
+                            raw.Pixels = RawView.WorldPositions(pixels, raw.Width, raw.Height, projection,
+                                cameraToWorld, orthographic, far);
+                            raw.Channels = 3;
+                            raw.Meaning = new[] { "RGB: world position XYZ, in metres; NaN where there is no surface" };
+                            break;
+                        case BufferView.Normals:
+                            (raw.Pixels, raw.Channels) = (RawView.Masked(pixels, 3), 3);
+                            raw.Meaning = new[]
+                            {
+                                "RGB: world space shading normal XYZ, normal maps included, unit length; NaN where " +
+                                "there is no surface"
+                            };
+                            break;
+                        case BufferView.Barycentrics:
+                            (raw.Pixels, raw.Channels) = (RawView.Masked(pixels, 3), 3);
+                            raw.Meaning = new[]
+                            {
+                                "RGB: barycentric coordinates in the triangle, of its vertices 0, 1 and 2, summing " +
+                                "to 1; NaN where there is no surface"
+                            };
+                            break;
+                        case BufferView.LocalPosition:
+                            (raw.Pixels, raw.Channels) = (RawView.Masked(pixels, 3), 3);
+                            raw.Meaning = new[]
+                            {
+                                "RGB: position XYZ in the object's mesh, in its units (metres unless the mesh is " +
+                                "scaled), a skinned mesh's in its bind pose; NaN where there is no surface"
+                            };
+                            break;
+                        default:
+                            (raw.Pixels, raw.Channels, raw.Objects) = (RawView.Ids(pixels), 2, objects);
+                            raw.Meaning = new[]
+                            {
+                                "R: object id, an index into this file's objects; 0 where there is no surface",
+                                "G: triangle index in the object's mesh, its submeshes' triangles counted in order; " +
+                                "0 where there is no surface (where R is 0)",
+                                "B: unused, written as 1 by Unity's EXR encoder"
+                            };
+                            break;
+                    }
+                }
+                catch (OverflowException e)
+                {
+                    failed(e.Message);
+                    return;
+                }
+
+                read(raw);
+            });
+        }
+
         public void Dispose()
         {
             Application.onBeforeRender -= Update;
@@ -160,20 +293,28 @@ namespace PLUME.Viewer.Visualizers
             cmd.Release();
         }
 
-        // The target the overlay shows, of that size, with a depth buffer for the address views.
+        // The target the overlay shows, of that size, with a depth buffer for the address views and no multisampling.
+        // Ids are discrete: shown pixel for pixel when scaled, never blended with their neighbors'.
         private RenderTexture Target(int width, int height)
         {
-            if (_target != null && _target.width == width && _target.height == height)
-                return _target;
-
-            if (_target != null)
+            if (_target == null || _target.width != width || _target.height != height)
             {
-                _target.Release();
-                CoreUtils.Destroy(_target);
+                if (_target != null)
+                {
+                    _target.Release();
+                    CoreUtils.Destroy(_target);
+                }
+
+                _target = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32);
+                _overlay.style.backgroundImage = Background.FromRenderTexture(_target);
             }
 
-            _target = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32);
-            _overlay.style.backgroundImage = Background.FromRenderTexture(_target);
+            var filter = _settings.view is BufferView.ObjectId or BufferView.TriangleId
+                ? FilterMode.Point
+                : FilterMode.Bilinear;
+            if (_target.filterMode != filter)
+                _target.filterMode = filter;
+
             return _target;
         }
 

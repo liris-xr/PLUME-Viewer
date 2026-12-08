@@ -35,6 +35,9 @@ namespace PLUME.Viewer.Analysis
             Application.onBeforeRender += Update;
         }
 
+        /// <summary>The element showing the heatmap over the render, at its opacity.</summary>
+        public VisualElement Layer => _overlay;
+
         public void Dispose()
         {
             Application.onBeforeRender -= Update;

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using PLUME.UI.Element;
 using PLUME.Viewer.Analysis;
@@ -51,6 +52,8 @@ namespace PLUME.Viewer
         private readonly Button _viewSettingsButton;
         private readonly BufferViewSettings _view;
         private readonly Button _alignButton;
+        private readonly Button _screenshotButton;
+        private const string ScreenshotTooltip = "Save a screenshot of this viewport";
         private readonly ToggleButton _maximizeButton;
         private readonly VisualElement _bufferingIndicator;
         private readonly VisualElement _bufferingSpinner;
@@ -119,11 +122,13 @@ namespace PLUME.Viewer
             viewField.RegisterValueChangedCallback(_ =>
             {
                 _view.view = (BufferView)viewField.index;
-                _viewSettingsButton.SetEnabled(_view.view != BufferView.Rgb);
+                RefreshViewControls();
                 stateChanged();
             });
-            _viewSettingsButton.SetEnabled(_view.view != BufferView.Rgb);
+            RefreshViewControls();
             _viewSettingsButton.clicked += () => BufferViewPopover.Show(_viewSettingsButton, _view, stateChanged);
+            _screenshotButton = Root.Q<Button>("screenshot");
+            _screenshotButton.clicked += TakeScreenshot;
 
             Root.RegisterCallback<PointerEnterEvent>(_ => Activate());
             Render.RegisterCallback<FocusInEvent>(_ => Activate());
@@ -140,13 +145,14 @@ namespace PLUME.Viewer
             // The overlays render before every frame, also while the viewer tears the rig down.
             Camera OverlayCamera() => Rig != null && Rig.Current != null ? Rig.Current.GetCamera() : null;
             _eyeGaze = new EyeGazeOverlay(Render, OverlayCamera);
-            // The legend of each color map shown, in one corner, the analysis's first.
+            // The legend of each color map shown, in one corner of the viewport, the analysis's first: in the bars
+            // around the render when it is letterboxed.
             var buffersLegend = new ColormapLegend();
             var legends = new VisualElement { pickingMode = PickingMode.Ignore };
             legends.AddToClassList("colormap-legends");
             legends.Add(_heatmapLegend);
             legends.Add(buffersLegend);
-            Render.Add(legends);
+            Root.Q("render-container").Add(legends);
             _buffers = new BuffersOverlay(Render, OverlayCamera, buffersLegend, _view);
             _heatmap = new HeatmapOverlay(Render, OverlayCamera);
             ViewerSelection.changed += OnSelectionChanged;
@@ -175,12 +181,34 @@ namespace PLUME.Viewer
             return JsonUtility.ToJson(new State { aspect = _aspectField.index, view = _view });
         }
 
+        // The view and color map of the states that saved them as numbers.
+        [Serializable]
+        private sealed class NumberedState
+        {
+            public NumberedView view = new();
+        }
+
+        [Serializable]
+        private sealed class NumberedView
+        {
+            public int view = -1;
+            public int colormap = -1;
+        }
+
         // Also the states saved before the view, as the aspect ratio index alone or after the camera
-        // ("camera;aspect"), which open on the render.
+        // ("camera;aspect"), which open on the render, and those with the view and color map as numbers.
         private static State ParseState(string state)
         {
             if (state != null && state.StartsWith("{"))
-                return JsonUtility.FromJson<State>(state);
+            {
+                var parsed = JsonUtility.FromJson<State>(state);
+                var numbered = JsonUtility.FromJson<NumberedState>(state).view;
+                if (Enum.IsDefined(typeof(BufferView), numbered.view))
+                    parsed.view.view = (BufferView)numbered.view;
+                if (Enum.IsDefined(typeof(Colormap), numbered.colormap))
+                    parsed.view.colormap = (Colormap)numbered.colormap;
+                return parsed;
+            }
 
             var parts = (state ?? "").Split(';');
             return new State { aspect = int.TryParse(parts[^1], out var aspect) ? aspect : 0 };
@@ -206,6 +234,12 @@ namespace PLUME.Viewer
             if (buffering)
                 _bufferingSpinner.style.rotate = new Rotate(new Angle(Time.unscaledTime * SpinnerDegreesPerSecond % 360));
             UpdateAspect();
+
+            var tooltip = _buffers.RawUnavailability is { } reason
+                ? $"{ScreenshotTooltip}\nEXR unavailable: {reason}"
+                : ScreenshotTooltip;
+            if (_screenshotButton.tooltip != tooltip)
+                _screenshotButton.tooltip = tooltip;
 
             if (_player.GetVisibleHeatmapModule() is IHeatmapLegend heatmap &&
                 heatmap.TryGetLegend(out var name, out var gradient, out var range, out var unit))
@@ -259,6 +293,98 @@ namespace PLUME.Viewer
             Rig.Free.ResetView();
             _freeCameraPlaced = true;
             SetCamera(PreviewCameraType.Free);
+        }
+
+        // Captured at once, the image and the view's data, then saved where chosen once read back: the replay may move
+        // meanwhile.
+        private void TakeScreenshot()
+        {
+            var view = _view.view;
+            var time = _player.GetCurrentPlayTimeInNanoseconds();
+            var record = _player.RecordPath;
+            Texture2D image = null;
+            RawView raw = null;
+            string imageError = null;
+            var rawError = _buffers.RawUnavailability;
+            string path = null;
+            var done = false;
+
+            void SaveWhenReady()
+            {
+                var data = Path.GetExtension(path ?? "").Equals("." + ViewportScreenshot.DataFormat,
+                    StringComparison.OrdinalIgnoreCase);
+                var reading = data ? raw == null && rawError == null : image == null && imageError == null;
+                if (done || path == null || reading)
+                    return;
+
+                done = true;
+                try
+                {
+                    if (data && raw != null)
+                        ViewportScreenshot.WriteData(raw, path, record, time, view);
+                    else if (!data && image != null)
+                        ViewportScreenshot.WriteImage(image, path);
+                    else
+                        throw new IOException(data ? rawError : imageError);
+
+                    Debug.Log($"Saved the screenshot of the viewport to {path}");
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    Debug.LogError($"The screenshot of the viewport can't be saved to {path}: {e.Message}");
+                }
+                finally
+                {
+                    UnityEngine.Object.Destroy(image);
+                }
+            }
+
+            // In the order the preview draws them.
+            var layers = new[] { _heatmap.Layer, _buffers.Layer, _eyeGaze.Layer };
+            ViewportScreenshot.CaptureImage(Rig.Texture, Render, layers, _eyeGaze.Cursor, captured =>
+                {
+                    image = captured;
+                    if (done)
+                        UnityEngine.Object.Destroy(image);
+                    SaveWhenReady();
+                }, error =>
+                {
+                    imageError = error;
+                    SaveWhenReady();
+                });
+
+            if (rawError == null)
+                _buffers.ReadRaw(read =>
+                {
+                    raw = read;
+                    SaveWhenReady();
+                }, error =>
+                {
+                    rawError = error;
+                    SaveWhenReady();
+                });
+
+            var formats = rawError == null
+                ? new[] { "png", "jpg", ViewportScreenshot.DataFormat }
+                : new[] { "png", "jpg" };
+            var name = ViewportScreenshot.DefaultName(record, time, view);
+            FileDialog.Save(Root.panel.visualTree, "Save screenshot", name, formats, chosen =>
+                {
+                    path = chosen;
+                    SaveWhenReady();
+                }, () =>
+                {
+                    done = true;
+                    UnityEngine.Object.Destroy(image);
+                });
+        }
+
+        // A buffer view has settings, and shows no outline over its data.
+        private void RefreshViewControls()
+        {
+            var buffer = _view.view != BufferView.Rgb;
+            _viewSettingsButton.SetEnabled(buffer);
+            Render.EnableInClassList(PreviewHighlight.HiddenClass, buffer);
         }
 
         private void RefreshCameraControls()

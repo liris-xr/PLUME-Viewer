@@ -6,7 +6,8 @@ Shader "Hidden/PLUME/ObjectId"
     {
         Pass
         {
-            Cull Off
+            // The drawn material's, set by ObjectIdRenderer.Draw: faces the render culls are not seen.
+            Cull [_PlumeCull]
             ZWrite On
             ZTest LEqual
 

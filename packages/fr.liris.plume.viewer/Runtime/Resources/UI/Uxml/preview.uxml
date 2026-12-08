@@ -16,6 +16,9 @@
             <ui:Button name="view-settings" class="preview-toolbar__btn" tooltip="Settings of the view">
                 <ui:VisualElement name="img" picking-mode="Ignore" class="img"/>
             </ui:Button>
+            <ui:Button name="screenshot" class="preview-toolbar__btn" tooltip="Save a screenshot of this viewport">
+                <ui:VisualElement name="img" picking-mode="Ignore" class="img"/>
+            </ui:Button>
             <ui:VisualElement class="horizontal-spacer"/>
             <PLUME.UI.Element.ToggleButton name="toggle-maximize-preview-btn" class="preview-toolbar__btn" tooltip="Maximize (Shift+Space)">
                 <ui:VisualElement name="img" picking-mode="Ignore" class="img"/>

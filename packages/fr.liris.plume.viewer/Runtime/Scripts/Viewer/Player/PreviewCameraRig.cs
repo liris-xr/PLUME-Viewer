@@ -26,7 +26,8 @@ namespace PLUME.Viewer.Player
             // A depth buffer is required so the preview cameras have a depth attachment to test/write against;
             // without it opaque geometry draws in submission order (internal meshes bleed through surfaces), which is
             // most visible when replaying HDRP records.
-            Texture = new RenderTexture(1920, 1080, 24);
+            // HDR: its linear colors are exported unclamped.
+            Texture = new RenderTexture(1920, 1080, 24, RenderTextureFormat.DefaultHDR);
             Free = free;
             TopView = topView;
             Main = main;

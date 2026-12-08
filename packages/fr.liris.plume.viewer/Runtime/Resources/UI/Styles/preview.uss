@@ -78,6 +78,10 @@
     background-image: resource("UI/Images/Dark/settings");
 }
 
+#screenshot .img {
+    background-image: resource("UI/Images/Dark/camera");
+}
+
 /* The view's settings, under its button, as the pickers' filter popups. */
 .view-settings__overlay {
     position: absolute;
