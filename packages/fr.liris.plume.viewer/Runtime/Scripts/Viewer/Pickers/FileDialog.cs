@@ -1,0 +1,461 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Google.Protobuf;
+using PLUME.Sample;
+using PLUME.UI.Element;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+namespace PLUME.Viewer.Pickers
+{
+    /// <summary>
+    /// A <see cref="PickerWindow{T}"/> browsing the folders for a file, e.g. a record: the same on every platform, the
+    /// editor included, and without blocking the viewer.
+    /// </summary>
+    public static class FileDialog
+    {
+        private const string RecentPrefsKey = "PLUME.Viewer.RecentFiles";
+        private const string LastFolderPrefsKey = "PLUME.Viewer.LastFolder";
+        private const int MaxRecentFiles = 10;
+        private const string FolderIcon = "UI/Images/Dark/Open";
+
+        private sealed class Entry
+        {
+            public FileSystemInfo Info;
+            public bool IsFolder;
+
+            /// <summary>The record's duration, from its .meta file, if any.</summary>
+            public ulong? Duration;
+
+            // Folders first, whatever the column sorted on.
+            public IComparable Key(IComparable value) => (IsFolder ? 0 : 1, value);
+        }
+
+        /// <summary>Opens the dialog over <paramref name="root"/>, the root of the panel.</summary>
+        /// <param name="extension">Extension of the files offered, e.g. "plm" for records.</param>
+        /// <param name="folder">Folder shown first, or null for the last one a file was picked in, else the
+        /// documents.</param>
+        public static void Show(VisualElement root, string title, string extension, string folder,
+            Action<string> picked, Action cancelled)
+        {
+            var recentFiles = LoadRecentFiles();
+            var isRecord = extension == "plm";
+            var entries = new List<Entry>();
+            var back = new Stack<DirectoryInfo>();
+            var forward = new Stack<DirectoryInfo>();
+            var filter = "";
+            PickerWindow<Entry> window = null;
+            // Null while the recent files are shown.
+            DirectoryInfo current = null;
+
+            var backButton = NavButton("back", "Back");
+            var forwardButton = NavButton("forward", "Forward");
+            var upButton = NavButton("up", "Up (Backspace)");
+            var breadcrumb = new VisualElement();
+            breadcrumb.AddToClassList("file-dialog__breadcrumb");
+            breadcrumb.RegisterCallback<GeometryChangedEvent>(_ => FitBreadcrumb(breadcrumb));
+            var toolbar = new VisualElement();
+            toolbar.AddToClassList("file-dialog__toolbar");
+            toolbar.Add(backButton);
+            toolbar.Add(forwardButton);
+            toolbar.Add(upButton);
+            toolbar.Add(breadcrumb);
+
+            var search = new SearchFieldElement { Placeholder = "Filter…" };
+            search.AddToClassList("file-dialog__search");
+            var typeLabel = new Label($"*.{extension}");
+            typeLabel.AddToClassList("file-dialog__type");
+            var filters = new VisualElement();
+            filters.AddToClassList("file-dialog__filters");
+            filters.Add(search);
+            filters.Add(typeLabel);
+
+            var sidebar = new ScrollView();
+            PickerRequest<Entry> request = null;
+
+            void Refresh()
+            {
+                entries.Clear();
+
+                try
+                {
+                    var infos = current == null
+                        ? recentFiles.Where(File.Exists).Select(path => (FileSystemInfo)new FileInfo(path))
+                        : current.EnumerateDirectories().Where(IsVisible).OrderBy(info => info.Name)
+                            .Concat<FileSystemInfo>(current.EnumerateFiles().Where(IsVisible)
+                                .OrderBy(info => info.Name));
+
+                    entries.AddRange(infos
+                        .Where(info => info is DirectoryInfo ||
+                                       info.Name.EndsWith("." + extension, StringComparison.OrdinalIgnoreCase))
+                        .Where(info => info.Name.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0)
+                        .Select(info => new Entry
+                        {
+                            Info = info, IsFolder = info is DirectoryInfo,
+                            Duration = isRecord && info is FileInfo ? ReadDuration(info.FullName) : null
+                        }));
+
+                    request.EmptyText = filter.Length > 0 ? "Nothing matches the filter"
+                        : current == null ? $"No recent .{extension} file"
+                        : $"No folder or .{extension} file here";
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or
+                                              System.Security.SecurityException)
+                {
+                    entries.Clear();
+                    request.EmptyText = $"Cannot open this folder: {e.Message}";
+                }
+
+                backButton.SetEnabled(back.Count > 0);
+                forwardButton.SetEnabled(forward.Count > 0);
+                upButton.SetEnabled(current?.Parent != null);
+                RefreshBreadcrumb(breadcrumb, current, GoTo);
+                window?.Reload();
+            }
+
+            // Through the history, by the back and forward buttons, or to a new folder, forgetting the forward one.
+            void Navigate(DirectoryInfo folder, bool remember = true)
+            {
+                if (remember)
+                {
+                    back.Push(current);
+                    forward.Clear();
+                }
+
+                current = folder;
+                Refresh();
+                window?.Q<MultiColumnListView>().Focus();
+            }
+
+            // Null for the recent files.
+            void GoTo(DirectoryInfo folder) => Navigate(folder);
+
+            backButton.clicked += () =>
+            {
+                forward.Push(current);
+                Navigate(back.Pop(), false);
+            };
+            forwardButton.clicked += () =>
+            {
+                back.Push(current);
+                Navigate(forward.Pop(), false);
+            };
+            upButton.clicked += () => Navigate(current.Parent);
+
+            search.RegisterValueChangedCallback(evt =>
+            {
+                filter = evt.newValue ?? "";
+                Refresh();
+            });
+
+            FillSidebar(sidebar, recentFiles, GoTo);
+
+            request = new PickerRequest<Entry>
+            {
+                Title = title,
+                Items = () => entries,
+                Key = entry => entry.Info.FullName,
+                Columns = new[]
+                {
+                    new PickerColumn<Entry>
+                    {
+                        Title = "Name", Width = 300, Stretch = true, Text = entry => entry.Info.Name,
+                        Icon = entry => entry.IsFolder ? FolderIcon : null,
+                        SortKey = entry => entry.Key(entry.Info.Name)
+                    },
+                    isRecord
+                        ? new PickerColumn<Entry>
+                        {
+                            Title = "Duration", Width = 80,
+                            Text = entry => entry.Duration is { } duration
+                                ? ObjectPickerWindow.FormatTime(duration)
+                                : "",
+                            SortKey = entry => entry.Key(entry.Duration ?? 0)
+                        }
+                        : null,
+                    new PickerColumn<Entry>
+                    {
+                        Title = "Modified", Width = 130,
+                        Text = entry => entry.Info.LastWriteTime.ToString("yyyy-MM-dd HH:mm"),
+                        SortKey = entry => entry.Key(entry.Info.LastWriteTime)
+                    }
+                }.Where(column => column != null).ToArray(),
+                Tooltip = entry => entry.Info.FullName,
+                EmptyText = $"No folder or .{extension} file here",
+                ConfirmText = "Open",
+                // Cancelling at startup leaves the viewer without a record: not on a stray click.
+                CancelsOnBackdropClick = false,
+                Status = Describe,
+                Toolbar = toolbar,
+                Filters = filters,
+                Sidebar = sidebar,
+                OpenInPlace = entry =>
+                {
+                    if (entry.IsFolder)
+                        GoTo((DirectoryInfo)entry.Info);
+
+                    return entry.IsFolder;
+                },
+                Confirmed = picks =>
+                {
+                    var path = picks[0].Info.FullName;
+                    SaveRecentFiles(recentFiles.Prepend(path));
+                    PlayerPrefs.SetString(LastFolderPrefsKey, Path.GetDirectoryName(path));
+                    PlayerPrefs.Save();
+                    picked(path);
+                },
+                Cancelled = cancelled
+            };
+
+            current = new DirectoryInfo(folder ?? new[]
+            {
+                PlayerPrefs.GetString(LastFolderPrefsKey, ""),
+                Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+                RecordsFolder()
+            }.First(path => !string.IsNullOrEmpty(path) && Directory.Exists(path)));
+            Refresh();
+            window = PickerWindow<Entry>.Show(root, request);
+            window.AddToClassList("file-dialog");
+
+            window.RegisterCallback<KeyDownEvent>(evt =>
+            {
+                // Not while typing in the filter.
+                if (evt.keyCode != KeyCode.Backspace || current?.Parent == null ||
+                    (evt.target as VisualElement)?.GetFirstOfType<TextField>() != null)
+                    return;
+
+                Navigate(current.Parent);
+                evt.StopPropagation();
+            });
+        }
+
+        private static Button NavButton(string name, string tooltip)
+        {
+            var button = new Button { name = name, tooltip = tooltip };
+            button.AddToClassList("file-dialog__nav");
+            return button;
+        }
+
+        private static bool IsVisible(FileSystemInfo info)
+        {
+            return (info.Attributes & (FileAttributes.Hidden | FileAttributes.System)) == 0;
+        }
+
+        // A folder of the breadcrumb, after a separator unless it is the first.
+        private sealed class Crumb : VisualElement
+        {
+            public readonly DirectoryInfo Folder;
+
+            /// <summary>Its width when shown in full, once laid out.</summary>
+            public float Width;
+
+            public Crumb(string text, DirectoryInfo folder, bool separated, Action clicked)
+            {
+                Folder = folder;
+                AddToClassList("file-dialog__segment");
+
+                if (separated)
+                {
+                    var separator = new Label("›");
+                    separator.AddToClassList("file-dialog__crumb-separator");
+                    Add(separator);
+                }
+
+                var button = new Button(clicked) { text = text.Length > 0 ? text : "/" };
+                button.AddToClassList("file-dialog__crumb");
+                Add(button);
+            }
+        }
+
+        // The folders from the root to the current one, each going to its folder when clicked. Those that do not fit
+        // are collapsed, first to last, into an ellipsis going to the last of them.
+        private static void RefreshBreadcrumb(VisualElement breadcrumb, DirectoryInfo current,
+            Action<DirectoryInfo> goTo)
+        {
+            breadcrumb.Clear();
+            // Going to the last folder collapsed.
+            var ellipsis = new Crumb("…", null, false, () => goTo(breadcrumb.Children().OfType<Crumb>()
+                .Last(crumb => crumb.style.display == DisplayStyle.None).Folder));
+            breadcrumb.Add(ellipsis);
+
+            if (current == null)
+            {
+                ellipsis.style.display = DisplayStyle.None;
+                breadcrumb.Add(new Crumb("Recent", null, false, () => goTo(null)));
+                return;
+            }
+
+            var folders = new List<DirectoryInfo>();
+
+            for (var folder = current; folder != null; folder = folder.Parent)
+                folders.Insert(0, folder);
+
+            foreach (var folder in folders)
+            {
+                var text = folder.Parent == null ? folder.FullName.TrimEnd('\\', '/') : folder.Name;
+                breadcrumb.Add(new Crumb(text, folder, folder.Parent != null, () => goTo(folder)));
+            }
+
+            var last = (Crumb)breadcrumb[breadcrumb.childCount - 1];
+            last.AddToClassList("file-dialog__segment--current");
+
+            // Every crumb is shown until measured, once laid out.
+            last.RegisterCallback<GeometryChangedEvent>(_ =>
+            {
+                if (ellipsis.Width > 0)
+                    return;
+
+                foreach (var crumb in breadcrumb.Children().OfType<Crumb>())
+                    crumb.Width = crumb.layout.width;
+
+                FitBreadcrumb(breadcrumb);
+            });
+        }
+
+        private static void FitBreadcrumb(VisualElement breadcrumb)
+        {
+            var crumbs = breadcrumb.Children().OfType<Crumb>().ToList();
+            var ellipsis = crumbs[0];
+
+            if (ellipsis.Width <= 0 || crumbs.Count < 2)
+                return;
+
+            var available = breadcrumb.contentRect.width;
+            var width = crumbs.Skip(1).Sum(crumb => crumb.Width);
+            var hidden = 0;
+
+            // Never the current folder.
+            while (width > available && hidden < crumbs.Count - 2)
+            {
+                width -= crumbs[1 + hidden].Width;
+
+                if (hidden == 0)
+                    width += ellipsis.Width;
+
+                hidden++;
+            }
+
+            ellipsis.style.display = hidden > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+
+            for (var index = 1; index < crumbs.Count; index++)
+                crumbs[index].style.display = index <= hidden ? DisplayStyle.None : DisplayStyle.Flex;
+        }
+
+        private static void FillSidebar(VisualElement sidebar, IEnumerable<string> recentFiles,
+            Action<DirectoryInfo> goTo)
+        {
+            void Section(string title)
+            {
+                var label = new Label(title);
+                label.AddToClassList("file-dialog__section");
+                sidebar.Add(label);
+            }
+
+            // The recent files for a null path.
+            void Place(string text, string path)
+            {
+                var place = new Button(() => goTo(path == null ? null : new DirectoryInfo(path)))
+                    { text = text, tooltip = path };
+                place.AddToClassList("file-dialog__place");
+                sidebar.Add(place);
+            }
+
+            Section("PLACES");
+            Place("Recent", null);
+            Place("Records", RecordsFolder());
+
+            foreach (var (text, folder) in new[]
+                     {
+                         ("Desktop", Environment.SpecialFolder.DesktopDirectory),
+                         ("Documents", Environment.SpecialFolder.MyDocuments)
+                     })
+            {
+                var path = Environment.GetFolderPath(folder);
+
+                if (!string.IsNullOrEmpty(path) && Directory.Exists(path))
+                    Place(text, path);
+            }
+
+            foreach (var drive in DriveInfo.GetDrives().Where(drive =>
+                         drive.DriveType is DriveType.Fixed or DriveType.Removable or DriveType.Network &&
+                         drive.IsReady))
+                Place(drive.Name.TrimEnd('\\', '/') is { Length: > 0 } name ? name : "/", drive.RootDirectory.FullName);
+
+            var recentFolders = recentFiles.Select(Path.GetDirectoryName).Distinct().Where(Directory.Exists).ToList();
+
+            if (recentFolders.Count == 0)
+                return;
+
+            Section("RECENT");
+
+            foreach (var folder in recentFolders)
+                Place(Path.GetFileName(folder.TrimEnd('\\', '/')), folder);
+        }
+
+        /// <summary>
+        /// Where Unity applications keep their data, the records of the PLUME recorder included: the folder of the
+        /// companies of <see cref="Application.persistentDataPath"/>, e.g. AppData/LocalLow on Windows.
+        /// </summary>
+        private static string RecordsFolder()
+        {
+            var companies = Directory.GetParent(Application.persistentDataPath)?.Parent;
+            return companies is { Exists: true } ? companies.FullName : Application.persistentDataPath;
+        }
+
+        /// <summary>The duration of the record, in nanoseconds, from its .meta file rather than the record itself.
+        /// </summary>
+        private static ulong? ReadDuration(string recordPath)
+        {
+            try
+            {
+                using var meta = File.OpenRead(recordPath + ".meta");
+                RecordMetadata.Parser.ParseDelimitedFrom(meta);
+                return RecordMetrics.Parser.ParseDelimitedFrom(meta).Duration;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or
+                                          InvalidProtocolBufferException)
+            {
+                return null;
+            }
+        }
+
+        // The file or folder selected, its size and where it is.
+        private static string Describe(IReadOnlyCollection<string> selection)
+        {
+            if (selection.Count != 1)
+                return "";
+
+            var path = selection.First();
+            var folder = Path.GetDirectoryName(path);
+            return File.Exists(path)
+                ? $"{Path.GetFileName(path)} · {FormatSize(new FileInfo(path).Length)} · {folder}"
+                : $"{Path.GetFileName(path)} · {folder}";
+        }
+
+        private static string FormatSize(long bytes)
+        {
+            string[] units = { "B", "KB", "MB", "GB", "TB" };
+            var size = (double)bytes;
+            var unit = 0;
+
+            for (; size >= 1024 && unit < units.Length - 1; unit++)
+                size /= 1024;
+
+            return unit == 0 ? $"{bytes} B" : $"{size:0.#} {units[unit]}";
+        }
+
+        private static List<string> LoadRecentFiles()
+        {
+            return PlayerPrefs.GetString(RecentPrefsKey, "")
+                .Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries).ToList();
+        }
+
+        private static void SaveRecentFiles(IEnumerable<string> files)
+        {
+            PlayerPrefs.SetString(RecentPrefsKey, string.Join("\n", files.Distinct().Take(MaxRecentFiles)));
+            PlayerPrefs.Save();
+        }
+    }
+}

@@ -6,6 +6,9 @@ using UnityEngine.Rendering;
 #if HDRP_ENABLED
 using UnityEngine.Rendering.HighDefinition;
 #endif
+#if URP_ENABLED
+using UnityEngine.Rendering.Universal;
+#endif
 using UnityEngine.UI;
 
 namespace PLUME.Viewer.Analysis
@@ -15,8 +18,10 @@ namespace PLUME.Viewer.Analysis
     /// render pipeline draws it as it draws them, the same in all of them, and the replay and the rest of the viewer
     /// keep seeing the recorded materials. At full opacity the preview cameras draw the heatmap, a camera given to
     /// <see cref="Render"/> otherwise, to be blended over the preview; each clears to a solid background instead of
-    /// drawing the sky. The heatmap shown plans the materials again whenever the replay changes (see
-    /// <see cref="IsSwappedFor"/>), and <see cref="Restore"/> forgets them, and gives back what it hid, once hidden.
+    /// drawing the sky, without the post-processing that would change its colors (e.g. tonemapping, bloom), and with
+    /// HDRP at the exposure of the replay, which its dark background would otherwise brighten. The heatmap shown plans
+    /// the materials again whenever the replay changes (see <see cref="IsSwappedFor"/>), and <see cref="Restore"/>
+    /// forgets them, and gives back what it hid, once hidden.
     /// </summary>
     public static class HeatmapMaterials
     {
@@ -37,12 +42,26 @@ namespace PLUME.Viewer.Analysis
         // HDAdditionalCameraData.
         private static readonly Dictionary<Component, (int Mode, Color Color)> Backgrounds = new();
 #if HDRP_ENABLED
-        // Drawn over the background too, and the heatmap: off, with the frame settings to give back.
+        // Drawn over the background too, or changing the heatmap's colors: off, with the frame settings to give back.
         private static readonly FrameSettingsField[] HiddenFrameSettings =
-            { FrameSettingsField.AtmosphericScattering, FrameSettingsField.VolumetricClouds };
+        {
+            FrameSettingsField.AtmosphericScattering, FrameSettingsField.VolumetricClouds,
+            FrameSettingsField.Tonemapping, FrameSettingsField.ColorGrading, FrameSettingsField.Bloom,
+            FrameSettingsField.LensFlareDataDriven,
+            FrameSettingsField.Vignette, FrameSettingsField.ChromaticAberration, FrameSettingsField.FilmGrain,
+            FrameSettingsField.DepthOfField, FrameSettingsField.MotionBlur
+        };
+
+        // The exposure (EV100) of the replay each preview camera shows, read back a frame or two late while it renders
+        // the replay: the cameras drawing the heatmap over it keep it, once known, as the automatic exposure would
+        // otherwise brighten the replay to make up for the heatmap's dark background.
+        private static readonly Dictionary<Camera, float> SceneExposures = new();
 
         private static readonly Dictionary<HDAdditionalCameraData,
             (bool Custom, FrameSettingsOverrideMask Mask, FrameSettings Settings)> RecordedFrameSettings = new();
+#endif
+#if URP_ENABLED
+        private static readonly Dictionary<UniversalAdditionalCameraData, bool> RecordedPostProcessing = new();
 #endif
 
         // Reused by every draw, on the main thread.
@@ -51,8 +70,12 @@ namespace PLUME.Viewer.Analysis
         // The replay and heatmap the materials were last planned for.
         private static (PlayerContext Context, int SamplesVersion, object Heatmap, int HeatmapVersion) _swappedFor;
 
-        private static Color _background;
+        // Neutral, as no color map's colors are: the receivers stand out from it, also those without heat, in the
+        // lowest color, black in some maps.
+        private static readonly Color Background = new(0.3f, 0.3f, 0.3f);
+
         private static Camera _blendCamera;
+        private static Camera _blendScene;
         private static bool _drawing;
 
         /// <summary>Whether a heatmap is shown, see <see cref="Show"/>.</summary>
@@ -62,10 +85,10 @@ namespace PLUME.Viewer.Analysis
         public static float Opacity { get; private set; } = 1;
 
         /// <summary>
-        /// Shows the heatmap whose materials are planned with <see cref="Swap(Renderer, List{Material})"/>, over
-        /// <paramref name="background"/>, e.g. the color of no heat as the sky gets none. Called every frame.
+        /// Shows the heatmap whose materials are planned with <see cref="Swap(Renderer, List{Material})"/>, over a
+        /// neutral background. Called every frame.
         /// </summary>
-        public static void Show(Color background, float opacity)
+        public static void Show(float opacity)
         {
             if (!IsShown)
             {
@@ -87,15 +110,15 @@ namespace PLUME.Viewer.Analysis
                 }
             }
 
-            _background = background;
             Opacity = Mathf.Clamp01(opacity);
         }
 
-        /// <summary>Renders the heatmap with <paramref name="camera"/>, at once, e.g. to blend it over a preview.
-        /// </summary>
-        public static void Render(Camera camera)
+        /// <summary>Renders the heatmap with <paramref name="camera"/>, at once, e.g. to blend it over a preview, at
+        /// the exposure of <paramref name="scene"/>, the camera rendering that preview.</summary>
+        public static void Render(Camera camera, Camera scene)
         {
             _blendCamera = camera;
+            _blendScene = scene;
             try
             {
                 camera.Render();
@@ -103,6 +126,7 @@ namespace PLUME.Viewer.Analysis
             finally
             {
                 _blendCamera = null;
+                _blendScene = null;
             }
         }
 
@@ -164,8 +188,19 @@ namespace PLUME.Viewer.Analysis
 
         private static void OnBeginCameraRendering(ScriptableRenderContext context, Camera camera)
         {
-            if (DrawsHeatmap(camera))
-                SwapMaterials();
+            if (!DrawsHeatmap(camera))
+            {
+#if HDRP_ENABLED
+                if (camera.TryGetComponent<PreviewCamera>(out _))
+                    ReadSceneExposure(camera);
+#endif
+                return;
+            }
+
+            SwapMaterials();
+#if HDRP_ENABLED
+            KeepSceneExposure(camera);
+#endif
         }
 
         private static void OnEndCameraRendering(ScriptableRenderContext context, Camera camera) =>
@@ -188,7 +223,14 @@ namespace PLUME.Viewer.Analysis
         }
 
         private static bool DrawsHeatmap(Camera camera) => Opacity > 0 && (camera == _blendCamera ||
-            Opacity >= 1 && camera.TryGetComponent<PreviewCamera>(out _));
+            Opacity >= 1 && camera.TryGetComponent<PreviewCamera>(out _))
+#if HDRP_ENABLED
+            && KnowsSceneExposure(SceneOf(camera))
+#endif
+        ;
+
+        // The camera rendering the replay the heatmap is drawn over.
+        private static Camera SceneOf(Camera camera) => camera == _blendCamera ? _blendScene : camera;
 
         private static void SwapMaterials()
         {
@@ -246,12 +288,19 @@ namespace PLUME.Viewer.Analysis
 
         private static void SwapBackground(Camera camera)
         {
-            SwapBackground(camera, ((int)CameraClearFlags.SolidColor, _background));
+            SwapBackground(camera, ((int)CameraClearFlags.SolidColor, Background));
 #if HDRP_ENABLED
             if (camera.TryGetComponent<HDAdditionalCameraData>(out var data))
             {
-                SwapBackground(data, ((int)HDAdditionalCameraData.ClearColorMode.Color, _background.linear));
+                SwapBackground(data, ((int)HDAdditionalCameraData.ClearColorMode.Color, Background.linear));
                 SwapFrameSettings(data);
+            }
+#endif
+#if URP_ENABLED
+            if (camera.TryGetComponent<UniversalAdditionalCameraData>(out var urpData))
+            {
+                RecordedPostProcessing.TryAdd(urpData, urpData.renderPostProcessing);
+                urpData.renderPostProcessing = false;
             }
 #endif
         }
@@ -278,6 +327,15 @@ namespace PLUME.Viewer.Analysis
 
             RecordedFrameSettings.Clear();
 #endif
+#if URP_ENABLED
+            foreach (var (urpData, renderPostProcessing) in RecordedPostProcessing)
+            {
+                if (urpData != null)
+                    urpData.renderPostProcessing = renderPostProcessing;
+            }
+
+            RecordedPostProcessing.Clear();
+#endif
         }
 
 #if HDRP_ENABLED
@@ -296,6 +354,42 @@ namespace PLUME.Viewer.Analysis
             data.customRenderingSettings = true;
             data.renderingPathCustomFrameSettingsOverrideMask = mask;
             data.renderingPathCustomFrameSettings = settings;
+        }
+
+        // Null without HDRP's exposure control, whose exposure the heatmap's background does not change.
+        private static RTHandle ExposureTexture(Camera camera) =>
+            RenderPipelineManager.currentPipeline is HDRenderPipeline
+                ? HDCamera.GetOrCreate(camera).GetCurrentFrameRT((int)HDCameraFrameHistoryType.Exposure)
+                : null;
+
+        private static bool KnowsSceneExposure(Camera scene) =>
+            SceneExposures.ContainsKey(scene) || ExposureTexture(scene) == null;
+
+        private static void ReadSceneExposure(Camera scene)
+        {
+            var texture = ExposureTexture(scene);
+            if (texture == null)
+                return;
+
+            AsyncGPUReadback.Request(texture.rt, 0, request =>
+            {
+                // The texture holds the exposure multiplier, then the EV100.
+                if (IsShown && !request.hasError && scene != null)
+                    SceneExposures[scene] = request.GetData<Vector2>()[0].y;
+            });
+        }
+
+        // The volumes were blended for the camera before it renders, and are again before its next render: its
+        // exposure is fixed for this one.
+        private static void KeepSceneExposure(Camera camera)
+        {
+            if (!SceneExposures.TryGetValue(SceneOf(camera), out var ev100))
+                return;
+
+            var exposure = HDCamera.GetOrCreate(camera).volumeStack.GetComponent<Exposure>();
+            exposure.mode.Override(ExposureMode.Fixed);
+            exposure.fixedExposure.Override(ev100);
+            exposure.compensation.Override(0);
         }
 #endif
 
@@ -360,6 +454,9 @@ namespace PLUME.Viewer.Analysis
             SwappedTerrains.Clear();
             RecordedRenderers.Clear();
             HiddenGraphics.Clear();
+#if HDRP_ENABLED
+            SceneExposures.Clear();
+#endif
             Opacity = 1;
             _swappedFor = default;
         }

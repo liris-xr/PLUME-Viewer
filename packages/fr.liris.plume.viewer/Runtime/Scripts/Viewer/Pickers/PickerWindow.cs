@@ -98,6 +98,31 @@ namespace PLUME.Viewer.Pickers
         public IEnumerable<string> Selection = Array.Empty<string>();
 
         public Action<IReadOnlyList<T>> Confirmed;
+
+        /// <summary>Called when the window is closed without confirming.</summary>
+        public Action Cancelled;
+
+        /// <summary>Whether confirming an item opens it in the window instead, e.g. a folder, which it then does.
+        /// </summary>
+        public Func<T, bool> OpenInPlace;
+
+        public string ConfirmText = "Select";
+
+        /// <summary>Whether a click on the dimmed background, outside the dialog, cancels.</summary>
+        public bool CancelsOnBackdropClick = true;
+
+        /// <summary>Footer text for the keys of the items selected, instead of how many are shown and selected.
+        /// </summary>
+        public Func<IReadOnlyCollection<string>, string> Status;
+
+        /// <summary>Shown under the title instead of the hint, e.g. a path bar.</summary>
+        public VisualElement Toolbar;
+
+        /// <summary>Shown left of the filters' buttons, e.g. a search field.</summary>
+        public VisualElement Filters;
+
+        /// <summary>Shown left of the list, its filters and its footer, e.g. places to go to.</summary>
+        public VisualElement Sidebar;
     }
 
     /// <summary>
@@ -130,11 +155,21 @@ namespace PLUME.Viewer.Pickers
         private bool HasScope => _request.IsPresent != null;
 
         /// <summary>Opens the window over <paramref name="root"/>, the root of the panel.</summary>
-        public static void Show(VisualElement root, PickerRequest<T> request)
+        public static PickerWindow<T> Show(VisualElement root, PickerRequest<T> request)
         {
             var window = new PickerWindow<T>(request);
             root.Add(window);
             window._list.Focus();
+            return window;
+        }
+
+        /// <summary>Lists the items again after they changed, e.g. those of another folder, with none selected.
+        /// </summary>
+        public void Reload()
+        {
+            _selection.Clear();
+            Refilter();
+            _list.ScrollToItem(0);
         }
 
         private PickerWindow(PickerRequest<T> request)
@@ -154,14 +189,39 @@ namespace PLUME.Viewer.Pickers
             var header = new VisualElement();
             header.AddToClassList("picker-window__header");
             header.Add(new Label(request.Title) { name = "title" });
-            var closeButton = new Button(Close) { text = "✕", tooltip = "Cancel (Esc)" };
+            var closeButton = new Button(Cancel) { text = "✕", tooltip = "Cancel (Esc)" };
             closeButton.AddToClassList("picker-window__close");
             header.Add(closeButton);
             dialog.Add(header);
 
-            var hint = new Label(request.Multiple ? "Ctrl/Shift+click to select several." : "Double-click to select.");
-            hint.AddToClassList("picker-window__hint");
-            dialog.Add(hint);
+            if (request.Toolbar != null)
+            {
+                request.Toolbar.AddToClassList("picker-window__toolbar");
+                dialog.Add(request.Toolbar);
+            }
+            else
+            {
+                var hint = new Label(request.Multiple
+                    ? "Ctrl/Shift+click to select several."
+                    : "Double-click to select.");
+                hint.AddToClassList("picker-window__hint");
+                dialog.Add(hint);
+            }
+
+            // Beside the sidebar, if any.
+            var content = dialog;
+
+            if (request.Sidebar != null)
+            {
+                var body = new VisualElement();
+                body.AddToClassList("picker-window__body");
+                request.Sidebar.AddToClassList("picker-window__sidebar");
+                body.Add(request.Sidebar);
+                content = new VisualElement();
+                content.AddToClassList("picker-window__content");
+                body.Add(content);
+                dialog.Add(body);
+            }
 
             var toolbar = new VisualElement();
             toolbar.AddToClassList("picker-window__filters");
@@ -179,10 +239,13 @@ namespace PLUME.Viewer.Pickers
                 toolbar.Add(scope);
             }
 
+            if (request.Filters != null)
+                toolbar.Add(request.Filters);
+
             _clearFiltersButton = new Button(ClearFilters) { text = "Clear filters" };
             _clearFiltersButton.AddToClassList("picker-window__clear-filters");
             toolbar.Add(_clearFiltersButton);
-            dialog.Add(toolbar);
+            content.Add(toolbar);
 
             _list = new MultiColumnListView
             {
@@ -202,7 +265,7 @@ namespace PLUME.Viewer.Pickers
             _list.selectionChanged += _ => OnListSelectionChanged();
             _list.itemsChosen += _ => Confirm();
             _list.AddToClassList("picker-window__list");
-            dialog.Add(_list);
+            content.Add(_list);
 
             var footer = new VisualElement();
             footer.AddToClassList("picker-window__footer");
@@ -217,17 +280,16 @@ namespace PLUME.Viewer.Pickers
                 footer.Add(new Button(ClearSelection) { text = "Clear" });
             }
 
-            footer.Add(new Button(Close) { text = "Cancel" });
-            _confirm = new Button(Confirm) { text = "Select" };
+            footer.Add(new Button(Cancel) { text = "Cancel" });
+            _confirm = new Button(Confirm) { text = request.ConfirmText };
             _confirm.AddToClassList("picker-window__confirm");
             footer.Add(_confirm);
-            dialog.Add(footer);
+            content.Add(footer);
 
             RegisterCallback<KeyDownEvent>(OnKeyDown);
-            // A click on the dimmed background, outside the dialog, cancels.
             RegisterCallback<PointerDownEvent>(evt =>
             {
-                if (evt.target == this) Close();
+                if (evt.target == this && request.CancelsOnBackdropClick) Cancel();
             });
 
             if (HasScope)
@@ -264,7 +326,7 @@ namespace PLUME.Viewer.Pickers
                     label.text = column.Text(item);
 
                     if (column.Icon != null)
-                        label.style.backgroundImage = Icons.Load(column.Icon(item));
+                        label.style.backgroundImage = column.Icon(item) is { } icon ? Icons.Load(icon) : null;
 
                     // Shown in the whole record scope only: dimmed while not existing at the current time.
                     label.EnableInClassList("picker-window__cell--absent",
@@ -433,7 +495,7 @@ namespace PLUME.Viewer.Pickers
         {
             _status.text = !_filteredReady ? "Indexing the record…"
                 : _request.Items().Count == 0 ? _request.EmptyText
-                : $"{_shown.Count} shown · {_selection.Count} selected";
+                : _request.Status?.Invoke(_selection) ?? $"{_shown.Count} shown · {_selection.Count} selected";
             _confirm.SetEnabled(_request.Multiple || _selection.Count == 1);
         }
 
@@ -447,7 +509,7 @@ namespace PLUME.Viewer.Pickers
         private void OnKeyDown(KeyDownEvent evt)
         {
             if (evt.keyCode == KeyCode.Escape)
-                Close();
+                Cancel();
             else if (evt.keyCode is KeyCode.Return or KeyCode.KeypadEnter && _confirm.enabledSelf)
                 Confirm();
             else
@@ -458,11 +520,25 @@ namespace PLUME.Viewer.Pickers
 
         private void Confirm()
         {
+            // E.g. Enter, raising both a key down and a submit, after the first opened a folder in place.
+            if (!_confirm.enabledSelf)
+                return;
+
             var picked = _request.IsReady()
                 ? _request.Items().Where(item => _selection.Contains(_request.Key(item))).ToList()
                 : new List<T>();
+
+            if (picked.Count == 1 && _request.OpenInPlace?.Invoke(picked[0]) == true)
+                return;
+
             Close();
             _request.Confirmed?.Invoke(picked);
+        }
+
+        private void Cancel()
+        {
+            Close();
+            _request.Cancelled?.Invoke();
         }
 
         private void Close()

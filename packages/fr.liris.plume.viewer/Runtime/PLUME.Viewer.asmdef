@@ -21,8 +21,7 @@
         "K4os.Hash.xxHash.dll",
         "System.IO.Pipelines.dll",
         "System.Memory.dll",
-        "System.Runtime.CompilerServices.Unsafe.dll",
-        "System.Windows.Forms.dll"
+        "System.Runtime.CompilerServices.Unsafe.dll"
     ],
     "autoReferenced": true,
     "defineConstraints": [],

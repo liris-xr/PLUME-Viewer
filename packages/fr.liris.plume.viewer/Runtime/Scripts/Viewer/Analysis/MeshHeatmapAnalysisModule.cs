@@ -754,7 +754,7 @@ namespace PLUME.Viewer.Analysis
             if (_visibleResult == null || ctx == null)
                 return;
 
-            HeatmapMaterials.Show(ColormapField.FirstColor(Colormap), _visibleResult.Opacity);
+            HeatmapMaterials.Show(_visibleResult.Opacity);
             _visibleResult.Colormap = ColormapField.Texture(Colormap);
 
             if (HeatmapMaterials.IsSwappedFor(ctx, _visibleResult, _visibleResult.MeshValues.Count))

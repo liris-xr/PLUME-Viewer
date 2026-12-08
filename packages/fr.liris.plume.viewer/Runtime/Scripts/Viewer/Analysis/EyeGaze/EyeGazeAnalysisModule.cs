@@ -181,6 +181,9 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                                      ? ", so the heatmap is empty."
                                      : ". See the earlier warnings for which ones."));
 
+            if (!(result.MaxValue > 0))
+                WarnGeneration("Nothing was projected onto the receivers: check the receivers.");
+
             Debug.Log($"[EyeGaze] Generated {result.MeshValues.Count} mesh heatmap(s) in " +
                       $"{stopwatch.ElapsedMilliseconds} ms.");
 
