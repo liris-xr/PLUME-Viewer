@@ -38,7 +38,7 @@ namespace PLUME.Viewer
         public LegendSpec? Legend { get; set; }
 
         /// <summary>What the view shows, atop the render and burned into its screenshots, e.g.
-        /// "Position · Main → PB Ground · 0:00–0:19.7"; or null.</summary>
+        /// "Position Heatmap 3 · Main → PB Ground · 0:00–0:19.7"; or null.</summary>
         public string Caption { get; set; }
 
         /// <summary>A message over the render, e.g. why the view shows nothing, or null.</summary>

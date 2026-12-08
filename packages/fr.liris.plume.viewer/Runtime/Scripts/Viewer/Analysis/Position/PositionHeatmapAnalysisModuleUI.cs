@@ -19,8 +19,6 @@ namespace PLUME.Viewer.Analysis.Position
             IncludeReceiversChildrenToggle = Options.Q<Toggle>("include-receivers-children");
         }
 
-        protected override string ResultKind => "Position";
-
         protected override (ulong StartTime, ulong EndTime, string Source, string Outcome) SummaryOf(
             PositionHeatmapAnalysisResult result) =>
             (result.Parameters.StartTime, result.Parameters.EndTime,

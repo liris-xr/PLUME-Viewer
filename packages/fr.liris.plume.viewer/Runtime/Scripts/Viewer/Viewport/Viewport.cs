@@ -307,15 +307,15 @@ namespace PLUME.Viewer
             : "Viewport";
 
         /// <summary>The title of its tab, short: its name, followed by the buffer it shows, e.g. "Viewport 2 · Depth";
-        /// the short name of the result it shows instead, e.g. "Position #3 · 45 %" while generated.</summary>
+        /// the short name of the result it shows instead, e.g. "Position Heatmap 3 · 45 %" while generated.</summary>
         public string Title => _viewKind == ViewKind.Rgb
             ? Name
             : _host.View is AnalysisResultView result
                 ? $"{result.ShortName}{ProgressText(" · ")}"
                 : $"{Name} · {_host.View?.Name ?? ViewKindNames[(int)_viewKind]}{ProgressText(" · ")}";
 
-        /// <summary>The tooltip of its tab: its name, and what it shows in full, e.g. "Viewport 2 · Position · Main →
-        /// PB Ground · 0:00–0:19.7".</summary>
+        /// <summary>The tooltip of its tab: its name, and what it shows in full, e.g. "Viewport 2 · Position Heatmap 3 ·
+        /// Main → PB Ground · 0:00–0:19.7".</summary>
         public string TitleTooltip => _host.View is AnalysisResultView result ? $"{Name} · {result.Caption}" : Title;
 
         // How far the data of the view shown is generated, after the separator, e.g. " · 45 %"; empty once complete.

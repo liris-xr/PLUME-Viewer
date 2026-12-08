@@ -10,7 +10,7 @@ namespace PLUME.Tests
     public class ResultNamesTests
     {
         private static readonly ResultDescription Position =
-            new("Position Heatmap", "Position", "#2", "Main → PB Ground", 0, 19_700_000_000);
+            new("Position Heatmap", 2, "Main → PB Ground", 0, 19_700_000_000);
 
         [TestCase(0ul, "0:00")]
         [TestCase(19_700_000_000ul, "0:19.7")]
@@ -23,34 +23,34 @@ namespace PLUME.Tests
         }
 
         [Test]
-        public void TheDefaultNameSaysWhatTheResultIsGeneratedFrom()
+        public void TheDefaultNameIsTheAnalysisAndNumber_TheSummaryWhatItIsGeneratedFrom()
         {
-            Assert.That(Position.DefaultName, Is.EqualTo("Position · Main → PB Ground · 0:00–0:19.7"));
-            Assert.That(new ResultDescription("Trajectory", "Trajectory", "#1", "", 0, 0).DefaultName,
-                Is.EqualTo("Trajectory · 0:00–0:00"));
+            Assert.That(Position.DefaultName, Is.EqualTo("Position Heatmap 2"));
+            Assert.That(Position.Summary, Is.EqualTo("Main → PB Ground · 0:00–0:19.7"));
+            Assert.That(new ResultDescription("Trajectory", 1, "", 0, 0).Summary, Is.EqualTo("0:00–0:00"));
         }
 
         [Test]
-        public void ARenamedResultKeepsItsDefaultNameInItsCaption_AndAnEmptyNameRestoresIt()
+        public void TheCaptionIsTheNameAndSummary_AndAnEmptyNameRestoresTheDefaultOne()
         {
             var view = new AnalysisResultView(new TrajectoryAnalysisModuleResult(), Position);
-            Assert.That(view.Name, Is.EqualTo(Position.DefaultName));
-            Assert.That(view.Caption, Is.EqualTo(Position.DefaultName));
+            Assert.That(view.Name, Is.EqualTo("Position Heatmap 2"));
+            Assert.That(view.Caption, Is.EqualTo("Position Heatmap 2 · Main → PB Ground · 0:00–0:19.7"));
 
             view.CustomName = "  Participant 3  ";
             Assert.That(view.Name, Is.EqualTo("Participant 3"));
-            Assert.That(view.Caption, Is.EqualTo($"Participant 3 · {Position.DefaultName}"));
+            Assert.That(view.Caption, Is.EqualTo("Participant 3 · Main → PB Ground · 0:00–0:19.7"));
 
             view.CustomName = " ";
             Assert.That(view.CustomName, Is.Null);
-            Assert.That(view.Name, Is.EqualTo(Position.DefaultName));
+            Assert.That(view.Name, Is.EqualTo("Position Heatmap 2"));
         }
 
         [Test]
-        public void TheShortNameIsTheKindAndId_OrTheCustomNameCutShort()
+        public void TheShortNameIsTheNameCutShort()
         {
             var view = new AnalysisResultView(new TrajectoryAnalysisModuleResult(), Position);
-            Assert.That(view.ShortName, Is.EqualTo("Position #2"));
+            Assert.That(view.ShortName, Is.EqualTo("Position Heatmap 2"));
 
             view.CustomName = "Participant 3";
             Assert.That(view.ShortName, Is.EqualTo("Participant 3"));
@@ -62,7 +62,7 @@ namespace PLUME.Tests
 
         [TestCase("", true)]
         [TestCase("ground main", true)]
-        [TestCase("POSITION #2", true)]
+        [TestCase("POSITION heatmap 2", true)]
         [TestCase("0:19.7", true)]
         [TestCase("Participant", true)]
         [TestCase("gaze", false)]

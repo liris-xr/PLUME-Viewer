@@ -10,7 +10,7 @@ namespace PLUME.Tests
     // Which viewports a new result of an analysis shows in.
     public class ResultPlacementTests
     {
-        private static readonly ResultDescription Description = new("Trajectory", "Trajectory", "#1", "", 0, 0);
+        private static readonly ResultDescription Description = new("Trajectory", 1, "", 0, 0);
         private static readonly IViewportView Trajectory =
             new AnalysisResultView(new TrajectoryAnalysisModuleResult(), Description);
         private static readonly IViewportView Buffer = BufferViewportView.All().First();

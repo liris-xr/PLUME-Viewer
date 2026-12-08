@@ -78,8 +78,8 @@ namespace PLUME.Viewer.Analysis
                     },
                     new PickerColumn<AnalysisResultView>
                     {
-                        Title = "#", Width = 36, Text = result => result.Description.ShortId,
-                        SortKey = result => int.Parse(result.Description.ShortId.TrimStart('#'))
+                        Title = "#", Width = 36, Text = result => $"{result.Description.Number}",
+                        SortKey = result => result.Description.Number
                     },
                     new PickerColumn<AnalysisResultView>
                     {
@@ -129,13 +129,12 @@ namespace PLUME.Viewer.Analysis
             ? $"Generating {Mathf.FloorToInt(progress * 100)} %"
             : "Complete";
 
-        /// <summary>Whether a result's name, analysis, short id, source or time range holds every word of
+        /// <summary>Whether a result's name, default name, source or time range holds every word of
         /// <paramref name="search"/>, whatever the case.</summary>
         public static bool Matches(AnalysisResultView result, string search)
         {
             var description = result.Description;
-            var text = $"{result.Name} {description.Analysis} {description.ShortId} {description.Source} " +
-                       description.TimeRange;
+            var text = $"{result.Name} {description.DefaultName} {description.Summary}";
             return search.Split(' ', StringSplitOptions.RemoveEmptyEntries)
                 .All(word => text.IndexOf(word, StringComparison.OrdinalIgnoreCase) >= 0);
         }

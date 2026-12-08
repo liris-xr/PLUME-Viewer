@@ -42,8 +42,6 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                     : DisplayStyle.None;
         }
 
-        protected override string ResultKind => "Eye gaze";
-
         protected override (ulong StartTime, ulong EndTime, string Source, string Outcome) SummaryOf(
             EyeGazeAnalysisResult result) =>
             (result.Parameters.StartTime, result.Parameters.EndTime,

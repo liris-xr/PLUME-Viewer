@@ -5,7 +5,7 @@ using UnityEngine.UIElements;
 namespace PLUME.Viewer.Analysis
 {
     /// <summary>
-    /// A result's name atop its card, followed by its short id, dimmed. Double-click or F2 edits it in place: Enter or
+    /// A result's name atop its card. Double-click or F2 edits it in place: Enter or
     /// leaving the field commits, Escape reverts.
     /// </summary>
     public sealed class ResultNameField : VisualElement
@@ -17,7 +17,7 @@ namespace PLUME.Viewer.Analysis
 
         /// <param name="renamed">Called with the name typed, once it changed; empty to restore the default name.
         /// </param>
-        public ResultNameField(string name, string shortId, Action<string> renamed)
+        public ResultNameField(string name, Action<string> renamed)
         {
             _renamed = renamed;
             AddToClassList("result-name");
@@ -47,12 +47,8 @@ namespace PLUME.Viewer.Analysis
                     EndEdit(true, false);
             });
 
-            var id = new Label(shortId);
-            id.AddToClassList("result-name__id");
-
             Add(_name);
             Add(_edit);
-            Add(id);
         }
 
         private void BeginEdit()

@@ -155,7 +155,7 @@ namespace PLUME.Tests
             var result = new PositionHeatmapAnalysisResult(new PositionHeatmapAnalysisModuleParameters
                 { EndTime = 10_000_000_000 });
             var view = new AnalysisResultView(result,
-                new ResultDescription("Position Heatmap", "Position", "#1", "", 0, 10_000_000_000));
+                new ResultDescription("Position Heatmap", 1, "", 0, 10_000_000_000));
             var views = new ViewportViews(new IViewportView[] { view });
             var overlays = new[] { new VisualElement(), new VisualElement() };
             var hosts = new[]
