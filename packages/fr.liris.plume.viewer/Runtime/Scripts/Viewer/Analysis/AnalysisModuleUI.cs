@@ -51,8 +51,6 @@ namespace PLUME.Viewer.Analysis
         /// <summary>Entry of the results list, with an index and a delete button.</summary>
         public VisualTreeAsset resultEntryTemplate;
 
-        public Action<TV> clickedDeleteResult;
-
         public Button GenerateButton { get; private set; }
 
         /// <summary>Shown instead of the generate button while generating, null for modules generating at once.
@@ -66,8 +64,9 @@ namespace PLUME.Viewer.Analysis
         /// <summary>Objects the heatmap is projected on, null for modules without: generating needs one.</summary>
         public ObjectPickerField ProjectionReceiversField { get; private set; }
 
-        // The result cards, or a label while there are none.
-        private VisualElement _results;
+        // The module's results, drawn as cards, or a label while there are none.
+        private AnalysisResults<TV> _results;
+        private VisualElement _cards;
         private Label _noResults;
 
         // Why the last generation did not finish, or what to know of its result, above the generate button.
@@ -75,17 +74,6 @@ namespace PLUME.Viewer.Analysis
 
         // The viewports each result card says the result is shown in.
         private readonly List<(Label Label, AnalysisResultView View)> _shownIn = new();
-
-        // The results as the viewports list them.
-        private readonly Dictionary<TV, AnalysisResultView> _views = new();
-
-        // The result generated when the results were last refreshed, and the views of this analysis it replaced in
-        // viewports, shown again if it is discarded.
-        private TV _generating;
-        private readonly List<(Viewport Viewport, IViewportView Replaced)> _replacedByGenerating = new();
-
-        // Where each result was last exported, or why it was not, told on its card.
-        private readonly Dictionary<TV, (string Text, string Folder, bool Failed)> _exports = new();
 
         protected new void Awake()
         {
@@ -98,8 +86,8 @@ namespace PLUME.Viewer.Analysis
             _noResults.AddToClassList("gray-label");
             Panel.Add(_noResults);
 
-            _results = new VisualElement();
-            Panel.Add(_results);
+            _cards = new VisualElement();
+            Panel.Add(_cards);
 
             GenerateButton = Options.Q<Button>("generate-btn");
             GeneratingPanel = Options.Q("generating");
@@ -142,18 +130,20 @@ namespace PLUME.Viewer.Analysis
         protected new void Start()
         {
             base.Start();
+            _results = new AnalysisResults<TV>(module, player.Views, (result, number) =>
+            {
+                var (startTime, endTime, source, _) = SummaryOf(result);
+                return new ResultDescription(GetTitle(), number, source, startTime, endTime);
+            });
+            _results.Changed += DrawResults;
             player.Views.Changed += RefreshShownIn;
-            module.GeneratingResultChanged += RefreshResults;
-            RefreshResults();
+            DrawResults();
         }
 
         protected void OnDestroy()
         {
             player.Views.Changed -= RefreshShownIn;
-            module.GeneratingResultChanged -= RefreshResults;
-            foreach (var view in _views.Values)
-                player.Views.Remove(view);
-            _views.Clear();
+            _results?.Dispose();
         }
 
         public void RefreshTimeRangeLimits()
@@ -162,26 +152,24 @@ namespace PLUME.Viewer.Analysis
             TimeRange.HighLimit = player.Record.Duration;
         }
 
-        public void RefreshResults()
+        // The card of each result, from the results' state.
+        private void DrawResults()
         {
-            var hasResults = module.GetResultsCount() > 0;
+            var hasResults = _results.All.Count > 0;
             _noResults.style.display = hasResults ? DisplayStyle.None : DisplayStyle.Flex;
-            _results.style.display = hasResults ? DisplayStyle.Flex : DisplayStyle.None;
-            _results.Clear();
+            _cards.style.display = hasResults ? DisplayStyle.Flex : DisplayStyle.None;
+            _cards.Clear();
             _shownIn.Clear();
 
-            var listed = new HashSet<TV>();
-            var added = new List<AnalysisResultView>();
-            var resultIdx = 0;
-            foreach (var result in module.GetResults())
+            foreach (var result in _results.All)
             {
-                listed.Add(result);
                 var resultEntry = resultEntryTemplate.Instantiate();
-                var view = ViewOf(result, ++resultIdx, added);
-                AddName(resultEntry, view);
+                var view = _results.ViewOf(result);
+                resultEntry.Q(className: "result-header").Insert(0,
+                    new ResultNameField(view.Name, name => _results.Rename(result, name)));
                 resultEntry.Q<Label>("result-outcome").text = SummaryOf(result).Outcome;
                 resultEntry.Q("result-time-range").Q<Label>("value").text = view.Description.TimeRange;
-                resultEntry.Q<Button>("delete-btn").clicked += () => clickedDeleteResult?.Invoke(result);
+                resultEntry.Q<Button>("delete-btn").clicked += () => _results.Delete(result);
 
                 if (AnalysisResultView.CanShow(result))
                     AddShowIn(resultEntry, view);
@@ -197,110 +185,11 @@ namespace PLUME.Viewer.Analysis
                 if (result.Warnings.Count > 0)
                     resultEntry.Q("result-notes").Add(new HelpBox(result.WarningsText,
                         HelpBoxMessageType.Warning));
-                if (_exports.TryGetValue(result, out var export))
+                if (_results.ExportOf(result) is { } export)
                     resultEntry.Q("result-notes").Add(ExportNote(export));
 
-                _results.Add(resultEntry);
+                _cards.Add(resultEntry);
             }
-
-            // Listed by the viewports, without a card until it is complete.
-            var generating = module.GeneratingResult;
-            if (generating != null && listed.Add(generating))
-                ViewOf(generating, resultIdx + 1, added);
-
-            // The viewports showing a deleted or discarded result hide it.
-            foreach (var deleted in _views.Keys.Where(result => !listed.Contains(result)).ToList())
-            {
-                player.Views.Remove(_views[deleted], deleted == _generating ? DiscardReason(_views[deleted]) : null);
-                _views.Remove(deleted);
-                _exports.Remove(deleted);
-            }
-
-            if (_generating != null && _generating != generating)
-                EndGenerating(listed.Contains(_generating));
-            _generating = generating;
-
-            foreach (var view in added)
-                ShowNew(view);
-
-            // Numbered again.
-            player.Views.NotifyChanged();
-        }
-
-        // The view of a result, numbered among the results, holding its name; listed by the viewports once the result
-        // is, if they can show it, and then in added when it is new.
-        private AnalysisResultView ViewOf(TV result, int number, List<AnalysisResultView> added)
-        {
-            var (startTime, endTime, source, _) = SummaryOf(result);
-            var description = new ResultDescription(GetTitle(), number, source, startTime, endTime);
-            if (_views.TryGetValue(result, out var view))
-            {
-                view.Description = description;
-                return view;
-            }
-
-            view = _views[result] = new AnalysisResultView(result, description, module.CancelGeneration);
-            if (!AnalysisResultView.CanShow(result))
-                return view;
-
-            player.Views.Add(view);
-            added.Add(view);
-            return view;
-        }
-
-        // The result's name, renamed in place.
-        private void AddName(VisualElement resultEntry, AnalysisResultView view)
-        {
-            resultEntry.Q(className: "result-header").Insert(0, new ResultNameField(view.Name, name =>
-            {
-                view.CustomName = name;
-                RefreshResults();
-            }));
-        }
-
-        // A result just generated, or starting to be, shows where ViewportViews.PlacesOfNewResult says.
-        private void ShowNew(AnalysisResultView view)
-        {
-            _replacedByGenerating.Clear();
-            var viewports = player.Views.Viewports.ToList();
-            var places = ViewportViews.PlacesOfNewResult(
-                viewports.Select(viewport => (viewport.View, viewport.ViewCategory)).ToList(),
-                shown => shown is AnalysisResultView { Result: TV });
-            foreach (var viewport in places.Select(index => viewports[index]))
-            {
-                if (viewport.View == view)
-                    continue;
-
-                if (viewport.View is AnalysisResultView shown && view.Result == module.GeneratingResult)
-                    _replacedByGenerating.Add((viewport, shown));
-                viewport.Show(view);
-            }
-
-            if (places.Count == 0)
-                player.Views.OpenNewViewport(view);
-        }
-
-        // Why the viewports that showed a result being generated no longer do, e.g. "Position Heatmap 2 was cancelled."
-        private string DiscardReason(AnalysisResultView view) =>
-            module.GenerationMessage is { Type: HelpBoxMessageType.Error } failure
-                ? $"{view.Name} failed: {failure.Text}"
-                : $"{view.Name} was cancelled.";
-
-        // The viewports a discarded result was shown in instead of other results show them again, if they show
-        // nothing else since.
-        private void EndGenerating(bool completed)
-        {
-            if (!completed)
-            {
-                foreach (var (viewport, replaced) in _replacedByGenerating)
-                {
-                    if (player.Views.Viewports.Contains(viewport) && viewport.View == null &&
-                        player.Views.All.Contains(replaced))
-                        viewport.Show(replaced);
-                }
-            }
-
-            _replacedByGenerating.Clear();
         }
 
         // A menu of the viewports to show the result in, a new one beside them last, and where it is shown.
@@ -347,9 +236,9 @@ namespace PLUME.Viewer.Analysis
         /// <param name="write">Writes the files into a folder, under a result's name, and returns how many.</param>
         protected void ExportToFolder(TV result, Func<string, string, int> existing, Func<string, string, int> write)
         {
-            var name = _views[result].Name;
+            var name = _results.ViewOf(result).Name;
             FileDialog.ChooseFolder(Panel.panel.visualTree, $"Export {name}", folder => existing(folder, name),
-                folder => RunExport(result, folder, () =>
+                folder => _results.Export(result, folder, () =>
                 {
                     var count = write(folder, name);
                     return $"Exported {count} file{(count == 1 ? "" : "s")} to";
@@ -359,32 +248,13 @@ namespace PLUME.Viewer.Analysis
         // Asks where to save a result's values, named after it, and saves them there as CSV.
         private void ExportTable(TV result, ValueTable table)
         {
-            var name = _views[result].Name;
+            var name = _results.ViewOf(result).Name;
             FileDialog.Save(Panel.panel.visualTree, $"Export {name}", FileDialog.SafeName(name, "values"),
-                new[] { "csv" }, path => RunExport(result, path, () =>
+                new[] { "csv" }, path => _results.Export(result, path, () =>
                 {
                     System.IO.File.WriteAllText(path, table.ToCsv());
                     return "Exported to";
                 }), null);
-        }
-
-        // Writes an export of a result, then tells on its card what was written where, or why it was not.
-        // write: writes it, and returns what it wrote, before the destination, e.g. "Exported 12 files to".
-        private void RunExport(TV result, string destination, Func<string> write)
-        {
-            var name = _views[result].Name;
-            try
-            {
-                _exports[result] = (write(), destination, false);
-                Debug.Log($"Exported {name} to {destination}");
-            }
-            catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
-            {
-                _exports[result] = ($"Export failed: {e.Message}", null, true);
-                Debug.LogError($"{name} can't be exported to {destination}: {e.Message}");
-            }
-
-            RefreshResults();
         }
 
         // "Exported 12 files to" and the folder or file, selectable to copy it; or why the export failed.

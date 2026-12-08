@@ -31,15 +31,23 @@ namespace PLUME.Viewer.Player
         // each frame is read and scanned once, however many references point to it.
         private readonly Dictionary<ulong, Dictionary<uint, List<RawSample>>> _assetDataByTime = new();
 
-        private readonly Record _record;
         private readonly RecordAssetBundle _recordAssetBundle;
         private bool _active;
+
+        /// <summary>The record replayed.</summary>
+        public Record Record { get; }
 
         /// <summary>The objects the replayed samples refer to by id.</summary>
         public RecordIds Ids { get; }
 
+        /// <summary>Whether it is the main replay's context, the one heard, fixed at creation.</summary>
+        public bool IsMain { get; }
+
         // Saved while another context is active.
         private GlobalRenderState _inactiveGlobalRenderState;
+
+        // While another context is active: the root objects deactivated for it, with whether each was active.
+        private readonly Dictionary<GameObject, bool> _deactivatedRoots = new();
 
         /**
          * Correspondence between record and replay object instance ids
@@ -83,7 +91,6 @@ namespace PLUME.Viewer.Player
         // GUID of the scene that was active in the recorded application (ChangeActiveScene samples). Unity's own
         // active scene is not meaningful here: the player switches it to create objects in their scene.
         private int _recordedActiveSceneRuntimeId;
-        private readonly Dictionary<Scene, List<GameObject>> _cachedSceneRootObjectsActive = new();
 
         // Assets created by the player for the record's runtime assets (e.g. material instances), not in the bundle.
         private readonly Dictionary<Guid, Object> _runtimeAssets = new();
@@ -104,24 +111,32 @@ namespace PLUME.Viewer.Player
 
         public IReadOnlyList<float> FrameUnscaledDeltaTimes { get; private set; } = Array.Empty<float>();
 
-        private PlayerContext(Record record, RecordAssetBundle recordAssetBundle)
+        private PlayerContext(Record record, RecordAssetBundle recordAssetBundle, bool isMain)
         {
             Ids = record.Ids;
-            _record = record;
+            Record = record;
+            IsMain = isMain;
             _recordAssetBundle = recordAssetBundle;
         }
 
-        internal static PlayerContext CreatePlayerContext(Record record, RecordAssetBundle assets)
+        internal static PlayerContext CreatePlayerContext(Record record, RecordAssetBundle assets, bool isMain)
         {
-            var ctx = new PlayerContext(record, assets);
+            var ctx = new PlayerContext(record, assets, isMain);
             Contexts.Add(ctx);
             return ctx;
         }
 
-        public static void Destroy(PlayerContext ctx)
+        /// <summary>
+        /// Forgets the context's objects, unloading its scenes. A context active in place of the main one hands the
+        /// scene back to it.
+        /// </summary>
+        internal static void Destroy(PlayerContext ctx)
         {
             if (!Contexts.Contains(ctx))
                 return;
+
+            // Not unloaded with the scenes: e.g. created before the record told their scene, or without one.
+            var rootsOutsideScenes = ctx.GetRootGameObjectsOutsideScenes();
 
             ctx._gameObjectsByInstanceId.Clear();
             ctx._gameObjectsTagByInstanceId.Clear();
@@ -129,12 +144,18 @@ namespace PLUME.Viewer.Player
             ctx._componentByInstanceId.Clear();
             ctx.ComponentsVersion++;
             ctx._unresolvableComponentInstanceIds.Clear();
-            ctx.ReleaseCachedRootGameObjects();
+            ctx._deactivatedRoots.Clear();
 
             foreach (var scene in ctx._scenesByRuntimeId.Values)
                 UnloadScene(scene);
 
+            foreach (var root in rootsOutsideScenes)
+                Object.DestroyImmediate(root);
+
             Contexts.Remove(ctx);
+
+            if (ctx._active && !ctx.IsMain && Contexts.Find(other => other.IsMain) is { } main)
+                Activate(main);
 
             ActivateViewerScene();
         }
@@ -144,18 +165,6 @@ namespace PLUME.Viewer.Player
             var scene = SceneManager.GetSceneAt(0);
             if (scene.IsValid() && scene.isLoaded)
                 SceneManager.SetActiveScene(scene);
-        }
-
-        /// <summary>
-        /// Destroys a context replayed with player modules of its own, which are reset: this also restores what they
-        /// changed outside the context, e.g. the bundle materials.
-        /// </summary>
-        public static void Destroy(PlayerContext ctx, PlayerModule[] playerModules)
-        {
-            foreach (var playerModule in playerModules)
-                playerModule.ResetReplay();
-
-            Destroy(ctx);
         }
 
         // Unloading completes over the next frames, while the replay goes on (e.g. rebuilt in new scenes after a jump
@@ -171,16 +180,15 @@ namespace PLUME.Viewer.Player
             SceneManager.UnloadSceneAsync(scene);
         }
 
-        public static void Activate(PlayerContext playerContext)
+        // The context that plays takes Unity's scene: the one active is deactivated, its render state saved.
+        private static void Activate(PlayerContext playerContext)
         {
             foreach (var ctx in Contexts)
             {
-                if (ctx == playerContext)
+                if (ctx == playerContext || !ctx._active)
                     continue;
 
-                if (ctx._active)
-                    ctx._inactiveGlobalRenderState = new GlobalRenderState();
-
+                ctx._inactiveGlobalRenderState = new GlobalRenderState();
                 ctx.DisableRootGameObjects();
                 ctx._active = false;
             }
@@ -221,9 +229,9 @@ namespace PLUME.Viewer.Player
         /// <summary>
         /// Replays from a keyframe over the objects replayed so far, rather than destroying them to create them again:
         /// the next frame played, the keyframe, updates those it holds, and the others are destroyed. The player
-        /// modules are reset beforehand.
+        /// modules are reset beforehand, see <see cref="Replay.TrySeek"/>.
         /// </summary>
-        public void ReplayFromKeyframe()
+        internal void ReplayFromKeyframe()
         {
             // The player modules destroyed them: the keyframe creates them again, as other objects.
             foreach (var guid in _runtimeAssets.Keys)
@@ -277,20 +285,7 @@ namespace PLUME.Viewer.Player
             updatedHierarchy?.Invoke(new HierarchyForceRebuild());
         }
 
-        public void PlayFrames(PlayerModule[] playerModules, IEnumerable<FrameSample> frames)
-        {
-            if (!IsActive())
-            {
-                Activate(this);
-            }
-
-            foreach (var frame in frames)
-            {
-                PlayFrame(playerModules, frame);
-            }
-        }
-
-        public void PlayFrame(PlayerModule[] playerModules, FrameSample frame)
+        private void PlayFrame(PlayerModule[] playerModules, FrameSample frame)
         {
             if (!IsActive())
             {
@@ -366,7 +361,7 @@ namespace PLUME.Viewer.Player
         /// <summary>
         /// Plays frames and the samples recorded outside frames merged by timestamp, the latter first on a tie.
         /// </summary>
-        public void Play(PlayerModule[] playerModules, IReadOnlyList<FrameSample> frames,
+        internal void Play(PlayerModule[] playerModules, IReadOnlyList<FrameSample> frames,
             IReadOnlyList<RawSample> samples)
         {
             if (!IsActive())
@@ -394,7 +389,7 @@ namespace PLUME.Viewer.Player
             {
                 _assetDataByTime[reference.Time] = samplesByAsset = new Dictionary<uint, List<RawSample>>();
 
-                foreach (var sample in _record.FrameDataAt(reference.Time))
+                foreach (var sample in Record.FrameDataAt(reference.Time))
                 {
                     if (AssetReferences.Subject(sample.Payload) is not { } asset)
                         continue;
@@ -568,53 +563,34 @@ namespace PLUME.Viewer.Player
             updatedHierarchy?.Invoke(new HierarchyUpdateGameObjectEnabledEvent(id, active));
         }
 
+        // Roots made since they were deactivated are already in the state the record put them in.
         private void RestoreRootGameObjectsActive()
         {
-            foreach (var scene in _scenesByRuntimeId.Values)
+            foreach (var (root, active) in _deactivatedRoots)
             {
-                var cachedRootObjectsActive = _cachedSceneRootObjectsActive.GetValueOrDefault(scene);
-
-                // Null for a scene created after the objects were disabled, which was never cached and whose objects
-                // are therefore already in the state the record put them in.
-                if (cachedRootObjectsActive == null)
-                    continue;
-
-                foreach (var rootGameObject in scene.GetRootGameObjects())
-                {
-                    rootGameObject.SetActive(cachedRootObjectsActive.Contains(rootGameObject));
-                }
+                if (root != null)
+                    root.SetActive(active);
             }
 
-            // Not released in the loop above: a scene dropped from _scenesByRuntimeId must still give its list back.
-            ReleaseCachedRootGameObjects();
+            _deactivatedRoots.Clear();
         }
 
-        private void ReleaseCachedRootGameObjects()
-        {
-            foreach (var cachedRootObjectsActive in _cachedSceneRootObjectsActive.Values)
-            {
-                if (cachedRootObjectsActive != null)
-                    ListPool<GameObject>.Release(cachedRootObjectsActive);
-            }
-
-            _cachedSceneRootObjectsActive.Clear();
-        }
-
+        // The roots of its scenes, and its roots outside them, which would otherwise stay shown.
         private void DisableRootGameObjects()
         {
-            ReleaseCachedRootGameObjects();
+            _deactivatedRoots.Clear();
 
             foreach (var scene in _scenesByRuntimeId.Values)
             {
-                var rootGameObjects = scene.GetRootGameObjects();
-                _cachedSceneRootObjectsActive[scene] = ListPool<GameObject>.Get();
-                _cachedSceneRootObjectsActive[scene].AddRange(rootGameObjects.Where(go => go.activeSelf));
-                
-                foreach (var go in rootGameObjects)
-                {
-                    go.SetActive(false);
-                }
+                foreach (var root in scene.GetRootGameObjects())
+                    _deactivatedRoots[root] = root.activeSelf;
             }
+
+            foreach (var root in GetRootGameObjectsOutsideScenes())
+                _deactivatedRoots[root] = root.activeSelf;
+
+            foreach (var root in _deactivatedRoots.Keys)
+                root.SetActive(false);
         }
 
         public IEnumerable<GameObject> GetAllGameObjects()
@@ -719,14 +695,11 @@ namespace PLUME.Viewer.Player
             {
                 foreach (var rootGameObject in scene.GetRootGameObjects())
                 {
+                    _deactivatedRoots.Remove(rootGameObject);
                     ForgetGameObjectHierarchy(rootGameObject);
                     Object.DestroyImmediate(rootGameObject);
                 }
             }
-
-            if (_cachedSceneRootObjectsActive.Remove(scene, out var cachedRootObjectsActive) &&
-                cachedRootObjectsActive != null)
-                ListPool<GameObject>.Release(cachedRootObjectsActive);
 
             SceneManager.UnloadSceneAsync(scene);
             updatedHierarchy?.Invoke(new HierarchyForceRebuild());
@@ -1105,8 +1078,7 @@ namespace PLUME.Viewer.Player
                     return false;
             }
 
-            return _cachedSceneRootObjectsActive.TryGetValue(go.scene, out var activeRoots) && activeRoots != null &&
-                   activeRoots.Contains(t.gameObject);
+            return _deactivatedRoots.TryGetValue(t.gameObject, out var active) ? active : t.gameObject.activeSelf;
         }
 
     }

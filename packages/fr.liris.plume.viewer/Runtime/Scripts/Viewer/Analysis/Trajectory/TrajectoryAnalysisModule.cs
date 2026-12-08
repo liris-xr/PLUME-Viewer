@@ -1,11 +1,9 @@
 ﻿using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Linq;
 using PLUME.Sample;
 using PLUME.Sample.Common;
-using PLUME.Viewer.Player;
 using UnityEngine;
 using Debug = UnityEngine.Debug;
 using Quaternion = UnityEngine.Quaternion;
@@ -14,14 +12,9 @@ namespace PLUME.Viewer.Analysis.Trajectory
 {
     public class TrajectoryAnalysisModule : AnalysisModuleWithResults<TrajectoryAnalysisModuleResult>
     {
-        private PlayerContext _generationContext;
-
-        // Its own: the modules keep state that the main replay must not share.
-        private PlayerModule[] _playerModules;
-
         /// <summary>Generates a trajectory: run with <see cref="AnalysisModuleWithResults{T}.Generate"/>.</summary>
         public IEnumerator GenerateTrajectory(Record record, RecordAssetBundle recordAssetBundle,
-            TrajectoryAnalysisModuleParameters parameters, Action<TrajectoryAnalysisModuleResult> finishCallback)
+            TrajectoryAnalysisModuleParameters parameters)
         {
             var inputsFailure = record == null ? "Open a record to generate."
                 : parameters.EndTime < parameters.StartTime
@@ -38,12 +31,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
             var result = new TrajectoryAnalysisModuleResult(parameters);
             BeginResult(result);
 
-            _generationContext = PlayerContext.CreatePlayerContext(record, recordAssetBundle);
-            _playerModules ??= player.CreatePlayerModules();
-
-            var skippedFrames = record.FramesToReplayBefore(parameters.StartTime);
-            yield return skippedFrames.WaitUntilDecoded();
-            _generationContext.PlayFrames(_playerModules, skippedFrames);
+            OpenReplay(record, recordAssetBundle);
 
             // Frames in the time range
             var frames = record.Frames.GetInTimeRange(parameters.StartTime, parameters.EndTime);
@@ -61,53 +49,34 @@ namespace PLUME.Viewer.Analysis.Trajectory
                     .Where(sample => parameters.VisibleMarkers.Contains(sample.Payload.Label)).ToList();
             var nextMarker = 0;
 
-            // The time sliced in this viewer frame, restarted after each yield, as the mesh heatmaps'.
-            var slice = Stopwatch.StartNew();
-
             var objectNeverFound = true;
             var unresolvedLookups = 0;
 
-            for(var frameIdx = 0; frameIdx < nFrames; ++frameIdx)
+            yield return GenerationReplay.PlayThrough(frames.Select(frame => frame.Timestamp).ToList(), frameIdx =>
             {
-                var frame = frames[frameIdx];
-
-                if (slice.ElapsedMilliseconds > 33)
-                {
-                    yield return null;
-                    slice.Restart();
-                }
-
-                while (!frame.IsDecoded())
-                {
-                    yield return null;
-                    slice.Restart();
-                }
-
-                _generationContext.PlayFrame(_playerModules, frame);
-
-                var replayId = _generationContext.GetReplayInstanceId(parameters.ObjectIdentifier);
+                var replayId = GenerationReplay.Context.GetReplayInstanceId(parameters.ObjectIdentifier);
 
                 // Object to generate the trajectory for is not present in the frame
                 if (!replayId.HasValue)
-                    continue;
+                    return;
 
                 objectNeverFound = false;
 
                 // A Transform, or a GameObject for references made before, e.g. pasted.
-                var t = _generationContext.FindTransformOf(replayId.Value);
+                var t = GenerationReplay.Context.FindTransformOf(replayId.Value);
 
                 // Identifiers of transforms, components and assets share the same map, so the id may not resolve to a
                 // Transform.
                 if (t == null)
                 {
                     unresolvedLookups++;
-                    continue;
+                    return;
                 }
 
                 // TODO: if frame contains a teleportation sample, add a new segment, instead of using a threshold
 
                 Quaternion? rotation = parameters.IncludeRotations ? t.rotation : null;
-                var point = new TrajectorySegmentPoint(frame.Timestamp, t.position, rotation, null);
+                var point = new TrajectorySegmentPoint(frames[frameIdx].Timestamp, t.position, rotation, null);
 
                 if (points.Count > 0 && (points[^1].Position - point.Position).sqrMagnitude >= teleportationToleranceSq)
                 {
@@ -126,7 +95,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
                 result.NotifyValuesAdded();
 
                 GenerationProgress = (float) frameIdx / nFrames;
-            }
+            });
 
             GenerationProgress = 1;
 
@@ -197,16 +166,6 @@ namespace PLUME.Viewer.Analysis.Trajectory
             result.Segments.Clear();
             result.Segments.AddRange(segments);
             result.NotifyValuesAdded();
-            finishCallback(result);
-        }
-
-        protected override void OnGenerationEnded(bool completed)
-        {
-            if (_generationContext == null)
-                return;
-
-            PlayerContext.Destroy(_generationContext, _playerModules);
-            _generationContext = null;
         }
     }
 }
