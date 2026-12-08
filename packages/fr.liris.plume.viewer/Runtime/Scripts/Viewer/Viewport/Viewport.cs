@@ -15,10 +15,11 @@ namespace PLUME.Viewer
     /// <summary>
     /// A viewport of the replay, with cameras of its own: the main window can show several, from different points of
     /// view. Its toolbar chooses the camera (the recorded main camera, a free camera or a top view), the aspect ratio
-    /// and the view: the render, a buffer or an analysis' result (see <see cref="IViewportView"/>). The viewport last
-    /// hovered or focused is the active one, whose camera the pickers and analyses use.
+    /// and the view: the render, a buffer or an analysis' result (see <see cref="IViewportView"/>). What it shows is
+    /// its <see cref="ViewModel"/>'s, which it draws and forwards the user's choices to. The viewport last hovered or
+    /// focused is the active one, whose camera the pickers and analyses use.
     /// </summary>
-    public sealed class Viewport : IViewport, IDisposable
+    public sealed class Viewport : IDisposable
     {
         /// <summary>The viewport last hovered or focused, or null when none is open.</summary>
         public static Viewport Active { get; private set; }
@@ -42,6 +43,9 @@ namespace PLUME.Viewer
         /// <summary>What it draws over the render, in the order its screenshots draw it too.</summary>
         public ViewportLayers Layers { get; }
 
+        /// <summary>What it shows: the kind of views, the view, and what its tab and message say.</summary>
+        public ViewportViewModel ViewModel { get; }
+
         private readonly Player.Player _player;
         private readonly ViewportViews _views;
         private readonly AspectRatioContainerElement _aspectRatio;
@@ -50,21 +54,6 @@ namespace PLUME.Viewer
         {
             (PreviewCameraType.Main, "Main"), (PreviewCameraType.Free, "Free"), (PreviewCameraType.TopView, "Top View")
         };
-
-        // The kinds of views, in the View field's order, the render first. The views of the others are chosen in the
-        // field beside it.
-        private enum ViewKind
-        {
-            Rgb,
-            Buffers,
-            Analysis
-        }
-
-        private static readonly string[] ViewKindNames = { "RGB", "Buffers", "Analysis" };
-
-        // The categories of views of each kind, and the label of the field choosing one, none for the render.
-        private static readonly string[] ViewKindCategories = { null, ViewportViews.Buffers, ViewportViews.Analysis };
-        private static readonly string[] ViewChoiceLabels = { null, "Buffer", "Result" };
 
         private readonly DropdownField _cameraField;
         private readonly DropdownField _aspectField;
@@ -78,24 +67,13 @@ namespace PLUME.Viewer
         private readonly Button _viewSettingsButton;
 
         private readonly HelpBox _message = new() { pickingMode = PickingMode.Ignore };
-        private (string Text, HelpBoxMessageType Type)? _shownMessage;
+        private (string Text, string Tooltip, HelpBoxMessageType Type)? _shownMessage;
 
-        // A message of more lines shows the first ones and how many more, all of them in its tooltip.
-        private const int MessageLinesShown = 3;
-
-        private readonly Action _stateChanged;
         private readonly ViewportViewHost _host;
-        private ViewKind _viewKind;
-
-        // The view each kind last showed, and the display settings each view last had, kept while another is shown.
-        private readonly Dictionary<ViewKind, IViewportView> _lastShown = new();
-        private readonly Dictionary<string, string> _viewStates = new();
 
         // The pointer over the render, in its viewport coordinates, null when not over it.
         private Vector2? _pointer;
 
-        // The title and tooltip its tab was last given.
-        private (string Title, string Tooltip) _tab;
         private readonly Button _alignButton;
         private readonly Button _screenshotButton;
         private const string ScreenshotTooltip = "Save a screenshot of this viewport";
@@ -130,17 +108,16 @@ namespace PLUME.Viewer
 
         private bool _disposed;
 
-        /// <param name="state">The <see cref="SaveState"/> of a saved layout, or null.</param>
+        /// <param name="state">The <see cref="ViewportViewModel.SaveState"/> of a saved layout, or null.</param>
         /// <param name="toggleMaximize">Maximizes the viewport in the main window, or restores it.</param>
-        /// <param name="stateChanged">Called when the aspect ratio or the view is changed, to save it.</param>
+        /// <param name="stateChanged">Called when the aspect ratio, the view or its settings are changed, to save
+        /// them.</param>
         public Viewport(Player.Player player, string state,
             Action toggleMaximize, Func<bool> isMaximized, Action stateChanged)
         {
-            var saved = ParseState(state);
             _player = player;
             _views = player.Views;
             _isMaximized = isMaximized;
-            _stateChanged = stateChanged;
             Root = Resources.Load<VisualTreeAsset>("UI/Uxml/preview").Instantiate();
             Root.AddToClassList("preview-panel");
             _aspectRatio = Root.Q<AspectRatioContainerElement>("aspect-ratio");
@@ -167,19 +144,17 @@ namespace PLUME.Viewer
             foreach (var preset in AspectPresets)
                 aspectChoices.Add($"{preset.x}:{preset.y}");
             _aspectField.choices = aspectChoices;
-            _aspectField.index = Mathf.Clamp(saved.Aspect, 0, AspectPresets.Length);
-            _aspectField.RegisterValueChangedCallback(_ => stateChanged());
 
             // Dropdowns of the views' names, as the camera's: fitted to them, which an enum field is not always.
             _viewField = Root.Q<DropdownField>("view-selection");
-            _viewField.choices = ViewKindNames.ToList();
-            _viewField.RegisterValueChangedCallback(_ => SetViewKind((ViewKind)_viewField.index));
+            _viewField.choices = ViewportViewModel.KindNames.ToList();
+            _viewField.RegisterValueChangedCallback(_ => ViewModel.ChooseKind((ViewKind)_viewField.index));
             _bufferField = Root.Q<DropdownField>("buffer-choice");
             // Not for the texts the fields show, notified too.
             _bufferField.RegisterValueChangedCallback(evt =>
             {
                 if (evt.target == _bufferField)
-                    ChooseView(_bufferField.index);
+                    ChooseBuffer(_bufferField.index);
             });
             // The results' field beside the buffers', one shown at a time, then the view's control.
             _bufferField.parent.Insert(_bufferField.parent.IndexOf(_bufferField) + 1, _resultField);
@@ -187,8 +162,8 @@ namespace PLUME.Viewer
             _resultField.tooltip = "The result shown: click to search the results of every analysis.";
             _resultField.RegisterValueChangedCallback(evt =>
             {
-                if (evt.target == _resultField)
-                    SetView(ViewKind.Analysis, _views.Find(evt.newValue));
+                if (evt.target == _resultField && _views.Find(evt.newValue) is { } result)
+                    ViewModel.Show(result);
             });
             _viewSettingsButton.clicked += ShowViewSettings;
             _screenshotButton = Root.Q<Button>("screenshot");
@@ -233,13 +208,15 @@ namespace PLUME.Viewer
             RefreshCameraControls();
 
             _host = new ViewportViewHost(_views, Layers.Overlay, Layers.Labels, stateChanged);
-            _host.Closed += OnViewClosed;
-            RestoreView(saved);
+            ViewModel = new ViewportViewModel(_views, _host, state);
+            _aspectField.index = Mathf.Clamp(ViewModel.Aspect, 0, AspectPresets.Length);
+            ViewModel.Aspect = _aspectField.index;
+            _aspectField.RegisterValueChangedCallback(_ => ViewModel.Aspect = _aspectField.index);
+            ViewModel.StateChanged += stateChanged;
             PlayerLoopHelper.AddAction(PlayerLoopTiming.PostLateUpdate, new ViewUpdates(this));
 
-            _views.Add(this);
-            _tab = (Title, TitleTooltip);
-            _views.Changed += OnViewsChanged;
+            // Views are renamed, added and removed, and the view shown changes.
+            _views.Changed += RefreshViewControls;
             RefreshViewControls();
 
             Active ??= this;
@@ -247,131 +224,6 @@ namespace PLUME.Viewer
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics() => Active = null;
-
-        [Serializable]
-        private sealed class State
-        {
-            public int aspect;
-
-            // By name; null in the layouts saved before the kinds.
-            public string viewKind;
-
-            // Those of the view shown, null for none.
-            public string viewId;
-            public string viewState;
-        }
-
-        // The layouts saved before the views: the buffer shown or last shown, and its settings.
-        [Serializable]
-        private sealed class BufferState
-        {
-            public BufferViewSettings view;
-        }
-
-        // The view and color map of the states that saved them as numbers.
-        [Serializable]
-        private sealed class NumberedState
-        {
-            public NumberedView view = new();
-        }
-
-        [Serializable]
-        private sealed class NumberedView
-        {
-            public int view = -1;
-            public int colormap = -1;
-        }
-
-        /// <summary>Its name, numbered while several are open, e.g. "Viewport 2".</summary>
-        public string Name => _views.Viewports.Count > 1
-            ? $"Viewport {_views.Viewports.ToList().IndexOf(this) + 1}"
-            : "Viewport";
-
-        /// <summary>The title of its tab, short: its name, followed by the buffer it shows, e.g. "Viewport 2 · Depth";
-        /// the short name of the result it shows instead, e.g. "Position Heatmap 3 · 45 %" while generated.</summary>
-        public string Title => _viewKind == ViewKind.Rgb
-            ? Name
-            : _host.View is AnalysisResultView result
-                ? $"{result.ShortName}{ProgressText(" · ")}"
-                : $"{Name} · {_host.View?.Name ?? ViewKindNames[(int)_viewKind]}{ProgressText(" · ")}";
-
-        /// <summary>The tooltip of its tab: its name, and what it shows in full, e.g. "Viewport 2 · Position Heatmap 3 ·
-        /// Main → PB Ground · 0:00–0:19.7".</summary>
-        public string TitleTooltip => _host.View is AnalysisResultView result ? $"{Name} · {result.Caption}" : Title;
-
-        // How far the data of the view shown is generated, after the separator, e.g. " · 45 %"; empty once complete.
-        private string ProgressText(string separator) => _host.Slots.Progress is { } progress
-            ? $"{separator}{Mathf.FloorToInt(progress.Value * 100)} %"
-            : "";
-
-        /// <summary>The view shown, null for the render or none.</summary>
-        public IViewportView View => _host.View;
-
-        /// <summary>The category of the views of the kind chosen in its View field, e.g.
-        /// <see cref="ViewportViews.Analysis"/>; null for the render.</summary>
-        public string ViewCategory => ViewKindCategories[(int)_viewKind];
-
-        /// <summary>State saved with the layout: the aspect ratio and the view with its display settings. A viewport
-        /// always opens on the main camera.</summary>
-        public string SaveState()
-        {
-            return JsonUtility.ToJson(new State
-            {
-                aspect = _aspectField.index, viewKind = _viewKind.ToString(), viewId = _host.View?.Id,
-                viewState = _host.SaveState()
-            });
-        }
-
-        /// <summary>
-        /// Reads a <see cref="SaveState"/>, also those saved before the views, with the buffer's settings as the
-        /// view's (by names or numbers), and those saved before the view, as the aspect ratio index alone or after the
-        /// camera ("camera;aspect"), which open on the render.
-        /// </summary>
-        internal static (int Aspect, string ViewKind, string ViewId, string ViewState) ParseState(string state)
-        {
-            if (state == null || !state.StartsWith("{"))
-            {
-                var parts = (state ?? "").Split(';');
-                return (int.TryParse(parts[^1], out var aspect) ? aspect : 0, nameof(ViewKind.Rgb), null, null);
-            }
-
-            var parsed = JsonUtility.FromJson<State>(state);
-            var buffer = JsonUtility.FromJson<BufferState>(state).view;
-            // Saved empty for none.
-            var viewId = string.IsNullOrEmpty(parsed.viewId) ? null : parsed.viewId;
-            if (viewId != null || buffer == null)
-                return (parsed.aspect, parsed.viewKind, viewId, parsed.viewState);
-
-            var numbered = JsonUtility.FromJson<NumberedState>(state).view;
-            if (Enum.IsDefined(typeof(BufferView), numbered.view))
-                buffer.view = (BufferView)numbered.view;
-            if (Enum.IsDefined(typeof(Colormap), numbered.colormap))
-                buffer.colormap = (Colormap)numbered.colormap;
-
-            var kind = parsed.viewKind ?? (buffer.view == BufferView.Rgb ? nameof(ViewKind.Rgb) : nameof(ViewKind.Buffers));
-            return buffer.view == BufferView.Rgb
-                ? (parsed.aspect, kind, null, null)
-                : (parsed.aspect, kind, BufferViewportView.IdOf(buffer.view), JsonUtility.ToJson(buffer));
-        }
-
-        // The view saved, its kind's field showing nothing when it no longer exists, e.g. a result of an earlier
-        // session; the render for an unknown kind.
-        private void RestoreView((int Aspect, string ViewKind, string ViewId, string ViewState) saved)
-        {
-            _viewKind = Enum.TryParse(saved.ViewKind, out ViewKind kind) && Enum.IsDefined(typeof(ViewKind), kind)
-                ? kind
-                : ViewKind.Rgb;
-            if (saved.ViewId == null)
-                return;
-
-            _viewStates[saved.ViewId] = saved.ViewState;
-            var view = _views.Find(saved.ViewId);
-            if (view != null)
-                _lastShown[KindOf(view)] = view;
-
-            if (_viewKind != ViewKind.Rgb)
-                _host.Restore(saved.ViewId, saved.ViewState);
-        }
 
         /// <summary>Called every frame.</summary>
         public void Update(bool generating, bool buffering)
@@ -394,11 +246,8 @@ namespace PLUME.Viewer
             if (progress is { } shown)
             {
                 _progressFill.style.width = Length.Percent(shown.Value * 100);
-                _progressLabel.text = $"Generating {_host.View.Name}{ProgressText(" · ")}";
+                _progressLabel.text = ViewModel.GeneratingText;
             }
-
-            if ((Title, TitleTooltip) != _tab)
-                TitleChanged();
 
             _bufferingIndicator.style.display = buffering ? DisplayStyle.Flex : DisplayStyle.None;
             if (buffering)
@@ -420,11 +269,9 @@ namespace PLUME.Viewer
             ViewerSelection.changed -= OnSelectionChanged;
             _selection.Hide();
             CloseViewSettings();
-            _host.Closed -= OnViewClosed;
-            _host.Dispose();
+            _views.Changed -= RefreshViewControls;
+            ViewModel.Dispose();
             Layers.Dispose();
-            _views.Changed -= OnViewsChanged;
-            _views.Remove(this);
             _player.ReleasePreviewRig(Rig);
 
             if (Active == this)
@@ -438,19 +285,7 @@ namespace PLUME.Viewer
                 viewport.Activate();
         }
 
-        /// <summary>Shows <paramref name="view"/>, as chosen in the field of its kind.</summary>
-        public void Show(IViewportView view)
-        {
-            SetView(KindOf(view), view);
-        }
-
         private bool IsVisible => Render.panel != null && Render.layout.width > 0;
-
-        // Whether a kind of views shows none, e.g. the Analysis view without results: the camera then renders nothing.
-        private bool ShowsNoView => _viewKind != ViewKind.Rgb && _host.View == null;
-
-        private static ViewKind KindOf(IViewportView view) =>
-            (ViewKind)Math.Max(0, Array.IndexOf(ViewKindCategories, view.Category));
 
         private void Activate()
         {
@@ -487,10 +322,10 @@ namespace PLUME.Viewer
                 return;
 
             var replayVersion = _player.GetMainPlayerContext()?.SamplesVersion ?? 0;
-            _host.Update(new ViewportFrame(camera, _player.GetCurrentPlayTimeInNanoseconds(),
+            ViewModel.Update(new ViewportFrame(camera, _player.GetCurrentPlayTimeInNanoseconds(),
                 new Vector2Int(camera.pixelWidth, camera.pixelHeight), replayVersion, _pointer));
             // What the view drew for this frame.
-            Layers.Show(_host.Slots, ShowsNoView);
+            Layers.Show(_host.Slots, ViewModel.ShowsNoView);
         }
 
         private void OnPointerMove(PointerMoveEvent evt)
@@ -537,94 +372,35 @@ namespace PLUME.Viewer
         /// <summary>Saves a screenshot of the viewport where the user chooses, as its camera button does.</summary>
         public void TakeScreenshot()
         {
-            var warnings = (_host.View as AnalysisResultView)?.Result.Warnings.ToArray() ?? Array.Empty<string>();
+            var view = _host.View;
             ViewportScreenshot.Take(Layers, Root.panel.visualTree, _player.RecordPath,
-                _player.GetCurrentPlayTimeInNanoseconds(), _host.View?.Name ?? ViewKindNames[(int)ViewKind.Rgb],
-                warnings, RawUnavailability, ReadRaw);
+                _player.GetCurrentPlayTimeInNanoseconds(), view?.Name ?? ViewportViewModel.KindNames[(int)ViewKind.Rgb],
+                view?.Warnings.ToArray() ?? Array.Empty<string>(), RawUnavailability, ReadRaw);
         }
 
-        // The views a kind offers in the field beside it, none for the render.
-        private List<IViewportView> ViewsOf(ViewKind kind) => kind == ViewKind.Rgb
-            ? new List<IViewportView>()
-            : _views.InCategory(ViewKindCategories[(int)kind]).ToList();
-
-        private void ChooseView(int index)
+        private void ChooseBuffer(int index)
         {
-            var views = ViewsOf(_viewKind);
-            if (index >= 0 && index < views.Count)
-                SetView(_viewKind, views[index]);
-        }
-
-        // A kind shows the view it last showed, else its first one.
-        private void SetViewKind(ViewKind kind)
-        {
-            var views = ViewsOf(kind);
-            SetView(kind, _lastShown.TryGetValue(kind, out var last) && views.Contains(last)
-                ? last
-                : views.FirstOrDefault());
-        }
-
-        private void SetView(ViewKind kind, IViewportView view)
-        {
-            _viewKind = kind;
-            if (view == null || view != _host.View)
-            {
-                if (_host.View != null)
-                    _viewStates[_host.View.Id] = _host.SaveState();
-                _host.Show(view, view != null && _viewStates.TryGetValue(view.Id, out var state) ? state : null);
-            }
-
-            if (view != null)
-                _lastShown[kind] = view;
-
-            ViewChanged();
-        }
-
-        // A view that threw is replaced by the render; one removed by its kind's empty state.
-        private void OnViewClosed()
-        {
-            if (_host.Failure != null)
-                _viewKind = ViewKind.Rgb;
-
-            ViewChanged();
-        }
-
-        private void ViewChanged()
-        {
-            RefreshViewControls();
-            TitleChanged();
-            _views.NotifyChanged();
-        }
-
-        private void TitleChanged()
-        {
-            _tab = (Title, TitleTooltip);
-            _stateChanged();
-        }
-
-        // Views are renamed, added and removed; viewports numbered again as they open and close.
-        private void OnViewsChanged()
-        {
-            RefreshViewControls();
-            if ((Title, TitleTooltip) != _tab)
-                TitleChanged();
+            var buffers = ViewModel.ViewsOf(ViewKind.Buffers);
+            if (index >= 0 && index < buffers.Count)
+                ViewModel.Show(buffers[index]);
         }
 
         private void RefreshViewControls()
         {
-            _viewField.SetValueWithoutNotify(ViewKindNames[(int)_viewKind]);
-            _bufferField.style.display = _viewKind == ViewKind.Buffers ? DisplayStyle.Flex : DisplayStyle.None;
-            _resultField.style.display = _viewKind == ViewKind.Analysis ? DisplayStyle.Flex : DisplayStyle.None;
-            if (_viewKind == ViewKind.Buffers)
+            var kind = ViewModel.Kind;
+            _viewField.SetValueWithoutNotify(ViewportViewModel.KindNames[(int)kind]);
+            _bufferField.style.display = kind == ViewKind.Buffers ? DisplayStyle.Flex : DisplayStyle.None;
+            _resultField.style.display = kind == ViewKind.Analysis ? DisplayStyle.Flex : DisplayStyle.None;
+            if (kind == ViewKind.Buffers)
             {
-                var buffers = ViewsOf(ViewKind.Buffers);
+                var buffers = ViewModel.ViewsOf(ViewKind.Buffers);
                 _bufferField.choices = buffers.Select(view => view.Name).ToList();
                 _bufferField.SetValueWithoutNotify(_host.View?.Name ?? "None");
                 _bufferField.SetEnabled(buffers.Count > 0);
             }
-            else if (_viewKind == ViewKind.Analysis)
+            else if (kind == ViewKind.Analysis)
             {
-                _resultField.SetResults(ViewsOf(ViewKind.Analysis));
+                _resultField.SetResults(ViewModel.ViewsOf(ViewKind.Analysis));
                 _resultField.SetValueWithoutNotify(_host.View?.Id);
             }
 
@@ -639,7 +415,7 @@ namespace PLUME.Viewer
             _toolbarControl.Show(narrow ? null : slots.ToolbarControl);
             _popoverControl?.Show(narrow ? slots.ToolbarControl : null);
             _viewSettingsButton.SetEnabled(slots.Settings != null || narrow && slots.ToolbarControl != null);
-            Layers.Show(slots, ShowsNoView);
+            Layers.Show(slots, ViewModel.ShowsNoView);
 
             if (slots.Legend is { } legend)
                 _viewLegend.Show(legend, _host.View.Name);
@@ -651,41 +427,15 @@ namespace PLUME.Viewer
                 CloseViewSettings();
             _narrow = narrow;
 
-            var message = _host.Failure != null ? (_host.Failure, HelpBoxMessageType.Error)
-                : ShowsNoView ? (EmptyViewText(), HelpBoxMessageType.Info)
-                : slots.Message;
+            var message = ViewModel.Message;
             _message.style.display = message != null ? DisplayStyle.Flex : DisplayStyle.None;
             if (message is { } shown && !Equals(_shownMessage, message))
             {
                 _shownMessage = shown;
-                (_message.text, _message.tooltip) = Abridged(shown.Text);
-                _message.pickingMode = _message.tooltip != null ? PickingMode.Position : PickingMode.Ignore;
+                (_message.text, _message.tooltip) = (shown.Text, shown.Tooltip);
+                _message.pickingMode = shown.Tooltip != null ? PickingMode.Position : PickingMode.Ignore;
                 _message.messageType = shown.Type;
             }
-        }
-
-        /// <summary>A message of more lines than shown cut after the first ones, with how many more, whole in its
-        /// tooltip; null without a cut.</summary>
-        internal static (string Text, string Tooltip) Abridged(string message)
-        {
-            var lines = message.Split('\n');
-            if (lines.Length <= MessageLinesShown)
-                return (message, null);
-
-            var kept = MessageLinesShown - 1;
-            return ($"{string.Join("\n", lines.Take(kept))}\nand {lines.Length - kept} more", message);
-        }
-
-        private string EmptyViewText()
-        {
-            var label = ViewChoiceLabels[(int)_viewKind];
-            var noResults = _viewKind == ViewKind.Analysis && ViewsOf(ViewKind.Analysis).Count == 0;
-            if (_host.WasRemoved)
-                return $"{_host.RemovalReason ?? $"{label} deleted."} " +
-                       (noResults ? "Generate one from Window ▸ Analysis." : $"Choose another in {label}.");
-            if (!noResults)
-                return $"No {label.ToLowerInvariant()} shown. Choose one in {label}.";
-            return "No result to show. Generate one from Window ▸ Analysis.";
         }
 
         private void ShowViewSettings()

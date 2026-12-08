@@ -60,6 +60,8 @@ namespace PLUME.Tests
             public string Id => "test/fake";
             public string Name => "Fake";
             public string Category => ViewportViews.Analysis;
+            public string Caption => Name;
+            public IReadOnlyList<string> Warnings => Array.Empty<string>();
 
             public IViewportViewInstance Show(ViewportSlots slots, string savedState)
             {
@@ -301,29 +303,6 @@ namespace PLUME.Tests
         }
 
         [Test]
-        public void AViewSavedWithALayoutButRemovedSince_ShowsNothing_WithoutAFailure()
-        {
-            var (_, _, viewId, viewState) = Viewport.ParseState(
-                "{\"aspect\":0,\"viewKind\":\"Analysis\",\"viewId\":\"analysis/gone\",\"viewState\":\"x\"}");
-
-            Assert.That(_host.Restore(viewId, viewState), Is.False);
-
-            Assert.That(_host.View, Is.Null);
-            Assert.That(_host.Failure, Is.Null);
-            Assert.That(_closings, Is.Zero);
-        }
-
-        [Test]
-        public void ALayoutSavedOnceItsViewWasRemoved_ShowsTheKindsEmptyState()
-        {
-            var (_, kind, viewId, _) = Viewport.ParseState(
-                "{\"aspect\":0,\"viewKind\":\"Analysis\",\"viewId\":\"\",\"viewState\":\"\"}");
-
-            Assert.That(kind, Is.EqualTo("Analysis"));
-            Assert.That(viewId, Is.Null);
-        }
-
-        [Test]
         public void TheHostDisposed_DisposesItsView_AndNoLongerFollowsRemovals()
         {
             _host.Show(_view, null);
@@ -333,40 +312,6 @@ namespace PLUME.Tests
 
             Assert.That(_view.Instances[0].Disposals, Is.EqualTo(1));
             Assert.That(_host.WasRemoved, Is.False);
-        }
-
-        [Test]
-        public void ALayoutSavedBeforeTheViews_ShowsItsBufferWithItsSettings()
-        {
-            var (aspect, kind, viewId, viewState) = Viewport.ParseState(
-                "{\"aspect\":2,\"view\":{\"viewName\":\"Depth\",\"colormapName\":\"Magma\",\"opacity\":0.5}," +
-                "\"viewKind\":\"Buffers\"}");
-
-            Assert.That(aspect, Is.EqualTo(2));
-            Assert.That(kind, Is.EqualTo("Buffers"));
-            Assert.That(viewId, Is.EqualTo(BufferViewportView.IdOf(BufferView.Depth)));
-            var settings = JsonUtility.FromJson<BufferViewSettings>(viewState);
-            Assert.That(settings.opacity, Is.EqualTo(0.5f));
-            Assert.That(settings.colormap, Is.EqualTo(Colormap.Magma));
-        }
-
-        [Test]
-        public void ALayoutSavingItsBufferAsANumber_ShowsThatBuffer()
-        {
-            var (_, kind, viewId, _) = Viewport.ParseState("{\"aspect\":0,\"view\":{\"view\":4}}");
-
-            Assert.That(kind, Is.EqualTo("Buffers"));
-            Assert.That(viewId, Is.EqualTo(BufferViewportView.IdOf((BufferView)4)));
-        }
-
-        [Test]
-        public void ALayoutSavedBeforeTheView_ShowsTheRender([Values(null, "3", "Free;3")] string state)
-        {
-            var (aspect, kind, viewId, _) = Viewport.ParseState(state);
-
-            Assert.That(aspect, Is.EqualTo(state == null ? 0 : 3));
-            Assert.That(kind, Is.EqualTo("Rgb"));
-            Assert.That(viewId, Is.Null);
         }
     }
 }

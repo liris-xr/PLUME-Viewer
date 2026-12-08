@@ -177,21 +177,17 @@ namespace PLUME.Viewer
         private DockPanel CreatePreview(string state)
         {
             DockPanel panel = null;
-            Viewport preview = null;
-            preview = new Viewport(_player, state,
+            var preview = new Viewport(_player, state,
                 () => _ui.Dock.ToggleMaximize(panel.Tabs), () => panel.Tabs != null && _ui.Dock.IsMaximized(panel.Tabs),
-                () =>
-                {
-                    panel.Title = preview.Title;
-                    panel.Tooltip = preview.TitleTooltip;
-                    _ui.Dock.RequestSave();
-                });
+                () => _ui.Dock.RequestSave());
+            var shown = preview.ViewModel;
             panel = new DockPanel(Preview, preview.Root)
-                { Title = preview.Title, Tooltip = preview.TitleTooltip, SaveState = preview.SaveState };
+                { Title = shown.Title, Tooltip = shown.TitleTooltip, SaveState = shown.SaveState };
+            shown.TitleChanged += () => (panel.Title, panel.Tooltip) = (shown.Title, shown.TitleTooltip);
             _previews.Add(panel, preview);
 
             if (_openedView != null)
-                preview.Show(_openedView);
+                shown.Show(_openedView);
 
             return panel;
         }
