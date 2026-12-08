@@ -5,10 +5,17 @@
     <ui:VisualElement name="preview" focusable="true">
         <ui:VisualElement name="preview-toolbar">
             <PLUME.UI.Element.FittedDropdownField label="Camera:" name="camera-selection"/>
+            <ui:Button name="align-to-main" class="preview-toolbar__btn"
+                       tooltip="Align to Main Camera: moves the free camera to the main camera's current position and direction, without its roll. Its field of view is kept.">
+                <ui:VisualElement name="img" picking-mode="Ignore" class="img"/>
+            </ui:Button>
             <PLUME.UI.Element.FittedDropdownField label="Aspect:" name="aspect-selection"
-                              tooltip="Aspect ratio of the preview: the recorded application's screen, or a preset."/>
-            <ui:Button text="Auto Adjust View" name="reset-view" enable-rich-text="false"
-                       tooltip="Places the camera where the recorded main camera is"/>
+                              tooltip="Aspect ratio of the viewport: the recorded application's screen, or a preset."/>
+            <PLUME.UI.Element.FittedDropdownField label="View:" name="view-selection"
+                              tooltip="What the viewport shows, as a draw mode: its render (RGB); the camera's depth, shading normals (normal maps included) and world positions; or the address heat is attached to: the object, its triangle, the barycentric coordinates in it, the position in its mesh."/>
+            <ui:Button name="view-settings" class="preview-toolbar__btn" tooltip="Settings of the view">
+                <ui:VisualElement name="img" picking-mode="Ignore" class="img"/>
+            </ui:Button>
             <ui:VisualElement class="horizontal-spacer"/>
             <PLUME.UI.Element.ToggleButton name="toggle-maximize-preview-btn" class="preview-toolbar__btn" tooltip="Maximize (Shift+Space)">
                 <ui:VisualElement name="img" picking-mode="Ignore" class="img"/>

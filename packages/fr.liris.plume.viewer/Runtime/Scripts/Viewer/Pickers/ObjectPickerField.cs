@@ -208,7 +208,7 @@ namespace PLUME.Viewer.Pickers
 
         private Button MakePickButton()
         {
-            var button = new Button(StartPreviewPick) { tooltip = "Pick in the preview" };
+            var button = new Button(StartPreviewPick) { tooltip = "Pick in the viewport" };
             button.AddToClassList("picker-field__pick");
             return button;
         }

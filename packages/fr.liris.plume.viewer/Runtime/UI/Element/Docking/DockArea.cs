@@ -329,7 +329,7 @@ namespace PLUME.UI.Element.Docking
             var addTab = menu.AddSubmenu("Add Tab");
 
             foreach (var kind in _factory.Kinds)
-                addTab.AddItem(kind.Name, false, () => AddPanel(kind.Name, tabs), CanAdd(kind.Name));
+                addTab.AddItem(kind.Title ?? kind.Name, false, () => AddPanel(kind.Name, tabs), CanAdd(kind.Name));
 
             if (panel != null)
             {

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using PLUME.Viewer.Pickers;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.UIElements;
@@ -7,9 +8,10 @@ using UnityEngine.UIElements;
 namespace PLUME.Viewer.Visualizers
 {
     /// <summary>
-    /// Shows the <see cref="BuffersVisualizer"/> over a preview. A view of the camera's own buffers is drawn once the
-    /// camera rendered the frame, from the buffers of the same frame, with a legend of its colors; an address view is
-    /// drawn before the camera renders, as a highlight, with a tooltip naming what is under the pointer.
+    /// Shows the buffer view a preview's <see cref="BufferViewSettings"/> choose over it, nothing for its render
+    /// (<see cref="BufferView.Rgb"/>). A view of the camera's own buffers is drawn once the camera rendered the frame,
+    /// from the buffers of the same frame, with a legend of its colors; an address view is drawn before the camera
+    /// renders, as a highlight, with a tooltip naming what is under the pointer.
     /// </summary>
     public sealed class BuffersOverlay : IDisposable
     {
@@ -24,6 +26,8 @@ namespace PLUME.Viewer.Visualizers
 
         private readonly VisualElement _preview;
         private readonly Func<Camera> _camera;
+        private readonly BufferViewSettings _settings;
+        private readonly BufferViewRenderer _renderer;
         private readonly VisualElement _overlay = new() { pickingMode = PickingMode.Ignore };
         private readonly Label _tooltip = new() { pickingMode = PickingMode.Ignore };
         private readonly ColormapLegend _legend;
@@ -41,11 +45,15 @@ namespace PLUME.Viewer.Visualizers
         /// <param name="preview">Element showing the preview camera's render, stretched to it.</param>
         /// <param name="camera">Camera rendering the preview.</param>
         /// <param name="legend">Shows the color map's range while the depth is shown.</param>
-        public BuffersOverlay(VisualElement preview, Func<Camera> camera, ColormapLegend legend)
+        /// <param name="settings">The view shown and its settings, read every frame.</param>
+        public BuffersOverlay(VisualElement preview, Func<Camera> camera, ColormapLegend legend,
+            BufferViewSettings settings)
         {
             _preview = preview;
             _camera = camera;
             _legend = legend;
+            _settings = settings;
+            _renderer = new BufferViewRenderer(settings);
             _overlay.style.position = _tooltip.style.position = Position.Absolute;
             _overlay.style.left = _overlay.style.top = _overlay.style.right = _overlay.style.bottom = 0;
             _tooltip.AddToClassList("preview-tooltip");
@@ -76,6 +84,7 @@ namespace PLUME.Viewer.Visualizers
             _preview.UnregisterCallback<PointerLeaveEvent>(OnPointerLeave);
             _overlay.RemoveFromHierarchy();
             _buffer.Dispose();
+            _renderer.Dispose();
             _range.Release();
 
             if (_target == null)
@@ -101,20 +110,21 @@ namespace PLUME.Viewer.Visualizers
         // view.
         private void Update()
         {
-            var visualizer = BuffersVisualizer.Instance;
             var camera = _camera();
+            var cameraBuffer = _settings.CameraBuffer;
             // Not while the preview is gone or hidden (e.g. in another tab): its buffers are then not copied either.
             var shown = _preview.panel != null && _preview.layout.width > 0 && camera != null &&
-                        visualizer != null && visualizer.IsShown;
+                        _settings.view != BufferView.Rgb && ReplayObjects.IsAvailable &&
+                        (cameraBuffer == null || PreviewBuffer.Unavailability == null);
             _overlay.style.display = shown ? DisplayStyle.Flex : DisplayStyle.None;
-            var buffer = shown ? visualizer.CameraBuffer : null;
+            var buffer = shown ? cameraBuffer : null;
             var readsBuffers = buffer != null;
             _shownCamera = readsBuffers ? camera : null;
-            CoversCamera = shown && !readsBuffers && visualizer.opacity >= 1;
+            CoversCamera = shown && !readsBuffers && _settings.opacity >= 1;
             _buffer.Track(_shownCamera, buffer ?? PreviewBufferKind.Depth);
 
-            if (shown && visualizer.view == BufferView.Depth)
-                ShowDepthLegend(visualizer);
+            if (shown && _settings.view == BufferView.Depth)
+                ShowDepthLegend();
             else
                 _legend.Hide();
 
@@ -124,9 +134,9 @@ namespace PLUME.Viewer.Visualizers
                 return;
             }
 
-            visualizer.DrawIds(Target(camera.pixelWidth, camera.pixelHeight), camera);
+            _renderer.DrawIds(Target(camera.pixelWidth, camera.pixelHeight), camera);
             _overlay.MarkDirtyRepaint();
-            PlaceTooltip(visualizer, camera);
+            PlaceTooltip(camera);
         }
 
         private void OnEndCameraRendering(ScriptableRenderContext context, Camera camera)
@@ -170,12 +180,11 @@ namespace PLUME.Viewer.Visualizers
         // Colors the buffer the camera just rendered, and reduces the depth to its range when the range is automatic.
         private CommandBuffer Compose()
         {
-            var visualizer = BuffersVisualizer.Instance;
             var depth = _buffer.Texture;
-            var cmd = new CommandBuffer { name = "PLUME buffers visualizer" };
+            var cmd = new CommandBuffer { name = "PLUME buffer view" };
             var target = Target(depth.width, depth.height);
 
-            if (visualizer.view == BufferView.Depth && visualizer.autoRange && !_rangeReadPending)
+            if (_settings.view == BufferView.Depth && _settings.autoRange && !_rangeReadPending)
             {
                 cmd.SetBufferData(_range, _rangeClear);
                 cmd.SetComputeTextureParam(_reduce, 0, LinearDepth, depth);
@@ -189,19 +198,19 @@ namespace PLUME.Viewer.Visualizers
                 _rangeReadPending = true;
             }
 
-            visualizer.DrawCameraBuffer(cmd, target, depth, _shownCamera, Range(visualizer));
+            _renderer.DrawCameraBuffer(cmd, target, depth, _shownCamera, Range());
             _overlay.MarkDirtyRepaint();
             return cmd;
         }
 
         // In metres whatever the scale, the nearest at the first color in linear scale, at the last in inverse scale:
         // the bar shows the color map from its first color.
-        private void ShowDepthLegend(BuffersVisualizer visualizer)
+        private void ShowDepthLegend()
         {
-            var range = Range(visualizer);
-            var inverse = visualizer.scale == DepthScale.Inverse;
-            _legend.Show("Depth", visualizer.ColormapTexture, inverse ? range.y : range.x, inverse ? range.x : range.y,
-                "m", DepthTicks(range, visualizer.scale));
+            var range = Range();
+            var inverse = _settings.scale == DepthScale.Inverse;
+            _legend.Show("Depth", _settings.ColormapTexture, inverse ? range.y : range.x, inverse ? range.x : range.y,
+                "m", DepthTicks(range, _settings.scale));
         }
 
         /// <summary>
@@ -240,7 +249,7 @@ namespace PLUME.Viewer.Visualizers
                 if (value <= range.x || value >= range.y)
                     continue;
 
-                var position = BuffersVisualizer.ColormapPosition(value, range, scale);
+                var position = BufferViewRenderer.ColormapPosition(value, range, scale);
                 if (position < minGap / 2 || position > 1 - minGap / 2 ||
                     ticks.Exists(tick => Mathf.Abs(tick.Position - position) < minGap))
                     continue;
@@ -259,9 +268,9 @@ namespace PLUME.Viewer.Visualizers
             return decade * (mantissa <= 1 ? 1 : mantissa <= 2 ? 2 : mantissa <= 5 ? 5 : 10);
         }
 
-        private Vector2 Range(BuffersVisualizer visualizer)
+        private Vector2 Range()
         {
-            return visualizer.autoRange ? _autoRange : new Vector2(visualizer.near, visualizer.far);
+            return _settings.autoRange ? _autoRange : new Vector2(_settings.near, _settings.far);
         }
 
         private void OnRangeRead(AsyncGPUReadbackRequest request)
@@ -277,7 +286,7 @@ namespace PLUME.Viewer.Visualizers
                 _autoRange = new Vector2(range[0], range[1]);
         }
 
-        private void PlaceTooltip(BuffersVisualizer visualizer, Camera camera)
+        private void PlaceTooltip(Camera camera)
         {
             if (_pointer is not { } pointer)
             {
@@ -289,7 +298,7 @@ namespace PLUME.Viewer.Visualizers
             {
                 _describeTime = Time.unscaledTime;
                 var size = _preview.layout.size;
-                visualizer.Describe(camera, new Vector2(pointer.x / size.x, 1 - pointer.y / size.y),
+                _renderer.Describe(camera, new Vector2(pointer.x / size.x, 1 - pointer.y / size.y),
                     text => _tooltip.text = text);
             }
 

@@ -1,5 +1,5 @@
 // What a heatmap camera sees behind every object, e.g. the sky, which has no material to swap: the no surface style of
-// the Buffers views, drawn by a quad just inside the far plane before and under everything else.
+// the buffer views, drawn by a quad just inside the far plane before and under everything else.
 Shader "Hidden/PLUME/HeatmapBackground"
 {
     SubShader

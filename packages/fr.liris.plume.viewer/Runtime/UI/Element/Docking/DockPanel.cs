@@ -21,7 +21,21 @@ namespace PLUME.UI.Element.Docking
         /// <summary>What the panel is, e.g. "Hierarchy", to create one again from the saved layout.</summary>
         public string Kind { get; }
 
-        public string Title { get; set; }
+        /// <summary>Shown in the tab, updated there as it changes.</summary>
+        public string Title
+        {
+            get => _title;
+            set
+            {
+                if (_title == value)
+                    return;
+
+                _title = value;
+                titleChanged?.Invoke();
+            }
+        }
+
+        public event Action titleChanged;
 
         /// <summary>Resource path of the tab icon, e.g. "UI/Images/Dark/inspector", or null.</summary>
         public string Icon { get; set; }
@@ -55,12 +69,17 @@ namespace PLUME.UI.Element.Docking
         internal DockTabs Tabs;
 
         private bool _locked;
+        private string _title;
     }
 
     /// <summary>A kind of panel the user can add to a <see cref="DockArea"/>.</summary>
     public sealed class DockPanelKind
     {
         public string Name;
+
+        /// <summary>Shown in the Add Tab menu and the tabs of the kind, e.g. a name for users while
+        /// <see cref="Name"/> stays the one saved layouts know; <see cref="Name"/> when null.</summary>
+        public string Title;
 
         /// <summary>Resource path of the icon, e.g. "UI/Images/Dark/inspector".</summary>
         public string Icon;

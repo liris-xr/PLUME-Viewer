@@ -27,7 +27,8 @@ namespace PLUME.Viewer
         {
             new DockPanelKind { Name = Hierarchy, Icon = IconsPath + "hierarchy" },
             new DockPanelKind { Name = Inspector, Icon = IconsPath + "inspector", Multiple = true },
-            new DockPanelKind { Name = Preview, Icon = IconsPath + "preview", Multiple = true },
+            // Named "Preview" in saved layouts.
+            new DockPanelKind { Name = Preview, Title = "Viewport", Icon = IconsPath + "preview", Multiple = true },
             new DockPanelKind { Name = Analysis, Icon = IconsPath + "analysis", Scrollable = true },
             new DockPanelKind { Name = Visualizers, Icon = IconsPath + "visualizers", Scrollable = true },
             new DockPanelKind { Name = Markers, Icon = IconsPath + "marker" },
@@ -146,10 +147,15 @@ namespace PLUME.Viewer
         private DockPanel CreatePreview(string state)
         {
             DockPanel panel = null;
-            var preview = new PreviewPanel(_player, PreviewPanel.ParseState(state),
+            PreviewPanel preview = null;
+            preview = new PreviewPanel(_player, state,
                 () => _ui.Dock.ToggleMaximize(panel.Tabs), () => panel.Tabs != null && _ui.Dock.IsMaximized(panel.Tabs),
-                _ui.Dock.RequestSave);
-            panel = new DockPanel(Preview, preview.Root) { SaveState = preview.SaveState };
+                () =>
+                {
+                    panel.Title = preview.Title;
+                    _ui.Dock.RequestSave();
+                });
+            panel = new DockPanel(Preview, preview.Root) { Title = preview.Title, SaveState = preview.SaveState };
             _previews.Add(panel, preview);
             return panel;
         }

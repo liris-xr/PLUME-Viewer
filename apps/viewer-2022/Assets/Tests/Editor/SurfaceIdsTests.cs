@@ -8,7 +8,7 @@ using UnityEngine.Rendering;
 namespace PLUME.Tests
 {
     /// <summary>
-    /// The surface addresses the Buffers visualizer draws stay on a skinned mesh's surface as it deforms, and the depth
+    /// The surface addresses the buffer views draw stay on a skinned mesh's surface as it deforms, and the depth
     /// legend's ticks follow the scale of the colors.
     /// </summary>
     public class SurfaceIdsTests
@@ -133,9 +133,9 @@ namespace PLUME.Tests
             }
 
             // The nearest surfaces at the last color in inverse scale.
-            Assert.That(BuffersVisualizer.ColormapPosition(1, range, DepthScale.Inverse), Is.EqualTo(1));
-            Assert.That(BuffersVisualizer.ColormapPosition(20, range, DepthScale.Inverse), Is.EqualTo(0));
-            Assert.That(BuffersVisualizer.ColormapPosition(1, range, DepthScale.Linear), Is.EqualTo(0));
+            Assert.That(BufferViewRenderer.ColormapPosition(1, range, DepthScale.Inverse), Is.EqualTo(1));
+            Assert.That(BufferViewRenderer.ColormapPosition(20, range, DepthScale.Inverse), Is.EqualTo(0));
+            Assert.That(BufferViewRenderer.ColormapPosition(1, range, DepthScale.Linear), Is.EqualTo(0));
         }
 
         private static BoneWeight Bone(int index) => new() { boneIndex0 = index, weight0 = 1 };

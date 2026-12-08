@@ -39,9 +39,8 @@
     margin: 0 6px 0 0;
 }
 
-/* In a narrow preview, the fields and the button give way, cut short; the maximize button stays. */
-#preview-toolbar > .unity-base-field,
-#preview-toolbar > #reset-view {
+/* In a narrow viewport, the fields give way, cut short; the buttons stay. */
+#preview-toolbar > .unity-base-field {
     flex-shrink: 1;
     min-width: 0;
     overflow: hidden;
@@ -69,6 +68,48 @@
 .preview-toolbar__btn .img {
     width: 12px;
     height: 12px;
+}
+
+#align-to-main .img {
+    background-image: resource("UI/Images/Dark/object_selector");
+}
+
+#view-settings .img {
+    background-image: resource("UI/Images/Dark/settings");
+}
+
+/* The view's settings, under its button, as the pickers' filter popups. */
+.view-settings__overlay {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+}
+
+.view-settings {
+    position: absolute;
+    width: 280px;
+    padding: 6px;
+    border-width: 1px;
+    border-radius: 4px;
+    border-color: rgb(20, 20, 20);
+    background-color: rgb(56, 56, 56);
+}
+
+.view-settings__title {
+    -unity-font-style: bold;
+    padding: 0;
+    margin: 0 3px 4px 3px;
+}
+
+.view-settings .unity-base-field__label {
+    min-width: 96px;
+    width: 96px;
+}
+
+.view-settings .unity-foldout__content {
+    margin-left: 0;
 }
 
 #toggle-maximize-preview-btn.toggle-btn--state1 .img {
