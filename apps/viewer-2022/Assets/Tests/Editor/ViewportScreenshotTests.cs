@@ -19,6 +19,15 @@ namespace PLUME.Tests
                 ViewportScreenshot.DefaultName(null, 0, "Position · Main → PB Ground · 0:00–0:19.7"));
         }
 
+        [TestCase(270, 1f)]
+        [TestCase(540, 1f)]
+        [TestCase(1080, 2f)]
+        [TestCase(8640, 4f)]
+        public void TheCaptionScalesWithTheImageHeightOnly_WithinBounds(int height, float scale)
+        {
+            Assert.AreEqual(scale, ViewportScreenshot.CaptionScale(height));
+        }
+
         [Test]
         public void SettingsSaveTheViewAndColormapByName()
         {
