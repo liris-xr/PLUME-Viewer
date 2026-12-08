@@ -48,10 +48,15 @@ namespace PLUME
         private readonly System.Collections.Generic.Dictionary<(string, Type),
             System.Collections.Generic.Dictionary<string, Object>> _subAssetsByName = new();
 
-        public RecordAssetBundle(AssetBundle assetBundle,
+        private readonly BuiltinAssets _builtinAssets;
+
+        /// <param name="builtinAssets">Unity's built-in assets, which the record references but the bundle lacks.
+        /// </param>
+        public RecordAssetBundle(AssetBundle assetBundle, BuiltinAssets builtinAssets,
             DiffusionProfileHashManifest diffusionProfileHashManifest = null)
         {
             _assetBundle = assetBundle;
+            _builtinAssets = builtinAssets;
             _diffusionProfileHashManifest = diffusionProfileHashManifest;
         }
 
@@ -222,19 +227,14 @@ namespace PLUME
             progress(1);
         }
 
-        private static Object LoadBuiltinAsset(Type assetType, string assetPath, string assetName)
+        private Object LoadBuiltinAsset(Type assetType, string assetPath, string assetName)
         {
-            // Instance first: this runs once per builtin asset referenced by the record, and a scene-wide search per
-            // asset is what the singleton exists to avoid. The search remains as a fallback in case no Awake ran yet.
-            var builtinAssets = BuiltinAssets.Instance;
-
-            if (builtinAssets == null)
-                builtinAssets = Object.FindAnyObjectByType<BuiltinAssets>();
+            var builtinAssets = _builtinAssets;
 
             if (builtinAssets == null)
             {
                 Debug.LogWarning($"Cannot load the builtin asset '{assetName}' ({assetType.Name}) from '{assetPath}': " +
-                                 "no BuiltinAssets component exists in the loaded scenes.");
+                                 "the player has no BuiltinAssets component.");
                 return null;
             }
 

@@ -23,7 +23,7 @@ namespace PLUME.Viewer.Analysis
         int Version { get; }
 
         /// <summary>Changes whenever <see cref="MaterialOf"/> may give another material, e.g. once a receiver got its
-        /// first values.</summary>
+        /// first values, or <see cref="ValueOf"/> another value: both are recorded with the draws.</summary>
         int MaterialsVersion { get; }
 
         /// <summary>The lowest and highest values, null until known.</summary>

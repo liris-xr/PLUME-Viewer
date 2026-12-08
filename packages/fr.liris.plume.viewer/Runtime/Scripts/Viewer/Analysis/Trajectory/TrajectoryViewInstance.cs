@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using PLUME.Viewer.Visualizers;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.UIElements;
@@ -20,8 +21,9 @@ namespace PLUME.Viewer.Analysis.Trajectory
 
     /// <summary>
     /// A trajectory shown in one viewport, over its render: lines drawn for the viewport's camera only, facing it, in
-    /// the colors of their time; and the labels of its markers in the viewport's overlay, at their points. Nothing is
-    /// added to the scene, which the other viewports' cameras render too.
+    /// the colors of their time; and the labels of its markers in the viewport's overlay, at their points, dimmed behind
+    /// the render's geometry and left out where they overlap. Nothing is added to the scene, which the other viewports'
+    /// cameras render too.
     /// </summary>
     public sealed class TrajectoryViewInstance : IViewportViewInstance
     {
@@ -47,10 +49,35 @@ namespace PLUME.Viewer.Analysis.Trajectory
             { name = "PLUME trajectory teleportations", hideFlags = HideFlags.HideAndDontSave };
 
         private readonly Texture2D _legendGradient;
-        private readonly List<(Vector3 Position, Label Label)> _markers = new();
+
+        // Labels behind the render's depth by more than this share of their distance, or a few centimetres, are
+        // dimmed: their own line may be drawn in the depth.
+        private const float OcclusionTolerance = 0.02f;
+        private const float MinOcclusionTolerance = 0.05f;
+        private const string OccludedClass = "viewport-label--occluded";
+
+        // The viewport-label style's, in points.
+        private static readonly Vector2 LabelPadding = new(4, 1);
+        private const float LabelMargin = 4;
+
+        // A marker's label, and whether its point was last seen behind the render's depth.
+        private sealed class MarkerLabel
+        {
+            public TrajectorySegmentPoint Point;
+            public Label Label;
+            public bool Occluded;
+            public bool Reading;
+        }
+
+        // The labels of the markers, added as the result fills, in the order kept where they overlap.
+        private readonly List<MarkerLabel> _markers = new();
+
+        // The render's depth, read a frame late under each label shown.
+        private readonly PreviewBuffer _depth = new();
+        private bool _disposed;
 
         private int _settingsVersion;
-        private (Matrix4x4 CameraToWorld, Matrix4x4 Projection, int SettingsVersion)? _builtFor;
+        private (Matrix4x4 CameraToWorld, Matrix4x4 Projection, int SettingsVersion, int ResultVersion)? _builtFor;
 
         /// <param name="savedState">The <see cref="SaveState"/> of a layout, or null for the default settings.
         /// </param>
@@ -61,14 +88,6 @@ namespace PLUME.Viewer.Analysis.Trajectory
             _settings = string.IsNullOrEmpty(savedState)
                 ? new TrajectoryDisplaySettings()
                 : JsonUtility.FromJson<TrajectoryDisplaySettings>(savedState);
-
-            foreach (var point in result.Segments.SelectMany(segment => segment).Where(point => point.Marker != null))
-            {
-                var label = new Label(point.Marker.Label) { pickingMode = PickingMode.Ignore };
-                label.AddToClassList("viewport-label");
-                slots.Overlay.Add(label);
-                _markers.Add((point.Position, label));
-            }
 
             _legendGradient = new Texture2D(256, 1, TextureFormat.RGBA32, false)
                 { wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.HideAndDontSave };
@@ -86,15 +105,18 @@ namespace PLUME.Viewer.Analysis.Trajectory
         public void Update(in ViewportFrame frame)
         {
             var camera = frame.Camera;
-            foreach (var (_, label) in _markers)
-                label.style.display = DisplayStyle.None;
+            foreach (var marker in _markers)
+                marker.Label.style.display = DisplayStyle.None;
 
             if (camera == null)
                 return;
 
-            var builtFor = (camera.cameraToWorldMatrix, camera.projectionMatrix, _settingsVersion);
+            // At most once a frame while the result fills.
+            var builtFor = (camera.cameraToWorldMatrix, camera.projectionMatrix, _settingsVersion, _result.Version);
             if (!_builtFor.Equals(builtFor))
             {
+                if (_builtFor?.ResultVersion != _result.Version)
+                    AddMarkerLabels();
                 BuildMeshes(camera);
                 _builtFor = builtFor;
             }
@@ -102,12 +124,15 @@ namespace PLUME.Viewer.Analysis.Trajectory
             Draw(_lines, _lineMaterial, camera);
             Draw(_teleportations, _dottedLineMaterial, camera);
 
+            _depth.Track(_settings.showMarkers && _markers.Count > 0 ? camera : null);
             if (_settings.showMarkers)
                 PlaceMarkers(camera);
         }
 
         public void Dispose()
         {
+            _disposed = true;
+            _depth.Dispose();
             CoreUtils.Destroy(_lines);
             CoreUtils.Destroy(_teleportations);
             CoreUtils.Destroy(_legendGradient);
@@ -132,19 +157,117 @@ namespace PLUME.Viewer.Analysis.Trajectory
                 Matrix4x4.identity);
         }
 
-        // Each label above its point, hidden behind the camera or outside its view.
-        private void PlaceMarkers(Camera camera)
+        // The labels of the markers the result got since, in the overlay.
+        private void AddMarkerLabels()
         {
-            foreach (var (position, label) in _markers)
+            var labelled = _markers.Select(marker => marker.Point).ToHashSet();
+            var markers = _markers.ToList();
+            foreach (var point in _result.Segments.SelectMany(segment => segment))
             {
-                var point = camera.WorldToViewportPoint(position);
-                if (point.z <= 0 || point.x < 0 || point.x > 1 || point.y < 0 || point.y > 1)
+                if (point.Marker == null || labelled.Contains(point))
                     continue;
 
-                label.style.display = DisplayStyle.Flex;
-                label.style.left = Length.Percent(point.x * 100);
-                label.style.top = Length.Percent((1 - point.y) * 100);
+                var label = new Label(point.Marker.Label) { pickingMode = PickingMode.Ignore };
+                label.AddToClassList("viewport-label");
+                label.style.display = DisplayStyle.None;
+                _slots.Overlay.Add(label);
+                markers.Add(new MarkerLabel { Point = point, Label = label });
             }
+
+            _markers.Clear();
+            _markers.AddRange(ByLabelPriority(markers.OrderBy(marker => marker.Point.Time).ToList()));
+        }
+
+        // Each label above its point, hidden behind the camera, outside its view, or where it overlaps a label kept
+        // before it; dimmed when its point was behind the render's depth.
+        private void PlaceMarkers(Camera camera)
+        {
+            var overlay = _slots.Overlay.layout.size;
+            var points = _markers.Select(marker => camera.WorldToViewportPoint(marker.Point.Position)).ToList();
+            var rects = _markers.Select((marker, i) => LabelRect(marker.Label, points[i], overlay)).ToList();
+            var shown = Declutter(rects);
+
+            for (var i = 0; i < _markers.Count; i++)
+            {
+                if (!shown[i])
+                    continue;
+
+                var marker = _markers[i];
+                marker.Label.style.display = DisplayStyle.Flex;
+                marker.Label.style.left = Length.Percent(points[i].x * 100);
+                marker.Label.style.top = Length.Percent((1 - points[i].y) * 100);
+                marker.Label.EnableInClassList(OccludedClass, marker.Occluded);
+                ReadDepth(marker, points[i]);
+            }
+        }
+
+        // The label's rectangle in the overlay, above its point, as the viewport-label style places it; null when the
+        // point is behind the camera or outside its view.
+        private static Rect? LabelRect(Label label, Vector3 viewportPoint, Vector2 overlay)
+        {
+            if (viewportPoint.z <= 0 || viewportPoint.x < 0 || viewportPoint.x > 1 || viewportPoint.y < 0 ||
+                viewportPoint.y > 1)
+                return null;
+
+            var size = label.MeasureTextSize(label.text, 0, VisualElement.MeasureMode.Undefined, 0,
+                VisualElement.MeasureMode.Undefined) + new Vector2(LabelPadding.x * 2, LabelPadding.y * 2);
+            var anchor = new Vector2(viewportPoint.x * overlay.x, (1 - viewportPoint.y) * overlay.y - LabelMargin);
+            return new Rect(anchor.x - size.x / 2, anchor.y - size.y, size.x, size.y);
+        }
+
+        // Whether the marker's point is behind the render's depth there, read a frame or so late, one read at a time.
+        private void ReadDepth(MarkerLabel marker, Vector3 viewportPoint)
+        {
+            var depth = _depth.Texture;
+            if (marker.Reading || depth == null)
+                return;
+
+            marker.Reading = true;
+            var x = Mathf.Clamp((int)(viewportPoint.x * depth.width), 0, depth.width - 1);
+            var y = Mathf.Clamp((int)(viewportPoint.y * depth.height), 0, depth.height - 1);
+            AsyncGPUReadback.Request(depth, 0, x, 1, y, 1, 0, 1, TextureFormat.RFloat, request =>
+            {
+                marker.Reading = false;
+                if (_disposed || request.hasError)
+                    return;
+
+                // 0 before the camera rendered the depth; far away where nothing is drawn.
+                var sceneDepth = request.GetData<float>()[0];
+                var tolerance = Mathf.Max(MinOcclusionTolerance, OcclusionTolerance * viewportPoint.z);
+                marker.Occluded = sceneDepth > 0 && sceneDepth < viewportPoint.z - tolerance;
+            });
+        }
+
+        /// <summary>The labels in the order kept where they overlap: the first and last, then the others in order.
+        /// </summary>
+        internal static IEnumerable<T> ByLabelPriority<T>(IReadOnlyList<T> inTimeOrder)
+        {
+            if (inTimeOrder.Count == 0)
+                yield break;
+
+            yield return inTimeOrder[0];
+            if (inTimeOrder.Count > 1)
+                yield return inTimeOrder[^1];
+            for (var i = 1; i < inTimeOrder.Count - 1; i++)
+                yield return inTimeOrder[i];
+        }
+
+        /// <summary>Which labels are shown, in the order kept: those not shown (null) and those overlapping a label
+        /// kept before them are not.</summary>
+        internal static bool[] Declutter(IReadOnlyList<Rect?> rects)
+        {
+            var shown = new bool[rects.Count];
+            var kept = new List<Rect>();
+            for (var i = 0; i < rects.Count; i++)
+            {
+                if (rects[i] is not { } rect || kept.Any(other => other.Overlaps(rect)))
+                    continue;
+
+                kept.Add(rect);
+                shown[i] = true;
+            }
+
+            return shown;
         }
 
         private void BuildMeshes(Camera camera)
@@ -156,7 +279,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
             var teleportations = new RibbonMesh();
             var width = _settings.lineWidth;
 
-            for (var i = 0; i < _result.Segments.Length; i++)
+            for (var i = 0; i < _result.Segments.Count; i++)
             {
                 var segment = _result.Segments[i];
                 if (segment.Count == 0)
@@ -165,7 +288,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
                 lines.Add(segment.Select(point => point.Position).ToList(),
                     segment.Select(point => ColorAt(point.Time)).ToList(), width, eye);
 
-                if (parameters.TeleportationSegments && i < _result.Segments.Length - 1 &&
+                if (parameters.TeleportationSegments && i < _result.Segments.Count - 1 &&
                     _result.Segments[i + 1].Count > 0)
                 {
                     var from = segment[^1];

@@ -230,9 +230,18 @@ namespace PLUME.Tests
         [Test]
         public void AnInteractionHeatmap_IsOneValuePerObject()
         {
-            var interactions = new Dictionary<Guid, int> { [Guid.NewGuid()] = 3, [Guid.NewGuid()] = 1, [Guid.NewGuid()] = 0 };
-            IHeatmapSource source = new InteractionHeatmapAnalysisResult(new InteractionAnalysisModuleParameters(),
-                interactions, 4, 3);
+            var result = new InteractionHeatmapAnalysisResult(new InteractionAnalysisModuleParameters());
+            IHeatmapSource source = result;
+            var (often, once) = (Guid.NewGuid(), Guid.NewGuid());
+            result.Add(often);
+            result.Add(once);
+            Assert.That(source.Range, Is.EqualTo(new Vector2(0, 1)));
+            CollectionAssert.AreEqual(new[] { 1f, 1f }, source.SortedValues);
+
+            var materialsVersion = source.MaterialsVersion;
+            result.Add(often);
+            result.Add(often);
+            Assert.That(source.MaterialsVersion, Is.Not.EqualTo(materialsVersion), "the draws record the values");
 
             Assert.That(source.Unit, Is.EqualTo("interactions"));
             Assert.That(source.Total, Is.EqualTo(("all interactions", 4f)));

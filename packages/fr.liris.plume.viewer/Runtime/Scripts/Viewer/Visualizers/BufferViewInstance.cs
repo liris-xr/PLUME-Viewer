@@ -28,6 +28,7 @@ namespace PLUME.Viewer.Visualizers
         private readonly BufferViewSettings _settings;
         private readonly BufferViewRenderer _renderer;
         private readonly VisualElement _image = new() { pickingMode = PickingMode.Ignore };
+        private readonly LayerComposite _composite;
         private readonly Label _tooltip = new() { pickingMode = PickingMode.Ignore };
         private readonly PreviewBuffer _buffer = new();
         private readonly ComputeShader _reduce = Resources.Load<ComputeShader>("Shaders/DepthRange");
@@ -63,6 +64,8 @@ namespace PLUME.Viewer.Visualizers
             // the built-in one's.
             RenderPipelineManager.endCameraRendering += OnEndCameraRendering;
             Camera.onPostRender += OnPostRender;
+            // After them: mixes what they drew.
+            _composite = new LayerComposite(_image);
         }
 
         public string RawUnavailability =>
@@ -115,18 +118,22 @@ namespace PLUME.Viewer.Visualizers
 
             if (!shown || readsBuffers)
             {
+                // A camera's buffer is drawn once it rendered, in the target of the size of its buffer.
+                _composite.Show(_target, _camera, false);
                 _tooltip.style.display = DisplayStyle.None;
                 return;
             }
 
-            _renderer.DrawIds(Target(_camera.pixelWidth, _camera.pixelHeight), _camera, frame.ReplayVersion,
-                _settingsVersion);
+            var target = Target(_camera.pixelWidth, _camera.pixelHeight);
+            _renderer.DrawIds(target, _camera, frame.ReplayVersion, _settingsVersion);
+            _composite.Show(target, _camera, _slots.CoversRender);
             _image.MarkDirtyRepaint();
             PlaceTooltip(frame.Pointer);
         }
 
         public void Dispose()
         {
+            _composite.Dispose();
             RenderPipelineManager.endCameraRendering -= OnEndCameraRendering;
             Camera.onPostRender -= OnPostRender;
             _buffer.Dispose();
@@ -175,7 +182,6 @@ namespace PLUME.Viewer.Visualizers
                 }
 
                 _target = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32);
-                _image.style.backgroundImage = Background.FromRenderTexture(_target);
             }
 
             var filter = _settings.view is BufferView.ObjectId or BufferView.TriangleId

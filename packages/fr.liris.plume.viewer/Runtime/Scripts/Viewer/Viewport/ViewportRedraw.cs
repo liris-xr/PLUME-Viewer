@@ -25,10 +25,7 @@ namespace PLUME.Viewer
         private readonly List<Renderer> _seen = new();
         private readonly List<Component> _drawn = new();
 
-        private (RenderTexture Target, int Width, int Height, Matrix4x4 View, Matrix4x4 Projection, int CullingMask,
-            int ReplayVersion, int ViewVersion)? _drawnFor;
-
-        private int? _drawnImageVersion;
+        private readonly RedrawCache _cache = new();
 
         /// <summary>The renderers, terrains and graphics drawn last, in the order drawn.</summary>
         public IReadOnlyList<Component> Drawn => _drawn;
@@ -54,11 +51,10 @@ namespace PLUME.Viewer
             int imageVersion = 0)
         {
             using var _ = DrawMarker.Auto();
-            var key = (target, target.width, target.height, camera.worldToCameraMatrix, camera.projectionMatrix,
-                camera.cullingMask, replayVersion, viewVersion);
-            // A texture lost, e.g. with the graphics device, must be drawn again.
-            var recorded = _drawnFor.Equals(key) && target.IsCreated();
-            if (recorded && _drawnImageVersion == imageVersion)
+            var key = new RedrawCache.Key(target.GetInstanceID(), target.width, target.height,
+                camera.worldToCameraMatrix, camera.projectionMatrix, camera.cullingMask, replayVersion, viewVersion);
+            var step = _cache.Next(key, imageVersion, target.IsCreated());
+            if (step == RedrawCache.Step.Keep)
                 return;
 
             if (setParameters != null)
@@ -68,21 +64,21 @@ namespace PLUME.Viewer
                 Graphics.ExecuteCommandBuffer(_parameters);
             }
 
-            if (recorded)
-            {
+            if (step == RedrawCache.Step.Execute)
                 Graphics.ExecuteCommandBuffer(_cmd);
-            }
             else
-            {
-                DrawNow(camera, record);
-                _drawnFor = key;
-            }
-
-            _drawnImageVersion = imageVersion;
+                RecordAndExecute(camera, record);
         }
 
         /// <summary>Draws what <paramref name="camera"/> sees at once, e.g. on a target of an export's own.</summary>
         public void DrawNow(Camera camera, Action<CommandBuffer, IReadOnlyList<Component>> record)
+        {
+            // The draws recorded for the viewport's target are replaced.
+            _cache.Invalidate();
+            RecordAndExecute(camera, record);
+        }
+
+        private void RecordAndExecute(Camera camera, Action<CommandBuffer, IReadOnlyList<Component>> record)
         {
             using var _ = RecordMarker.Auto();
             Collect(camera);
@@ -97,10 +93,9 @@ namespace PLUME.Viewer
             _parameters.Release();
         }
 
-        // The renderers, terrains and graphics the camera sees, in _drawn. The renderers as the main replay shows them,
-        // also while a generation replays in its place: drawing a renderer needs it neither enabled nor active.
-        // shortcut: while a generation replays, the deactivated terrains and graphics are left out; draw them by the
-        // main replay's state too if previews of a generation must show them.
+        // The renderers, terrains and graphics the camera sees, in _drawn, as the main replay shows them, also while a
+        // generation replays in its place and the main replay's roots are deactivated: drawing them by explicit
+        // matrices needs them neither enabled nor active.
         private void Collect(Camera camera)
         {
             ObjectIdRenderer.Cull(ReplayObjects.Renderers, ReplayObjects.LodGroups, camera.worldToCameraMatrix,
@@ -111,13 +106,13 @@ namespace PLUME.Viewer
             _drawn.AddRange(_seen);
             foreach (var terrain in ReplayObjects.Terrains)
             {
-                if (ObjectIdRenderer.IsDrawn(terrain, camera.cullingMask))
+                if (ObjectIdRenderer.IsDrawn(terrain, camera.cullingMask, ReplayObjects.IsActiveInReplay))
                     _drawn.Add(terrain);
             }
 
             foreach (var graphic in ReplayObjects.Graphics)
             {
-                if (ObjectIdRenderer.IsDrawn(graphic, camera))
+                if (ObjectIdRenderer.IsDrawn(graphic, camera, ReplayObjects.IsActiveInReplay))
                     _drawn.Add(graphic);
             }
         }

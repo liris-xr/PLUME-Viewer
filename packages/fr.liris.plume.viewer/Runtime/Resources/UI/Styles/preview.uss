@@ -105,6 +105,11 @@
     white-space: nowrap;
 }
 
+/* Its point is behind the render's geometry. */
+.viewport-label--occluded {
+    opacity: 0.35;
+}
+
 /* What the viewport says of its view, e.g. why it closed it, atop the render. */
 .viewport-message {
     position: absolute;

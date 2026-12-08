@@ -12,7 +12,7 @@ namespace PLUME.Viewer.Analysis
     /// A heatmap shown in one viewport, with display settings of its own: what the viewport's camera sees, drawn
     /// again (see <see cref="ViewportRedraw"/>) in the colors of the values of its source, the objects without at the
     /// value 0, and the no surface style behind them. Without post-processing: the colors are the color map's, lit
-    /// from the camera. Covers the render at full opacity, blended over it otherwise.
+    /// from the camera. Covers the render at full opacity, mixed with it otherwise (see <see cref="LayerComposite"/>).
     /// </summary>
     public sealed class HeatmapViewInstance : IViewportViewInstance
     {
@@ -37,6 +37,7 @@ namespace PLUME.Viewer.Analysis
         private readonly HeatmapDisplaySettings _settings;
         private readonly ViewportRedraw _redraw = new();
         private readonly VisualElement _image = new() { pickingMode = PickingMode.Ignore };
+        private readonly LayerComposite _composite;
 
         // Draws the objects whose values are whole, by the value of each draw.
         private readonly Material _objectValues = new(Shader) { hideFlags = HideFlags.HideAndDontSave };
@@ -66,6 +67,7 @@ namespace PLUME.Viewer.Analysis
             _image.style.position = UnityEngine.UIElements.Position.Absolute;
             _image.style.left = _image.style.top = _image.style.right = _image.style.bottom = 0;
             slots.Overlay.Add(_image);
+            _composite = new LayerComposite(_image);
             slots.Settings = CreateSettings();
             // Only the render shows outlines, which would hide the heatmap's colors.
             slots.HidesOutline = true;
@@ -107,11 +109,13 @@ namespace PLUME.Viewer.Analysis
                 _source.Version);
             _redraw.Draw(target, camera, frame.ReplayVersion, _source.MaterialsVersion,
                 (cmd, drawn) => Record(cmd, target, camera, drawn), cmd => SetParameters(cmd, camera), imageVersion);
+            _composite.Show(target, camera, _slots.CoversRender);
             _image.MarkDirtyRepaint();
         }
 
         public void Dispose()
         {
+            _composite.Dispose();
             _redraw.Dispose();
             CoreUtils.Destroy(_objectValues);
             if (_target == null)
@@ -161,7 +165,6 @@ namespace PLUME.Viewer.Analysis
 
             _target = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32)
                 { hideFlags = HideFlags.HideAndDontSave };
-            _image.style.backgroundImage = Background.FromRenderTexture(_target);
             return _target;
         }
 

@@ -51,6 +51,7 @@ namespace PLUME.Viewer.Pickers
         private static readonly int[] QuadTriangles = { 0, 1, 2, 0, 2, 3 };
         private static readonly List<RectMask2D> RectMasks = new();
         private static readonly List<Mask> Masks = new();
+        private static readonly List<Canvas> Canvases = new();
 
         static ObjectIdRenderer()
         {
@@ -199,24 +200,30 @@ namespace PLUME.Viewer.Pickers
             camera.projectionMatrix;
 
         /// <summary>Whether a camera of that culling mask draws the terrain's heightmap.</summary>
-        public static bool IsDrawn(Terrain terrain, int cullingMask)
+        /// <param name="isActive">Whether a GameObject is active, as the hierarchy says when null.</param>
+        public static bool IsDrawn(Terrain terrain, int cullingMask, Predicate<GameObject> isActive = null)
         {
-            return terrain != null && terrain.drawHeightmap && terrain.terrainData != null &&
-                   (cullingMask & (1 << terrain.gameObject.layer)) != 0;
+            return terrain != null && terrain.enabled && terrain.drawHeightmap && terrain.terrainData != null &&
+                   (cullingMask & (1 << terrain.gameObject.layer)) != 0 &&
+                   (isActive?.Invoke(terrain.gameObject) ?? terrain.gameObject.activeInHierarchy);
         }
 
         /// <summary>Whether the camera draws the UI graphic: visible, on a world space canvas or a screen space one of
         /// that camera. Overlay canvases are drawn over the cameras', by none.</summary>
-        public static bool IsDrawn(Graphic graphic, Camera camera)
+        /// <param name="isActive">Whether a GameObject is active, as the hierarchy says when null.</param>
+        public static bool IsDrawn(Graphic graphic, Camera camera, Predicate<GameObject> isActive = null)
         {
-            if (graphic == null || !graphic.isActiveAndEnabled || graphic.canvas == null ||
+            if (graphic == null || !graphic.enabled ||
+                !(isActive?.Invoke(graphic.gameObject) ?? graphic.gameObject.activeInHierarchy) ||
                 graphic.canvasRenderer.cull || (camera.cullingMask & (1 << graphic.gameObject.layer)) == 0 ||
                 graphic.canvasRenderer.GetInheritedAlpha() * graphic.color.a <= 0)
                 return false;
 
-            var canvas = graphic.canvas.rootCanvas;
-            return canvas.renderMode == RenderMode.WorldSpace ||
-                   canvas.renderMode == RenderMode.ScreenSpaceCamera && canvas.worldCamera == camera;
+            // Graphic.canvas is null while the graphic is deactivated, e.g. with the main replay's roots.
+            graphic.GetComponentsInParent(true, Canvases);
+            var canvas = Canvases.LastOrDefault(parent => parent.enabled);
+            return canvas != null && (canvas.renderMode == RenderMode.WorldSpace ||
+                                      canvas.renderMode == RenderMode.ScreenSpaceCamera && canvas.worldCamera == camera);
         }
 
         /// <summary>Whether the camera can render it: an object it does not show must not be picked.</summary>
@@ -450,11 +457,12 @@ namespace PLUME.Viewer.Pickers
             if (graphic is not MaskableGraphic { maskable: true })
                 return rect;
 
-            graphic.GetComponentsInParent(false, RectMasks);
-            graphic.GetComponentsInParent(false, Masks);
+            // Also those deactivated with the graphic, as IsDrawn's graphics may be.
+            graphic.GetComponentsInParent(true, RectMasks);
+            graphic.GetComponentsInParent(true, Masks);
             var worldToGraphic = graphic.transform.worldToLocalMatrix;
             foreach (var mask in RectMasks.Where(m => m.enabled).Cast<Component>()
-                         .Concat(Masks.Where(m => m.MaskEnabled())))
+                         .Concat(Masks.Where(m => m.enabled && m.graphic != null && m.graphic.enabled)))
             {
                 var toGraphic = worldToGraphic * mask.transform.localToWorldMatrix;
                 if (!IsMovedAndScaled(toGraphic))

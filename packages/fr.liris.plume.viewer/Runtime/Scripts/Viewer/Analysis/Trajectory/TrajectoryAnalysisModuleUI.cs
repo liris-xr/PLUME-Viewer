@@ -32,7 +32,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
         protected override (ulong StartTime, ulong EndTime, string Outcome) SummaryOf(
             TrajectoryAnalysisModuleResult result) =>
             (result.GenerationParameters.StartTime, result.GenerationParameters.EndTime,
-                $"Segments: {result.Segments.Length}");
+                $"Segments: {result.Segments.Count}");
 
         protected override void BindResultEntry(VisualElement resultEntry, TrajectoryAnalysisModuleResult result)
         {
