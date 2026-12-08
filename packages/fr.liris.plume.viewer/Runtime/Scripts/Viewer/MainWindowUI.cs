@@ -76,9 +76,32 @@ namespace PLUME.Viewer
             public readonly List<TimelineMarkerElement> Elements = new();
         }
 
+#if UNITY_EDITOR
+        // The document's root, which the editor builds again from the UXML when a style sheet is edited in play mode,
+        // without what was built at runtime, e.g. the dock and the menus.
+        private VisualElement _root;
+
+        // The elements built are moved into the new root, where the edited styles apply to them.
+        private void Update()
+        {
+            var root = document.rootVisualElement;
+            if (root == _root || root == null)
+                return;
+
+            var built = _root.Children().ToList();
+            root.Clear();
+            foreach (var element in built)
+                root.Add(element);
+            _root = root;
+        }
+#endif
+
         private void Awake()
         {
             var root = document.rootVisualElement;
+#if UNITY_EDITOR
+            _root = root;
+#endif
 
             LoadingPanel = root.Q("loading-panel");
             ViewerPanel = root.Q("viewer");

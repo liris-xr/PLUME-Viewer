@@ -183,9 +183,11 @@ namespace PLUME.Viewer
                 () =>
                 {
                     panel.Title = preview.Title;
+                    panel.Tooltip = preview.TitleTooltip;
                     _ui.Dock.RequestSave();
                 });
-            panel = new DockPanel(Preview, preview.Root) { Title = preview.Title, SaveState = preview.SaveState };
+            panel = new DockPanel(Preview, preview.Root)
+                { Title = preview.Title, Tooltip = preview.TitleTooltip, SaveState = preview.SaveState };
             _previews.Add(panel, preview);
 
             if (_openedView != null)

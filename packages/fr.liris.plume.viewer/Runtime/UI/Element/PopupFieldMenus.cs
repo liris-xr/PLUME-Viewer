@@ -132,11 +132,18 @@ namespace PLUME.UI.Element
             if (evt.target is not VisualElement target || FindText(target) is not { } text)
                 return;
 
-            var overflow = PopupMenuStyle.Of(text).Overflow;
-            text.style.textOverflow = overflow == PopupMenuOverflow.Hidden ? TextOverflow.Clip : TextOverflow.Ellipsis;
+            var overflow = ApplyOverflow(text);
             var width = text.MeasureTextSize(text.text, 0, VisualElement.MeasureMode.Undefined, 0,
                 VisualElement.MeasureMode.Undefined).x;
             target.tooltip = overflow != PopupMenuOverflow.Hidden && width > text.layout.width + 0.5f ? text.text : null;
+        }
+
+        /// <summary>Cuts the text of a closed field as its <see cref="PopupMenuStyle"/> says.</summary>
+        internal static PopupMenuOverflow ApplyOverflow(TextElement text)
+        {
+            var overflow = PopupMenuStyle.Of(text).Overflow;
+            text.style.textOverflow = overflow == PopupMenuOverflow.Hidden ? TextOverflow.Clip : TextOverflow.Ellipsis;
+            return overflow;
         }
 
         // The text of the popup field's input the element is in, if any.

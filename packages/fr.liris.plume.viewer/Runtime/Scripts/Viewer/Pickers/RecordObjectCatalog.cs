@@ -45,6 +45,9 @@ namespace PLUME.Viewer.Pickers
         /// <summary>The catalog of <paramref name="record"/>, whose building starts on the first call.</summary>
         public static RecordObjectCatalog For(Record record)
         {
+            if (record == null)
+                throw new ArgumentNullException(nameof(record), "No record is loaded to catalog.");
+
             if (_current != null && _current._record == record)
                 return _current;
 

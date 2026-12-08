@@ -79,7 +79,7 @@ namespace PLUME.Tests
             _gameObject = new GameObject("Module");
             _module = _gameObject.AddComponent<FillingModule>();
             _result = new FillingResult();
-            _view = new AnalysisResultView(_result, new ResultDescription("Test", "Test", "#1", "", 0, 0),
+            _view = new AnalysisResultView(_result, new ResultDescription("Test", 1, "", 0, 0),
                 _module.CancelGeneration);
             _views = new ViewportViews(Array.Empty<IViewportView>());
             _hosts = new[]

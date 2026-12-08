@@ -73,6 +73,9 @@ namespace PLUME.UI.Element
             if (!(input.layout.width > 0) || !Fitted.TryGetValue(input, out var choices))
                 return;
 
+            // Cut as its menu style says, beyond the width it is capped to.
+            PopupFieldMenus.ApplyOverflow(text);
+
             var widest = choices.Max(choice => text.MeasureTextSize(choice, 0, VisualElement.MeasureMode.Undefined, 0,
                 VisualElement.MeasureMode.Undefined).x);
             // No wider than its menu, beyond which the text is cut.

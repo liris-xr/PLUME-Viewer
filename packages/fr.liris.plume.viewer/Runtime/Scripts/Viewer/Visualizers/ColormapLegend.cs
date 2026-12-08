@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -14,6 +15,7 @@ namespace PLUME.Viewer.Visualizers
     public sealed class ColormapLegend : VisualElement
     {
         private const int GradientWidth = 256;
+        private const float TickLabelSpacing = 4;
 
         private readonly Label _subject = new() { pickingMode = PickingMode.Ignore };
         private readonly Label _name = new() { pickingMode = PickingMode.Ignore };
@@ -33,13 +35,18 @@ namespace PLUME.Viewer.Visualizers
             _max.AddToClassList("colormap-legend__label");
             var row = new VisualElement { pickingMode = PickingMode.Ignore };
             row.AddToClassList("colormap-legend__row");
+            // Under the name when both do not fit side by side.
+            var scale = new VisualElement { pickingMode = PickingMode.Ignore };
+            scale.AddToClassList("colormap-legend__scale");
+            scale.Add(_min);
+            scale.Add(_bar);
+            scale.Add(_max);
             row.Add(_name);
-            row.Add(_min);
-            row.Add(_bar);
-            row.Add(_max);
+            row.Add(scale);
             Add(_subject);
             Add(row);
             Hide();
+            _bar.RegisterCallback<GeometryChangedEvent>(_ => FitTickLabels());
         }
 
         /// <param name="subject">What shows the colors, e.g. a result's name, above them unless it is their title.
@@ -79,6 +86,23 @@ namespace PLUME.Viewer.Visualizers
                 _ticks[i].style.left = Length.Percent(ticks[i].Position * 100);
                 ((Label)_ticks[i][0]).text = Format(ticks[i].Value);
             }
+
+            // Once the labels are laid out with their new text.
+            schedule.Execute(FitTickLabels);
+        }
+
+        // The labels of the ticks are left out, the ticks kept, when two would overlap, e.g. in a narrow viewport.
+        private void FitTickLabels()
+        {
+            var shown = _ticks.Where(tick => tick.resolvedStyle.display == DisplayStyle.Flex).ToList();
+            var fit = true;
+            for (var i = 1; i < shown.Count && fit; i++)
+                fit = shown[i].layout.x - shown[i - 1].layout.x >=
+                      (shown[i][0].layout.width + shown[i - 1][0].layout.width) / 2 + TickLabelSpacing;
+
+            foreach (var tick in shown)
+                tick[0].visible = fit;
+            EnableInClassList("colormap-legend--ticks", shown.Count > 0 && fit);
         }
 
         public void Hide()
@@ -98,8 +122,10 @@ namespace PLUME.Viewer.Visualizers
             return gradient;
         }
 
-        // Three significant digits, with no exponent: "0.00234", "7.44", "22.6", "1234".
-        private static string Format(float value) =>
-            value.ToString(Mathf.Abs(value) >= 100 ? "0" : "G3", CultureInfo.InvariantCulture);
+        /// <summary>The format the legend shows a value in: three significant digits, with no exponent, e.g. "0.00234",
+        /// "7.44", "22.6", "1234".</summary>
+        public static string FormatOf(float value) => Mathf.Abs(value) >= 100 ? "0" : "G3";
+
+        private static string Format(float value) => value.ToString(FormatOf(value), CultureInfo.InvariantCulture);
     }
 }

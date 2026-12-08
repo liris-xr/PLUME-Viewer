@@ -35,6 +35,21 @@ namespace PLUME.UI.Element.Docking
             }
         }
 
+        /// <summary>The tooltip of the tab, e.g. the title in full; null for none.</summary>
+        public string Tooltip
+        {
+            get => _tooltip;
+            set
+            {
+                if (_tooltip == value)
+                    return;
+
+                _tooltip = value;
+                titleChanged?.Invoke();
+            }
+        }
+
+        /// <summary>Raised when the title or its tooltip change.</summary>
         public event Action titleChanged;
 
         /// <summary>Resource path of the tab icon, e.g. "UI/Images/Dark/inspector", or null.</summary>
@@ -70,6 +85,7 @@ namespace PLUME.UI.Element.Docking
 
         private bool _locked;
         private string _title;
+        private string _tooltip;
     }
 
     /// <summary>A kind of panel the user can add to a <see cref="DockArea"/>.</summary>

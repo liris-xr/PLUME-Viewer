@@ -65,6 +65,26 @@ namespace PLUME.Viewer
         /// <summary>Opens a viewport beside the others, showing <paramref name="view"/>.</summary>
         public void OpenNewViewport(IViewportView view) => openNewViewport?.Invoke(view);
 
+        /// <summary>
+        /// Where a new result shows: in the viewports showing a result of the same analysis, else in the first one in
+        /// the Analysis view showing no result; in none, for a new viewport to open, when there is neither.
+        /// </summary>
+        /// <param name="viewports">The view each viewport shows, and the category of views it is set to, null for the
+        /// render.</param>
+        /// <returns>The indices of the viewports.</returns>
+        internal static List<int> PlacesOfNewResult(IReadOnlyList<(IViewportView View, string Category)> viewports,
+            Func<IViewportView, bool> isOfSameAnalysis)
+        {
+            var places = Enumerable.Range(0, viewports.Count)
+                .Where(i => viewports[i].View != null && isOfSameAnalysis(viewports[i].View)).ToList();
+            if (places.Count > 0)
+                return places;
+
+            var empty = Enumerable.Range(0, viewports.Count)
+                .Where(i => viewports[i].View == null && viewports[i].Category == Analysis);
+            return empty.Take(1).ToList();
+        }
+
         /// <summary>Raises <see cref="Changed"/>, e.g. once views were renamed.</summary>
         public void NotifyChanged() => Changed?.Invoke();
 

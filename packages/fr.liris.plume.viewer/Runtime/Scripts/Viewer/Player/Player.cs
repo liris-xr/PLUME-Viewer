@@ -100,6 +100,11 @@ namespace PLUME.Viewer.Player
         // The viewer's scene, loaded again by OpenRecord: this object is moved out of it.
         private string _scenePath;
 
+        // Completed by the player that opened another record once destroyed and its bundle unloaded: every record's
+        // bundle has the same internal files, which Unity loads once. The next player loads its bundle after.
+        private static UniTask _previousBundleUnloaded = UniTask.CompletedTask;
+        private UniTaskCompletionSource _bundleUnloaded;
+
         public event Action OnFinishLoading = delegate { };
 
         public FreeCamera freeCamera;
@@ -234,6 +239,9 @@ namespace PLUME.Viewer.Player
                     if (bundlePath != null)
                         break;
                 }
+
+                stage = "unloading the record opened before";
+                await _previousBundleUnloaded.AttachExternalCancellation(lifetime);
 
                 stage = "opening the record and bundle files";
                 _bundleLoader = new BundleLoader(bundlePath, GetComponentInChildren<BuiltinAssets>(true));
@@ -423,6 +431,8 @@ namespace PLUME.Viewer.Player
         {
             _startedOver = true;
             _nextRecordPath = path;
+            _bundleUnloaded = new UniTaskCompletionSource();
+            _previousBundleUnloaded = _bundleUnloaded.Task;
             // Destroyed at the end of the frame, after the new player's Awake: which must not find this one.
             Instance = null;
             Destroy(gameObject);
@@ -548,7 +558,7 @@ namespace PLUME.Viewer.Player
 
             Record?.Dispose();
             _recordLoader?.Dispose();
-            _bundleLoader?.Dispose();
+            UnloadBundleAsync().Forget();
 
             if (_renderPipelineSwitched)
                 GraphicsSettings.defaultRenderPipeline = _viewerRenderPipeline;
@@ -556,6 +566,19 @@ namespace PLUME.Viewer.Player
             // The runtime volume profile is created via CreateInstance and is not destroyed with its GameObject.
             if (_diffusionProfileVolume != null && _diffusionProfileVolume.profile != null)
                 Destroy(_diffusionProfileVolume.profile);
+        }
+
+        private async UniTaskVoid UnloadBundleAsync()
+        {
+            try
+            {
+                if (_bundleLoader != null)
+                    await _bundleLoader.UnloadAsync();
+            }
+            finally
+            {
+                _bundleUnloaded?.TrySetResult();
+            }
         }
 
         public bool TogglePlaying()

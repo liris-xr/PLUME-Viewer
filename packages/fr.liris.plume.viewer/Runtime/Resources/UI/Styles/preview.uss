@@ -114,7 +114,6 @@
     background-image: resource("UI/Images/Dark/camera");
 }
 
-/* The view's settings, under its button, as the pickers' filter popups. */
 /* The layer the view draws on, stretched over the render. */
 .viewport-overlay {
     position: absolute;
@@ -188,6 +187,8 @@
     flex-direction: row;
     align-items: center;
     justify-content: center;
+    /* Clear of Cancel on both sides, the label staying centered. */
+    padding: 0 64px;
     background-color: rgba(0, 0, 0, 0.6);
 }
 
@@ -204,6 +205,10 @@
     padding: 0;
     font-size: 12px;
     color: rgb(255, 255, 255);
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .viewport-progress__cancel {
@@ -233,8 +238,10 @@
     background-color: rgb(56, 56, 56);
 }
 
+/* Wrapped: a result's name can be wider than the popover. */
 .view-settings__title {
     -unity-font-style: bold;
+    white-space: normal;
     padding: 0;
     margin: 0 3px 4px 3px;
 }
@@ -299,24 +306,34 @@
     color: rgb(255, 255, 255);
 }
 
-/* One corner for the legend of every color map shown, whatever shows it. Above the generation bar. */
+/* One corner for the legend of every color map shown, whatever shows it. Above the generation bar. Across the render,
+   for a legend wider than it to shrink. */
 .colormap-legends {
     position: absolute;
+    left: 8px;
     right: 8px;
     bottom: 28px;
-    max-width: 90%;
     align-items: flex-end;
 }
 
 .colormap-legend {
+    max-width: 100%;
     margin-top: 4px;
     padding: 4px 8px;
     border-radius: 4px;
     background-color: rgba(0, 0, 0, 0.6);
 }
 
+/* The scale goes under the name when the legend is too narrow for both. */
 .colormap-legend__row {
     flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+}
+
+.colormap-legend__scale {
+    flex-direction: row;
+    flex-shrink: 1;
     align-items: center;
 }
 
@@ -346,8 +363,8 @@
 
 /* Wider for long units, e.g. "6 interactions". */
 .colormap-legend__label {
-    min-width: 56px;
-    margin: 0;
+    min-width: 48px;
+    margin: 0 2px;
     padding: 0;
     font-size: 11px;
     color: rgb(255, 255, 255);

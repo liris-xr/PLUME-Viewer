@@ -180,6 +180,7 @@ namespace PLUME.Viewer.Analysis
                 var view = ViewOf(result, ++resultIdx, added);
                 AddName(resultEntry, view);
                 resultEntry.Q<Label>("result-outcome").text = SummaryOf(result).Outcome;
+                resultEntry.Q("result-time-range").Q<Label>("value").text = view.Description.TimeRange;
                 resultEntry.Q<Button>("delete-btn").clicked += () => clickedDeleteResult?.Invoke(result);
 
                 if (AnalysisResultView.CanShow(result))
@@ -231,7 +232,7 @@ namespace PLUME.Viewer.Analysis
         private AnalysisResultView ViewOf(TV result, int number, List<AnalysisResultView> added)
         {
             var (startTime, endTime, source, _) = SummaryOf(result);
-            var description = new ResultDescription(GetTitle(), ResultKind, $"#{number}", source, startTime, endTime);
+            var description = new ResultDescription(GetTitle(), number, source, startTime, endTime);
             if (_views.TryGetValue(result, out var view))
             {
                 view.Description = description;
@@ -247,41 +248,39 @@ namespace PLUME.Viewer.Analysis
             return view;
         }
 
-        // The result's name, renamed in place; under it, what it is generated from once it no longer says.
+        // The result's name, renamed in place.
         private void AddName(VisualElement resultEntry, AnalysisResultView view)
         {
-            resultEntry.Q(className: "result-header").Insert(0, new ResultNameField(view.Name,
-                view.Description.ShortId, name =>
-                {
-                    view.CustomName = name;
-                    RefreshResults();
-                }));
-
-            var source = resultEntry.Q<Label>("result-source");
-            source.text = view.CustomName == null ? "" : view.Description.DefaultName;
-            source.style.display = view.CustomName == null ? DisplayStyle.None : DisplayStyle.Flex;
+            resultEntry.Q(className: "result-header").Insert(0, new ResultNameField(view.Name, name =>
+            {
+                view.CustomName = name;
+                RefreshResults();
+            }));
         }
 
-        // A result just generated, or starting to be, shows in place of the results of this analysis shown, else in a
-        // new viewport.
+        // A result just generated, or starting to be, shows where ViewportViews.PlacesOfNewResult says.
         private void ShowNew(AnalysisResultView view)
         {
             _replacedByGenerating.Clear();
-            foreach (var viewport in player.Views.Viewports.ToList())
+            var viewports = player.Views.Viewports.ToList();
+            var places = ViewportViews.PlacesOfNewResult(
+                viewports.Select(viewport => (viewport.View, viewport.ViewCategory)).ToList(),
+                shown => shown is AnalysisResultView { Result: TV });
+            foreach (var viewport in places.Select(index => viewports[index]))
             {
-                if (viewport.View is not AnalysisResultView { Result: TV } shown || shown == view)
+                if (viewport.View == view)
                     continue;
 
-                if (view.Result == module.GeneratingResult)
+                if (viewport.View is AnalysisResultView shown && view.Result == module.GeneratingResult)
                     _replacedByGenerating.Add((viewport, shown));
                 viewport.Show(view);
             }
 
-            if (player.Views.Viewports.All(viewport => viewport.View != view))
+            if (places.Count == 0)
                 player.Views.OpenNewViewport(view);
         }
 
-        // Why the viewports that showed a result being generated no longer do, e.g. "Position Heatmap #2 was cancelled."
+        // Why the viewports that showed a result being generated no longer do, e.g. "Position Heatmap 2 was cancelled."
         private string DiscardReason(AnalysisResultView view) =>
             module.GenerationMessage is { Type: HelpBoxMessageType.Error } failure
                 ? $"{view.Name} failed: {failure.Text}"
@@ -407,10 +406,7 @@ namespace PLUME.Viewer.Analysis
         /// <see cref="Brief"/>), and its outcome, e.g. "Peak presence time: 19.2 s", atop its entry.</summary>
         protected abstract (ulong StartTime, ulong EndTime, string Source, string Outcome) SummaryOf(TV result);
 
-        /// <summary>What the results are, first in their default name, e.g. "Position".</summary>
-        protected virtual string ResultKind => GetTitle();
-
-        /// <summary>Shows the source line and the parameters of the result in its entry, and binds the buttons of its
+        /// <summary>Shows the parameters of the result in its entry, but its time range, and binds the buttons of its
         /// own.</summary>
         protected abstract void BindResultEntry(VisualElement resultEntry, TV result);
 
@@ -430,7 +426,7 @@ namespace PLUME.Viewer.Analysis
         }
 
         /// <summary>
-        /// <paramref name="objects"/> in a few words, for a source line: their names up to two, else their count,
+        /// <paramref name="objects"/> in a few words, for a caption: their names up to two, else their count,
         /// e.g. "22 receivers"; their details are in the parameters.
         /// </summary>
         protected string Brief(IReadOnlyCollection<Guid> objects, string plural)

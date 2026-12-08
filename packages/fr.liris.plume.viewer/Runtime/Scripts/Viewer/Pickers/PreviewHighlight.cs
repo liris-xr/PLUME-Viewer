@@ -101,7 +101,8 @@ namespace PLUME.Viewer.Pickers
         private void Render()
         {
             // The preview is gone (e.g. its window closed) or hidden (e.g. in another tab).
-            if (_overlay.panel == null || !(_overlay.layout.width > 0))
+            // The preview's width, not the overlay's: none while the overlay is hidden, which would keep it hidden.
+            if (_overlay.panel == null || !(_overlay.parent.layout.width > 0))
                 return;
 
             _renderers.Clear();
@@ -131,7 +132,8 @@ namespace PLUME.Viewer.Pickers
             {
                 Release(ref _mask);
                 Release(ref _outline);
-                _mask = new RenderTexture(width, height, 24, RenderTextureFormat.R8);
+                // Linear: R8 in sRGB is not supported everywhere, e.g. by the built-in pipeline on DirectX.
+                _mask = new RenderTexture(width, height, 24, RenderTextureFormat.R8, RenderTextureReadWrite.Linear);
                 _outline = new RenderTexture(width, height, 0, RenderTextureFormat.ARGB32);
                 _overlay.style.backgroundImage = Background.FromRenderTexture(_outline);
             }
@@ -143,7 +145,7 @@ namespace PLUME.Viewer.Pickers
             ObjectIdRenderer.DrawSilhouette(_mask, camera, _renderers);
 
             // The same width on screen, whatever the resolution of the render shown in the preview.
-            var shownWidth = _overlay.layout.width > 0 ? _overlay.layout.width : width;
+            var shownWidth = _overlay.parent.layout.width;
             // Written to a texture encoded as sRGB in linear color space, which a UI color already is.
             _outlineMaterial.SetColor(OutlineColorProperty,
                 QualitySettings.activeColorSpace == ColorSpace.Linear ? Color.linear : Color);

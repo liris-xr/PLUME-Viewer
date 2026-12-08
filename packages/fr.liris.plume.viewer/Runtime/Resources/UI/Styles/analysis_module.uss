@@ -17,7 +17,7 @@
     align-items: center;
 }
 
-/* The result's name, renamed in place, then its short id, dimmed. */
+/* The result's name, renamed in place. */
 .result-name {
     flex-direction: row;
     flex-grow: 1;
@@ -45,13 +45,6 @@
     flex-shrink: 1;
     min-width: 0;
     margin: 0;
-}
-
-.result-name__id {
-    flex-shrink: 0;
-    padding: 0 2px;
-    margin-right: 4px;
-    color: rgb(125, 125, 125);
 }
 
 .result-outcome {
@@ -95,13 +88,6 @@
     padding: 0 6px;
 }
 
-.result-source {
-    padding: 0 2px;
-    color: rgb(125, 125, 125);
-    margin: 1px 0 2px 0;
-    white-space: normal;
-}
-
 /* The values a result computed: a compact table, its header dimmed, then its Copy and Export CSV buttons. */
 .value-table {
     margin: 2px 0 4px 0;
@@ -128,7 +114,7 @@
 }
 
 /* The names of the rows, usually the longest. */
-.value-table__cell:first-child {
+.value-table__cell--name {
     flex-grow: 2;
 }
 

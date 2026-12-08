@@ -144,7 +144,10 @@ namespace PLUME.Viewer
             // Tells apart objects of the same name, e.g. in search results.
             label.tooltip = go != null ? GetPath(go.transform) : "";
             label.style.unityFontStyleAndWeight = FontStyle.Normal;
-            label.style.color = go != null && go.activeInHierarchy ? ActiveColor : InactiveColor;
+            // Not activeInHierarchy: the replay's objects are deactivated while a generation replays in their place.
+            label.style.color = go != null && ReplayObjects.IsAvailable && ReplayObjects.IsActiveInReplay(go)
+                ? ActiveColor
+                : InactiveColor;
         }
 
         private static string GetPath(Transform t)

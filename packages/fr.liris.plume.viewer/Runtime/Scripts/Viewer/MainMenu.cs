@@ -30,6 +30,8 @@ namespace PLUME.Viewer
         private readonly Shortcut _openShortcut;
         private readonly Shortcut _screenshotShortcut;
         private readonly VisualElement _panelRoot;
+        private readonly MenuBar _viewerBar;
+        private readonly MenuBar _loadingBar;
 
         public MainMenu(MainWindowUI ui, Player.Player player, IReadOnlyList<Shortcut> playbackShortcuts)
         {
@@ -43,26 +45,34 @@ namespace PLUME.Viewer
                 evt => evt.keyCode == KeyCode.S && evt.actionKey && evt.shiftKey && CanSaveScreenshot,
                 _ => Viewport.Active.TakeScreenshot());
 
-            var viewerBar = new MenuBar();
-            viewerBar.AddMenu("File", FillFile);
-            viewerBar.AddMenu("Window", FillWindow);
-            viewerBar.AddMenu("Help", FillHelp);
-            _ui.ViewerPanel.Q("navbar").Insert(1, viewerBar);
+            _viewerBar = new MenuBar();
+            _viewerBar.AddMenu("File", FillFile);
+            _viewerBar.AddMenu("Window", FillWindow);
+            _viewerBar.AddMenu("Help", FillHelp);
+            _ui.ViewerPanel.Q("navbar").Insert(1, _viewerBar);
 
             // Without a record, only what does not need one.
-            var loadingBar = new MenuBar();
-            loadingBar.AddMenu("File", FillFile);
-            loadingBar.AddMenu("Help", FillHelp);
-            _ui.LoadingPanel.Q("navbar").Add(loadingBar);
+            _loadingBar = new MenuBar();
+            _loadingBar.AddMenu("File", FillFile);
+            _loadingBar.AddMenu("Help", FillHelp);
+            _ui.LoadingPanel.Q("navbar").Add(_loadingBar);
 
             _panelRoot = _ui.document.rootVisualElement.panel.visualTree;
             _panelRoot.RegisterCallback<KeyDownEvent>(OnKeyDown);
         }
 
-        // The panel outlives the scene, loaded again to open another record.
+        // The panel outlives the scene, loaded again to open another record, and the menus open over it.
         public void Dispose()
         {
+            CloseMenus();
             _panelRoot.UnregisterCallback<KeyDownEvent>(OnKeyDown);
+        }
+
+        /// <summary>Closes the menu open, e.g. the loading panel's once the viewer's replaces it.</summary>
+        public void CloseMenus()
+        {
+            _viewerBar.Close();
+            _loadingBar.Close();
         }
 
         private bool CanSaveScreenshot => _player.IsRecordLoaded && Viewport.Active != null;

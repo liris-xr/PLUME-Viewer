@@ -53,6 +53,9 @@ namespace PLUME.Viewer.Pickers
         private static readonly List<Mask> Masks = new();
         private static readonly List<Canvas> Canvases = new();
 
+        // The graphics of each canvas in hierarchy order, read once per draw, for the graphics without a depth.
+        private static readonly Dictionary<Canvas, Graphic[]> CanvasGraphics = new();
+
         static ObjectIdRenderer()
         {
             TerrainCallbacks.heightmapChanged += (terrain, _, _) =>
@@ -219,11 +222,32 @@ namespace PLUME.Viewer.Pickers
                 graphic.canvasRenderer.GetInheritedAlpha() * graphic.color.a <= 0)
                 return false;
 
-            // Graphic.canvas is null while the graphic is deactivated, e.g. with the main replay's roots.
-            graphic.GetComponentsInParent(true, Canvases);
-            var canvas = Canvases.LastOrDefault(parent => parent.enabled);
+            var canvas = RootCanvas(graphic);
             return canvas != null && (canvas.renderMode == RenderMode.WorldSpace ||
                                       canvas.renderMode == RenderMode.ScreenSpaceCamera && canvas.worldCamera == camera);
+        }
+
+        // Graphic.canvas is null while the graphic is deactivated, e.g. with the main replay's roots.
+        private static Canvas RootCanvas(Graphic graphic)
+        {
+            graphic.GetComponentsInParent(true, Canvases);
+            return Canvases.LastOrDefault(parent => parent.enabled);
+        }
+
+        // The order its canvas draws the graphic in: its depth, unknown (-1) while it is deactivated, e.g. with the main
+        // replay's roots during a generation; then its rank in the hierarchy of the canvas, which draws in that order.
+        private static int DrawOrder(Graphic graphic)
+        {
+            if (graphic.depth >= 0)
+                return graphic.depth;
+
+            var canvas = RootCanvas(graphic);
+            if (canvas == null)
+                return 0;
+
+            if (!CanvasGraphics.TryGetValue(canvas, out var graphics))
+                CanvasGraphics[canvas] = graphics = canvas.GetComponentsInChildren<Graphic>(true);
+            return Array.IndexOf(graphics, graphic);
         }
 
         /// <summary>Whether the camera can render it: an object it does not show must not be picked.</summary>
@@ -395,6 +419,7 @@ namespace PLUME.Viewer.Pickers
             cmd.ClearRenderTarget(true, true, Color.clear);
             cmd.SetGlobalMatrix(ViewProjectionProperty, GL.GetGPUProjectionMatrix(projection, true) * view);
             var quads = 0;
+            CanvasGraphics.Clear();
 
             for (var i = 0; i < drawn.Count; i++)
             {
@@ -435,7 +460,7 @@ namespace PLUME.Viewer.Pickers
                         // Coplanar, drawn without depth by the canvas in their order: each nearer than those before.
                         // shortcut: nearer along the canvas's front, farther for a canvas seen from behind.
                         var t = graphic.transform;
-                        var nearer = Mathf.Max(graphic.depth, 0) * GraphicSpacing /
+                        var nearer = Mathf.Max(DrawOrder(graphic), 0) * GraphicSpacing /
                                      Mathf.Max(Mathf.Abs(t.lossyScale.z), 1e-6f);
                         cmd.SetGlobalMatrix(ObjectToWorldProperty,
                             t.localToWorldMatrix * Matrix4x4.Translate(new Vector3(0, 0, -nearer)));

@@ -206,9 +206,9 @@ namespace PLUME.Viewer
                 CollectMatches(ctx, catalog, t.GetChild(i), matches);
         }
 
+        // Raised once, possibly after another record is opened: the catalog is not resolved again from the replay.
         private void OnCatalogBuilt()
         {
-            ReplayObjects.Catalog.Built -= OnCatalogBuilt;
             _structureChanged = true;
         }
 

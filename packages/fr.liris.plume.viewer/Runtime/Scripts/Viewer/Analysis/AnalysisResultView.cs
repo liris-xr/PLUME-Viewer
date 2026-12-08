@@ -41,12 +41,19 @@ namespace PLUME.Viewer.Analysis
             set => _customName = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
         }
 
-        /// <summary>E.g. "Position · Main → PB Ground · 0:00–0:19.7", or the name the user gave it.</summary>
+        /// <summary>E.g. "Position Heatmap 3", or the name the user gave it.</summary>
         public string Name => CustomName ?? Description.DefaultName;
 
-        /// <summary>Atop the viewports showing it: its name, followed by its default one when renamed, which says
-        /// what it is generated from.</summary>
-        public string Caption => CustomName == null ? Name : $"{CustomName} · {Description.DefaultName}";
+        /// <summary>Its name, cut short with an ellipsis if the user gave it a long one: for a tab.</summary>
+        public string ShortName => Name.Length <= MaxShortNameLength
+            ? Name
+            : Name[..(MaxShortNameLength - 1)].TrimEnd() + "…";
+
+        private const int MaxShortNameLength = 24;
+
+        /// <summary>Atop the viewports showing it: its name, followed by what it is generated from, e.g. "Position
+        /// Heatmap 3 · Main → PB Ground · 0:00–0:19.7".</summary>
+        public string Caption => $"{Name} · {Description.Summary}";
 
         public string Category => ViewportViews.Analysis;
 

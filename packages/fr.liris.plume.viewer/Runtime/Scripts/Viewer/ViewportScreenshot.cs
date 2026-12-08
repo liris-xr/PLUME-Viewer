@@ -29,11 +29,13 @@ namespace PLUME.Viewer
         private const int GeometryPass = 3;
         private const int JpgQuality = 95;
 
-        // The viewport caption's style, in points.
+        // The viewport caption's style, in points, as an image of CaptionReferenceHeight pixels shows it.
         private const float CaptionFontSize = 11;
         private const float CaptionMargin = 8;
         private static readonly Vector2 CaptionPadding = new(6, 3);
         private static readonly Color CaptionBackground = new(0, 0, 0, 0.6f);
+        private const float CaptionReferenceHeight = 540;
+        private const float MaxCaptionScale = 4;
 
         private static Material _material;
 
@@ -54,8 +56,8 @@ namespace PLUME.Viewer
         /// <param name="layers">Elements stretched over <paramref name="shown"/>, in the order drawn, each showing a
         /// render texture as its background, if displayed.</param>
         /// <param name="circle">An element of the layers drawn as a circle, by its border, or null.</param>
-        /// <param name="caption">What the viewport shows, burned in atop its left as the viewport shows it; or null.
-        /// </param>
+        /// <param name="caption">What the viewport shows, burned in atop its left in the viewport's style, sized by the
+        /// image's height (see <see cref="CaptionScale"/>); or null.</param>
         public static void CaptureImage(RenderTexture render, VisualElement shown, IEnumerable<VisualElement> layers,
             VisualElement circle, string caption, Action<Texture2D> captured, Action<string> failed)
         {
@@ -91,8 +93,8 @@ namespace PLUME.Viewer
                 Graphics.Blit(Texture2D.blackTexture, image, _material, CirclePass);
             }
 
-            if (!string.IsNullOrEmpty(caption) && shown.layout.height > 0)
-                DrawCaption(image, caption, render.height / shown.layout.height);
+            if (!string.IsNullOrEmpty(caption))
+                DrawCaption(image, caption, CaptionScale(render.height));
 
             AsyncGPUReadback.Request(image, 0, TextureFormat.RGBA32, request =>
             {
@@ -108,6 +110,13 @@ namespace PLUME.Viewer
                 captured(texture);
             });
         }
+
+        /// <summary>
+        /// The scale of the caption from its points to the image's pixels: by the image's height only, so that it
+        /// takes the same share of an image of any aspect ratio, e.g. of a narrow viewport's; within readable bounds.
+        /// </summary>
+        internal static float CaptionScale(int imageHeight) =>
+            Mathf.Clamp(imageHeight / CaptionReferenceHeight, 1, MaxCaptionScale);
 
         // The caption in white on a dark box atop the image's left, as the viewport-caption style shows it, scaled from
         // points to the image's pixels; cut short with an ellipsis to fit.

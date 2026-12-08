@@ -9,9 +9,12 @@
             </ui:VisualElement>
         </ui:VisualElement>
         <ui:Label name="result-outcome" class="result-outcome"/>
-        <ui:Label name="result-source" class="result-source"/>
         <ui:VisualElement name="result-notes"/>
         <ui:Foldout name="result-parameters" text="Parameters" value="false" class="result-parameters">
+            <ui:VisualElement name="result-time-range" class="result-field">
+                <ui:Label text="Time range" class="result-field__label"/>
+                <ui:Label name="value" class="result-field__value"/>
+            </ui:VisualElement>
             <ui:VisualElement name="object-id" class="result-field">
                 <ui:Label text="Object" class="result-field__label"/>
                 <ui:Label name="value" class="result-field__value"/>
