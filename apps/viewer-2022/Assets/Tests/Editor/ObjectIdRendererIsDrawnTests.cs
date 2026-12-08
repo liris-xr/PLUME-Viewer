@@ -48,6 +48,43 @@ namespace PLUME.Tests
         }
 
         [Test]
+        public void DeactivatedGraphicsAreDrawnInTheirCanvasOrder()
+        {
+            var panel = WorldSpaceImage();
+            var canvas = panel.GetComponentInParent<Canvas>();
+            ((RectTransform)canvas.transform).sizeDelta = new Vector2(200, 100);
+            canvas.transform.localScale = Vector3.one * 0.01f;
+            panel.rectTransform.sizeDelta = new Vector2(200, 100);
+            var badge = new GameObject("Badge").AddComponent<Image>();
+            badge.transform.SetParent(canvas.transform, false);
+            badge.rectTransform.sizeDelta = new Vector2(100, 50);
+            _root.SetActive(false);
+
+            _camera.transform.position = new Vector3(0, 0, -5);
+            var target = new RenderTexture(64, 64, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear);
+            var read = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+            try
+            {
+                // The badge first, as the replay may list it: the canvas draws it over the panel all the same.
+                ObjectIdRenderer.Draw(target, _camera.worldToCameraMatrix, _camera.projectionMatrix,
+                    new Component[] { badge, panel }, i => ObjectIdRenderer.EncodeId(i + 1),
+                    ObjectIdRenderer.IdMaterial, 0);
+                RenderTexture.active = target;
+                read.ReadPixels(new Rect(32, 32, 1, 1), 0, 0);
+                RenderTexture.active = null;
+
+                Assert.That(ObjectIdRenderer.DecodeId(read.GetPixel(0, 0)), Is.EqualTo(1));
+            }
+            finally
+            {
+                RenderTexture.active = null;
+                target.Release();
+                Object.DestroyImmediate(target);
+                Object.DestroyImmediate(read);
+            }
+        }
+
+        [Test]
         public void AGraphicOfADisabledCanvasIsNotDrawn()
         {
             var image = WorldSpaceImage();
