@@ -78,6 +78,11 @@ namespace PLUME.Viewer
         // Covers the render while a kind of views shows none.
         private readonly VisualElement _emptyView = new() { pickingMode = PickingMode.Ignore };
         private readonly HelpBox _message = new() { pickingMode = PickingMode.Ignore };
+        private (string Text, HelpBoxMessageType Type)? _shownMessage;
+
+        // A message of more lines shows the first ones and how many more, all of them in its tooltip.
+        private const int MessageLinesShown = 3;
+
         private readonly Label _caption = new() { pickingMode = PickingMode.Ignore };
         private readonly Action _stateChanged;
         private readonly ViewportViewHost _host;
@@ -736,9 +741,17 @@ namespace PLUME.Viewer
                 : ShowsNoView ? (EmptyViewText(), HelpBoxMessageType.Info)
                 : slots.Message;
             _message.style.display = message != null ? DisplayStyle.Flex : DisplayStyle.None;
-            if (message is { } shown && (_message.text != shown.Text || _message.messageType != shown.Type))
+            if (message is { } shown && !Equals(_shownMessage, message))
             {
-                _message.text = shown.Text;
+                _shownMessage = shown;
+                var lines = shown.Text.Split('\n');
+                var cut = lines.Length > MessageLinesShown;
+                _message.text = cut
+                    ? string.Join("\n", lines.Take(MessageLinesShown - 1)) +
+                      $"\nand {lines.Length - MessageLinesShown + 1} more"
+                    : shown.Text;
+                _message.tooltip = cut ? shown.Text : null;
+                _message.pickingMode = cut ? PickingMode.Position : PickingMode.Ignore;
                 _message.messageType = shown.Type;
             }
 

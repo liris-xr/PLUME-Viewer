@@ -194,7 +194,7 @@ namespace PLUME.Viewer.Analysis
                 }
 
                 if (result.Warnings.Count > 0)
-                    resultEntry.Q("result-notes").Add(new HelpBox(string.Join("\n", result.Warnings),
+                    resultEntry.Q("result-notes").Add(new HelpBox(result.WarningsText,
                         HelpBoxMessageType.Warning));
                 if (_exports.TryGetValue(result, out var export))
                     resultEntry.Q("result-notes").Add(ExportNote(export));

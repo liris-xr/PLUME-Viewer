@@ -8,6 +8,9 @@ namespace PLUME.Viewer.Analysis
         /// <summary>What to know of the result before using it, e.g. that it is empty, for the user.</summary>
         public readonly List<string> Warnings = new();
 
+        /// <summary>The <see cref="Warnings"/>, one per line, as its card and its views show them.</summary>
+        public string WarningsText => string.Join("\n", Warnings);
+
         /// <summary>Changes whenever values are added to the result as it is generated: its views draw it again.
         /// </summary>
         public int Version { get; private set; }

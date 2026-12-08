@@ -86,8 +86,9 @@ namespace PLUME.Viewer.Analysis
         {
             var camera = frame.Camera;
             var range = _source.Range;
-            _slots.Message = range is { y: <= 0 } && (_source as AnalysisModuleResult)?.Progress == null
-                ? ("No heat on any receiver. The result's card in its analysis panel says why.",
+            var result = _source as AnalysisModuleResult;
+            _slots.Message = range is { y: <= 0 } && result?.Progress == null
+                ? (result?.Warnings.Count > 0 ? result.WarningsText : "No receiver got any heat.",
                     HelpBoxMessageType.Warning)
                 : null;
             var shown = camera != null && ReplayObjects.IsAvailable && range != null;
