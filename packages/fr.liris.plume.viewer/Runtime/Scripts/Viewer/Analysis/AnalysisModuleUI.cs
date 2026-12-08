@@ -316,7 +316,7 @@ namespace PLUME.Viewer.Analysis
                     menu.AddItem(viewport.Name, viewport.View == view, () => viewport.Show(view));
                 menu.AddSeparator();
                 menu.AddItem("New Viewport", false, () => player.Views.OpenNewViewport(view));
-                menu.Show(showIn, new Vector2(showIn.worldBound.xMin, showIn.worldBound.yMax));
+                menu.DropDown(showIn);
             };
             resultEntry.Q("result-controls").Insert(0, showIn);
 

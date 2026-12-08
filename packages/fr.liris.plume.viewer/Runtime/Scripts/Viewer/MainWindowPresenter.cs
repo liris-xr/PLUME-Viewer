@@ -158,7 +158,7 @@ namespace PLUME.Viewer
             // Wherever the focus is, e.g. in a preview after clicking it: key events bubble up to the panel's root.
             _panelRoot = _mainWindowUI.ViewerPanel.panel.visualTree;
             _panelRoot.RegisterCallback<KeyDownEvent>(OnPlaybackKeyDown);
-            DropdownMenuFitting.Install(_panelRoot);
+            PopupFieldMenus.Install(_panelRoot);
 
             _mainWindowUI.PlayPauseButton.toggled += OnTogglePlayPause;
             _mainWindowUI.TimeIndicator.timeChanged += evt => JumpToClamped(evt.newValue);
@@ -281,8 +281,7 @@ namespace PLUME.Viewer
                     Mathf.Approximately(preset, player.GetPlaySpeed()), () => SetPlaySpeed(preset));
             }
 
-            var bounds = _mainWindowUI.SpeedButton.worldBound;
-            menu.Show(_mainWindowUI.SpeedButton, new Vector2(bounds.xMin, bounds.yMax));
+            menu.DropDown(_mainWindowUI.SpeedButton);
         }
 
         private ulong? PreviousMarkerTime()

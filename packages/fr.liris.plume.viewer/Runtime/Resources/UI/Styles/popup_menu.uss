@@ -1,4 +1,4 @@
-/* Like the context menus of the Unity editor. */
+/* The viewer's menus (see PopupMenu), like the Unity editor's context menus. */
 
 .popup-menu__overlay {
     position: absolute;
@@ -18,6 +18,11 @@
     border-radius: 3px;
 }
 
+.popup-menu__scroll {
+    flex-grow: 1;
+    flex-shrink: 1;
+}
+
 .popup-menu__item {
     flex-direction: row;
     align-items: center;
@@ -25,7 +30,7 @@
     padding: 0 8px 0 4px;
 }
 
-.popup-menu__item:hover:enabled {
+.popup-menu__item--highlighted:enabled {
     background-color: rgb(58, 121, 187);
 }
 
@@ -33,34 +38,55 @@
     opacity: 0.4;
 }
 
-.popup-menu__item > Label {
-    flex-grow: 1;
-    padding: 0;
-    margin: 0;
-    color: rgb(220, 220, 220);
-}
-
-.popup-menu__item > .popup-menu__shortcut {
-    flex-grow: 0;
-    margin-left: 24px;
-    color: rgb(150, 150, 150);
-}
-
-.popup-menu__item:hover:enabled > .popup-menu__shortcut {
-    color: rgb(220, 220, 220);
-}
-
 .popup-menu__check {
-    width: 16px;
-    height: 16px;
-    margin-right: 2px;
+    flex-shrink: 0;
+    width: 10px;
+    height: 10px;
+    margin: 0 5px 0 3px;
 }
 
 .popup-menu__check--checked {
     background-image: resource('UI/Images/Dark/d_checkmark');
 }
 
+.popup-menu__icon {
+    flex-shrink: 0;
+    margin-right: 6px;
+}
+
+.popup-menu__text {
+    flex-grow: 1;
+    flex-shrink: 1;
+    margin: 0;
+    padding: 0;
+    white-space: nowrap;
+    color: rgb(220, 220, 220);
+}
+
+.popup-menu--ellipsis .popup-menu__text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.popup-menu--hidden .popup-menu__text {
+    overflow: hidden;
+    text-overflow: clip;
+}
+
+.popup-menu__shortcut {
+    flex-shrink: 0;
+    margin: 0 0 0 24px;
+    padding: 0;
+    color: rgb(150, 150, 150);
+}
+
+.popup-menu__item--highlighted:enabled > .popup-menu__text,
+.popup-menu__item--highlighted:enabled > .popup-menu__shortcut {
+    color: rgb(255, 255, 255);
+}
+
 .popup-menu__arrow {
+    flex-shrink: 0;
     width: 12px;
     height: 12px;
     margin-left: 16px;
@@ -68,6 +94,7 @@
 }
 
 .popup-menu__separator {
+    flex-shrink: 0;
     height: 1px;
     margin: 4px 0;
     background-color: rgb(80, 80, 80);

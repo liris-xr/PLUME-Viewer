@@ -1,4 +1,5 @@
 using System;
+using PLUME.UI.Element;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -20,8 +21,8 @@ namespace PLUME.Viewer.Visualizers
     }
 
     /// <summary>
-    /// A field choosing a <see cref="Colormap"/>, each shown by its gradient and name, closed as in its list: a
-    /// popup field styled as the others, whose list is the one of Unity's dropdowns, with the gradients.
+    /// A field choosing a <see cref="Colormap"/>, each shown by its gradient and name, closed as in its menu: a
+    /// popup field styled as the others, whose menu is the viewer's (see <see cref="PopupMenu"/>).
     /// </summary>
     public sealed class ColormapField : BaseField<Colormap>
     {
@@ -30,7 +31,6 @@ namespace PLUME.Viewer.Visualizers
 
         private readonly VisualElement _swatch = Swatch();
         private readonly Label _name = new();
-        private VisualElement _menu;
 
         public ColormapField(string label, Colormap value = Colormap.Viridis) : this(label, new VisualElement())
         {
@@ -79,74 +79,21 @@ namespace PLUME.Viewer.Visualizers
             tooltip = Tooltip(newValue);
         }
 
-        // Unity's dropdown list under the field, closed by a choice or a click elsewhere.
         private void Open()
         {
-            if (_menu != null || panel == null)
+            if (panel == null)
                 return;
 
-            var root = panel.visualTree;
-            _menu = new VisualElement();
-            _menu.AddToClassList(GenericDropdownMenu.ussClassName);
-            _menu.style.position = Position.Absolute;
-            _menu.style.left = _menu.style.top = _menu.style.right = _menu.style.bottom = 0;
-            _menu.RegisterCallback<PointerDownEvent>(evt =>
-            {
-                if (evt.target == _menu)
-                    Close();
-            });
-
-            var input = this.Q(className: BasePopupField<string, string>.inputUssClassName);
-            var bounds = root.WorldToLocal(input.worldBound);
-            var outer = new VisualElement();
-            outer.AddToClassList(GenericDropdownMenu.containerOuterUssClassName);
-            outer.style.position = Position.Absolute;
-            outer.style.left = bounds.xMin;
-            outer.style.top = bounds.yMax;
-            outer.style.minWidth = bounds.width;
-            var inner = new VisualElement();
-            inner.AddToClassList(GenericDropdownMenu.containerInnerUssClassName);
-            outer.Add(inner);
-            _menu.Add(outer);
-
+            var menu = new PopupMenu();
             foreach (Colormap colormap in Enum.GetValues(typeof(Colormap)))
             {
-                var item = new VisualElement();
-                item.AddToClassList(GenericDropdownMenu.itemUssClassName);
-                item.tooltip = Tooltip(colormap);
-                item.style.flexDirection = FlexDirection.Row;
-                item.style.alignItems = Align.Center;
-                var checkmark = new VisualElement();
-                checkmark.AddToClassList(GenericDropdownMenu.checkmarkUssClassName);
-                // As the dropdown style shows a checked item's, whose :checked state only Unity's own lists can set.
-                if (colormap == value)
-                {
-                    checkmark.style.display = DisplayStyle.Flex;
-                    item.style.paddingLeft = 0;
-                }
-
                 var swatch = Swatch();
                 swatch.style.backgroundImage = Texture(colormap);
-                var name = new Label(colormap.ToString());
-                name.AddToClassList(GenericDropdownMenu.labelUssClassName);
-                item.Add(checkmark);
-                item.Add(swatch);
-                item.Add(name);
-                item.RegisterCallback<PointerUpEvent>(_ =>
-                {
-                    value = colormap;
-                    Close();
-                });
-                inner.Add(item);
+                menu.AddItem(colormap.ToString(), colormap == value, () => value = colormap, icon: swatch,
+                    tooltip: Tooltip(colormap));
             }
 
-            root.Add(_menu);
-        }
-
-        private void Close()
-        {
-            _menu?.RemoveFromHierarchy();
-            _menu = null;
+            menu.DropDown(this.Q(className: BasePopupField<string, string>.inputUssClassName));
         }
 
         private static VisualElement Swatch()
