@@ -86,12 +86,15 @@ namespace PLUME.Viewer.Player
 
         private UniTaskCompletionSource<string> _fileAnswer;
 
-        /// <summary>Whether the user cancelled picking a record, the viewer then waiting for <see cref="OpenRecord"/>.
+        /// <summary>Whether the user cancelled picking a record or closed it, the viewer then waiting for
+        /// <see cref="OpenRecord"/>.
         /// </summary>
         public bool IsWaitingForRecord { get; private set; }
 
-        // Set when starting over to open another record: the one given on the command line is not opened again.
-        private static bool _ignoreGivenRecord;
+        // Set when starting over to open another record, or none: the one given on the command line is not opened
+        // again.
+        private static bool _startedOver;
+        private static string _nextRecordPath;
 
         // The viewer's scene, loaded again by OpenRecord: this object is moved out of it.
         private string _scenePath;
@@ -204,7 +207,14 @@ namespace PLUME.Viewer.Player
 
             try
             {
-                var givenPath = _ignoreGivenRecord ? null : GivenRecordPath();
+                var givenPath = _startedOver ? _nextRecordPath : GivenRecordPath();
+
+                // Closed: no record until one is opened.
+                if (_startedOver && givenPath == null)
+                {
+                    IsWaitingForRecord = true;
+                    return;
+                }
 
                 // Cancelling the bundle asks for the record again.
                 while (true)
@@ -404,12 +414,14 @@ namespace PLUME.Viewer.Player
         }
 
         /// <summary>
-        /// Starts over to open a record from the file dialog, e.g. after cancelling it or failing to load one: the
-        /// player and its scene are loaded again, the player's destruction undoing whatever was loaded.
+        /// Starts over to open another record, or none to close the one open: the player and its scene are loaded
+        /// again, the player's destruction undoing whatever was loaded.
         /// </summary>
-        public void OpenRecord()
+        /// <param name="path">The record to open, its bundle next to it or else asked for; null for none.</param>
+        public void OpenRecord(string path)
         {
-            _ignoreGivenRecord = true;
+            _startedOver = true;
+            _nextRecordPath = path;
             // Destroyed at the end of the frame, after the new player's Awake: which must not find this one.
             Instance = null;
             Destroy(gameObject);
@@ -527,6 +539,11 @@ namespace PLUME.Viewer.Player
 
             foreach (var rig in _clonedRigs)
                 rig.Dispose();
+
+            // Forgotten with its scenes, e.g. when starting over to open another record: the next player's context
+            // would otherwise deactivate them, unloaded by then.
+            if (_mainPlayerContext != null)
+                PlayerContext.Destroy(_mainPlayerContext);
 
             Record?.Dispose();
             _recordLoader?.Dispose();

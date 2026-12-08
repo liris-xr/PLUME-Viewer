@@ -140,6 +140,63 @@ namespace PLUME.UI.Element.Docking
             Changed();
         }
 
+        /// <summary>
+        /// Brings forward the panel of <paramref name="kind"/> if it is single and open, else opens a new one as the
+        /// active tab of the group of a panel of its family, else of a panel of <paramref name="besideKind"/>, else in
+        /// a floating window in the middle of the area.
+        /// </summary>
+        public void Open(string kind, string besideKind)
+        {
+            if (!CanAdd(kind))
+            {
+                Select(Panels.First(panel => panel.Kind == kind));
+                return;
+            }
+
+            if (_factory.Create(kind, null) is not { } created)
+                return;
+
+            var family = FamilyOf(kind);
+            var tabs = (Panels.FirstOrDefault(panel => FamilyOf(panel.Kind) == family) ??
+                        Panels.FirstOrDefault(panel => panel.Kind == besideKind))?.Tabs;
+
+            if (tabs != null)
+            {
+                tabs.Add(created, tabs.Panels.Count);
+                tabs.Active = tabs.Panels.Count - 1;
+            }
+            else
+            {
+                var size = Vector2.Min(FloatSize, contentRect.size);
+                _floats.Add(new DockFloat(new DockTabs(created), new Rect(contentRect.center - size / 2, size)));
+            }
+
+            Changed();
+        }
+
+        private string FamilyOf(string kind)
+        {
+            return _factory.Kinds.FirstOrDefault(k => k.Name == kind)?.Family ?? kind;
+        }
+
+        /// <summary>Lists the kinds of panels in <paramref name="menu"/>, in their order, those of a
+        /// <see cref="DockPanelKind.Family"/> in its submenu.</summary>
+        /// <param name="chosen">Called with the name of the kind chosen.</param>
+        /// <param name="enabled">Whether a kind can be chosen, by its name; all when null.</param>
+        public void AddPanelItems(PopupMenu menu, Action<string> chosen, Func<string, bool> enabled = null)
+        {
+            var submenus = new Dictionary<string, PopupMenu>();
+
+            foreach (var kind in _factory.Kinds)
+            {
+                var parent = kind.Family == null ? menu
+                    : submenus.TryGetValue(kind.Family, out var submenu) ? submenu
+                    : submenus[kind.Family] = menu.AddSubmenu(kind.Family);
+                parent.AddItem(kind.Title ?? kind.Name, false, () => chosen(kind.Name),
+                    enabled?.Invoke(kind.Name) ?? true);
+            }
+        }
+
         public void Close(DockPanel panel)
         {
             var tabs = panel.Tabs;
@@ -326,10 +383,7 @@ namespace PLUME.UI.Element.Docking
         internal void ShowMenu(DockPanel panel, DockTabs tabs, Vector2 position)
         {
             var menu = new PopupMenu();
-            var addTab = menu.AddSubmenu("Add Tab");
-
-            foreach (var kind in _factory.Kinds)
-                addTab.AddItem(kind.Title ?? kind.Name, false, () => AddPanel(kind.Name, tabs), CanAdd(kind.Name));
+            AddPanelItems(menu.AddSubmenu("Add Tab"), kind => AddPanel(kind, tabs), CanAdd);
 
             if (panel != null)
             {

@@ -35,16 +35,6 @@
     padding: 0;
 }
 
-.results-foldout > .unity-toggle.unity-foldout__toggle {
-    margin: 0;
-    padding: 2px;
-}
-
-.results-foldout #unity-content {
-    margin: 0;
-    padding: 0;
-}
-
 /* A module's sections, in their task order, titled as the Unity inspector's headers. */
 .module-section__title {
     -unity-font-style: bold;
@@ -71,8 +61,17 @@
 }
 
 /* Expert settings, folded: the theme pulls nested toggles into an inspector's indent, which modules have not. */
-.title-foldout .module-advanced > .unity-foldout__toggle {
+.analysis-panel .module-advanced > .unity-foldout__toggle {
     margin-left: 3px;
+}
+
+/* Atop an analysis' panel, the result it shows in the viewports. */
+.analysis-panel__shown {
+    margin: 0;
+    padding: 3px 5px;
+    background-color: rgba(58, 121, 187, 0.25);
+    border-bottom-width: 1px;
+    border-color: var(--unity-colors-default-border);
 }
 
 #time-range {

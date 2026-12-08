@@ -11,45 +11,36 @@ namespace PLUME.Viewer.Analysis
 {
     public abstract class AnalysisModuleUI<T> : MonoBehaviour where T : AnalysisModule
     {
+        // The sections of the options, titled as the Unity inspector's headers.
+        private const string PanelStyleSheetPath = "UI/Styles/analysis_module_container";
+
         public T module;
 
         public AnalysisModulesListUI modulesListUI;
 
-        /// <summary>
-        /// Visual element that will wrap a module inside a foldout element with a title.
-        /// </summary>
-        public VisualTreeAsset containerTemplate;
-
+        /// <summary>The module's inputs and generate button, atop its panel.</summary>
         public VisualTreeAsset optionsTemplate;
 
-        protected VisualElement Container;
+        /// <summary>The content of the module's panel.</summary>
+        protected VisualElement Panel;
+
         protected VisualElement Options;
 
         protected void Awake()
         {
-            Container = containerTemplate.Instantiate();
             Options = optionsTemplate.Instantiate();
-            var titleLabel = Container.Q<Toggle>().Q<Label>();
-            var optionsContainer = Container.Q<VisualElement>("options-container");
-            optionsContainer.Add(Options);
-            titleLabel.text = GetTitle();
-
-            var resultsFoldout = Container.Q<Foldout>("results-foldout");
-            resultsFoldout.style.display = DisplayStyle.None;
-            var resultsEmptyLabel = Container.Q<Label>("no-results-label");
-            resultsEmptyLabel.style.display = DisplayStyle.None;
+            Panel = new VisualElement();
+            Panel.styleSheets.Add(Resources.Load<StyleSheet>(PanelStyleSheetPath));
+            Panel.AddToClassList("analysis-panel");
+            Panel.Add(Options);
         }
 
         protected void Start()
         {
-            modulesListUI.Add(GetRootElement());
+            modulesListUI.Add(GetTitle(), Panel);
         }
 
-        public VisualElement GetRootElement()
-        {
-            return Container;
-        }
-
+        /// <summary>The module's name, that of its panel kind.</summary>
         public abstract string GetTitle();
     }
 
@@ -77,9 +68,13 @@ namespace PLUME.Viewer.Analysis
         /// <summary>Objects the heatmap is projected on, null for modules without: generating needs one.</summary>
         public ObjectPickerField ProjectionReceiversField { get; private set; }
 
-        protected VisualElement Results;
-        protected Label ResultsEmptyLabel;
-        protected Foldout ResultsFoldout;
+        // The result cards under their display settings, or a label while there are none.
+        private VisualElement _results;
+        private VisualElement _resultCards;
+        private Label _noResults;
+
+        // Atop the panel, which results are shown: only one heatmap is shown at a time, of any module.
+        private Label _shown;
 
         // Why the last generation did not finish, or what to know of its result, above the generate button.
         private HelpBox _generationMessage;
@@ -87,11 +82,20 @@ namespace PLUME.Viewer.Analysis
         protected new void Awake()
         {
             base.Awake();
-            Results = Container.Q<VisualElement>("results-container");
-            ResultsFoldout = Container.Q<Foldout>("results-foldout");
-            ResultsFoldout.style.display = DisplayStyle.Flex;
-            ResultsEmptyLabel = Container.Q<Label>("no-results-label");
-            ResultsEmptyLabel.style.display = DisplayStyle.Flex;
+
+            _shown = new Label();
+            _shown.AddToClassList("analysis-panel__shown");
+            Panel.Insert(0, _shown);
+
+            var title = new Label("Results");
+            title.AddToClassList("module-section__title");
+            Panel.Add(title);
+            _noResults = new Label("No results yet. Generate one above.");
+            _noResults.AddToClassList("gray-label");
+            Panel.Add(_noResults);
+
+            _results = new VisualElement();
+            Panel.Add(_results);
 
             // Of the module and its legend, above the results rather than in the first one.
             if (module is IHeatmapLegend heatmap)
@@ -99,8 +103,11 @@ namespace PLUME.Viewer.Analysis
                 var colormap = new ColormapField("Color map:", heatmap.Colormap);
                 colormap.AddToClassList("results-display");
                 colormap.RegisterValueChangedCallback(evt => heatmap.Colormap = evt.newValue);
-                ResultsFoldout.Insert(0, colormap);
+                _results.Add(colormap);
             }
+
+            _resultCards = new VisualElement();
+            _results.Add(_resultCards);
 
             GenerateButton = Options.Q<Button>("generate-btn");
             GeneratingPanel = Options.Q("generating");
@@ -155,12 +162,11 @@ namespace PLUME.Viewer.Analysis
         public void RefreshResults()
         {
             var hasResults = module.GetResultsCount() > 0;
-            ResultsFoldout.text = $"Results ({module.GetResultsCount()})";
-            ResultsEmptyLabel.style.display = hasResults ? DisplayStyle.None : DisplayStyle.Flex;
-            ResultsFoldout.style.display = hasResults ? DisplayStyle.Flex : DisplayStyle.None;
+            _noResults.style.display = hasResults ? DisplayStyle.None : DisplayStyle.Flex;
+            _results.style.display = hasResults ? DisplayStyle.Flex : DisplayStyle.None;
+            _resultCards.Clear();
 
-            Results.Clear();
-
+            var shown = new List<int>();
             var resultIdx = 0;
             foreach (var result in module.GetResults())
             {
@@ -173,6 +179,8 @@ namespace PLUME.Viewer.Analysis
 
                 var showButton = resultEntry.Q<ToggleButton>("show-btn");
                 showButton.SetStateWithoutNotify(IsShown(result));
+                if (IsShown(result))
+                    shown.Add(resultIdx);
                 showButton.toggled += state => toggledResultVisibility?.Invoke(result, state);
 
                 BindResultEntry(resultEntry, result);
@@ -186,8 +194,11 @@ namespace PLUME.Viewer.Analysis
                     resultEntry.Q(className: "result-entry").Add(opacity);
                 }
 
-                Results.Add(resultEntry);
+                _resultCards.Add(resultEntry);
             }
+
+            _shown.text = $"Showing: {GetTitle()} {string.Join(", ", shown.Select(index => $"#{index}"))}";
+            _shown.style.display = shown.Count > 0 ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
         protected abstract bool IsShown(TV result);

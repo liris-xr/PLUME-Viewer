@@ -40,6 +40,16 @@
     color: rgb(220, 220, 220);
 }
 
+.popup-menu__item > .popup-menu__shortcut {
+    flex-grow: 0;
+    margin-left: 24px;
+    color: rgb(150, 150, 150);
+}
+
+.popup-menu__item:hover:enabled > .popup-menu__shortcut {
+    color: rgb(220, 220, 220);
+}
+
 .popup-menu__check {
     width: 16px;
     height: 16px;
@@ -61,4 +71,23 @@
     height: 1px;
     margin: 4px 0;
     background-color: rgb(80, 80, 80);
+}
+
+/* The editor's menu bar: compact titles, highlighted while hovered or open. */
+.menu-bar {
+    flex-direction: row;
+    align-items: stretch;
+}
+
+.menu-bar__menu {
+    margin: 0;
+    padding: 0 7px;
+    -unity-text-align: middle-left;
+    color: rgb(210, 210, 210);
+}
+
+.menu-bar__menu:hover,
+.menu-bar__menu--open {
+    background-color: rgba(255, 255, 255, 0.1);
+    color: rgb(255, 255, 255);
 }

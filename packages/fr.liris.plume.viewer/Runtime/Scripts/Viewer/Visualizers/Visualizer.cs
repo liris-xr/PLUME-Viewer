@@ -35,11 +35,7 @@ namespace PLUME.Viewer.Visualizers
             Container = containerTemplate.Instantiate();
             Options = optionsTemplate.Instantiate();
             Container.Q<Toggle>().Q<Label>().text = GetTitle();
-            Container.Q<VisualElement>("options-container").Add(Options);
-
-            // The container is shared with the analyses, which list their results under their settings.
-            Container.Q<Foldout>("results-foldout").style.display = DisplayStyle.None;
-            Container.Q<Label>("no-results-label").style.display = DisplayStyle.None;
+            Container.Q<VisualElement>("content").Add(Options);
         }
 
         protected void Start()

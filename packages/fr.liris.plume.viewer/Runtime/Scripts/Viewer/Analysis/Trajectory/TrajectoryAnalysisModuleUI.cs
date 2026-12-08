@@ -60,7 +60,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
 
         public override string GetTitle()
         {
-            return "Trajectory";
+            return ViewerDockPanels.Trajectory;
         }
     }
 }

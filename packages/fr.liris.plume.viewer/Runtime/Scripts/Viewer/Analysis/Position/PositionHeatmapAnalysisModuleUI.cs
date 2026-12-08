@@ -48,7 +48,7 @@ namespace PLUME.Viewer.Analysis.Position
 
         public override string GetTitle()
         {
-            return "Position Heatmap";
+            return ViewerDockPanels.PositionHeatmap;
         }
     }
 }

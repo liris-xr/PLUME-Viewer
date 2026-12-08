@@ -8,7 +8,7 @@ using UnityEngine.UIElements;
 namespace PLUME.Viewer
 {
     /// <summary>
-    /// The panels of the main window. The hierarchy, analysis, visualizers, markers and timeline exist once, their
+    /// The panels of the main window. The hierarchy, analyses, visualizers, markers and timeline exist once, their
     /// contents moved between the dock area and a hidden store; inspectors and previews are created on demand.
     /// </summary>
     internal sealed class ViewerDockPanels : IDockPanelFactory, IDisposable
@@ -16,7 +16,10 @@ namespace PLUME.Viewer
         public const string Hierarchy = "Hierarchy";
         public const string Inspector = "Inspector";
         public const string Preview = "Preview";
-        public const string Analysis = "Analysis";
+        public const string PositionHeatmap = "Position Heatmap";
+        public const string EyeGazeHeatmap = "Eye Gaze Heatmap";
+        public const string InteractionHeatmap = "Interaction Heatmap";
+        public const string Trajectory = "Trajectory";
         public const string Visualizers = "Visualizers";
         public const string Markers = "Markers";
         public const string Timeline = "Timeline";
@@ -29,11 +32,18 @@ namespace PLUME.Viewer
             new DockPanelKind { Name = Inspector, Icon = IconsPath + "inspector", Multiple = true },
             // Named "Preview" in saved layouts.
             new DockPanelKind { Name = Preview, Title = "Viewport", Icon = IconsPath + "preview", Multiple = true },
-            new DockPanelKind { Name = Analysis, Icon = IconsPath + "analysis", Scrollable = true },
+            Analysis(PositionHeatmap),
+            Analysis(EyeGazeHeatmap),
+            Analysis(InteractionHeatmap),
+            Analysis(Trajectory),
             new DockPanelKind { Name = Visualizers, Icon = IconsPath + "visualizers", Scrollable = true },
             new DockPanelKind { Name = Markers, Icon = IconsPath + "marker" },
             new DockPanelKind { Name = Timeline, Icon = IconsPath + "timeline" }
         };
+
+        // A saved layout's former "Analysis" panel, of all the analyses, is dropped as a kind that no longer exists.
+        private static DockPanelKind Analysis(string name) => new()
+            { Name = name, Family = "Analysis", Icon = IconsPath + "analysis", Scrollable = true };
 
         /// <summary>The previews open, updated every frame by the main window.</summary>
         public IReadOnlyCollection<PreviewPanel> Previews => _previews.Values;
@@ -69,8 +79,8 @@ namespace PLUME.Viewer
         }
 
         /// <summary>
-        /// The preview in the middle, the hierarchy on the left, the inspector, analyses, visualizers and markers on the
-        /// right, the timeline with the playback controls at the bottom.
+        /// The preview in the middle, the hierarchy on the left, the inspector, position heatmap, visualizers and markers
+        /// on the right, the timeline with the playback controls at the bottom.
         /// </summary>
         public static DockNode DefaultLayout(IDockPanelFactory factory)
         {
@@ -79,7 +89,7 @@ namespace PLUME.Viewer
                 return new DockTabs(kinds.Select(kind => factory.Create(kind, null)).Where(p => p != null).ToArray());
             }
 
-            var right = Tabs(Inspector, Analysis, Visualizers, Markers);
+            var right = Tabs(Inspector, PositionHeatmap, Visualizers, Markers);
             right.Active = 1;
 
             var top = new DockSplit(false, 0, 280, Tabs(Hierarchy), new DockSplit(false, 1, 400, Tabs(Preview), right));
@@ -91,7 +101,8 @@ namespace PLUME.Viewer
             var panel = kind switch
             {
                 Hierarchy => _hierarchy = new DockPanel(kind, _ui.HierarchyContainer),
-                Analysis => new DockPanel(kind, _ui.AnalysisContainer),
+                PositionHeatmap or EyeGazeHeatmap or InteractionHeatmap or Trajectory =>
+                    new DockPanel(kind, _ui.AnalysisPanel(kind)),
                 Visualizers => new DockPanel(kind, _ui.VisualizersContainer),
                 Markers => new DockPanel(kind, _ui.MarkersContainer),
                 Timeline => new DockPanel(kind, _ui.TimelineContainer),

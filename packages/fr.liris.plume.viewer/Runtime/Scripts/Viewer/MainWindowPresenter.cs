@@ -32,6 +32,9 @@ namespace PLUME.Viewer
         private bool _showedLoadingError;
         private bool _showedNoRecord;
         private ViewerDockPanels _panels;
+        private Shortcut[] _playbackShortcuts;
+        private MainMenu _menu;
+        private VisualElement _panelRoot;
         private ProgressBar _progressBar;
 
         // Saved per version of the default layout: a new panel kind must not be missing from an older save.
@@ -53,6 +56,10 @@ namespace PLUME.Viewer
         private void OnDestroy()
         {
             _panels?.Dispose();
+            _menu?.Dispose();
+
+            // The panel outlives the scene, loaded again to open another record.
+            _panelRoot?.UnregisterCallback<KeyDownEvent>(OnPlaybackKeyDown);
 
             if (player == null)
                 return;
@@ -86,7 +93,7 @@ namespace PLUME.Viewer
             label.style.marginTop = 30;
             content.Add(label);
 
-            var openButton = new Button(player.OpenRecord) { text = "Open record…" };
+            var openButton = new Button(_menu.ShowOpenDialog) { text = "Open record…" };
             openButton.AddToClassList("dialog__btn--primary");
             openButton.style.alignSelf = Align.Center;
             openButton.style.marginTop = 12;
@@ -145,10 +152,13 @@ namespace PLUME.Viewer
 
             _panels = new ViewerDockPanels(_mainWindowUI, player);
             _mainWindowUI.Dock.Initialize(_panels, ViewerDockPanels.DefaultLayout, LayoutPrefsKey);
+            _playbackShortcuts = CreatePlaybackShortcuts();
+            _menu = new MainMenu(_mainWindowUI, player, _playbackShortcuts);
 
             // Wherever the focus is, e.g. in a preview after clicking it: key events bubble up to the panel's root.
-            _mainWindowUI.ViewerPanel.panel.visualTree.RegisterCallback<KeyDownEvent>(OnPlaybackKeyDown);
-            DropdownMenuFitting.Install(_mainWindowUI.ViewerPanel.panel.visualTree);
+            _panelRoot = _mainWindowUI.ViewerPanel.panel.visualTree;
+            _panelRoot.RegisterCallback<KeyDownEvent>(OnPlaybackKeyDown);
+            DropdownMenuFitting.Install(_panelRoot);
 
             _mainWindowUI.PlayPauseButton.toggled += OnTogglePlayPause;
             _mainWindowUI.TimeIndicator.timeChanged += evt => JumpToClamped(evt.newValue);
@@ -181,59 +191,59 @@ namespace PLUME.Viewer
         }
 
         // Playback shortcuts, wherever the focus is: not while typing, flying a preview camera (its keys overlap) or
-        // generating. Space plays or pauses; Shift+Space maximizes a panel.
+        // generating.
         private void OnPlaybackKeyDown(KeyDownEvent evt)
         {
             if (IsInTextField(evt.target) || _mainWindowUI.ViewerPanel.resolvedStyle.display == DisplayStyle.None ||
                 player.GetModuleGenerating() != null || Mouse.current?.rightButton.isPressed == true)
                 return;
 
-            var plain = evt.modifiers == EventModifiers.None;
-            var shift = evt.modifiers == EventModifiers.Shift;
-            var time = player.GetCurrentPlayTimeInNanoseconds();
+            Shortcut.Run(_playbackShortcuts, evt);
+        }
 
-            // By the character typed, for keyboards where brackets need AltGr.
-            if (evt.character is '[' or ']')
+        private Shortcut[] CreatePlaybackShortcuts()
+        {
+            static bool Plain(KeyDownEvent evt, KeyCode key) =>
+                evt.keyCode == key && evt.modifiers == EventModifiers.None;
+
+            // Lists and trees move their selection with the arrows.
+            bool Arrow(KeyDownEvent evt, EventModifiers modifiers) =>
+                evt.keyCode is KeyCode.LeftArrow or KeyCode.RightArrow && evt.modifiers == modifiers &&
+                !IsInCollection(evt.target);
+
+            void Step(KeyDownEvent evt)
             {
-                SetPlaySpeed(StepSpeed(player.GetPlaySpeed(), evt.character == ']' ? 1 : -1));
-                evt.StopPropagation();
-                return;
+                var time = player.GetCurrentPlayTimeInNanoseconds();
+                var step = evt.shiftKey ? LongTimeStep : ShortTimeStep;
+                player.JumpToTime(evt.keyCode == KeyCode.RightArrow
+                    ? Math.Min(time + step, player.Record.Duration)
+                    : time - Math.Min(time, step));
             }
 
-            switch (evt.keyCode)
+            return new[]
             {
                 // The play button itself is pressed by Space when focused.
-                case KeyCode.Space when plain && evt.target != _mainWindowUI.PlayPauseButton:
-                    OnTogglePlayPause(!player.IsPlaying());
-                    _mainWindowUI.RefreshPlayPauseButton();
-                    break;
-                case KeyCode.Home when plain:
-                    player.JumpToTime(0);
-                    break;
-                case KeyCode.End when plain:
-                    player.JumpToTime(player.Record.Duration);
-                    break;
-                // Lists and trees move their selection with the arrows.
-                case KeyCode.LeftArrow or KeyCode.RightArrow when (plain || shift) && !IsInCollection(evt.target):
-                    var step = shift ? LongTimeStep : ShortTimeStep;
-                    player.JumpToTime(evt.keyCode == KeyCode.RightArrow
-                        ? Math.Min(time + step, player.Record.Duration)
-                        : time - Math.Min(time, step));
-                    break;
-                case KeyCode.PageUp when plain:
-                    JumpToMarker(PreviousMarkerTime());
-                    break;
-                case KeyCode.PageDown when plain:
-                    JumpToMarker(NextMarkerTime());
-                    break;
-                case KeyCode.G when evt.actionKey:
-                    _mainWindowUI.TimeIndicator.FocusAndSelectAll();
-                    break;
-                default:
-                    return;
-            }
-
-            evt.StopPropagation();
+                new Shortcut("Space", "Play or pause",
+                    evt => Plain(evt, KeyCode.Space) && evt.target != _mainWindowUI.PlayPauseButton, _ =>
+                    {
+                        OnTogglePlayPause(!player.IsPlaying());
+                        _mainWindowUI.RefreshPlayPauseButton();
+                    }),
+                new Shortcut("Home", "Go to the start", evt => Plain(evt, KeyCode.Home), _ => player.JumpToTime(0)),
+                new Shortcut("End", "Go to the end", evt => Plain(evt, KeyCode.End),
+                    _ => player.JumpToTime(player.Record.Duration)),
+                new Shortcut("← / →", "Step back or forward 0.1 s", evt => Arrow(evt, EventModifiers.None), Step),
+                new Shortcut("Shift+← / →", "Step back or forward 1 s", evt => Arrow(evt, EventModifiers.Shift),
+                    Step),
+                new Shortcut("Page Up / Page Down", "Go to the previous or next marker",
+                    evt => Plain(evt, KeyCode.PageUp) || Plain(evt, KeyCode.PageDown),
+                    evt => JumpToMarker(evt.keyCode == KeyCode.PageUp ? PreviousMarkerTime() : NextMarkerTime())),
+                // By the character typed, for keyboards where brackets need AltGr.
+                new Shortcut("[ / ]", "Play slower or faster", evt => evt.character is '[' or ']',
+                    evt => SetPlaySpeed(StepSpeed(player.GetPlaySpeed(), evt.character == ']' ? 1 : -1))),
+                new Shortcut("Ctrl+G", "Go to a time", evt => evt.keyCode == KeyCode.G && evt.actionKey,
+                    _ => _mainWindowUI.TimeIndicator.FocusAndSelectAll())
+            };
         }
 
         private static bool IsInCollection(IEventHandler target)

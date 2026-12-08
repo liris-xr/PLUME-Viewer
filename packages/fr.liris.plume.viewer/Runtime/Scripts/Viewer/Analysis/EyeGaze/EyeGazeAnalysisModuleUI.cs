@@ -85,7 +85,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
         public override string GetTitle()
         {
-            return "Eye Gaze Heatmap";
+            return ViewerDockPanels.EyeGazeHeatmap;
         }
     }
 }

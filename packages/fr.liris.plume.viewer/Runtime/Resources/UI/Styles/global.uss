@@ -103,6 +103,34 @@
     background-color: rgba(0, 0, 0, 0.55);
 }
 
+.dialog-overlay--shown {
+    display: flex;
+}
+
+/* Rows of a dialog, e.g. the keys of shortcuts then what they do, under section titles. */
+.dialog__section {
+    margin: 10px 0 4px 0;
+    padding: 0;
+    -unity-font-style: bold;
+}
+
+.dialog__row {
+    flex-direction: row;
+    margin-bottom: 2px;
+}
+
+.dialog__row-label {
+    width: 150px;
+    flex-shrink: 0;
+    margin: 0;
+    padding: 0;
+    color: rgb(150, 170, 190);
+}
+
+.dialog__row > .dialog__text {
+    flex-shrink: 1;
+}
+
 .dialog {
     width: 480px;
     max-width: 90%;
