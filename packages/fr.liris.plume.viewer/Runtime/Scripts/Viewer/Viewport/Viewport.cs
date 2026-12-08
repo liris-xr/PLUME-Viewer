@@ -19,7 +19,7 @@ namespace PLUME.Viewer
     /// and the view: the render, a buffer or an analysis' result (see <see cref="IViewportView"/>). The viewport last
     /// hovered or focused is the active one, whose camera the pickers and analyses use.
     /// </summary>
-    public sealed class Viewport : IDisposable
+    public sealed class Viewport : IViewport, IDisposable
     {
         /// <summary>The viewport last hovered or focused, or null when none is open.</summary>
         public static Viewport Active { get; private set; }

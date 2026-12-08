@@ -1,82 +1,127 @@
-﻿using PLUME.Viewer.Pickers;
+﻿using System;
+using System.Collections;
+using System.Linq;
+using PLUME.Viewer.Pickers;
 using UnityEngine.UIElements;
 
 namespace PLUME.Viewer.Analysis.EyeGaze
 {
-    public class EyeGazeAnalysisModuleUI : AnalysisModuleWithResultsUI<EyeGazeAnalysisModule, EyeGazeAnalysisResult>
+    public class EyeGazeAnalysisModuleUI : AnalysisModuleWithResultsUI<EyeGazeAnalysisModule, EyeGazeAnalysisResult,
+        EyeGazeAnalysisModuleParameters>
     {
-        public ObjectPickerField XrCameraField { get; private set; }
-        public InputActionField GazePositionActionField { get; private set; }
-        public InputActionField GazeRotationActionField { get; private set; }
-        public EyeGazeFrameField GazeFrameField { get; private set; }
-        public Toggle IncludeReceiversChildrenToggle { get; set; }
-        public FloatField FovealAngleField { get; private set; }
-        public FloatField NSigmasField { get; private set; }
-        public EnumField SamplePointsField { get; private set; }
-        public FloatField SamplesPerSquareMeterField { get; private set; }
+        public string defaultXrCameraId = "";
+        public string defaultProjectionReceiversIds = "";
+        public float defaultFovealVisionOpticalAxisAngle = 2.5f;
+        public float defaultNSigmas = 4f;
+        public float defaultSamplesPerSquareMeter = 1000f;
+
+        private ObjectPickerField _xrCameraField;
+        private InputActionField _gazePositionActionField;
+        private InputActionField _gazeRotationActionField;
+        private EyeGazeFrameField _gazeFrameField;
+        private Toggle _includeReceiversChildrenToggle;
+        private FloatField _fovealAngleField;
+        private FloatField _nSigmasField;
+        private EnumField _samplePointsField;
+        private FloatField _samplesPerSquareMeterField;
+
+        private Record _sourceRecord;
 
         protected new void Awake()
         {
             base.Awake();
 
-            XrCameraField = Options.Q<ObjectPickerField>("xr-camera");
-            GazePositionActionField = Options.Q<InputActionField>("gaze-position-action");
-            GazeRotationActionField = Options.Q<InputActionField>("gaze-rotation-action");
-            IncludeReceiversChildrenToggle = Options.Q<Toggle>("include-receivers-children");
-            GazeFrameField = Options.Q<EyeGazeFrameField>("gaze-frame");
-            FovealAngleField = Options.Q<FloatField>("foveal-angle");
-            NSigmasField = Options.Q<FloatField>("n-sigmas");
-            SamplePointsField = Options.Q<EnumField>("sample-points");
-            SamplesPerSquareMeterField = Options.Q<FloatField>("samples-per-sqm");
+            _xrCameraField = Options.Q<ObjectPickerField>("xr-camera");
+            _gazePositionActionField = Options.Q<InputActionField>("gaze-position-action");
+            _gazeRotationActionField = Options.Q<InputActionField>("gaze-rotation-action");
+            _includeReceiversChildrenToggle = Options.Q<Toggle>("include-receivers-children");
+            _gazeFrameField = Options.Q<EyeGazeFrameField>("gaze-frame");
+            _fovealAngleField = Options.Q<FloatField>("foveal-angle");
+            _nSigmasField = Options.Q<FloatField>("n-sigmas");
+            _samplePointsField = Options.Q<EnumField>("sample-points");
+            _samplesPerSquareMeterField = Options.Q<FloatField>("samples-per-sqm");
 
             // The density is that of the points uniform over surfaces.
-            SamplePointsField.RegisterValueChangedCallback(_ => ShowDensityField());
+            _samplePointsField.RegisterValueChangedCallback(_ => ShowDensityField());
             ShowDensityField();
+        }
+
+        protected new void Start()
+        {
+            base.Start();
+
+            _xrCameraField.Hint = ObjectHints.FirstOf(ObjectHints.Guids(defaultXrCameraId),
+                ObjectHints.Tagged("MainCamera"));
+            ProjectionReceiversField.Hint = ObjectHints.Guids(defaultProjectionReceiversIds);
+            _gazePositionActionField.Hint = InputActionHints.BoundTo("<EyeGaze>/pose/position");
+            _gazeRotationActionField.Hint = InputActionHints.BoundTo("<EyeGaze>/pose/rotation");
+            _fovealAngleField.value = defaultFovealVisionOpticalAxisAngle;
+            _nSigmasField.value = defaultNSigmas;
+            _samplesPerSquareMeterField.value = defaultSamplesPerSquareMeter;
+        }
+
+        protected override void FixedUpdate()
+        {
+            base.FixedUpdate();
+
+            if (!player.IsRecordLoaded)
+                return;
+
+            // One gaze source per record, shared with the other gaze modules.
+            if (_sourceRecord != player.Record)
+            {
+                _sourceRecord = player.Record;
+                EyeGazeSourceSettings.For(player.Record).Bind(_xrCameraField, _gazePositionActionField,
+                    _gazeRotationActionField, _gazeFrameField);
+            }
+
+            _gazeFrameField.Refresh(player.Record, _xrCameraField.References.FirstOrDefault(),
+                _gazePositionActionField.ActionName, _gazeRotationActionField.ActionName, TimeRange.StartTime,
+                TimeRange.EndTime);
         }
 
         private void ShowDensityField()
         {
-            SamplesPerSquareMeterField.style.display =
-                (HeatmapSamplePoints)SamplePointsField.value == HeatmapSamplePoints.UniformOverSurfaces
+            _samplesPerSquareMeterField.style.display =
+                (HeatmapSamplePoints)_samplePointsField.value == HeatmapSamplePoints.UniformOverSurfaces
                     ? DisplayStyle.Flex
                     : DisplayStyle.None;
         }
 
-        protected override (ulong StartTime, ulong EndTime, string Source, string Outcome) SummaryOf(
-            EyeGazeAnalysisResult result) =>
-            (result.Parameters.StartTime, result.Parameters.EndTime,
-                $"{Brief(new[] { result.Parameters.XrCameraIdentifier }, "cameras")} → " +
-                Brief(result.Parameters.ReceiversIdentifiers, "receivers"),
-                $"Peak gaze duration: {result.MaxValue:0.###} s");
-
-        protected override void BindResultEntry(VisualElement resultEntry, EyeGazeAnalysisResult result)
+        protected override EyeGazeAnalysisModuleParameters ReadParameters() => new()
         {
-            var parameters = result.Parameters;
-            var camera = new[] { parameters.XrCameraIdentifier };
-            resultEntry.Q<Label>("result-outcome").tooltip =
-                "Accumulated gaze duration at the most-viewed point, Gaussian-weighted (like an absolute-duration " +
-                "heatmap, computed from raw gaze rather than fixations).";
+            XrCameraIdentifier = _xrCameraField.References.FirstOrDefault(),
+            ReceiversIdentifiers = ProjectionReceiversField.References.ToArray(),
+            IncludeReceiversChildren = _includeReceiversChildrenToggle.value,
+            StartTime = TimeRange.StartTime,
+            EndTime = TimeRange.EndTime,
+            ChosenFrame = _gazeFrameField.ChosenFrame,
+            UseHeadPose = _gazeFrameField.UseHeadPose,
+            FovealVisionOpticalAxisAngle = _fovealAngleField.value,
+            NSigmas = _nSigmasField.value,
+            SamplePoints = (HeatmapSamplePoints)_samplePointsField.value,
+            SamplesPerSquareMeter = _samplesPerSquareMeterField.value,
+            GazePositionAction = _gazePositionActionField.ActionName,
+            GazeRotationAction = _gazeRotationActionField.ActionName
+        };
 
-            // The gaze used, part of the result's provenance.
+        // The gaze frame is the user's to choose when the record does not tell it.
+        protected override string MissingInput(EyeGazeAnalysisModuleParameters parameters) =>
+            base.MissingInput(parameters) ?? _gazeFrameField.MissingInput ??
+            module.CheckProjectionSupport(parameters.SamplePoints);
+
+        protected override IEnumerator GenerationOf(EyeGazeAnalysisModuleParameters parameters) =>
+            module.GenerateHeatmap(player.Record, player.RecordAssetBundle, parameters);
+
+        protected override ResultCard CardOf(EyeGazeAnalysisResult result, Func<Guid, string> nameOf) =>
+            result.Parameters.Describe(result.MaxValue, result.GazeFrame, nameOf);
+
+        // The gaze used, part of the result's provenance.
+        protected override void AddNotes(VisualElement notes, EyeGazeAnalysisResult result)
+        {
             var exclusions = new EyeGazeExclusionsBox();
             exclusions.Show(result.GazeFrame?.Tally);
-            resultEntry.Q("result-notes").Add(exclusions);
-
-            ShowObjects(resultEntry.Q("xr-camera").Q<Label>("value"), camera);
-            resultEntry.Q("gaze-position-action").Q<Label>("value").text = parameters.GazePositionAction;
-            resultEntry.Q("gaze-rotation-action").Q<Label>("value").text = parameters.GazeRotationAction;
-            resultEntry.Q("gaze-frame").Q<Label>("value").text = result.GazeFrame?.ToString() ?? "";
-            ShowObjects(resultEntry.Q("projection-receivers").Q<Label>("value"), parameters.ReceiversIdentifiers);
-            resultEntry.Q("include-children").Q<Label>("value").text = YesNo(parameters.IncludeReceiversChildren);
-            resultEntry.Q("foveal-angle").Q<Label>("value").text = $"{parameters.FovealVisionOpticalAxisAngle:0.##}°";
-            resultEntry.Q("n-sigmas").Q<Label>("value").text = $"{parameters.NSigmas:0.##}";
-            resultEntry.Q("sample-points").Q<Label>("value").text =
-                parameters.SamplePoints == HeatmapSamplePoints.UniformOverSurfaces
-                    ? $"Uniform over surfaces ({parameters.SamplesPerSquareMeter:0.##}/m²)"
-                    : "Mesh vertices";
-            resultEntry.Q<Button>("export-btn").clicked += () => ExportToFolder(result,
-                (folder, name) => MeshHeatmapExport.Existing(result, folder, name),
-                (folder, name) => MeshHeatmapExport.Write(result, folder, name));
+            notes.Add(exclusions);
         }
 
         public override string GetTitle()
