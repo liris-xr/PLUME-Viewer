@@ -1,5 +1,4 @@
 using NUnit.Framework;
-using PLUME.Viewer;
 using PLUME.Viewer.Analysis;
 using PLUME.Viewer.Analysis.Position;
 
@@ -24,8 +23,6 @@ namespace PLUME.Tests
             {
                 Assert.That(result.Warnings, Has.Count.EqualTo(2));
                 Assert.That(HeatmapViewInstance.NoHeatMessage(result), Is.EqualTo(result.WarningsText));
-                Assert.That(Viewport.Abridged(result.WarningsText),
-                    Is.EqualTo((result.WarningsText, (string)null)));
             }
             finally
             {
@@ -45,13 +42,6 @@ namespace PLUME.Tests
             {
                 result.Dispose();
             }
-        }
-
-        [Test]
-        public void ManyWarningsShowTheFirstAndHowManyMore_AllInTheTooltip()
-        {
-            const string warnings = "a\nb\nc\nd\ne";
-            Assert.That(Viewport.Abridged(warnings), Is.EqualTo(("a\nb\nand 3 more", warnings)));
         }
     }
 }

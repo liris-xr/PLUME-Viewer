@@ -2,7 +2,6 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
-using PLUME.Viewer.Player;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
 using Debug = UnityEngine.Debug;
@@ -46,14 +45,10 @@ namespace PLUME.Viewer.Analysis.Position
 
         /// <summary>Generates a heatmap: run with <see cref="AnalysisModuleWithResults{T}.Generate"/>.</summary>
         public IEnumerator GenerateHeatmap(Record record, RecordAssetBundle assets,
-            PositionHeatmapAnalysisModuleParameters parameters,
-            Action<PositionHeatmapAnalysisResult> finishCallback)
+            PositionHeatmapAnalysisModuleParameters parameters)
         {
-            var inputsFailure = CheckProjectionInputs(record, parameters.StartTime, parameters.EndTime,
-                parameters.ReceiversIdentifiers, HeatmapSamplePoints.UniformOverSurfaces);
-
-            if (inputsFailure == null && parameters.CasterIdentifier == Guid.Empty)
-                inputsFailure = "Choose a caster to generate.";
+            var inputsFailure = parameters.MissingInput(record) ??
+                                CheckProjectionSupport(HeatmapSamplePoints.UniformOverSurfaces);
 
             if (inputsFailure != null)
             {
@@ -67,8 +62,7 @@ namespace PLUME.Viewer.Analysis.Position
             var result = new PositionHeatmapAnalysisResult(parameters);
             BeginResult(result);
 
-            GenerationContext = PlayerContext.CreatePlayerContext(record, assets);
-            GenerationPlayerModules ??= player.CreatePlayerModules();
+            OpenReplay(record, assets);
 
             var projectionKernel = PrepareProjectionShader(result, nSigmas);
 
@@ -80,7 +74,8 @@ namespace PLUME.Viewer.Analysis.Position
 
             yield return ReplayHeldFrames(record, parameters.StartTime, parameters.EndTime, (_, held) =>
             {
-                var replayProjectionCasterId = GenerationContext.GetReplayInstanceId(parameters.CasterIdentifier);
+                var replayProjectionCasterId =
+                    GenerationReplay.Context.GetReplayInstanceId(parameters.CasterIdentifier);
                 var receivers = ResolveReceivers(parameters.ReceiversIdentifiers,
                     parameters.IncludeReceiversChildren, receiversNeverResolved, ref unresolvedChildLookups);
 
@@ -89,14 +84,15 @@ namespace PLUME.Viewer.Analysis.Position
                     projectionCasterNeverFound = false;
 
                     var projectionCaster = receivers.Length > 0
-                        ? GenerationContext.FindTransformOf(replayProjectionCasterId.Value)
+                        ? GenerationReplay.Context.FindTransformOf(replayProjectionCasterId.Value)
                         : null;
 
                     if (projectionCaster != null)
                     {
                         ProjectionCamera.transform.SetPositionAndRotation(
                             projectionCaster.position + parameters.CasterOffset, Quaternion.Euler(90, 0, 0));
-                        Project(GenerationContext, receivers, result, projectionKernel, samplesPerSquareMeter, held);
+                        Project(GenerationReplay.Context, receivers, result, projectionKernel, samplesPerSquareMeter,
+                            held);
                     }
                 }
             });
@@ -115,8 +111,6 @@ namespace PLUME.Viewer.Analysis.Position
 
             Debug.Log($"[PositionHeatmap] Generated {result.MeshValues.Count} mesh heatmap(s) " +
                       $"in {stopwatch.ElapsedMilliseconds} ms.");
-
-            finishCallback(result);
         }
     }
 }
