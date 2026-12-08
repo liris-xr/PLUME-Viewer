@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -19,23 +18,8 @@ namespace PLUME.UI.Element
 
         public FittedEnumField()
         {
-            RegisterCallback<AttachToPanelEvent>(_ => PopupFitting.FitInput(this, DisplayedChoices()));
-        }
-
-        // The names as the field displays them, e.g. "Top View" for TopView.
-        private List<string> DisplayedChoices()
-        {
-            var current = value;
-            if (current == null)
-                return new List<string>();
-
-            var choices = Enum.GetValues(current.GetType()).Cast<Enum>().Select(choice =>
-            {
-                SetValueWithoutNotify(choice);
-                return text;
-            }).ToList();
-            SetValueWithoutNotify(current);
-            return choices;
+            RegisterCallback<AttachToPanelEvent>(_ =>
+                PopupFitting.FitInput(this, PopupFieldMenus.Choices(this).Select(choice => choice.Text).ToList()));
         }
     }
 
@@ -59,8 +43,8 @@ namespace PLUME.UI.Element
     }
 
     /// <summary>
-    /// Sizes the input of a popup field to its widest choice, so that it keeps its width whatever the choice. Its menu
-    /// is fitted by <see cref="DropdownMenuFitting"/>, as every popup field's.
+    /// Sizes the input of a popup field to its widest choice, so that it keeps its width whatever the choice, up to the
+    /// width of its menu (see <see cref="PopupMenuStyle"/>).
     /// </summary>
     internal static class PopupFitting
     {
@@ -91,7 +75,9 @@ namespace PLUME.UI.Element
 
             var widest = choices.Max(choice => text.MeasureTextSize(choice, 0, VisualElement.MeasureMode.Undefined, 0,
                 VisualElement.MeasureMode.Undefined).x);
-            input.style.minWidth = Mathf.Ceil(widest + input.layout.width - text.layout.width);
+            // No wider than its menu, beyond which the text is cut.
+            input.style.minWidth = Mathf.Min(Mathf.Ceil(widest + input.layout.width - text.layout.width),
+                PopupMenuStyle.Of(input).MaxWidth);
         }
     }
 }

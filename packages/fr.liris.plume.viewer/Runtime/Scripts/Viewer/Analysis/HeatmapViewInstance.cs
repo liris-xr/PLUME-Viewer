@@ -86,9 +86,9 @@ namespace PLUME.Viewer.Analysis
         {
             var camera = frame.Camera;
             var range = _source.Range;
-            _slots.Message = range is { y: <= 0 } && (_source as AnalysisModuleResult)?.Progress == null
-                ? ("No heat on any receiver. The result's card in its analysis panel says why.",
-                    HelpBoxMessageType.Warning)
+            var result = _source as AnalysisModuleResult;
+            _slots.Message = range is { y: <= 0 } && result?.Progress == null
+                ? (NoHeatMessage(result), HelpBoxMessageType.Warning)
                 : null;
             var shown = camera != null && ReplayObjects.IsAvailable && range != null;
             _image.style.display = shown ? DisplayStyle.Flex : DisplayStyle.None;
@@ -116,6 +116,10 @@ namespace PLUME.Viewer.Analysis
             _composite.Show(target, camera, _slots.CoversRender);
             _image.MarkDirtyRepaint();
         }
+
+        /// <summary>Why a heatmap has no heat, as its result's warnings tell.</summary>
+        internal static string NoHeatMessage(AnalysisModuleResult result) =>
+            result?.Warnings.Count > 0 ? result.WarningsText : "No receiver got any heat.";
 
         public void Dispose()
         {

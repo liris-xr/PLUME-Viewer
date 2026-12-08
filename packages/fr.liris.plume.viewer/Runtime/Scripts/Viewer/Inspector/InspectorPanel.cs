@@ -379,11 +379,11 @@ namespace PLUME.Viewer.Inspector
         // A right-click on the target, or a click on its menu button if any, opens the menu that fill makes.
         private static void AddContextMenu(VisualElement target, VisualElement menuButton, Action<PopupMenu> fill)
         {
-            void Open(Vector2 position)
+            PopupMenu Fill()
             {
                 var menu = new PopupMenu();
                 fill(menu);
-                menu.Show(target, position);
+                return menu;
             }
 
             target.RegisterCallback<PointerDownEvent>(evt =>
@@ -391,12 +391,12 @@ namespace PLUME.Viewer.Inspector
                 if (evt.button != (int)MouseButton.RightMouse)
                     return;
 
-                Open(evt.position);
+                Fill().Show(target, evt.position);
                 evt.StopPropagation();
             });
 
             if (menuButton is Button button)
-                button.clicked += () => Open(new Vector2(button.worldBound.xMin, button.worldBound.yMax));
+                button.clicked += () => Fill().DropDown(button);
         }
 
         private static Button MakeMenuButton(string tooltip)

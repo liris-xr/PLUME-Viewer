@@ -78,6 +78,11 @@ namespace PLUME.Viewer
         // Covers the render while a kind of views shows none.
         private readonly VisualElement _emptyView = new() { pickingMode = PickingMode.Ignore };
         private readonly HelpBox _message = new() { pickingMode = PickingMode.Ignore };
+        private (string Text, HelpBoxMessageType Type)? _shownMessage;
+
+        // A message of more lines shows the first ones and how many more, all of them in its tooltip.
+        private const int MessageLinesShown = 3;
+
         private readonly Label _caption = new() { pickingMode = PickingMode.Ignore };
         private readonly Action _stateChanged;
         private readonly ViewportViewHost _host;
@@ -542,6 +547,7 @@ namespace PLUME.Viewer
         public void TakeScreenshot()
         {
             var view = _host.View?.Name ?? ViewKindNames[(int)ViewKind.Rgb];
+            var warnings = (_host.View as AnalysisResultView)?.Result.Warnings.ToArray() ?? Array.Empty<string>();
             var time = _player.GetCurrentPlayTimeInNanoseconds();
             var record = _player.RecordPath;
             Texture2D image = null;
@@ -563,7 +569,7 @@ namespace PLUME.Viewer
                 try
                 {
                     if (data && raw != null)
-                        ViewportScreenshot.WriteData(raw, path, record, time, view);
+                        ViewportScreenshot.WriteData(raw, path, record, time, view, warnings);
                     else if (!data && image != null)
                         ViewportScreenshot.WriteImage(image, path);
                     else
@@ -736,13 +742,27 @@ namespace PLUME.Viewer
                 : ShowsNoView ? (EmptyViewText(), HelpBoxMessageType.Info)
                 : slots.Message;
             _message.style.display = message != null ? DisplayStyle.Flex : DisplayStyle.None;
-            if (message is { } shown && (_message.text != shown.Text || _message.messageType != shown.Type))
+            if (message is { } shown && !Equals(_shownMessage, message))
             {
-                _message.text = shown.Text;
+                _shownMessage = shown;
+                (_message.text, _message.tooltip) = Abridged(shown.Text);
+                _message.pickingMode = _message.tooltip != null ? PickingMode.Position : PickingMode.Ignore;
                 _message.messageType = shown.Type;
             }
 
             _emptyView.style.display = ShowsNoView ? DisplayStyle.Flex : DisplayStyle.None;
+        }
+
+        /// <summary>A message of more lines than shown cut after the first ones, with how many more, whole in its
+        /// tooltip; null without a cut.</summary>
+        internal static (string Text, string Tooltip) Abridged(string message)
+        {
+            var lines = message.Split('\n');
+            if (lines.Length <= MessageLinesShown)
+                return (message, null);
+
+            var kept = MessageLinesShown - 1;
+            return ($"{string.Join("\n", lines.Take(kept))}\nand {lines.Length - kept} more", message);
         }
 
         private string EmptyViewText()

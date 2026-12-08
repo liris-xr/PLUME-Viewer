@@ -452,7 +452,9 @@ namespace PLUME.Viewer.Pickers
             }
         }
 
-        private void Refilter()
+        /// <summary>Lists the items again, keeping the selection: e.g. after a search of the caller or a change of
+        /// what the columns show.</summary>
+        public void Refilter()
         {
             _filteredTime = _request.CurrentTime();
             _filteredReady = _request.IsReady();

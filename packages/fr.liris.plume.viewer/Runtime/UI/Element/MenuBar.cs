@@ -40,7 +40,7 @@ namespace PLUME.UI.Element
 
             var menu = new PopupMenu();
             ((Action<PopupMenu>)title.userData)(menu);
-            var overlay = _openOverlay = menu.Show(this, new Vector2(title.worldBound.xMin, title.worldBound.yMax));
+            var overlay = _openOverlay = menu.DropDown(title);
             title.AddToClassList("menu-bar__menu--open");
 
             overlay.RegisterCallback<DetachFromPanelEvent>(_ => title.RemoveFromClassList("menu-bar__menu--open"));

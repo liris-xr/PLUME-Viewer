@@ -194,7 +194,7 @@ namespace PLUME.Viewer.Analysis
                 }
 
                 if (result.Warnings.Count > 0)
-                    resultEntry.Q("result-notes").Add(new HelpBox(string.Join("\n", result.Warnings),
+                    resultEntry.Q("result-notes").Add(new HelpBox(result.WarningsText,
                         HelpBoxMessageType.Warning));
                 if (_exports.TryGetValue(result, out var export))
                     resultEntry.Q("result-notes").Add(ExportNote(export));
@@ -316,7 +316,7 @@ namespace PLUME.Viewer.Analysis
                     menu.AddItem(viewport.Name, viewport.View == view, () => viewport.Show(view));
                 menu.AddSeparator();
                 menu.AddItem("New Viewport", false, () => player.Views.OpenNewViewport(view));
-                menu.Show(showIn, new Vector2(showIn.worldBound.xMin, showIn.worldBound.yMax));
+                menu.DropDown(showIn);
             };
             resultEntry.Q("result-controls").Insert(0, showIn);
 

@@ -56,18 +56,18 @@ namespace PLUME.Viewer.Analysis
         {
             var search = new SearchFieldElement { Placeholder = "Search names, objects and times" };
             var filter = "";
-            var grouped = _results.OrderBy(result => result.Description.Analysis).ToList();
             PickerWindow<AnalysisResultView> window = null;
             search.RegisterValueChangedCallback(evt =>
             {
                 filter = evt.newValue ?? "";
-                window?.Reload();
+                window?.Refilter();
             });
 
             window = PickerWindow<AnalysisResultView>.Show(panel.visualTree, new PickerRequest<AnalysisResultView>
             {
                 Title = "Choose a result",
-                Items = () => grouped.Where(result => Matches(result, filter)).ToList(),
+                Items = () => _results.OrderBy(result => result.Description.Analysis)
+                    .Where(result => Matches(result, filter)).ToList(),
                 Key = result => result.Id,
                 Columns = new[]
                 {
@@ -79,7 +79,7 @@ namespace PLUME.Viewer.Analysis
                     new PickerColumn<AnalysisResultView>
                     {
                         Title = "#", Width = 36, Text = result => result.Description.ShortId,
-                        SortKey = result => result.Description.ShortId
+                        SortKey = result => int.Parse(result.Description.ShortId.TrimStart('#'))
                     },
                     new PickerColumn<AnalysisResultView>
                     {
@@ -105,12 +105,23 @@ namespace PLUME.Viewer.Analysis
                     }
                 },
                 Tooltip = result => result.Caption,
-                Duration = () => grouped.Max(result => result.Description.EndTime),
+                Duration = () => _results.Select(result => result.Description.EndTime).DefaultIfEmpty().Max(),
                 EmptyText = "No results. Generate one from Window ▸ Analysis.",
                 Selection = new[] { value },
                 Toolbar = search,
                 Confirmed = picked => value = picked.FirstOrDefault()?.Id ?? value
             });
+            // The results as they are added or removed, and the statuses of those generating until complete.
+            var listed = _results;
+            var wasGenerating = false;
+            window.schedule.Execute(() =>
+            {
+                var generating = _results.Any(result => result.Result.Progress != null);
+                if (generating || wasGenerating || listed != _results)
+                    window.Refilter();
+                listed = _results;
+                wasGenerating = generating;
+            }).Every(500);
             search.Focus();
         }
 
