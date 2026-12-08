@@ -1,45 +1,57 @@
-﻿using PLUME.Viewer.Pickers;
+﻿using System;
+using System.Collections;
+using System.Linq;
+using PLUME.Viewer.Pickers;
 using UnityEngine.UIElements;
 
 namespace PLUME.Viewer.Analysis.Position
 {
     public class PositionHeatmapAnalysisModuleUI : AnalysisModuleWithResultsUI<PositionHeatmapAnalysisModule,
-        PositionHeatmapAnalysisResult>
+        PositionHeatmapAnalysisResult, PositionHeatmapAnalysisModuleParameters>
     {
-        public ObjectPickerField ProjectionCasterField { get; private set; }
-        public Vector3Field ProjectionCasterOffsetField { get; private set; }
-        public Toggle IncludeReceiversChildrenToggle { get; private set; }
+        public string defaultProjectionCasterId = "";
+        public string defaultProjectionReceiversIds = "";
+
+        private ObjectPickerField _projectionCasterField;
+        private Vector3Field _projectionCasterOffsetField;
+        private Toggle _includeReceiversChildrenToggle;
 
         protected new void Awake()
         {
             base.Awake();
 
-            ProjectionCasterField = Options.Q<ObjectPickerField>("projection-caster");
-            ProjectionCasterOffsetField = Options.Q<Vector3Field>("projection-caster-offset");
-            IncludeReceiversChildrenToggle = Options.Q<Toggle>("include-receivers-children");
+            _projectionCasterField = Options.Q<ObjectPickerField>("projection-caster");
+            _projectionCasterOffsetField = Options.Q<Vector3Field>("projection-caster-offset");
+            _includeReceiversChildrenToggle = Options.Q<Toggle>("include-receivers-children");
         }
 
-        protected override (ulong StartTime, ulong EndTime, string Source, string Outcome) SummaryOf(
-            PositionHeatmapAnalysisResult result) =>
-            (result.Parameters.StartTime, result.Parameters.EndTime,
-                $"{Brief(new[] { result.Parameters.CasterIdentifier }, "objects")} → " +
-                Brief(result.Parameters.ReceiversIdentifiers, "receivers"),
-                $"Peak presence time: {result.MaxValue:0.###} s");
-
-        protected override void BindResultEntry(VisualElement resultEntry, PositionHeatmapAnalysisResult result)
+        protected new void Start()
         {
-            var parameters = result.Parameters;
-            var caster = new[] { parameters.CasterIdentifier };
-            resultEntry.Q<Label>("result-outcome").tooltip =
-                "Accumulated presence time at the most-occupied point, Gaussian-weighted.";
-            ShowObjects(resultEntry.Q("projection-caster").Q<Label>("value"), caster);
-            resultEntry.Q("projection-caster-offset").Q<Label>("value").text = parameters.CasterOffset.ToString();
-            ShowObjects(resultEntry.Q("projection-receivers").Q<Label>("value"), parameters.ReceiversIdentifiers);
-            resultEntry.Q("include-children").Q<Label>("value").text = YesNo(parameters.IncludeReceiversChildren);
-            resultEntry.Q<Button>("export-btn").clicked += () => ExportToFolder(result,
-                (folder, name) => MeshHeatmapExport.Existing(result, folder, name),
-                (folder, name) => MeshHeatmapExport.Write(result, folder, name));
+            base.Start();
+
+            _projectionCasterField.Hint = ObjectHints.FirstOf(ObjectHints.Guids(defaultProjectionCasterId),
+                ObjectHints.Tagged("MainCamera"));
+            ProjectionReceiversField.Hint = ObjectHints.Guids(defaultProjectionReceiversIds);
         }
+
+        protected override PositionHeatmapAnalysisModuleParameters ReadParameters() => new()
+        {
+            CasterIdentifier = _projectionCasterField.References.FirstOrDefault(),
+            CasterOffset = _projectionCasterOffsetField.value,
+            ReceiversIdentifiers = ProjectionReceiversField.References.ToArray(),
+            StartTime = TimeRange.StartTime,
+            EndTime = TimeRange.EndTime,
+            IncludeReceiversChildren = _includeReceiversChildrenToggle.value
+        };
+
+        protected override string MissingInput(PositionHeatmapAnalysisModuleParameters parameters) =>
+            base.MissingInput(parameters) ?? module.CheckProjectionSupport(HeatmapSamplePoints.UniformOverSurfaces);
+
+        protected override IEnumerator GenerationOf(PositionHeatmapAnalysisModuleParameters parameters) =>
+            module.GenerateHeatmap(player.Record, player.RecordAssetBundle, parameters);
+
+        protected override ResultCard CardOf(PositionHeatmapAnalysisResult result, Func<Guid, string> nameOf) =>
+            result.Parameters.Describe(result.MaxValue, nameOf);
 
         public override string GetTitle()
         {

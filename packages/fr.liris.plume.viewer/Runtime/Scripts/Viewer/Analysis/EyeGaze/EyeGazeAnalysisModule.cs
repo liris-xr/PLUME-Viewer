@@ -59,26 +59,19 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         public IEnumerator GenerateHeatmap(Record record, RecordAssetBundle assets,
             EyeGazeAnalysisModuleParameters parameters)
         {
-            var inputsFailure = CheckProjectionInputs(record, parameters.StartTime, parameters.EndTime,
-                parameters.ReceiversIdentifiers, parameters.SamplePoints);
-
-            if (inputsFailure == null && parameters.XrCameraIdentifier == Guid.Empty)
-                inputsFailure = "Choose the XR camera to generate.";
-
-            // From the whole record: a value holds until the next sample, which can be before the time range.
-            var eyeGazePositionSamples = EyeGazeSamples.Of(record?.InputActions,
-                parameters.GazePositionAction, InputAction.ValueOneofCase.Vector3);
-            var eyeGazeRotationSamples = EyeGazeSamples.Of(record?.InputActions,
-                parameters.GazeRotationAction, InputAction.ValueOneofCase.Quaternion);
-
-            inputsFailure ??= EyeGazeDiagnostics.DescribeMissingSamples(record.InputActions, eyeGazePositionSamples,
-                parameters.GazePositionAction, eyeGazeRotationSamples, parameters.GazeRotationAction);
+            var inputsFailure = parameters.MissingInput(record) ?? CheckProjectionSupport(parameters.SamplePoints);
 
             if (inputsFailure != null)
             {
                 FailGeneration(inputsFailure);
                 yield break;
             }
+
+            // From the whole record: a value holds until the next sample, which can be before the time range.
+            var eyeGazePositionSamples = EyeGazeSamples.Of(record.InputActions,
+                parameters.GazePositionAction, InputAction.ValueOneofCase.Vector3);
+            var eyeGazeRotationSamples = EyeGazeSamples.Of(record.InputActions,
+                parameters.GazeRotationAction, InputAction.ValueOneofCase.Quaternion);
 
             UnsampleableMeshes.Clear();
             SkippedSkinnedReceivers.Clear();

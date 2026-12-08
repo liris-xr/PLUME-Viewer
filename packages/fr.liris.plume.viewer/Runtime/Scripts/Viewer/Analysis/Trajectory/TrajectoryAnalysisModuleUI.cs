@@ -1,57 +1,72 @@
-﻿using System.Globalization;
-using PLUME.UI.Element;
+﻿using System;
+using System.Collections;
+using System.Linq;
 using PLUME.Viewer.Pickers;
-using UnityEngine;
 using UnityEngine.UIElements;
 
 namespace PLUME.Viewer.Analysis.Trajectory
 {
     public class
         TrajectoryAnalysisModuleUI : AnalysisModuleWithResultsUI<TrajectoryAnalysisModule,
-        TrajectoryAnalysisModuleResult>
+        TrajectoryAnalysisModuleResult, TrajectoryAnalysisModuleParameters>
     {
-        public ObjectPickerField ObjectField { get; private set; }
-        public MarkerPickerField MarkersField { get; private set; }
-        public Toggle TeleportationSegments { get; private set; }
-        public FloatField TeleportationToleranceField { get; private set; }
-        public FloatField DecimationToleranceField { get; private set; }
-        public Toggle IncludeRotations { get; private set; }
+        public string defaultObjectId = "";
+        /// <summary>Marker labels shown by default, separated by commas.</summary>
+        public string defaultMarkers = "";
+        public float defaultTeleportationTolerance = 0.1f;
+        public bool defaultTeleportationSegments = true;
+        public float defaultDecimationTolerance = 0.01f;
+        public bool defaultIncludeRotations;
+
+        private ObjectPickerField _objectField;
+        private MarkerPickerField _markersField;
+        private Toggle _teleportationSegments;
+        private FloatField _teleportationToleranceField;
+        private FloatField _decimationToleranceField;
+        private Toggle _includeRotations;
 
         protected new void Awake()
         {
             base.Awake();
 
-            ObjectField = Options.Q<ObjectPickerField>("object-id");
-            MarkersField = Options.Q<MarkerPickerField>("markers");
-            TeleportationSegments = Options.Q<Toggle>("teleportation-segments");
-            TeleportationToleranceField = Options.Q<FloatField>("teleportation-tolerance");
-            DecimationToleranceField = Options.Q<FloatField>("decimation-tolerance");
-            IncludeRotations = Options.Q<Toggle>("include-rotations");
+            _objectField = Options.Q<ObjectPickerField>("object-id");
+            _markersField = Options.Q<MarkerPickerField>("markers");
+            _teleportationSegments = Options.Q<Toggle>("teleportation-segments");
+            _teleportationToleranceField = Options.Q<FloatField>("teleportation-tolerance");
+            _decimationToleranceField = Options.Q<FloatField>("decimation-tolerance");
+            _includeRotations = Options.Q<Toggle>("include-rotations");
         }
 
-        protected override (ulong StartTime, ulong EndTime, string Source, string Outcome) SummaryOf(
-            TrajectoryAnalysisModuleResult result) =>
-            (result.GenerationParameters.StartTime, result.GenerationParameters.EndTime,
-                Brief(new[] { result.GenerationParameters.ObjectIdentifier }, "objects"),
-                $"Segments: {result.Segments.Count}");
-
-        protected override void BindResultEntry(VisualElement resultEntry, TrajectoryAnalysisModuleResult result)
+        protected new void Start()
         {
-            var parameters = result.GenerationParameters;
-            var markersStr = string.Join(", ", parameters.VisibleMarkers);
-            var trajectoryObject = new[] { parameters.ObjectIdentifier };
+            base.Start();
 
-            ShowObjects(resultEntry.Q("object-id").Q<Label>("value"), trajectoryObject);
-            resultEntry.Q("markers").Q<Label>("value").text = markersStr.Length > 0 ? markersStr : "None";
-            resultEntry.Q("markers").Q<Label>("value").style.unityFontStyleAndWeight =
-                markersStr.Length > 0 ? FontStyle.Normal : FontStyle.Italic;
-            resultEntry.Q("include-rotations").Q<Label>("value").text = YesNo(parameters.IncludeRotations);
-            resultEntry.Q("teleportation-tolerance").Q<Label>("value").text =
-                parameters.TeleportationTolerance.ToString(CultureInfo.InvariantCulture);
-            resultEntry.Q("teleportation-segments").Q<Label>("value").text = YesNo(parameters.TeleportationSegments);
-            resultEntry.Q("decimation-tolerance").Q<Label>("value").text =
-                parameters.DecimationTolerance.ToString(CultureInfo.InvariantCulture);
+            _objectField.Hint = ObjectHints.FirstOf(ObjectHints.Guids(defaultObjectId),
+                ObjectHints.Tagged("MainCamera"));
+            _markersField.value = string.Join("\n", defaultMarkers.Split(',').Select(marker => marker.Trim()));
+            _teleportationToleranceField.value = defaultTeleportationTolerance;
+            _teleportationSegments.value = defaultTeleportationSegments;
+            _decimationToleranceField.value = defaultDecimationTolerance;
+            _includeRotations.value = defaultIncludeRotations;
         }
+
+        protected override TrajectoryAnalysisModuleParameters ReadParameters() => new()
+        {
+            ObjectIdentifier = _objectField.References.FirstOrDefault(),
+            VisibleMarkers = _markersField.Labels.ToArray(),
+            IncludeRotations = _includeRotations.value,
+            TeleportationSegments = _teleportationSegments.value,
+            TeleportationTolerance = _teleportationToleranceField.value,
+            DecimationTolerance = _decimationToleranceField.value,
+            StartTime = TimeRange.StartTime,
+            EndTime = TimeRange.EndTime
+        };
+
+        protected override IEnumerator GenerationOf(TrajectoryAnalysisModuleParameters parameters) =>
+            module.GenerateTrajectory(player.Record, player.RecordAssetBundle, parameters);
+
+        protected override ResultCard CardOf(TrajectoryAnalysisModuleResult result, Func<Guid, string> nameOf) =>
+            result.GenerationParameters.Describe(result.Segments.Count, nameOf);
 
         public override string GetTitle()
         {

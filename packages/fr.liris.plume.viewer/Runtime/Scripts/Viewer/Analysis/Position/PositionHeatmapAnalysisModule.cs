@@ -47,11 +47,8 @@ namespace PLUME.Viewer.Analysis.Position
         public IEnumerator GenerateHeatmap(Record record, RecordAssetBundle assets,
             PositionHeatmapAnalysisModuleParameters parameters)
         {
-            var inputsFailure = CheckProjectionInputs(record, parameters.StartTime, parameters.EndTime,
-                parameters.ReceiversIdentifiers, HeatmapSamplePoints.UniformOverSurfaces);
-
-            if (inputsFailure == null && parameters.CasterIdentifier == Guid.Empty)
-                inputsFailure = "Choose a caster to generate.";
+            var inputsFailure = parameters.MissingInput(record) ??
+                                CheckProjectionSupport(HeatmapSamplePoints.UniformOverSurfaces);
 
             if (inputsFailure != null)
             {

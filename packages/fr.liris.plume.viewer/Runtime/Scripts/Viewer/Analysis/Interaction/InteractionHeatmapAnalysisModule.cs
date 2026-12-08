@@ -11,12 +11,7 @@ namespace PLUME.Viewer.Analysis.Interaction
         /// <see cref="AnalysisModuleWithResults{T}.Generate"/>.</summary>
         public IEnumerator GenerateHeatmap(Record record, InteractionAnalysisModuleParameters parameters)
         {
-            var inputsFailure = record == null ? "Open a record to generate."
-                : parameters.EndTime < parameters.StartTime
-                    ? "The time range ends before it starts. Move the end after the start."
-                : parameters.InteractorsIds == null || parameters.InteractorsIds.Length == 0
-                    ? "Add at least one interactor to generate."
-                : null;
+            var inputsFailure = parameters.MissingInput(record);
 
             if (inputsFailure != null)
             {
