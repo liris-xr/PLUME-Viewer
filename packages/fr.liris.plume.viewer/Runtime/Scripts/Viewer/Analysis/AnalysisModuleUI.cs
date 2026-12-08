@@ -180,7 +180,7 @@ namespace PLUME.Viewer.Analysis
                 var view = ViewOf(result, ++resultIdx, added);
                 AddName(resultEntry, view);
                 resultEntry.Q<Label>("result-outcome").text = SummaryOf(result).Outcome;
-                resultEntry.Q("time-range").Q<Label>("value").text = view.Description.TimeRange;
+                resultEntry.Q("result-time-range").Q<Label>("value").text = view.Description.TimeRange;
                 resultEntry.Q<Button>("delete-btn").clicked += () => clickedDeleteResult?.Invoke(result);
 
                 if (AnalysisResultView.CanShow(result))
