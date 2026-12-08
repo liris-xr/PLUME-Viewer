@@ -269,11 +269,6 @@ namespace PLUME.Viewer.Analysis
 
         public MeshSampler meshSampler;
 
-        protected PlayerContext GenerationContext;
-
-        // Its own: the modules keep state that the main replay must not share.
-        protected PlayerModule[] GenerationPlayerModules;
-
         /// <summary>Renders the receivers seen from the point of view projected from, see <see cref="Project"/>.
         /// </summary>
         protected Camera ProjectionCamera;
@@ -395,7 +390,7 @@ namespace PLUME.Viewer.Analysis
 
             foreach (var receiversIdentifier in receiversIdentifiers)
             {
-                var replayId = GenerationContext.GetReplayInstanceId(receiversIdentifier);
+                var replayId = GenerationReplay.Context.GetReplayInstanceId(receiversIdentifier);
                 if (!replayId.HasValue) continue;
 
                 neverResolved.Remove(receiversIdentifier);
@@ -405,7 +400,7 @@ namespace PLUME.Viewer.Analysis
 
                 if (!includeChildren) continue;
 
-                var go = GenerationContext.FindGameObjectByInstanceId(replayId.Value);
+                var go = GenerationReplay.Context.FindGameObjectByInstanceId(replayId.Value);
 
                 // Identifiers of transforms, components and assets share the same map, so the id may not resolve
                 // to a GameObject.
@@ -425,67 +420,36 @@ namespace PLUME.Viewer.Analysis
             }
 
             var receivers = _receiverIds
-                .Select(replayId => GenerationContext.FindGameObjectByInstanceId(replayId))
+                .Select(replayId => GenerationReplay.Context.FindGameObjectByInstanceId(replayId))
                 .Where(t => t != null)
                 .Select(t => t.gameObject)
                 .ToArray();
 
             foreach (var go in receivers)
-                GeneratingResult?.Receivers.Add(GenerationContext.GetRecordIdentifier(go.GetInstanceID()));
+                GeneratingResult?.Receivers.Add(GenerationReplay.Context.GetRecordIdentifier(go.GetInstanceID()));
 
             return receivers;
         }
 
         /// <summary>
         /// Replays the frames holding [<paramref name="start"/>, <paramref name="end"/>] in
-        /// <see cref="GenerationContext"/>, and calls <paramref name="project"/> on the state of each frame held for
-        /// some time in it, with the frame's timestamp and the nanoseconds it is held (see <see cref="HeldFrames"/>). The
-        /// range's start holds the state of the last frame before it.
+        /// <see cref="AnalysisModuleWithResults{T}.GenerationReplay"/>, and calls <paramref name="project"/> on the state
+        /// of each frame held for some time in it, with the frame's timestamp and the nanoseconds it is held (see
+        /// <see cref="HeldFrames"/>). The range's start holds the state of the last frame before it.
         /// </summary>
         protected IEnumerator ReplayHeldFrames(Record record, ulong start, ulong end, Action<ulong, ulong> project)
         {
-            var replayedBefore = record.FramesToReplayBefore(start);
-            yield return PLUME.Sample.FrameSampleExtensions.WaitUntilDecoded(replayedBefore);
-            GenerationContext.PlayFrames(GenerationPlayerModules, replayedBefore);
-
-            var frames = record.Frames.GetInTimeRange(start, end);
             var timestamps = HeldFrames.Timestamps(record, start, end);
             var weights = HeldFrames.Weights(timestamps, start, end);
-            // The frame before the range, already replayed, then those in it.
-            var heldBefore = timestamps.Count - frames.Count;
-
-            // The time sliced in this viewer frame: restarted after each yield, the rest of the viewer frame then not
-            // taken from the slice.
-            var slice = System.Diagnostics.Stopwatch.StartNew();
             var heldTotal = 0UL;
 
-            for (var i = 0; i < timestamps.Count; i++)
+            yield return GenerationReplay.PlayThrough(timestamps, i =>
             {
-                if (i >= heldBefore)
-                {
-                    var frame = frames[i - heldBefore];
-
-                    // Yields every 33 ms not to freeze the viewer.
-                    if (slice.ElapsedMilliseconds > 33)
-                    {
-                        yield return null;
-                        slice.Restart();
-                    }
-
-                    while (!frame.IsDecoded())
-                    {
-                        yield return null;
-                        slice.Restart();
-                    }
-
-                    GenerationContext.PlayFrame(GenerationPlayerModules, frame);
-                }
-
                 heldTotal += weights[i];
                 if (weights[i] > 0)
                     project(timestamps[i], weights[i]);
                 GenerationProgress = (float)i / timestamps.Count;
-            }
+            });
 
             Debug.Log($"{LogTag} {timestamps.Count} frames held {heldTotal} ns of the {end - start} ns of " +
                       $"[{start}, {end}].");
@@ -687,12 +651,6 @@ namespace PLUME.Viewer.Analysis
 
         protected override void OnGenerationEnded(bool completed)
         {
-            if (GenerationContext != null)
-            {
-                PlayerContext.Destroy(GenerationContext, GenerationPlayerModules);
-                GenerationContext = null;
-            }
-
             _receiversWithoutHeat.Clear();
             DisposeBakedMeshes();
         }

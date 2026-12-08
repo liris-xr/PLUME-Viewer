@@ -34,7 +34,7 @@ namespace PLUME.Viewer.Player.Module.Unity
                 // The level's render pipeline, or else the default one, renders the record. Recorded again at every
                 // keyframe: only a change is applied.
                 var renderPipelineId = qualitySettingsUpdate.RenderPipelineAsset ??
-                                       Player.Instance.Record.graphicsSettings.DefaultRenderPipelineAsset;
+                                       ctx.Record.graphicsSettings.DefaultRenderPipelineAsset;
                 var renderPipelinePath = ctx.Ids.GetAssetBundlePath(renderPipelineId);
                 if (string.IsNullOrEmpty(renderPipelinePath))
                     return;
