@@ -45,6 +45,10 @@ namespace PLUME.UI.Element
         private PopupMenuStyle _style;
         private int _highlighted;
 
+        /// <summary>Called with -1 for Left, 1 for Right, when the key has no submenu to close or open: a menu bar opens
+        /// its previous or next menu.</summary>
+        internal Action<int> SteppedAside;
+
         // The size the menu takes without constraints, measured once laid out.
         private Vector2? _naturalSize;
         private float _naturalContentWidth;
@@ -313,10 +317,31 @@ namespace PLUME.UI.Element
                     if (_highlighted >= 0)
                         Choose(_highlighted);
                     break;
+                case KeyCode.RightArrow:
+                    Root().SteppedAside?.Invoke(1);
+                    break;
                 case KeyCode.LeftArrow when _parent != null:
                     _parent.CloseSubmenu();
                     break;
+                case KeyCode.LeftArrow:
+                    SteppedAside?.Invoke(-1);
+                    break;
             }
+        }
+
+        private PopupMenu Root()
+        {
+            var menu = this;
+            while (menu._parent != null)
+                menu = menu._parent;
+            return menu;
+        }
+
+        /// <summary>Highlights the first item that can be chosen, as when the menu is opened with the keyboard.
+        /// </summary>
+        internal void HighlightFirst()
+        {
+            Move(1);
         }
 
         // To the next item that can be chosen, from the checked one if none is highlighted yet.
