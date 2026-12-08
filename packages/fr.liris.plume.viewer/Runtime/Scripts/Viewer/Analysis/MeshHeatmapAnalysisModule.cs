@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using PLUME.Sample.Unity;
+using PLUME.Viewer.Pickers;
 using PLUME.Viewer.Player;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -91,6 +92,9 @@ namespace PLUME.Viewer.Analysis
 
         public float samplesPerSquareMeter = 1000;
 
+        private static readonly int ViewProperty = Shader.PropertyToID("_PlumeView");
+        private static readonly int OrthographicProperty = Shader.PropertyToID("_PlumeOrthographic");
+
         /**
          * Shader used to encode the object's depth and instance id into a RenderTexture.
          */
@@ -128,17 +132,12 @@ namespace PLUME.Viewer.Analysis
 
         private T _visibleResult;
 
-        private readonly Dictionary<int, MaterialPropertyBlock> _cachedSegmentedObjectsDepthPropertyBlocks = new();
-
         private readonly Dictionary<int, Mesh> _bakedMeshes = new();
 
         // Reused for every frame of a generation, and every LateUpdate.
         private readonly List<int> _receiverIds = new();
         private readonly HashSet<int> _receiverIdSet = new();
-        private readonly HashSet<GameObject> _receivers = new();
         private readonly List<Renderer> _renderers = new();
-        private readonly List<(Renderer Renderer, bool Enabled)> _rendererStates = new();
-        private readonly List<Material> _materials = new();
 
         /// <summary>Prefix of the module's log messages, e.g. "[EyeGaze]".</summary>
         protected abstract string LogTag { get; }
@@ -239,24 +238,22 @@ namespace PLUME.Viewer.Analysis
         {
             var projectionShader = ProjectionOf(result.SamplePoints).Shader;
 
-            _receivers.Clear();
-            _receivers.UnionWith(projectionReceiversGameObjects);
-            _rendererStates.Clear();
-
-            // Render object depth with an extra channel containing their instance ID
-            ApplySegmentedObjectsDepthMaterials(projectionReceiversGameObjects);
-            // Only render projection receivers
-            foreach (var go in ctx.GetAllGameObjects())
+            // The depth of the receivers only, each with its instance id, whatever the render pipeline.
+            _renderers.Clear();
+            foreach (var go in projectionReceiversGameObjects)
             {
-                if (!go.TryGetComponent<Renderer>(out var goRenderer)) continue;
-                _rendererStates.Add((goRenderer, goRenderer.enabled));
-                goRenderer.enabled = goRenderer.enabled && _receivers.Contains(go);
+                if (go.TryGetComponent<Renderer>(out var goRenderer) &&
+                    ObjectIdRenderer.IsDrawn(goRenderer, ProjectionCamera))
+                    _renderers.Add(goRenderer);
             }
 
-            ProjectionCamera.Render();
-
-            foreach (var (goRenderer, wasEnabled) in _rendererStates)
-                goRenderer.enabled = wasEnabled;
+            _segmentedObjectDepthMaterial.SetMatrix(ViewProperty, ProjectionCamera.worldToCameraMatrix);
+            _segmentedObjectDepthMaterial.SetFloat(OrthographicProperty, ProjectionCamera.orthographic ? 1 : 0);
+            // The id's bits, as the projection reads them back.
+            ObjectIdRenderer.Draw(ProjectionCamera.targetTexture, ProjectionCamera.worldToCameraMatrix,
+                ProjectionCamera.projectionMatrix, _renderers,
+                index => new Vector4(BitConverter.Int32BitsToSingle(_renderers[index].gameObject.GetInstanceID()), 0, 0,
+                    0), _segmentedObjectDepthMaterial, 0);
 
             var planes = GeometryUtility.CalculateFrustumPlanes(ProjectionCamera);
 
@@ -467,42 +464,6 @@ namespace PLUME.Viewer.Analysis
             return projectionKernel;
         }
 
-        private void ApplySegmentedObjectsDepthMaterials(IEnumerable<GameObject> projectionReceivers)
-        {
-            foreach (var go in projectionReceivers)
-            {
-                if (!go.TryGetComponent<Renderer>(out var goRenderer))
-                {
-                    continue;
-                }
-
-                goRenderer.GetSharedMaterials(_materials);
-                var nSharedMaterials = _materials.Count;
-                for (var materialIdx = 0; materialIdx < nSharedMaterials; ++materialIdx)
-                    _materials[materialIdx] = _segmentedObjectDepthMaterial;
-                goRenderer.SetSharedMaterials(_materials);
-                var propertyBlock = GetOrCreateSegmentedObjectsDepthPropertyBlock(go);
-                goRenderer.SetPropertyBlock(propertyBlock);
-                // Per-material blocks (set by the heatmap display) take precedence over the renderer one.
-                for (var materialIdx = 0; materialIdx < nSharedMaterials; ++materialIdx)
-                    goRenderer.SetPropertyBlock(propertyBlock, materialIdx);
-            }
-        }
-
-        private MaterialPropertyBlock GetOrCreateSegmentedObjectsDepthPropertyBlock(GameObject go)
-        {
-            if (_cachedSegmentedObjectsDepthPropertyBlocks.TryGetValue(go.GetInstanceID(), out var propertyBlock))
-            {
-                return propertyBlock;
-            }
-
-            var objectInstanceID = Shader.PropertyToID("object_instance_id");
-            var newPropertyBlock = new MaterialPropertyBlock();
-            newPropertyBlock.SetInteger(objectInstanceID, go.GetInstanceID());
-            _cachedSegmentedObjectsDepthPropertyBlocks.Add(go.GetInstanceID(), newPropertyBlock);
-            return newPropertyBlock;
-        }
-
         public override void RemoveResult(T result)
         {
             base.RemoveResult(result);
@@ -573,18 +534,6 @@ namespace PLUME.Viewer.Analysis
                 MeshHeatmapOverlay.Result = result;
             else if (MeshHeatmapOverlay.Result == prevVisibleResult)
                 MeshHeatmapOverlay.Result = null;
-
-            // Switch to the heatmap-friendly pipeline (URP/built-in) while a result is generating/visible, restore on hide.
-            if (result != null && prevVisibleResult == null)
-            {
-                if (HeatmapPipelineSwitcher.Instance != null)
-                    HeatmapPipelineSwitcher.Instance.Acquire();
-            }
-            else if (result == null && prevVisibleResult != null)
-            {
-                if (HeatmapPipelineSwitcher.Instance != null)
-                    HeatmapPipelineSwitcher.Instance.Release();
-            }
         }
 
         public T GetVisibleResult()

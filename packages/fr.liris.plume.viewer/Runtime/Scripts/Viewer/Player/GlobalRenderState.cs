@@ -49,10 +49,6 @@ namespace PLUME.Viewer.Player
                 LightProbes.Tetrahedralize();
             }
 
-            // Owned by the heatmap while it is active, as in QualitySettingsPlayerModule.
-            if (HeatmapPipelineSwitcher.IsActive)
-                return;
-
             if (QualitySettings.GetQualityLevel() != _qualityLevel)
                 QualitySettings.SetQualityLevel(_qualityLevel, true);
             if (QualitySettings.renderPipeline != _qualityRenderPipeline)
