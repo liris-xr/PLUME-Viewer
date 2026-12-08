@@ -306,24 +306,34 @@
     color: rgb(255, 255, 255);
 }
 
-/* One corner for the legend of every color map shown, whatever shows it. Above the generation bar. */
+/* One corner for the legend of every color map shown, whatever shows it. Above the generation bar. Across the render,
+   for a legend wider than it to shrink. */
 .colormap-legends {
     position: absolute;
+    left: 8px;
     right: 8px;
     bottom: 28px;
-    max-width: 90%;
     align-items: flex-end;
 }
 
 .colormap-legend {
+    max-width: 100%;
     margin-top: 4px;
     padding: 4px 8px;
     border-radius: 4px;
     background-color: rgba(0, 0, 0, 0.6);
 }
 
+/* The scale goes under the name when the legend is too narrow for both. */
 .colormap-legend__row {
     flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+}
+
+.colormap-legend__scale {
+    flex-direction: row;
+    flex-shrink: 1;
     align-items: center;
 }
 
@@ -353,8 +363,8 @@
 
 /* Wider for long units, e.g. "6 interactions". */
 .colormap-legend__label {
-    min-width: 56px;
-    margin: 0;
+    min-width: 48px;
+    margin: 0 2px;
     padding: 0;
     font-size: 11px;
     color: rgb(255, 255, 255);
