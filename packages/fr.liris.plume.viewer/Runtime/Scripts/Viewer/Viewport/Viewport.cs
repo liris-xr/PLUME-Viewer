@@ -320,6 +320,10 @@ namespace PLUME.Viewer
         /// <summary>The view shown, null for the render or none.</summary>
         public IViewportView View => _host.View;
 
+        /// <summary>The category of the views of the kind chosen in its View field, e.g.
+        /// <see cref="ViewportViews.Analysis"/>; null for the render.</summary>
+        public string ViewCategory => ViewKindCategories[(int)_viewKind];
+
         /// <summary>State saved with the layout: the aspect ratio and the view with its display settings. A viewport
         /// always opens on the main camera.</summary>
         public string SaveState()

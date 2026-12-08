@@ -262,22 +262,25 @@ namespace PLUME.Viewer.Analysis
             source.style.display = view.CustomName == null ? DisplayStyle.None : DisplayStyle.Flex;
         }
 
-        // A result just generated, or starting to be, shows in place of the results of this analysis shown, else in a
-        // new viewport.
+        // A result just generated, or starting to be, shows where ViewportViews.PlacesOfNewResult says.
         private void ShowNew(AnalysisResultView view)
         {
             _replacedByGenerating.Clear();
-            foreach (var viewport in player.Views.Viewports.ToList())
+            var viewports = player.Views.Viewports.ToList();
+            var places = ViewportViews.PlacesOfNewResult(
+                viewports.Select(viewport => (viewport.View, viewport.ViewCategory)).ToList(),
+                shown => shown is AnalysisResultView { Result: TV });
+            foreach (var viewport in places.Select(index => viewports[index]))
             {
-                if (viewport.View is not AnalysisResultView { Result: TV } shown || shown == view)
+                if (viewport.View == view)
                     continue;
 
-                if (view.Result == module.GeneratingResult)
+                if (viewport.View is AnalysisResultView shown && view.Result == module.GeneratingResult)
                     _replacedByGenerating.Add((viewport, shown));
                 viewport.Show(view);
             }
 
-            if (player.Views.Viewports.All(viewport => viewport.View != view))
+            if (places.Count == 0)
                 player.Views.OpenNewViewport(view);
         }
 
