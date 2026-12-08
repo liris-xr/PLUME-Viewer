@@ -98,8 +98,8 @@ namespace PLUME.Viewer
         // The pointer over the render, in its viewport coordinates, null when not over it.
         private Vector2? _pointer;
 
-        // The title its tab was last given.
-        private string _title;
+        // The title and tooltip its tab was last given.
+        private (string Title, string Tooltip) _tab;
         private readonly Button _alignButton;
         private readonly Button _screenshotButton;
         private const string ScreenshotTooltip = "Save a screenshot of this viewport";
@@ -257,7 +257,7 @@ namespace PLUME.Viewer
             PlayerLoopHelper.AddAction(PlayerLoopTiming.PostLateUpdate, new ViewUpdates(this));
 
             _views.Add(this);
-            _title = Title;
+            _tab = (Title, TitleTooltip);
             _views.Changed += OnViewsChanged;
             RefreshViewControls();
 
@@ -306,11 +306,17 @@ namespace PLUME.Viewer
             ? $"Viewport {_views.Viewports.ToList().IndexOf(this) + 1}"
             : "Viewport";
 
-        /// <summary>The title of its tab: its name, followed by what it shows unless the render, e.g.
-        /// "Viewport · Depth" or "Viewport · Position Heatmap #2".</summary>
+        /// <summary>The title of its tab, short: its name, followed by the buffer it shows, e.g. "Viewport 2 · Depth";
+        /// the short name of the result it shows instead, e.g. "Position #3 · 45 %" while generated.</summary>
         public string Title => _viewKind == ViewKind.Rgb
             ? Name
-            : $"{Name} · {_host.View?.Name ?? ViewKindNames[(int)_viewKind]}{ProgressText(" · ")}";
+            : _host.View is AnalysisResultView result
+                ? $"{result.ShortName}{ProgressText(" · ")}"
+                : $"{Name} · {_host.View?.Name ?? ViewKindNames[(int)_viewKind]}{ProgressText(" · ")}";
+
+        /// <summary>The tooltip of its tab: its name, and what it shows in full, e.g. "Viewport 2 · Position · Main →
+        /// PB Ground · 0:00–0:19.7".</summary>
+        public string TitleTooltip => _host.View is AnalysisResultView result ? $"{Name} · {result.Caption}" : Title;
 
         // How far the data of the view shown is generated, after the separator, e.g. " · 45 %"; empty once complete.
         private string ProgressText(string separator) => _host.Slots.Progress is { } progress
@@ -410,7 +416,7 @@ namespace PLUME.Viewer
                 _progressLabel.text = $"Generating {_host.View.Name}{ProgressText(" · ")}";
             }
 
-            if (Title != _title)
+            if ((Title, TitleTooltip) != _tab)
                 TitleChanged();
 
             _bufferingIndicator.style.display = buffering ? DisplayStyle.Flex : DisplayStyle.None;
@@ -686,7 +692,7 @@ namespace PLUME.Viewer
 
         private void TitleChanged()
         {
-            _title = Title;
+            _tab = (Title, TitleTooltip);
             _stateChanged();
         }
 
@@ -694,7 +700,7 @@ namespace PLUME.Viewer
         private void OnViewsChanged()
         {
             RefreshViewControls();
-            if (Title != _title)
+            if ((Title, TitleTooltip) != _tab)
                 TitleChanged();
         }
 

@@ -46,6 +46,20 @@ namespace PLUME.Tests
             Assert.That(view.Name, Is.EqualTo(Position.DefaultName));
         }
 
+        [Test]
+        public void TheShortNameIsTheKindAndId_OrTheCustomNameCutShort()
+        {
+            var view = new AnalysisResultView(new TrajectoryAnalysisModuleResult(), Position);
+            Assert.That(view.ShortName, Is.EqualTo("Position #2"));
+
+            view.CustomName = "Participant 3";
+            Assert.That(view.ShortName, Is.EqualTo("Participant 3"));
+
+            view.CustomName = "Participant 3, second session in the lab";
+            Assert.That(view.ShortName, Is.EqualTo("Participant 3, second s…"));
+            Assert.That(view.ShortName.Length, Is.EqualTo(24));
+        }
+
         [TestCase("", true)]
         [TestCase("ground main", true)]
         [TestCase("POSITION #2", true)]

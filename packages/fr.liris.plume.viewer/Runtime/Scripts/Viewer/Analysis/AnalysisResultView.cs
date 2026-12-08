@@ -44,6 +44,15 @@ namespace PLUME.Viewer.Analysis
         /// <summary>E.g. "Position · Main → PB Ground · 0:00–0:19.7", or the name the user gave it.</summary>
         public string Name => CustomName ?? Description.DefaultName;
 
+        /// <summary>E.g. "Position #3", or the name the user gave it, cut short with an ellipsis: for a tab.</summary>
+        public string ShortName => CustomName == null
+            ? $"{Description.Kind} {Description.ShortId}"
+            : CustomName.Length <= MaxShortNameLength
+                ? CustomName
+                : CustomName[..(MaxShortNameLength - 1)].TrimEnd() + "…";
+
+        private const int MaxShortNameLength = 24;
+
         /// <summary>Atop the viewports showing it: its name, followed by its default one when renamed, which says
         /// what it is generated from.</summary>
         public string Caption => CustomName == null ? Name : $"{CustomName} · {Description.DefaultName}";
