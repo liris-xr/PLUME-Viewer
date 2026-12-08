@@ -27,11 +27,10 @@ namespace PLUME.Viewer.Analysis.Interaction
         private static readonly int InteractionCount = Shader.PropertyToID("_InteractionCount");
         private static readonly int MaxInteractionCount = Shader.PropertyToID("_MaxInteractionCount");
 
-        private readonly Dictionary<int, MaterialPropertyBlock> _cachedInteractionsPropertyBlocks = new();
+        // The material of each interactions count of the visible result.
+        private readonly Dictionary<int, Material> _countMaterials = new();
 
         // Reused every LateUpdate.
-        private readonly List<(GameObject GameObject, int Count)> _interacted = new();
-        private readonly List<Renderer> _renderers = new();
         private readonly List<Material> _materials = new();
 
         private void Awake()
@@ -111,101 +110,65 @@ namespace PLUME.Viewer.Analysis.Interaction
             yield break;
         }
 
+        // Every frame, since the replay may give the renderers their recorded materials again: the interacted
+        // objects in their counts' colors, the rest in the start color.
         private void LateUpdate()
         {
-            var activeContext = PlayerContext.GetActiveContext();
+            var ctx = PlayerContext.GetActiveContext();
 
-            if (activeContext == null)
+            if (_visibleResult == null || ctx == null)
                 return;
-
-            if (_visibleResult != null)
-            {
-                ApplyHeatmapMaterials(activeContext);
-            }
-        }
-
-        private void ApplyHeatmapMaterials(PlayerContext ctx)
-        {
-            // Every renderer is reset before the interacted objects paint theirs and their children's: in a single pass,
-            // a child met after its parent would reset what the parent painted.
-            _interacted.Clear();
 
             foreach (var go in ctx.GetAllGameObjects())
             {
                 if (go.TryGetComponent<Terrain>(out var terrain))
-                {
-                    // Disable trees and grass
-                    terrain.treeDistance = 0;
-                    terrain.detailObjectDensity = 0;
-                    terrain.materialTemplate = _defaultHeatmapMaterial;
-                }
+                    HeatmapMaterials.Swap(terrain, _defaultHeatmapMaterial);
 
                 if (go.TryGetComponent<Graphic>(out var graphic))
-                {
-                    graphic.enabled = false;
-                }
+                    HeatmapMaterials.Hide(graphic);
 
-                if (go.TryGetComponent<Renderer>(out var goRenderer))
-                {
-                    SetAllSharedMaterials(goRenderer, _defaultHeatmapMaterial);
-                    goRenderer.SetPropertyBlock(null);
-                }
+                if (!go.TryGetComponent<Renderer>(out var r))
+                    continue;
 
-                var gameObjectGuid = ctx.GetRecordIdentifier(go.GetInstanceID());
+                var material = MaterialOf(InteractionsCount(ctx, go.transform));
+                r.GetSharedMaterials(_materials);
+                for (var slot = 0; slot < _materials.Count; slot++)
+                    _materials[slot] = material;
+
+                HeatmapMaterials.Swap(r, _materials);
+            }
+        }
+
+        // The count of the nearest interacted object up from t, itself included: an interacted object inside another
+        // one shows its own count. 0 when none is.
+        private int InteractionsCount(PlayerContext ctx, Transform t)
+        {
+            for (; t != null; t = t.parent)
+            {
+                var gameObjectGuid = ctx.GetRecordIdentifier(t.gameObject.GetInstanceID());
 
                 if (gameObjectGuid != Guid.Empty &&
                     _visibleResult.Interactions.TryGetValue(gameObjectGuid, out var interactionsCount) &&
                     interactionsCount > 0)
-                    _interacted.Add((go, interactionsCount));
+                    return interactionsCount;
             }
 
-            // Parents first: an interacted object inside another one shows its own count.
-            _interacted.Sort((a, b) => Depth(a.GameObject.transform).CompareTo(Depth(b.GameObject.transform)));
-
-            foreach (var (go, interactionsCount) in _interacted)
-            {
-                go.GetComponentsInChildren(_renderers);
-
-                foreach (var r in _renderers)
-                {
-                    var propertyBlock = GetOrCreateInteractionsPropertyBlock(r);
-                    propertyBlock.SetInt(InteractionCount, interactionsCount);
-                    propertyBlock.SetInt(MaxInteractionCount, _visibleResult.MaxInteractionCount);
-
-                    SetAllSharedMaterials(r, _interactionHeatmapMaterial);
-                    r.SetPropertyBlock(propertyBlock);
-                }
-            }
+            return 0;
         }
 
-        private void SetAllSharedMaterials(Renderer r, Material material)
+        private Material MaterialOf(int interactionsCount)
         {
-            r.GetSharedMaterials(_materials);
-            for (var materialIdx = 0; materialIdx < _materials.Count; ++materialIdx)
-                _materials[materialIdx] = material;
-            r.SetSharedMaterials(_materials);
-        }
+            if (interactionsCount == 0)
+                return _defaultHeatmapMaterial;
 
-        private static int Depth(Transform t)
-        {
-            var depth = 0;
+            if (_countMaterials.TryGetValue(interactionsCount, out var material))
+                return material;
 
-            for (var parent = t.parent; parent != null; parent = parent.parent)
-                depth++;
-
-            return depth;
-        }
-
-        private MaterialPropertyBlock GetOrCreateInteractionsPropertyBlock(Renderer r)
-        {
-            if (_cachedInteractionsPropertyBlocks.TryGetValue(r.GetInstanceID(), out var propertyBlock))
-            {
-                return propertyBlock;
-            }
-
-            var newPropertyBlock = new MaterialPropertyBlock();
-            _cachedInteractionsPropertyBlocks.Add(r.GetInstanceID(), newPropertyBlock);
-            return newPropertyBlock;
+            material = new Material(_interactionHeatmapMaterial) { hideFlags = HideFlags.HideAndDontSave };
+            material.SetInt(InteractionCount, interactionsCount);
+            material.SetInt(MaxInteractionCount, _visibleResult.MaxInteractionCount);
+            _countMaterials.Add(interactionsCount, material);
+            return material;
         }
 
         public override void RemoveResult(InteractionHeatmapAnalysisResult result)
@@ -213,10 +176,7 @@ namespace PLUME.Viewer.Analysis.Interaction
             base.RemoveResult(result);
 
             if (result == _visibleResult)
-            {
-                _cachedInteractionsPropertyBlocks.Clear();
                 SetVisibleResult(null);
-            }
         }
 
         public override void HideResults()
@@ -234,19 +194,26 @@ namespace PLUME.Viewer.Analysis.Interaction
 
         public void SetVisibleResult(InteractionHeatmapAnalysisResult result)
         {
-            var prevVisibleResult = _visibleResult;
+            if (_visibleResult != null)
+                HeatmapMaterials.Restore();
+
+            foreach (var material in _countMaterials.Values)
+                Destroy(material);
+            _countMaterials.Clear();
 
             _visibleResult = result;
-
-            if (result == null && prevVisibleResult != null)
-            {
-                HeatmapMaterials.RestoreRecordMaterials(player.GetMainPlayerContext(), player);
-            }
         }
 
         public InteractionHeatmapAnalysisResult GetVisibleResult()
         {
             return _visibleResult;
+        }
+
+        // E.g. the record unloaded or play mode stopped.
+        protected override void OnDestroy()
+        {
+            base.OnDestroy();
+            SetVisibleResult(null);
         }
     }
 }

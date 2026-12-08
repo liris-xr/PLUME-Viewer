@@ -228,11 +228,8 @@ namespace PLUME.Viewer.Pickers
             }
         }
 
-        /// <summary>
-        /// Draws the terrains <paramref name="cullingMask"/> shows with a pass of <paramref name="material"/>, as
-        /// occluders: its shader reads the matrices as ObjectId's does, and gets <paramref name="color"/>.
-        /// </summary>
-        public static void DrawTerrains(CommandBuffer cmd, IEnumerable<Terrain> terrains, int cullingMask,
+        // The terrains the culling mask shows, as occluders in the given color.
+        private static void DrawTerrains(CommandBuffer cmd, IEnumerable<Terrain> terrains, int cullingMask,
             Vector4 color, Material material, int pass)
         {
             cmd.SetGlobalVector(ObjectIdProperty, color);
@@ -339,8 +336,8 @@ namespace PLUME.Viewer.Pickers
             Graphics.ExecuteCommandBuffer(cmd);
         }
 
-        /// <summary>The matrix a renderer is drawn with: a skinned mesh is skinned relative to its root bone.</summary>
-        public static Matrix4x4 DrawMatrix(Renderer r)
+        // A skinned mesh is skinned relative to its root bone, with whose matrix it is drawn.
+        private static Matrix4x4 DrawMatrix(Renderer r)
         {
             return r is SkinnedMeshRenderer { rootBone: { } rootBone }
                 ? rootBone.localToWorldMatrix

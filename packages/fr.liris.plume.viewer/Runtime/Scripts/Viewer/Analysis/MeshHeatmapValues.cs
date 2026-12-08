@@ -53,9 +53,10 @@ namespace PLUME.Viewer.Analysis
         /// </summary>
         public abstract void Project(ComputeShader shader, int kernel);
 
-        /// <summary>Binds the values of a submesh as globals for the next draws of <paramref name="cmd"/>.</summary>
-        /// <returns>The pass of <c>Hidden/PLUME/MeshHeatmap</c> drawing them, or 0 when the submesh has none.</returns>
-        public abstract int Bind(CommandBuffer cmd, int subMesh);
+        /// <summary>Gives <paramref name="material"/>, of <c>Hidden/PLUME/MeshHeatmap</c>, the values of a submesh.
+        /// </summary>
+        /// <returns>The keyword of the shader drawing them, or null when the submesh has none.</returns>
+        public abstract string SetValues(Material material, int subMesh);
 
         /// <summary>Reads the values back with their positions in the mesh's space, for exports.</summary>
         public abstract (Vector3 Position, float Value)[] ReadPoints();
@@ -122,10 +123,10 @@ namespace PLUME.Viewer.Analysis
         }
 
         // Vertices are indexed over the whole mesh, so every submesh reads the same values.
-        public override int Bind(CommandBuffer cmd, int subMesh)
+        public override string SetValues(Material material, int subMesh)
         {
-            cmd.SetGlobalBuffer(ValueBufferProperty, ValuesBuffer);
-            return 2;
+            material.SetBuffer(ValueBufferProperty, ValuesBuffer);
+            return "_VERTICES";
         }
 
         public override (Vector3 Position, float Value)[] ReadPoints()
