@@ -224,6 +224,9 @@ namespace PLUME.Viewer.Analysis
             _maxField = new FloatField();
             Add(fields, _minField, 0, v => _settings.min = Mathf.Max(0, v / ShownUnit.Factor));
             Add(fields, _maxField, 0, v => _settings.max = Mathf.Max(0, v / ShownUnit.Factor));
+            // Rounded again once typed in, when the focus has left.
+            foreach (var field in new[] { _minField, _maxField })
+                field.RegisterCallback<FocusOutEvent>(_ => field.schedule.Execute(RefreshSettings));
             Add(fields, new Slider("Opacity:", 0, 1) { showInputField = true }, _settings.opacity,
                 v => _settings.opacity = v, "Blends the heatmap over the render.");
 
@@ -263,11 +266,22 @@ namespace PLUME.Viewer.Analysis
             var (unit, factor) = ShownUnit;
             _minField.label = $"Min ({unit}):";
             _maxField.label = $"Max ({unit}):";
-            _minField.SetValueWithoutNotify(_settings.min * factor);
-            _maxField.SetValueWithoutNotify(_settings.max * factor);
+            ShowRounded(_minField, _settings.min * factor);
+            ShowRounded(_maxField, _settings.max * factor);
             var manual = _settings.manualRange ? DisplayStyle.Flex : DisplayStyle.None;
             _minField.style.display = _maxField.style.display = manual;
             _percentiles.SetEnabled(_settings.percentileRange && !_settings.manualRange);
+        }
+
+        // Shows the value as the legend does, keeping it exact; not while typed in, which it would round.
+        private static void ShowRounded(FloatField field, float value)
+        {
+            if (field.focusController?.focusedElement is VisualElement focused &&
+                (focused == field || field.Contains(focused)))
+                return;
+
+            field.formatString = ColormapLegend.FormatOf(value);
+            field.SetValueWithoutNotify(value);
         }
     }
 }

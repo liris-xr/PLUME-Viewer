@@ -98,8 +98,10 @@ namespace PLUME.Viewer.Visualizers
             return gradient;
         }
 
-        // Three significant digits, with no exponent: "0.00234", "7.44", "22.6", "1234".
-        private static string Format(float value) =>
-            value.ToString(Mathf.Abs(value) >= 100 ? "0" : "G3", CultureInfo.InvariantCulture);
+        /// <summary>The format the legend shows a value in: three significant digits, with no exponent, e.g. "0.00234",
+        /// "7.44", "22.6", "1234".</summary>
+        public static string FormatOf(float value) => Mathf.Abs(value) >= 100 ? "0" : "G3";
+
+        private static string Format(float value) => value.ToString(FormatOf(value), CultureInfo.InvariantCulture);
     }
 }
