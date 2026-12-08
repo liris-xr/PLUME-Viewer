@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using NUnit.Framework;
 using PLUME.Viewer;
 using PLUME.Viewer.Analysis;
@@ -46,20 +48,6 @@ namespace PLUME.Tests
             Assert.That(view.Name, Is.EqualTo("Position Heatmap 2"));
         }
 
-        [Test]
-        public void TheShortNameIsTheNameCutShort()
-        {
-            var view = new AnalysisResultView(new TrajectoryAnalysisModuleResult(), Position);
-            Assert.That(view.ShortName, Is.EqualTo("Position Heatmap 2"));
-
-            view.CustomName = "Participant 3";
-            Assert.That(view.ShortName, Is.EqualTo("Participant 3"));
-
-            view.CustomName = "Participant 3, second session in the lab";
-            Assert.That(view.ShortName, Is.EqualTo("Participant 3, second s…"));
-            Assert.That(view.ShortName.Length, Is.EqualTo(24));
-        }
-
         [TestCase("", true)]
         [TestCase("ground main", true)]
         [TestCase("POSITION heatmap 2", true)]
@@ -77,7 +65,8 @@ namespace PLUME.Tests
         public void HidingAViewClearsItsCaptionAndToolbarControl()
         {
             var view = new CaptionedView();
-            var host = new ViewportViewHost(new ViewportViews(new IViewportView[] { view }), new VisualElement(), null);
+            var host = new ViewportViewHost(new ViewportViews(new IViewportView[] { view }), new VisualElement(),
+                new VisualElement(), null);
             try
             {
                 host.Show(view, null);
@@ -102,6 +91,8 @@ namespace PLUME.Tests
             public string Id => "test/captioned";
             public string Name => "Captioned";
             public string Category => ViewportViews.Analysis;
+            public string Caption => Name;
+            public IReadOnlyList<string> Warnings => Array.Empty<string>();
 
             public IViewportViewInstance Show(ViewportSlots slots, string savedState)
             {

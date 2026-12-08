@@ -27,8 +27,6 @@ namespace PLUME.Viewer.Visualizers
         private readonly ViewportSlots _slots;
         private readonly BufferViewSettings _settings;
         private readonly BufferViewRenderer _renderer;
-        private readonly VisualElement _image = new() { pickingMode = PickingMode.Ignore };
-        private readonly LayerComposite _composite;
         private readonly Label _tooltip = new() { pickingMode = PickingMode.Ignore };
         private readonly PreviewBuffer _buffer = new();
         private readonly ComputeShader _reduce = Resources.Load<ComputeShader>("Shaders/DepthRange");
@@ -51,21 +49,14 @@ namespace PLUME.Viewer.Visualizers
             _settings = settings;
             _slots = slots;
             _renderer = new BufferViewRenderer(settings);
-            _image.style.position = _tooltip.style.position = Position.Absolute;
-            _image.style.left = _image.style.top = _image.style.right = _image.style.bottom = 0;
+            _tooltip.style.position = Position.Absolute;
             _tooltip.AddToClassList("preview-tooltip");
-            slots.Overlay.Add(_image);
             slots.Overlay.Add(_tooltip);
             slots.Settings = CreateSettings();
             // Only the render shows outlines, which would hide the view's colors.
             slots.HidesOutline = true;
-
-            // Drawn once the camera rendered, from the depth of the same frame: by the render pipeline's hook, or
-            // the built-in one's.
-            RenderPipelineManager.endCameraRendering += OnEndCameraRendering;
-            Camera.onPostRender += OnPostRender;
-            // After them: mixes what they drew.
-            _composite = new LayerComposite(_image);
+            // Drawn once the camera rendered, from the depth of the same frame.
+            slots.AfterRender = Compose;
         }
 
         public string RawUnavailability =>
@@ -109,33 +100,29 @@ namespace PLUME.Viewer.Visualizers
             var unavailability = cameraBuffer != null ? PreviewBuffer.Unavailability : null;
             _slots.Message = unavailability != null ? (unavailability, HelpBoxMessageType.Warning) : null;
             var shown = _camera != null && ReplayObjects.IsAvailable && unavailability == null;
-            _image.style.display = shown ? DisplayStyle.Flex : DisplayStyle.None;
             var readsBuffers = shown && cameraBuffer != null;
             _shownCamera = readsBuffers ? _camera : null;
-            _slots.CoversRender = shown && !readsBuffers && _settings.opacity >= 1;
+            _slots.Opacity = _settings.opacity;
+            _slots.CoversRender = shown && !readsBuffers;
             _buffer.Track(_shownCamera, cameraBuffer ?? PreviewBufferKind.Depth);
             _slots.Legend = shown && _settings.view == BufferView.Depth ? DepthLegend() : null;
 
             if (!shown || readsBuffers)
             {
                 // A camera's buffer is drawn once it rendered, in the target of the size of its buffer.
-                _composite.Show(_target, _camera, false);
+                _slots.Layer = shown ? _target : null;
                 _tooltip.style.display = DisplayStyle.None;
                 return;
             }
 
             var target = Target(_camera.pixelWidth, _camera.pixelHeight);
             _renderer.DrawIds(target, _camera, frame.ReplayVersion, _settingsVersion);
-            _composite.Show(target, _camera, _slots.CoversRender);
-            _image.MarkDirtyRepaint();
+            _slots.Layer = target;
             PlaceTooltip(frame.Pointer);
         }
 
         public void Dispose()
         {
-            _composite.Dispose();
-            RenderPipelineManager.endCameraRendering -= OnEndCameraRendering;
-            Camera.onPostRender -= OnPostRender;
             _buffer.Dispose();
             _renderer.Dispose();
             _range.Release();
@@ -146,27 +133,6 @@ namespace PLUME.Viewer.Visualizers
             _target.Release();
             CoreUtils.Destroy(_target);
             _target = null;
-        }
-
-        private void OnEndCameraRendering(ScriptableRenderContext context, Camera camera)
-        {
-            if (camera != _shownCamera)
-                return;
-
-            var cmd = Compose();
-            context.ExecuteCommandBuffer(cmd);
-            context.Submit();
-            cmd.Release();
-        }
-
-        private void OnPostRender(Camera camera)
-        {
-            if (camera != _shownCamera)
-                return;
-
-            var cmd = Compose();
-            Graphics.ExecuteCommandBuffer(cmd);
-            cmd.Release();
         }
 
         // The target shown, of that size, with a depth buffer for the address views and no multisampling. Ids are
@@ -194,10 +160,12 @@ namespace PLUME.Viewer.Visualizers
         }
 
         // Colors the buffer the camera just rendered, and reduces the depth to its range when the range is automatic.
-        private CommandBuffer Compose()
+        private void Compose(CommandBuffer cmd, Camera camera)
         {
+            if (camera != _shownCamera)
+                return;
+
             var depth = _buffer.Texture;
-            var cmd = new CommandBuffer { name = "PLUME buffer view" };
             var target = Target(depth.width, depth.height);
 
             if (_settings.view == BufferView.Depth && _settings.autoRange && !_rangeReadPending)
@@ -215,8 +183,6 @@ namespace PLUME.Viewer.Visualizers
             }
 
             _renderer.DrawCameraBuffer(cmd, target, depth, _shownCamera, Range());
-            _image.MarkDirtyRepaint();
-            return cmd;
         }
 
         // In metres whatever the scale, the nearest at the first color in linear scale, at the last in inverse scale:
