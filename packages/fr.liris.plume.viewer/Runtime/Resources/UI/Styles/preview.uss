@@ -114,7 +114,6 @@
     background-image: resource("UI/Images/Dark/camera");
 }
 
-/* The view's settings, under its button, as the pickers' filter popups. */
 /* The layer the view draws on, stretched over the render. */
 .viewport-overlay {
     position: absolute;
