@@ -132,7 +132,8 @@ namespace PLUME.Viewer.Pickers
             {
                 Release(ref _mask);
                 Release(ref _outline);
-                _mask = new RenderTexture(width, height, 24, RenderTextureFormat.R8);
+                // Linear: R8 in sRGB is not supported everywhere, e.g. by the built-in pipeline on DirectX.
+                _mask = new RenderTexture(width, height, 24, RenderTextureFormat.R8, RenderTextureReadWrite.Linear);
                 _outline = new RenderTexture(width, height, 0, RenderTextureFormat.ARGB32);
                 _overlay.style.backgroundImage = Background.FromRenderTexture(_outline);
             }
