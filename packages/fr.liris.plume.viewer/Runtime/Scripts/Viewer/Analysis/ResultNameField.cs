@@ -26,8 +26,10 @@ namespace PLUME.Viewer.Analysis
             _name.AddToClassList("result-name__text");
             _name.RegisterCallback<PointerDownEvent>(evt =>
             {
+                // Once the click is handled: it then focuses what it is over, the name now hidden being skipped for an
+                // ancestor, which would end the edit at once.
                 if (evt.clickCount == 2)
-                    BeginEdit();
+                    schedule.Execute(BeginEdit);
             });
             _name.RegisterCallback<KeyDownEvent>(evt =>
             {
