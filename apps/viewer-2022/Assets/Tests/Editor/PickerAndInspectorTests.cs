@@ -144,6 +144,48 @@ namespace PLUME.Tests
         }
 
         [Test]
+        public void ResultFieldListsTheResultsWhileInAPanel()
+        {
+            var views = new ViewportViews(Array.Empty<IViewportView>());
+            var first = new AnalysisResultView(new FillingResult(), new ResultDescription("Test", 1, "", 0, 0));
+            var second = new AnalysisResultView(new FillingResult(), new ResultDescription("Test", 2, "", 0, 0));
+            views.Add(first);
+            var field = new ResultPickerField("Result:", views) { value = second.Id };
+            string Shown() => field.Q<PickerBox>().Q<Label>().text;
+            // Made from UXML, it lists the player's results: there is no player here.
+            var fromUxml = Resources.Load<VisualTreeAsset>("addon_field_options").CloneTree()
+                .Q<ResultPickerField>("result");
+
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var document = new GameObject("Panel").AddComponent<UIDocument>();
+            try
+            {
+                document.panelSettings = settings;
+                document.rootVisualElement.Add(fromUxml);
+                Assert.IsFalse(fromUxml.enabledSelf);
+                Assert.IsFalse(field.enabledSelf, "Not listed until in a panel.");
+
+                document.rootVisualElement.Add(field);
+                Assert.IsTrue(field.enabledSelf);
+                Assert.AreEqual("None", Shown());
+
+                views.Add(second);
+                Assert.AreEqual("Test 2", Shown(), "A result added since is listed.");
+
+                field.RemoveFromHierarchy();
+                views.Remove(first);
+                views.Remove(second);
+                Assert.IsTrue(field.enabledSelf, "Out of the panel, it no longer follows the views.");
+                Assert.AreEqual("Test 2", Shown());
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(document.gameObject);
+                UnityEngine.Object.DestroyImmediate(settings);
+            }
+        }
+
+        [Test]
         public void SelectionTogglesAndAddsLikeTheUnityEditor()
         {
             Guid a = Guid.NewGuid(), b = Guid.NewGuid();

@@ -12,8 +12,9 @@ namespace PLUME.Viewer.Analysis
 {
     /// <summary>
     /// Field of a result, e.g. the one a viewport shows, by the id of its view, chosen in a
-    /// <see cref="PickerWindow{T}"/> that lists the results of <see cref="SetResults"/> grouped by analysis, searched
-    /// by name and parameters, sorted on any column, e.g. by date.
+    /// <see cref="PickerWindow{T}"/> that lists the analyses' results grouped by analysis, searched by name and
+    /// parameters, sorted on any column, e.g. by date. While in a panel, it lists them as they are generated, renamed
+    /// and deleted.
     /// </summary>
     public sealed class ResultPickerField : BaseField<string>
     {
@@ -29,25 +30,51 @@ namespace PLUME.Viewer.Analysis
         private const string StyleSheetPath = "UI/Styles/picker";
 
         private readonly PickerBox _box;
+        private readonly ViewportViews _givenViews;
         private List<AnalysisResultView> _results = new();
+
+        // The views listed while in a panel, null while detached or without a player.
+        private ViewportViews _views;
 
         public ResultPickerField() : this(null)
         {
         }
 
-        public ResultPickerField(string label) : base(label, new VisualElement())
+        /// <param name="views">The views whose results it lists; null for the player's.</param>
+        public ResultPickerField(string label, ViewportViews views = null) : base(label, new VisualElement())
         {
             styleSheets.Add(Resources.Load<StyleSheet>(StyleSheetPath));
             AddToClassList("picker-field");
             _box = new PickerBox(OpenWindow, null);
             this.Q(className: inputUssClassName).Add(_box);
+            _givenViews = views;
+            RegisterCallback<AttachToPanelEvent>(_ => OnAttach());
+            RegisterCallback<DetachFromPanelEvent>(_ => OnDetach());
             Refresh();
         }
 
-        /// <summary>The results offered, e.g. once one was renamed, added or removed.</summary>
-        public void SetResults(IEnumerable<IViewportView> results)
+        // The player is looked up here rather than when made: a field from UXML can be made before it exists.
+        private void OnAttach()
         {
-            _results = results.OfType<AnalysisResultView>().ToList();
+            var player = Player.Player.Instance;
+            _views = _givenViews ?? (player != null ? player.Views : null);
+            if (_views != null)
+                _views.Changed += ListResults;
+            ListResults();
+        }
+
+        private void OnDetach()
+        {
+            if (_views != null)
+                _views.Changed -= ListResults;
+            _views = null;
+        }
+
+        private void ListResults()
+        {
+            _results = _views == null
+                ? new List<AnalysisResultView>()
+                : _views.InCategory(ViewportViews.Analysis).OfType<AnalysisResultView>().ToList();
             Refresh();
         }
 

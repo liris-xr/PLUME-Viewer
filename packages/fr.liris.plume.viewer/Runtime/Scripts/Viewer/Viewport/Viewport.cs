@@ -62,7 +62,7 @@ namespace PLUME.Viewer
 
         private readonly DropdownField _viewField;
         private readonly DropdownField _bufferField;
-        private readonly ResultPickerField _resultField = new("Result:") { name = "result-choice" };
+        private readonly ResultPickerField _resultField;
         private readonly ToolbarControlField _toolbarControl = new();
         private readonly Button _viewSettingsButton;
 
@@ -156,6 +156,7 @@ namespace PLUME.Viewer
                     ChooseBuffer(_bufferField.index);
             });
             // The results' field beside the buffers', one shown at a time, then the view's control.
+            _resultField = new ResultPickerField("Result:", _views) { name = "result-choice" };
             _bufferField.parent.Insert(_bufferField.parent.IndexOf(_bufferField) + 1, _resultField);
             _resultField.parent.Insert(_resultField.parent.IndexOf(_resultField) + 1, _toolbarControl);
             _resultField.tooltip = "The result shown: click to search the results of every analysis.";
@@ -394,7 +395,6 @@ namespace PLUME.Viewer
             }
             else if (kind == ViewKind.Analysis)
             {
-                _resultField.SetResults(ViewModel.ViewsOf(ViewKind.Analysis));
                 _resultField.SetValueWithoutNotify(_host.View?.Id);
             }
 
