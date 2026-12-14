@@ -280,6 +280,19 @@ namespace PLUME.Viewer.Analysis
                 return null;
             return new ObjectPose(go.transform);
         }
+
+        /// <summary>The GameObjects the frame has, active or not, with their record identifiers, e.g. to measure every
+        /// object for a value per object (see <see cref="ObjectValuesResult.Add"/>).</summary>
+        public IEnumerable<(Guid Id, GameObject GameObject)> Objects
+        {
+            get
+            {
+                var context = Context;
+                return context.GetAllGameObjects()
+                    .Select(go => (Id: context.GetRecordIdentifier(go.GetInstanceID()), GameObject: go))
+                    .Where(entry => entry.Id != Guid.Empty);
+            }
+        }
     }
 
     /// <summary>

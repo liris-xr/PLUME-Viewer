@@ -175,12 +175,15 @@ namespace PLUME.Tests
         }
 
         [Test]
-        public void TheBuiltInAnalyses_AreFoundInTheirOrder()
+        public void TheBuiltInAnalyses_AreFoundInTheirOrder_ThenTheAddons()
         {
             using var found = new Analyses(_player, Analyses.Find());
 
-            Assert.That(found.Titles,
-                Is.EqualTo(new[] { "Position Heatmap", "Eye Gaze Heatmap", "Interaction Heatmap", "Trajectory" }));
+            // The package's sample addon is imported in this project (see ProximitySampleTests).
+            Assert.That(found.Titles, Is.EqualTo(new[]
+            {
+                "Position Heatmap", "Eye Gaze Heatmap", "Interaction Heatmap", "Trajectory", "Proximity per Object"
+            }));
             // Each in an assembly of its own, its options' enum fields typed from it.
             Assert.That(found.PanelOf("Eye Gaze Heatmap").Root.Q<EnumField>("granularity").value,
                 Is.EqualTo(EyeGazeGranularity.Surface));

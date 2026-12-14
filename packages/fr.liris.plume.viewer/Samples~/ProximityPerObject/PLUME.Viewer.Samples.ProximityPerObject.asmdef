@@ -1,0 +1,7 @@
+{
+    "name": "PLUME.Viewer.Samples.ProximityPerObject",
+    "rootNamespace": "PLUME.Viewer.Samples.ProximityPerObject",
+    "references": [
+        "PLUME.Viewer"
+    ]
+}
