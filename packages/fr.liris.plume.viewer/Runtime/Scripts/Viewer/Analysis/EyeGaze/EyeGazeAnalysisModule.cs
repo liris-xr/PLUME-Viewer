@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Collections;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using PLUME.Sample;
@@ -92,8 +91,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         }
 
         /// <summary>Generates a heatmap: run with <see cref="AnalysisModuleWithResults{T}.Generate"/>.</summary>
-        public IEnumerator GenerateHeatmap(Record record, RecordAssetBundle assets,
-            EyeGazeAnalysisModuleParameters parameters)
+        public IEnumerator GenerateHeatmap(Record record, EyeGazeAnalysisModuleParameters parameters)
         {
             var inputsFailure = parameters.MissingInput(record) ?? CheckProjectionSupport(parameters.SamplePoints);
 
@@ -115,8 +113,6 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             var result = new EyeGazeAnalysisResult(parameters);
             BeginResult(result);
 
-            OpenReplay(record, assets);
-
             ProjectionCamera.projectionMatrix = Matrix4x4.Perspective(
                 parameters.FovealVisionOpticalAxisAngle * 2, 1.0f,
                 ProjectionCamera.nearClipPlane, ProjectionCamera.farClipPlane);
@@ -134,47 +130,31 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
             var placer = new EyeGazePlacer(record, parameters.XrCameraIdentifier, parameters.ChosenFrame,
                 parameters.UseHeadPose);
-            var cameraNeverFound = true;
-            var receiversNeverResolved = new HashSet<Guid>(parameters.ReceiversIdentifiers);
-            var unresolvedChildLookups = 0;
-
-            yield return ReplayHeldFrames(record, parameters.StartTime, parameters.EndTime, (time, held) =>
+            yield return Queries.HeldFrames(parameters.StartTime, parameters.EndTime, frame =>
             {
                 // Judged and counted for the time held, as the gaze frame field counts it, whether or not it is
                 // projected.
-                var eyeGazePosition = EyeGazeSamples.At(eyeGazePositionSamples, time);
-                var eyeGazeRotation = EyeGazeSamples.At(eyeGazeRotationSamples, time);
-                var gazeAdmitted = placer.Admits(eyeGazePosition, eyeGazeRotation, time, held);
+                var eyeGazePosition = EyeGazeSamples.At(eyeGazePositionSamples, frame.Timestamp);
+                var eyeGazeRotation = EyeGazeSamples.At(eyeGazeRotationSamples, frame.Timestamp);
+                var gazeAdmitted = placer.Admits(eyeGazePosition, eyeGazeRotation, frame.Timestamp, frame.Held);
 
-                var replayCameraId = GenerationReplay.Context.GetReplayInstanceId(parameters.XrCameraIdentifier);
-                var receivers = ResolveReceivers(parameters.ReceiversIdentifiers,
-                    parameters.IncludeReceiversChildren, receiversNeverResolved, ref unresolvedChildLookups);
+                var xrCamera = frame.ObjectOf(parameters.XrCameraIdentifier);
+                var receivers = ResolveReceivers(frame, parameters.ReceiversIdentifiers,
+                    parameters.IncludeReceiversChildren);
 
-                if (replayCameraId.HasValue)
+                // No gaze to project before the first sample, while tracking is lost, or when left out.
+                if (xrCamera != null && receivers.Length > 0 && gazeAdmitted)
                 {
-                    cameraNeverFound = false;
-
-                    var xrCamera = receivers.Length > 0
-                        ? GenerationReplay.Context.FindGameObjectByInstanceId(replayCameraId.Value)
-                        : null;
-
-                    // No gaze to project before the first sample, while tracking is lost, or when left out.
-                    if (xrCamera != null && gazeAdmitted)
-                    {
-                        var gaze = placer.Place(eyeGazePosition, eyeGazeRotation, xrCamera.transform);
-                        ProjectionCamera.transform.SetPositionAndRotation(gaze.position, gaze.rotation);
-                        Project(GenerationReplay.Context, receivers, result, projectionKernel,
-                            parameters.SamplesPerSquareMeter, held);
-                    }
+                    var gaze = placer.Place(eyeGazePosition, eyeGazeRotation, xrCamera.transform);
+                    ProjectionCamera.transform.SetPositionAndRotation(gaze.position, gaze.rotation);
+                    Project(frame.Context, receivers, result, projectionKernel, parameters.SamplesPerSquareMeter,
+                        frame.Held);
                 }
             });
 
-            GenerationProgress = 1;
-
-            if (cameraNeverFound)
+            if (Queries.Missing("XR camera", parameters.XrCameraIdentifier) is { } missing)
             {
-                FailGeneration($"The XR camera isn't in the scene {Between(parameters.StartTime, parameters.EndTime)}" +
-                               ". Choose another camera or widen the time range.");
+                FailGeneration(missing);
                 yield break;
             }
 
@@ -188,8 +168,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
             result.GazeFrame = placer.Report;
 
-            WarnOfSkipped(result, parameters.ReceiversIdentifiers.Length, receiversNeverResolved,
-                unresolvedChildLookups, "The gaze never hits these receivers.");
+            WarnOfSkipped(result, parameters.ReceiversIdentifiers, "The gaze never hits these receivers.");
 
             Debug.Log($"[EyeGaze] Generated {result.MeshValues.Count} mesh heatmap(s) in " +
                       $"{stopwatch.ElapsedMilliseconds} ms.");
@@ -271,7 +250,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             CheckProjectionSupport(parameters.SamplePoints);
 
         protected internal override IEnumerator GenerationOf(EyeGazeAnalysisModuleParameters parameters) =>
-            GenerateHeatmap(player.Record, player.RecordAssetBundle, parameters);
+            GenerateHeatmap(player.Record, parameters);
 
         protected internal override ResultCard CardOf(EyeGazeAnalysisResult result, Func<Guid, string> nameOf) =>
             result.Parameters.Describe(result.MaxValue, result.GazeFrame, nameOf);

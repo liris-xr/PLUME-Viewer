@@ -7,7 +7,6 @@ using PLUME.Sample.Common;
 using PLUME.Viewer.Pickers;
 using UnityEngine;
 using UnityEngine.UIElements;
-using Debug = UnityEngine.Debug;
 using Quaternion = UnityEngine.Quaternion;
 
 namespace PLUME.Viewer.Analysis.Trajectory
@@ -39,8 +38,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
         internal override int Order => 3;
 
         /// <summary>Generates a trajectory: run with <see cref="AnalysisModuleWithResults{T}.Generate"/>.</summary>
-        public IEnumerator GenerateTrajectory(Record record, RecordAssetBundle recordAssetBundle,
-            TrajectoryAnalysisModuleParameters parameters)
+        public IEnumerator GenerateTrajectory(Record record, TrajectoryAnalysisModuleParameters parameters)
         {
             var inputsFailure = parameters.MissingInput(record);
 
@@ -52,12 +50,6 @@ namespace PLUME.Viewer.Analysis.Trajectory
 
             var result = new TrajectoryAnalysisModuleResult(parameters);
             BeginResult(result);
-
-            OpenReplay(record, recordAssetBundle);
-
-            // Frames in the time range
-            var frames = record.Frames.GetInTimeRange(parameters.StartTime, parameters.EndTime);
-            var nFrames = frames.Count;
 
             var teleportationIndices = new List<int>();
             var markersIndices = new List<int>();
@@ -71,34 +63,18 @@ namespace PLUME.Viewer.Analysis.Trajectory
                     .Where(sample => parameters.VisibleMarkers.Contains(sample.Payload.Label)).ToList();
             var nextMarker = 0;
 
-            var objectNeverFound = true;
-            var unresolvedLookups = 0;
-
-            yield return GenerationReplay.PlayThrough(frames.Select(frame => frame.Timestamp).ToList(), frameIdx =>
+            yield return Queries.HeldFrames(parameters.StartTime, parameters.EndTime, frame =>
             {
-                var replayId = GenerationReplay.Context.GetReplayInstanceId(parameters.ObjectIdentifier);
-
                 // Object to generate the trajectory for is not present in the frame
-                if (!replayId.HasValue)
+                if (frame.PoseOf(parameters.ObjectIdentifier) is not { } pose)
                     return;
-
-                objectNeverFound = false;
-
-                // A Transform, or a GameObject for references made before, e.g. pasted.
-                var t = GenerationReplay.Context.FindTransformOf(replayId.Value);
-
-                // Identifiers of transforms, components and assets share the same map, so the id may not resolve to a
-                // Transform.
-                if (t == null)
-                {
-                    unresolvedLookups++;
-                    return;
-                }
 
                 // TODO: if frame contains a teleportation sample, add a new segment, instead of using a threshold
 
-                Quaternion? rotation = parameters.IncludeRotations ? t.rotation : null;
-                var point = new TrajectorySegmentPoint(frames[frameIdx].Timestamp, t.position, rotation, null);
+                Quaternion? rotation = parameters.IncludeRotations ? pose.Rotation : null;
+                // The frame holding the range's start is its first point, at the start.
+                var point = new TrajectorySegmentPoint(Math.Max(frame.Timestamp, parameters.StartTime), pose.Position,
+                    rotation, null);
 
                 if (points.Count > 0 && (points[^1].Position - point.Position).sqrMagnitude >= teleportationToleranceSq)
                 {
@@ -115,23 +91,13 @@ namespace PLUME.Viewer.Analysis.Trajectory
                 points.Add(point);
                 result.Segments[^1].Add(point);
                 result.NotifyValuesAdded();
-
-                GenerationProgress = (float) frameIdx / nFrames;
             });
 
-            GenerationProgress = 1;
-
-            if (objectNeverFound)
+            if (Queries.Missing("object", parameters.ObjectIdentifier) is { } missing)
             {
-                FailGeneration($"The object isn't in the scene {Between(parameters.StartTime, parameters.EndTime)}. " +
-                               "Choose another object or widen the time range.");
+                FailGeneration(missing);
                 yield break;
             }
-
-            if (unresolvedLookups > 0)
-                Debug.LogWarning($"[Trajectory] {unresolvedLookups} of {nFrames} frames were skipped because " +
-                                 $"{parameters.ObjectIdentifier} resolved to something that is neither a Transform nor " +
-                                 "a GameObject, e.g. another component or an asset.");
 
             // Simplify trajectory but make sure that we keep the points with markers and teleportation intact
             var pointsToKeep = new List<int>();
@@ -222,7 +188,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
         };
 
         protected internal override IEnumerator GenerationOf(TrajectoryAnalysisModuleParameters parameters) =>
-            GenerateTrajectory(player.Record, player.RecordAssetBundle, parameters);
+            GenerateTrajectory(player.Record, parameters);
 
         protected internal override ResultCard CardOf(TrajectoryAnalysisModuleResult result,
             Func<Guid, string> nameOf) => result.GenerationParameters.Describe(result.Segments.Count, nameOf);

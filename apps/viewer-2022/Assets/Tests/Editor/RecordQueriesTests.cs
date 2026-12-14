@@ -1,0 +1,229 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using Google.Protobuf.Reflection;
+using NUnit.Framework;
+using PLUME.Sample;
+using PLUME.Sample.LSL;
+using PLUME.Sample.Unity;
+using PLUME.Sample.Unity.Settings;
+using PLUME.Sample.Unity.XRITK;
+using PLUME.Viewer.Analysis;
+using PLUME.Viewer.Player.Module.Unity;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace PLUME.Tests
+{
+    // The questions the analyses ask a record, answered as they ask them.
+    public class RecordQueriesTests
+    {
+        private static readonly TypeRegistry Registry = TypeRegistry.FromMessages(Frame.Descriptor,
+            RecordMetadata.Descriptor, GraphicsSettings.Descriptor, GameObjectDeclaration.Descriptor,
+            ComponentDeclaration.Descriptor, GameObjectUpdate.Descriptor, TransformUpdate.Descriptor,
+            XRITKInteraction.Descriptor, StreamOpen.Descriptor, StreamSample.Descriptor);
+
+        private static readonly Guid Parent = Guid.NewGuid();
+        private static readonly Guid Child = Guid.NewGuid();
+        private static readonly Guid Late = Guid.NewGuid();
+
+        private string _path;
+        private Record _record;
+        private GameObject _modules;
+        private RecordQueries _queries;
+
+        private static string Header(string name, string format, int channels) =>
+            $"<info><name>{name}</name><channel_format>{format}</channel_format>" +
+            $"<channel_count>{channels}</channel_count><nominal_srate>100</nominal_srate></info>";
+
+        // A parent scaled by 2 at the origin with a child moving 1 along x every frame, an object created at 20, an
+        // interaction, and LSL streams.
+        [SetUp]
+        public void LoadRecord()
+        {
+            _path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+
+            using (var file = File.Create(_path))
+            using (var segment = ReplayTests.Segment(file))
+            {
+                var guids = new[] { Parent, Child, Late };
+                for (uint id = 1; id <= guids.Length; id++)
+                {
+                    var transform = Guid.NewGuid();
+                    ReplayTests.Write(segment, new GameObjectDeclaration
+                        { Id = id, Guid = guids[id - 1].ToString(), TransformGuid = transform.ToString() });
+                    ReplayTests.Write(segment, new ComponentDeclaration
+                        { Id = id, Guid = transform.ToString(), GameObject = new GameObjectIdentifier { Id = id } });
+                }
+
+                ReplayTests.Write(segment, new StreamOpen { StreamId = "ecg", XmlHeader = Header("ECG", "float32", 2) },
+                    0);
+                ReplayTests.Write(segment, new StreamOpen { StreamId = "log", XmlHeader = Header("Log", "string", 1) },
+                    0);
+                ReplayTests.Write(segment, ReplayTests.FrameOf(true, ReplayTests.Create(1, "Parent"),
+                    new TransformUpdate
+                    {
+                        Component = new ComponentIdentifier { Id = 1 },
+                        LocalScale = new PLUME.Sample.Common.Vector3 { X = 2, Y = 2, Z = 2 }
+                    },
+                    ReplayTests.Create(2, "Child"),
+                    new TransformUpdate
+                    {
+                        Component = new ComponentIdentifier { Id = 2 },
+                        ParentTransform = new ComponentIdentifier { Id = 1 }
+                    },
+                    ReplayTests.Move(2, 1)), 0);
+                ReplayTests.Write(segment, new StreamSample
+                    { StreamId = "ecg", FloatValues = new StreamSample.Types.RepeatedFloat { Value = { 1, 2 } } }, 5);
+                ReplayTests.Write(segment, ReplayTests.FrameOf(false, ReplayTests.Move(2, 2)), 10);
+                // Without the second channel's value.
+                ReplayTests.Write(segment, new StreamSample
+                    { StreamId = "ecg", FloatValues = new StreamSample.Types.RepeatedFloat { Value = { 3 } } }, 15);
+                ReplayTests.Write(segment, ReplayTests.FrameOf(false, ReplayTests.Move(2, 3),
+                    ReplayTests.Create(3, "Late"), new XRITKInteraction
+                    {
+                        Interactor = new ComponentIdentifier { Id = 1 },
+                        Interactable = new ComponentIdentifier { Id = 2 },
+                        Type = XRITKInteractionType.SelectEnter
+                    }), 20);
+                // The recorder reconnected to the stream.
+                ReplayTests.Write(segment, new StreamOpen { StreamId = "ecg", XmlHeader = Header("ECG", "float32", 2) },
+                    25);
+                ReplayTests.Write(segment, ReplayTests.FrameOf(false, ReplayTests.Move(2, 4)), 30);
+            }
+
+            using var loader = new RecordLoader(_path, Registry);
+            _record = loader.Load();
+            _modules = new GameObject("Modules", typeof(GameObjectPlayerModule), typeof(TransformPlayerModule));
+            _queries = new RecordQueries(_record, null, _modules.transform);
+        }
+
+        [TearDown]
+        public void DisposeRecord()
+        {
+            _queries.Dispose();
+            Object.DestroyImmediate(_modules);
+            _record.Dispose();
+            File.Delete(_path);
+        }
+
+        // As a generation runs, the enumerators it yields included, once the frames are decoded by another thread.
+        private static void Run(IEnumerator coroutine)
+        {
+            var watch = Stopwatch.StartNew();
+            var running = new Stack<IEnumerator>();
+            running.Push(coroutine);
+
+            while (running.Count > 0)
+            {
+                Assert.Less(watch.ElapsedMilliseconds, 5000);
+
+                if (!running.Peek().MoveNext())
+                    running.Pop();
+                else if (running.Peek().Current is IEnumerator nested)
+                    running.Push(nested);
+                else
+                    Thread.Sleep(1);
+            }
+        }
+
+        [Test]
+        public void ARangeStartingBetweenFrames_HoldsTheStateAtItsStart_ForItsWholeLength()
+        {
+            var held = new List<(ulong Timestamp, ulong Held, Vector3 Position)>();
+
+            Run(_queries.HeldFrames(15, 35,
+                frame => held.Add((frame.Timestamp, frame.Held, frame.PoseOf(Child).Value.Position))));
+
+            // The frame at 10 holds [15, 20), the child then at 2 in its parent scaled by 2.
+            Assert.That(held, Is.EqualTo(new[]
+            {
+                (10UL, 5UL, new Vector3(4, 0, 0)), (20UL, 10UL, new Vector3(6, 0, 0)), (30UL, 5UL, new Vector3(8, 0, 0))
+            }));
+            Assert.That(held.Aggregate(0UL, (sum, frame) => sum + frame.Held), Is.EqualTo(35UL - 15UL));
+        }
+
+        [Test]
+        public void APose_HasTheLocalToWorldMatrix_ItsParentsScaleIncluded()
+        {
+            var poses = new List<ObjectPose>();
+
+            Run(_queries.HeldFrames(0, 5, frame => poses.Add(frame.PoseOf(Child).Value)));
+
+            var pose = poses.Single();
+            Assert.That(pose.Position, Is.EqualTo(new Vector3(2, 0, 0)));
+            Assert.That(pose.LocalToWorld.lossyScale, Is.EqualTo(new Vector3(2, 2, 2)));
+            Assert.That(pose.LocalToWorld.MultiplyPoint3x4(Vector3.right), Is.EqualTo(new Vector3(4, 0, 0)));
+        }
+
+        [Test]
+        public void AnObjectMissingFromEveryFrameHeld_IsWarnedOfOnce()
+        {
+            var warnings = 0;
+            void Count(string message, string stackTrace, LogType type)
+            {
+                if (type == LogType.Warning && message.Contains(Late.ToString()))
+                    warnings++;
+            }
+
+            Application.logMessageReceived += Count;
+            try
+            {
+                // Held at 0 and 10, before it is created.
+                Run(_queries.HeldFrames(0, 15, frame =>
+                {
+                    Assert.IsNull(frame.ObjectOf(Late));
+                    Assert.IsNull(frame.PoseOf(Late));
+                    Assert.IsNotNull(frame.ObjectOf(Parent));
+                }));
+
+                Assert.That(_queries.Missing("object", Late), Is.EqualTo(
+                    $"The object isn't in the scene {AnalysisModule.Between(0, 15)}. Choose another object or " +
+                    "widen the time range."));
+                Assert.That(warnings, Is.EqualTo(1));
+                Assert.That(_queries.Missing("object", Parent), Is.Null);
+                Assert.That(_queries.Missing("receiver", Parent, Late),
+                    Is.EqualTo($"1 of 2 receivers aren't in the scene {AnalysisModule.Between(0, 15)}."));
+            }
+            finally
+            {
+                Application.logMessageReceived -= Count;
+            }
+        }
+
+        [Test]
+        public void AnObjectInSomeFrameHeld_IsNotMissing()
+        {
+            Run(_queries.HeldFrames(15, 35, frame => frame.ObjectOf(Late)));
+
+            Assert.That(_queries.Missing("object", Late), Is.Null);
+        }
+
+        [Test]
+        public void Interactions_AreByTheirGameObjects()
+        {
+            Assert.That(_queries.Interactions(0, 30).Select(interaction => (interaction.Time, interaction.Type,
+                    interaction.Interactor, interaction.Interactable)),
+                Is.EqualTo(new[] { (20UL, XRITKInteractionType.SelectEnter, Parent, Child) }));
+            Assert.That(_queries.Interactions(0, 15), Is.Empty);
+        }
+
+        [Test]
+        public void LslChannels_AreTheNumericStreamsChannels_WithTheirSamples()
+        {
+            var channels = _queries.LslChannels();
+
+            // Once for the stream opened again, without the string stream.
+            Assert.That(channels.Select(channel => (channel.StreamName, channel.NominalSamplingRate, channel.Index)),
+                Is.EqualTo(new[] { ("ECG", 100f, 0), ("ECG", 100f, 1) }));
+            Assert.That(channels[0].Times, Is.EqualTo(new double[] { 5, 15 }));
+            Assert.That(channels[0].Values, Is.EqualTo(new float[] { 1, 3 }));
+            Assert.That(channels[1].Times, Is.EqualTo(new double[] { 5 }));
+            Assert.That(channels[1].Values, Is.EqualTo(new float[] { 2 }));
+        }
+    }
+}

@@ -106,7 +106,7 @@ namespace PLUME.Tests
             _renderState.Restore();
         }
 
-        private static Stream Segment(Stream file)
+        internal static Stream Segment(Stream file)
         {
             var segment = LZ4Stream.Encode(file, leaveOpen: true);
             Write(segment, new RecordMetadata());
@@ -114,7 +114,7 @@ namespace PLUME.Tests
             return segment;
         }
 
-        private static void Write(Stream stream, IMessage payload, ulong? time = null)
+        internal static void Write(Stream stream, IMessage payload, ulong? time = null)
         {
             var sample = new PackedSample { Payload = Any.Pack(payload) };
             if (time.HasValue)
@@ -122,7 +122,7 @@ namespace PLUME.Tests
             sample.WriteDelimitedTo(stream);
         }
 
-        private static Frame FrameOf(bool keyframe, params IMessage[] data)
+        internal static Frame FrameOf(bool keyframe, params IMessage[] data)
         {
             var frame = new Frame { Keyframe = keyframe };
             foreach (var message in data)
@@ -130,10 +130,10 @@ namespace PLUME.Tests
             return frame;
         }
 
-        private static GameObjectUpdate Create(uint id, string name) =>
+        internal static GameObjectUpdate Create(uint id, string name) =>
             new() { Id = new GameObjectIdentifier { Id = id }, Name = name, Active = true };
 
-        private static TransformUpdate Move(uint id, float x) => new()
+        internal static TransformUpdate Move(uint id, float x) => new()
         {
             Component = new ComponentIdentifier { Id = id },
             LocalPosition = new PLUME.Sample.Common.Vector3 { X = x }
