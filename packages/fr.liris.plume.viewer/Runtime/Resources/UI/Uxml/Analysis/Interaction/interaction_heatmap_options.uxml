@@ -7,13 +7,5 @@
         <PLUME.Viewer.Pickers.ObjectPickerField label="Interactables:" multiple="true" required-components="XRBaseInteractable" empty-text="All" name="interactables"/>
         <ui:Label text="Settings" class="module-section__title"/>
         <PLUME.UI.Element.FittedEnumField label="Interaction:" type="PLUME.Viewer.Analysis.Interaction.InteractionType, PLUME.Viewer" name="interaction-type" />
-        <ui:Label text="Time range" class="module-section__title"/>
-        <PLUME.UI.Element.TimeRangeElement name="time-range"/>
-        <ui:Button text="Generate" display-tooltip-when-elided="true" name="generate-btn" />
-        <ui:VisualElement name="generating" style="flex-grow: 1; display: none;">
-            <ui:ProgressBar value="0" title="Generating..." name="progress-bar" high-value="1"/>
-            <ui:Button text="Cancel" parse-escape-sequences="true" display-tooltip-when-elided="true"
-                       name="cancel-btn"/>
-        </ui:VisualElement>
     </ui:VisualElement>
 </ui:UXML>

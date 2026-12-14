@@ -238,4 +238,83 @@ namespace PLUME.Viewer.Analysis
             CancelGeneration();
         }
     }
+
+    /// <summary>
+    /// An analysis of the viewer, declared in one place: its <see cref="Title"/>, its options, the parameters read from
+    /// them, its generation and the card of its results. The viewer does the rest: it finds every public one in the
+    /// assemblies loaded, the viewer's and its addons' (see <see cref="Analyses"/>), creates it once the main window
+    /// opens and gives it a panel kind, a Window menu entry, and a panel with its options, the time range, Generate,
+    /// the progress and Cancel, then its results.
+    /// </summary>
+    /// <typeparam name="TResult">The results it generates.</typeparam>
+    /// <typeparam name="TParameters">The parameters of a generation, read from its options.</typeparam>
+    public abstract class AnalysisModule<TResult, TParameters> : AnalysisModuleWithResults<TResult>, IPanelAnalysis
+        where TResult : AnalysisModuleResult where TParameters : IAnalysisParameters
+    {
+        /// <summary>Its name, that of its panel and of its Window menu entry, which saved layouts know it by.</summary>
+        public abstract string Title { get; }
+
+        /// <summary>Resources path of its options, a UXML of its own fields only: its panel shows them above the time
+        /// range and Generate.</summary>
+        protected internal abstract string OptionsPath { get; }
+
+        /// <summary>Finds its fields in <paramref name="options"/> and sets their defaults, once the record is loaded.
+        /// </summary>
+        protected internal abstract void SetUpOptions(VisualElement options);
+
+        /// <summary>The parameters its options are set to, over this time range of the record, in nanoseconds.
+        /// </summary>
+        protected internal abstract TParameters ReadParameters(ulong startTime, ulong endTime);
+
+        /// <summary>The generation of a result with these parameters, e.g. the module's GenerateHeatmap: see
+        /// <see cref="AnalysisModuleWithResults{T}.RunGeneration"/>.</summary>
+        protected internal abstract IEnumerator GenerationOf(TParameters parameters);
+
+        /// <summary>What the card of a result tells, as the parameters it was generated with describe it.</summary>
+        /// <param name="nameOf">The name the hierarchy shows of an object.</param>
+        protected internal abstract ResultCard CardOf(TResult result, Func<Guid, string> nameOf);
+
+        /// <summary>
+        /// The first input missing to generate, as what to do, for the user, or null: generating waits for it, the
+        /// button telling why. That of the parameters (see <see cref="IAnalysisParameters.MissingInput"/>), which the
+        /// generation checks again once started; an analysis adds what only its options or its module tell.
+        /// </summary>
+        protected internal virtual string MissingInput(TParameters parameters) => parameters.MissingInput(player.Record);
+
+        /// <summary>Updates its options every fixed frame once the record is loaded, after Generate is enabled or not,
+        /// e.g. a field telling what the time range holds.</summary>
+        protected internal virtual void RefreshOptions(ulong startTime, ulong endTime)
+        {
+        }
+
+        /// <summary>Adds to the notes of a result's card what only this analysis tells, before its warnings.</summary>
+        protected internal virtual void AddNotes(VisualElement notes, TResult result)
+        {
+        }
+
+        // The built-in analyses come first in the Window menu, in the order they always had; the others after them,
+        // by title.
+        internal virtual int Order => int.MaxValue;
+
+        int IPanelAnalysis.Order => Order;
+
+        AnalysisPanel IPanelAnalysis.CreatePanel(Player.Player player)
+        {
+            this.player = player;
+            return new AnalysisPanel<TResult, TParameters>(this);
+        }
+    }
+
+    /// <summary>What <see cref="Analyses"/> needs of an <see cref="AnalysisModule{TResult,TParameters}"/>, whatever its
+    /// results and parameters.</summary>
+    internal interface IPanelAnalysis
+    {
+        string Title { get; }
+
+        int Order { get; }
+
+        /// <summary>Sets it up to analyse the records <paramref name="player"/> replays, and builds its panel.
+        /// </summary>
+        AnalysisPanel CreatePanel(Player.Player player);
+    }
 }

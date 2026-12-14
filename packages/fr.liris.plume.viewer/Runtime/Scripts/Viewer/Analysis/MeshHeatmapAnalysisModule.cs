@@ -1,7 +1,6 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using PLUME.Viewer.Pickers;
@@ -55,7 +54,7 @@ namespace PLUME.Viewer.Analysis
         }
 
         /// <summary>What the values measure, e.g. "Presence time", in seconds of dwell (see
-        /// <see cref="MeshHeatmapAnalysisModule{T}.Project"/>).</summary>
+        /// <see cref="MeshHeatmapAnalysisModule{T,TParameters}.Project"/>).</summary>
         public abstract string ValueName { get; }
 
         /// <summary>The duration of the time range analysed, the most a value can be.</summary>
@@ -222,16 +221,6 @@ namespace PLUME.Viewer.Analysis
             MinValueBuffer.Release();
             MaxValueBuffer.Release();
         }
-
-        public override void Save(Stream outputStream)
-        {
-            throw new NotImplementedException();
-        }
-
-        public override void Load(Stream inputStream)
-        {
-            throw new NotImplementedException();
-        }
     }
 
     /// <summary>
@@ -239,8 +228,8 @@ namespace PLUME.Viewer.Analysis
     /// sees, frame after frame: the projection, the display and the export the analyses of these heatmaps share, at
     /// whichever sample points.
     /// </summary>
-    public abstract class MeshHeatmapAnalysisModule<T> : AnalysisModuleWithResults<T>
-        where T : MeshHeatmapResult
+    public abstract class MeshHeatmapAnalysisModule<T, TParameters> : AnalysisModule<T, TParameters>
+        where T : MeshHeatmapResult where TParameters : IAnalysisParameters
     {
         /**
          * Number of sigmas included in the projection. We take nSigma=4 to cover 99.99% of values.
@@ -253,21 +242,16 @@ namespace PLUME.Viewer.Analysis
         private static readonly int FrameWeightProperty = Shader.PropertyToID("frame_weight");
         private static readonly int OrthographicProperty = Shader.PropertyToID("_PlumeOrthographic");
 
-        /**
-         * Shader used to encode the object's depth and instance id into a RenderTexture.
-         */
-        public Shader segmentedObjectDepthShader;
-
         public int segmentedObjectDepthTextureResolution = 512;
 
         /**
          * The standard normal distribution projection shaders, onto points over surfaces and onto mesh vertices.
          */
-        public ComputeShader projectionShader;
+        private ComputeShader _projectionShader;
 
-        public ComputeShader vertexProjectionShader;
+        private ComputeShader _vertexProjectionShader;
 
-        public MeshSampler meshSampler;
+        private MeshSampler _meshSampler;
 
         /// <summary>Renders the receivers seen from the point of view projected from, see <see cref="Project"/>.
         /// </summary>
@@ -303,14 +287,19 @@ namespace PLUME.Viewer.Analysis
 
         protected virtual void Awake()
         {
-            _segmentedObjectDepthMaterial = new Material(segmentedObjectDepthShader);
+            // Encodes the depth and the instance id of the objects seen into a RenderTexture.
+            _segmentedObjectDepthMaterial = new Material(Resources.Load<Shader>("Shaders/SegmentedObjectDepth"));
+            _projectionShader = Resources.Load<ComputeShader>("Shaders/StdNormalDistributionProjection");
+            _vertexProjectionShader = Resources.Load<ComputeShader>("Shaders/EyeGazeVertexProjection");
+            _meshSampler = gameObject.AddComponent<MeshSampler>();
+            _meshSampler.meshSamplingShader = Resources.Load<ComputeShader>("Shaders/MeshSampling");
         }
 
         // The shader and kernel projecting onto these sample points.
         private (ComputeShader Shader, string Kernel) ProjectionOf(HeatmapSamplePoints samplePoints) =>
             samplePoints == HeatmapSamplePoints.MeshVertices
-                ? (vertexProjectionShader, "project_eye_gaze_to_vertices")
-                : (projectionShader, "project_std_normal_distribution");
+                ? (_vertexProjectionShader, "project_eye_gaze_to_vertices")
+                : (_projectionShader, "project_std_normal_distribution");
 
         /// <summary>Why this GPU cannot project a heatmap onto these sample points, for the user, or null: checked
         /// once the parameters are complete (see <see cref="IAnalysisParameters.MissingInput"/>).</summary>
@@ -679,7 +668,7 @@ namespace PLUME.Viewer.Analysis
             {
                 meshValues = result.SamplePoints == HeatmapSamplePoints.MeshVertices
                     ? MeshVertexValues.Of(mesh)
-                    : meshSampler.Sample(mesh, samplesPerSquareMeter, go.transform.lossyScale);
+                    : _meshSampler.Sample(mesh, samplesPerSquareMeter, go.transform.lossyScale);
             }
             catch (MeshSamplingException e)
             {
@@ -717,8 +706,7 @@ namespace PLUME.Viewer.Analysis
             base.OnDestroy();
             DisposeBakedMeshes();
 
-            // The projection camera may live on another GameObject, which may already have been destroyed since
-            // teardown order across GameObjects is undefined.
+            // The projection camera may already have been destroyed, the teardown order being undefined.
             if (ProjectionCamera == null || ProjectionCamera.targetTexture == null)
                 return;
 

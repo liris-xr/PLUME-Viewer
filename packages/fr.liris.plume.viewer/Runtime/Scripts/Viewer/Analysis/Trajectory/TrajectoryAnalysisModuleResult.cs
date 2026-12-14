@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using JetBrains.Annotations;
 using PLUME.Sample.Common;
@@ -61,16 +60,6 @@ namespace PLUME.Viewer.Analysis.Trajectory
                     ("Points", points.Count, ""),
                     ("Segments", Segments.Count(segment => segment.Count > 0), ""));
             }
-        }
-
-        public override void Save(Stream outputStream)
-        {
-            throw new NotImplementedException();
-        }
-
-        public override void Load(Stream inputStream)
-        {
-            throw new NotImplementedException();
         }
     }
 }

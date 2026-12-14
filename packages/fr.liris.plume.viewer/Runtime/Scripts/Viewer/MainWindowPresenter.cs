@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using PLUME.UI.Element;
+using PLUME.Viewer.Analysis;
 using PLUME.Viewer.Pickers;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -34,6 +35,7 @@ namespace PLUME.Viewer
         private float? _bufferingSince;
         private bool _showedLoadingError;
         private bool _showedNoRecord;
+        private Analyses _analyses;
         private ViewerDockPanels _panels;
         private Shortcut[] _playbackShortcuts;
         private MainMenu _menu;
@@ -59,6 +61,7 @@ namespace PLUME.Viewer
         private void OnDestroy()
         {
             _panels?.Dispose();
+            _analyses?.Dispose();
             _menu?.Dispose();
 
             // The panel outlives the scene, loaded again to open another record.
@@ -162,7 +165,8 @@ namespace PLUME.Viewer
             _mainWindowUI.ConvertButton.clicked += () => AnswerConversionRequest(true);
             _mainWindowUI.CancelConversionButton.clicked += () => AnswerConversionRequest(false);
 
-            _panels = new ViewerDockPanels(_mainWindowUI, player);
+            _analyses = new Analyses(player);
+            _panels = new ViewerDockPanels(_mainWindowUI, player, _analyses);
             _mainWindowUI.Dock.Initialize(_panels, ViewerDockPanels.DefaultLayout, LayoutPrefsKey);
             _playbackShortcuts = CreatePlaybackShortcuts();
             _menu = new MainMenu(_mainWindowUI, player, _playbackShortcuts);
@@ -423,6 +427,8 @@ namespace PLUME.Viewer
 
             _mainWindowUI.RefreshTimelineCursor();
             _mainWindowUI.RefreshDecodedRanges();
+
+            _analyses.Refresh();
         }
     }
 }

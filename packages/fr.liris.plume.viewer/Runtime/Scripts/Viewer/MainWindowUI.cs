@@ -60,8 +60,6 @@ namespace PLUME.Viewer
         /// <summary>Hidden parent of the contents of closed panels of a single instance, e.g. the hierarchy.</summary>
         public VisualElement PanelStore { get; private set; }
 
-        private readonly Dictionary<string, VisualElement> _analysisPanels = new();
-
         // Record.DecodedChanges the timeline shows the decoded ranges of.
         private int _decodedChanges = -1;
 
@@ -136,16 +134,6 @@ namespace PLUME.Viewer
             PanelStore = ViewerPanel.Q("panel-store");
             Dock = new DockArea();
             ViewerPanel.Q("dock-area-container").Add(Dock);
-        }
-
-        /// <summary>The content of the panel of an analysis, by its panel kind, which the analysis fills once the
-        /// record is loaded: the panel may be laid out before.</summary>
-        public VisualElement AnalysisPanel(string kind)
-        {
-            if (!_analysisPanels.TryGetValue(kind, out var content))
-                _analysisPanels.Add(kind, content = new VisualElement { focusable = true });
-
-            return content;
         }
 
         public bool IsTimeIndicatorFocused()

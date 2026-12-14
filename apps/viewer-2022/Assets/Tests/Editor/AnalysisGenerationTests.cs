@@ -1,7 +1,6 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.IO;
 using System.Text.RegularExpressions;
 using NUnit.Framework;
 using PLUME.Viewer.Analysis;
@@ -14,13 +13,6 @@ namespace PLUME.Tests
 {
     public class TestGenerationResult : AnalysisModuleResult
     {
-        public override void Save(Stream outputStream)
-        {
-        }
-
-        public override void Load(Stream inputStream)
-        {
-        }
     }
 
     public class TestGenerationModule : AnalysisModuleWithResults<TestGenerationResult>

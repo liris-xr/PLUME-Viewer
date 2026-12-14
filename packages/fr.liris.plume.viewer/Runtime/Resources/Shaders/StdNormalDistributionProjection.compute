@@ -1,6 +1,6 @@
-﻿#include "MeshData.cginc"
-#include "SplitDispatch.cginc"
-#include "Math.cginc"
+﻿#include "../../Shaders/MeshData.cginc"
+#include "../../Shaders/SplitDispatch.cginc"
+#include "../../Shaders/Math.cginc"
 
 float n_sigmas;
 // The seconds the frame projected is held, over the density at the centre, phi(0): one second at the centre adds 1.
