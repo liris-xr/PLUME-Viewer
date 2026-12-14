@@ -6,6 +6,6 @@
         <ui:Label text="Targets" class="module-section__title"/>
         <PLUME.Viewer.Pickers.ObjectPickerField label="Interactables:" multiple="true" required-components="XRBaseInteractable" empty-text="All" name="interactables"/>
         <ui:Label text="Settings" class="module-section__title"/>
-        <PLUME.UI.Element.FittedEnumField label="Interaction:" type="PLUME.Viewer.Analysis.Interaction.InteractionType, PLUME.Viewer" name="interaction-type" />
+        <PLUME.UI.Element.FittedEnumField label="Interaction:" type="PLUME.Viewer.Analysis.Interaction.InteractionType, PLUME.Viewer.Analyses.Interaction" name="interaction-type" />
     </ui:VisualElement>
 </ui:UXML>

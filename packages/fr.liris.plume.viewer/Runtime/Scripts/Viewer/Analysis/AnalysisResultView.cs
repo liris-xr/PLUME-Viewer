@@ -1,9 +1,18 @@
 using System;
 using System.Collections.Generic;
-using PLUME.Viewer.Analysis.Trajectory;
 
 namespace PLUME.Viewer.Analysis
 {
+    /// <summary>
+    /// A result a viewport shows with a view of its own, e.g. a trajectory's lines and labels as annotations of the
+    /// render (see <see cref="Annotations"/>), rather than as a heatmap (see <see cref="IHeatmapSource"/>).
+    /// </summary>
+    public interface IShownInViewports
+    {
+        /// <summary>Starts showing the result in one viewport: see <see cref="IViewportView.Show"/>.</summary>
+        IViewportViewInstance Show(ViewportSlots slots, string savedState);
+    }
+
     /// <summary>
     /// An analysis' result, as a view the viewports list, under the name the user gave it or the default one: the
     /// same view while it is generated, filling, and once complete.
@@ -55,14 +64,14 @@ namespace PLUME.Viewer.Analysis
         /// <summary>Whether a viewport can show <paramref name="result"/>, rather than its values only (see
         /// <see cref="AnalysisModuleResult.Table"/>): its view is then listed and offered in "Show in".</summary>
         public static bool CanShow(AnalysisModuleResult result) =>
-            result is IHeatmapSource or TrajectoryAnalysisModuleResult;
+            result is IHeatmapSource or IShownInViewports;
 
         public IViewportViewInstance Show(ViewportSlots slots, string savedState)
         {
             IViewportViewInstance shown = Result switch
             {
                 IHeatmapSource heatmap => new HeatmapViewInstance(heatmap, slots, savedState),
-                TrajectoryAnalysisModuleResult trajectory => new TrajectoryViewInstance(trajectory, slots, savedState),
+                IShownInViewports own => own.Show(slots, savedState),
                 _ => throw new NotSupportedException($"{Result.GetType().Name} can't be shown in a viewport.")
             };
             return new ShowingProgress(shown, this, slots);

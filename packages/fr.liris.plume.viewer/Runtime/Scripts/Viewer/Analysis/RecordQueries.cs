@@ -213,7 +213,7 @@ namespace PLUME.Viewer.Analysis
         }
 
         /// <summary>A time range for the user, e.g. "between 0:00:01.000 and 0:00:05.000".</summary>
-        internal static string Between(ulong startTime, ulong endTime) =>
+        public static string Between(ulong startTime, ulong endTime) =>
             $"between {TimeFieldElement.Format(startTime, true)} and {TimeFieldElement.Format(endTime, true)}";
 
         /// <summary>Disposes the replay of the frames held, if any, which hands the scene back to the main replay.

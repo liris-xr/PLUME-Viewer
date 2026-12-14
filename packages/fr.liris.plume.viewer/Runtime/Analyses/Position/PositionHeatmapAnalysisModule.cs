@@ -34,11 +34,11 @@ namespace PLUME.Viewer.Analysis.Position
 
         private HeatmapProjection _projection;
 
-        public override string Title => ViewerDockPanels.PositionHeatmap;
+        public override string Title => "Position Heatmap";
 
-        protected internal override string OptionsPath => "UI/Uxml/Analysis/Position/position_heatmap_options";
+        protected override string OptionsPath => "position_heatmap_options";
 
-        internal override int Order => 0;
+        protected override int Order => 0;
 
         // Made on first use: edit mode, e.g. in tests, calls no Awake.
         private HeatmapProjection Projection => _projection ??= new HeatmapProjection(gameObject);
@@ -59,7 +59,7 @@ namespace PLUME.Viewer.Analysis.Position
                 FailGeneration(missing);
         }
 
-        protected internal override void SetUpOptions(VisualElement options)
+        protected override void SetUpOptions(VisualElement options)
         {
             _projectionCasterField = options.Q<ObjectPickerField>("projection-caster");
             _projectionCasterOffsetField = options.Q<Vector3Field>("projection-caster-offset");
@@ -73,7 +73,7 @@ namespace PLUME.Viewer.Analysis.Position
             _projectionReceiversField.Hint = ObjectHints.Guids(DefaultProjectionReceiversIds);
         }
 
-        protected internal override PositionHeatmapAnalysisModuleParameters ReadParameters() => new()
+        protected override PositionHeatmapAnalysisModuleParameters ReadParameters() => new()
         {
             CasterIdentifier = _projectionCasterField.References.FirstOrDefault(),
             CasterOffset = _projectionCasterOffsetField.value,
@@ -83,13 +83,13 @@ namespace PLUME.Viewer.Analysis.Position
             SamplesPerSquareMeter = _samplesPerSquareMeterField.value
         };
 
-        protected internal override string MissingInput(PositionHeatmapAnalysisModuleParameters parameters) =>
+        protected override string MissingInput(PositionHeatmapAnalysisModuleParameters parameters) =>
             base.MissingInput(parameters) ?? Projection.CheckSupport(HeatmapSamplePoints.UniformOverSurfaces);
 
         protected override string EmptyWarning(PositionHeatmapAnalysisModuleParameters parameters) =>
             "No heat on any receiver. The caster may never be above them: check the caster and its offset.";
 
-        protected internal override ResultCard CardOf(PositionHeatmapAnalysisResult result,
+        protected override ResultCard CardOf(PositionHeatmapAnalysisResult result,
             Func<Guid, string> nameOf) => result.Parameters.Describe(result.MaxValue, nameOf);
 
         protected override void OnDestroy()

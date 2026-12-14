@@ -10,7 +10,7 @@
         <PLUME.Viewer.Pickers.InputActionField label="Rotation action:" value-type="Quaternion" name="gaze-rotation-action"/>
         <PLUME.Viewer.Gaze.EyeGazeFrameField name="gaze-frame"/>
         <ui:Label text="Targets" class="module-section__title"/>
-        <PLUME.UI.Element.FittedEnumField label="Granularity:" type="PLUME.Viewer.Analysis.EyeGaze.EyeGazeGranularity, PLUME.Viewer" value="Surface" name="granularity"
+        <PLUME.UI.Element.FittedEnumField label="Granularity:" type="PLUME.Viewer.Analysis.EyeGaze.EyeGazeGranularity, PLUME.Viewer.Analyses.EyeGaze" value="Surface" name="granularity"
                                           tooltip="Object: the time the centre of the gaze hits each object, as a whole, of every object the XR camera draws.&#10;Vertex: the receivers' mesh vertices: lighter and exports per vertex, but only as fine as the mesh. Coarse on large low-poly faces.&#10;Surface: evenly spaced points over every triangle of the receivers: same resolution everywhere, independent of the mesh."/>
         <ui:VisualElement name="receivers-section">
             <PLUME.Viewer.Pickers.ObjectPickerField label="Receivers:" multiple="true" empty-text="required" name="projection-receivers"/>

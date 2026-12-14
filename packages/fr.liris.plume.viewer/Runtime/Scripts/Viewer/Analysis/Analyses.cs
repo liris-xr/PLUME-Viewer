@@ -71,16 +71,15 @@ namespace PLUME.Viewer.Analysis
         }
 
         /// <summary>
-        /// The public analyses, not abstract, of the assemblies loaded that can have some: the viewer's and those
-        /// referencing it, e.g. an addon's. An internal one, e.g. of a test, is left out.
+        /// The public analyses, not abstract, of the assemblies loaded that reference the viewer: each built-in
+        /// analysis' own, and the addons'. An internal one, e.g. of a test, is left out.
         /// </summary>
         internal static IEnumerable<Type> Find()
         {
-            var viewer = typeof(Analyses).Assembly;
-            var viewerName = viewer.GetName().Name;
+            var viewerName = typeof(Analyses).Assembly.GetName().Name;
             return AppDomain.CurrentDomain.GetAssemblies()
-                .Where(assembly => assembly == viewer || !assembly.IsDynamic &&
-                    assembly.GetReferencedAssemblies().Any(name => name.Name == viewerName))
+                .Where(assembly => !assembly.IsDynamic &&
+                                   assembly.GetReferencedAssemblies().Any(name => name.Name == viewerName))
                 .SelectMany(assembly => assembly.GetExportedTypes())
                 .Where(type => !type.IsAbstract && !type.ContainsGenericParameters &&
                                typeof(IPanelAnalysis).IsAssignableFrom(type));

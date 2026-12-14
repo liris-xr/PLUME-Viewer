@@ -24,7 +24,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
         }
     }
 
-    public class TrajectoryAnalysisModuleResult : AnalysisModuleResult
+    public class TrajectoryAnalysisModuleResult : AnalysisModuleResult, IShownInViewports
     {
         public TrajectoryAnalysisModuleParameters GenerationParameters { get; }
 
@@ -42,6 +42,9 @@ namespace PLUME.Viewer.Analysis.Trajectory
         {
             GenerationParameters = generationParameters;
         }
+
+        public IViewportViewInstance Show(ViewportSlots slots, string savedState) =>
+            new TrajectoryViewInstance(this, slots, savedState);
 
         /// <summary>How long the object was tracked, the length of its path within segments (teleportations between
         /// segments left out), its mean speed, and how many points and segments.</summary>

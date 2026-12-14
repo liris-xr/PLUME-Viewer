@@ -22,9 +22,9 @@ namespace PLUME.Viewer.Analysis.Interaction
 
         public override string Title => "Interaction Heatmap";
 
-        protected internal override string OptionsPath => "UI/Uxml/Analysis/Interaction/interaction_heatmap_options";
+        protected override string OptionsPath => "interaction_heatmap_options";
 
-        internal override int Order => 2;
+        protected override int Order => 2;
 
         protected override InteractionHeatmapAnalysisResult NewResult(InteractionAnalysisModuleParameters parameters) =>
             new(parameters);
@@ -55,7 +55,7 @@ namespace PLUME.Viewer.Analysis.Interaction
             yield break;
         }
 
-        protected internal override void SetUpOptions(VisualElement options)
+        protected override void SetUpOptions(VisualElement options)
         {
             _interactorsField = options.Q<ObjectPickerField>("interactors");
             _interactablesField = options.Q<ObjectPickerField>("interactables");
@@ -66,7 +66,7 @@ namespace PLUME.Viewer.Analysis.Interaction
             _interactionTypeEnumField.value = DefaultInteractionType;
         }
 
-        protected internal override InteractionAnalysisModuleParameters ReadParameters() => new()
+        protected override InteractionAnalysisModuleParameters ReadParameters() => new()
         {
             InteractorsIds = _interactorsField.References.ToArray(),
             InteractablesIds = _interactablesField.References.ToArray(),
@@ -77,7 +77,7 @@ namespace PLUME.Viewer.Analysis.Interaction
             $"No {parameters.InteractionType.ToString().ToLowerInvariant()} interaction of these interactors in this " +
             "time range.";
 
-        protected internal override ResultCard CardOf(InteractionHeatmapAnalysisResult result,
+        protected override ResultCard CardOf(InteractionHeatmapAnalysisResult result,
             Func<Guid, string> nameOf) => result.GenerationParameters.Describe((int)result.MaxValue, nameOf);
     }
 }

@@ -5,6 +5,8 @@ using NUnit.Framework;
 using PLUME.UI.Element;
 using PLUME.Viewer;
 using PLUME.Viewer.Analysis;
+using PLUME.Viewer.Analysis.EyeGaze;
+using PLUME.Viewer.Analysis.Interaction;
 using PLUME.Viewer.Analysis.Trajectory;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -109,6 +111,32 @@ namespace PLUME.Tests
         public override string Title => "Path";
     }
 
+    // A result an addon shows with a view of its own, which offers its settings once updated.
+    internal sealed class MarksResult : AnalysisModuleResult, IShownInViewports
+    {
+        public IViewportViewInstance Show(ViewportSlots slots, string savedState) => new View(slots);
+
+        private sealed class View : IViewportViewInstance
+        {
+            private readonly ViewportSlots _slots;
+
+            public View(ViewportSlots slots) => _slots = slots;
+
+            public void Update(in ViewportFrame frame) => _slots.Settings ??= new Label("Marks");
+
+            public string SaveState() => null;
+
+            public void Dispose()
+            {
+            }
+        }
+    }
+
+    internal sealed class MarksAnalysis : BrickAnalysis<MarksResult>
+    {
+        public override string Title => "Marks";
+    }
+
     // The analyses as the main window lists and shows them, found wherever they are declared, e.g. by an addon.
     public class AnalysesTests
     {
@@ -153,6 +181,11 @@ namespace PLUME.Tests
 
             Assert.That(found.Titles,
                 Is.EqualTo(new[] { "Position Heatmap", "Eye Gaze Heatmap", "Interaction Heatmap", "Trajectory" }));
+            // Each in an assembly of its own, its options' enum fields typed from it.
+            Assert.That(found.PanelOf("Eye Gaze Heatmap").Root.Q<EnumField>("granularity").value,
+                Is.EqualTo(EyeGazeGranularity.Surface));
+            Assert.That(found.PanelOf("Interaction Heatmap").Root.Q<EnumField>("interaction-type").value,
+                Is.InstanceOf<InteractionType>());
         }
 
         [Test]
@@ -247,6 +280,20 @@ namespace PLUME.Tests
                 foreach (var viewport in viewports)
                     viewport.Dispose();
             }
+        }
+
+        [Test]
+        public void AnAddonsResultWithAViewOfItsOwn_IsShownInViewports()
+        {
+            using var analyses = new Analyses(_player, new[] { typeof(MarksAnalysis) });
+            using var viewport = new TestViewport(_player.Views, ViewportViews.Analysis);
+
+            analyses.Open(10_000_000_000);
+            analyses.PanelOf("Marks").Generate();
+            viewport.Host.Update(new ViewportFrame(null, 0, Vector2Int.zero, 0, null));
+
+            Assert.That(((AnalysisResultView)viewport.View).Result, Is.InstanceOf<MarksResult>());
+            Assert.That(((Label)viewport.Host.Slots.Settings).text, Is.EqualTo("Marks"));
         }
 
         [Test]
