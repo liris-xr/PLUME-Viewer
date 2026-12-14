@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -38,7 +39,7 @@ namespace PLUME.Tests
 
         private static string Header(string name, string format, int channels) =>
             $"<info><name>{name}</name><channel_format>{format}</channel_format>" +
-            $"<channel_count>{channels}</channel_count><nominal_srate>100</nominal_srate></info>";
+            $"<channel_count>{channels}</channel_count><nominal_srate>99.5</nominal_srate></info>";
 
         // A parent scaled by 2 at the origin with a child moving 1 along x every frame, an object created at 20, an
         // interaction, and LSL streams.
@@ -219,11 +220,26 @@ namespace PLUME.Tests
 
             // Once for the stream opened again, without the string stream.
             Assert.That(channels.Select(channel => (channel.StreamName, channel.NominalSamplingRate, channel.Index)),
-                Is.EqualTo(new[] { ("ECG", 100f, 0), ("ECG", 100f, 1) }));
+                Is.EqualTo(new[] { ("ECG", 99.5f, 0), ("ECG", 99.5f, 1) }));
             Assert.That(channels[0].Times, Is.EqualTo(new double[] { 5, 15 }));
             Assert.That(channels[0].Values, Is.EqualTo(new float[] { 1, 3 }));
             Assert.That(channels[1].Times, Is.EqualTo(new double[] { 5 }));
             Assert.That(channels[1].Values, Is.EqualTo(new float[] { 2 }));
+        }
+
+        [Test]
+        public void LslChannels_ReadTheSamplingRate_WhateverTheCulture()
+        {
+            var culture = CultureInfo.CurrentCulture;
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fr-FR");
+            try
+            {
+                Assert.That(_queries.LslChannels()[0].NominalSamplingRate, Is.EqualTo(99.5f));
+            }
+            finally
+            {
+                CultureInfo.CurrentCulture = culture;
+            }
         }
     }
 }

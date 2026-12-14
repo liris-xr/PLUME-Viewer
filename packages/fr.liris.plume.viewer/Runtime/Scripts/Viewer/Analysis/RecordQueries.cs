@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Xml.Linq;
 using PLUME.Sample.LSL;
@@ -128,8 +129,9 @@ namespace PLUME.Viewer.Analysis
                 var xmlInfo = XElement.Parse(streamOpen.XmlHeader);
                 var streamName = xmlInfo.Element("name")!.Value;
                 var channelFormat = xmlInfo.Element("channel_format")!.Value;
-                var channelCount = int.Parse(xmlInfo.Element("channel_count")!.Value);
-                var nominalSamplingRate = float.Parse(xmlInfo.Element("nominal_srate")!.Value);
+                var channelCount = int.Parse(xmlInfo.Element("channel_count")!.Value, CultureInfo.InvariantCulture);
+                var nominalSamplingRate =
+                    float.Parse(xmlInfo.Element("nominal_srate")!.Value, CultureInfo.InvariantCulture);
 
                 if (channelFormat == "string" || streams.ContainsKey(streamOpen.StreamId))
                     continue;
