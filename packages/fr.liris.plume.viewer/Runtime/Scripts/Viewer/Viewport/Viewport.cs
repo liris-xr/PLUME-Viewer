@@ -89,7 +89,6 @@ namespace PLUME.Viewer
         private const float SpinnerDegreesPerSecond = 360;
         private readonly Func<bool> _isMaximized;
         private readonly PreviewHighlight _selection;
-        private readonly ColormapLegend _viewLegend = new();
 
         // The settings popover open, of the view's settings and of its toolbar control while narrow; null while closed.
         private VisualElement _settingsPopover;
@@ -197,12 +196,6 @@ namespace PLUME.Viewer
             });
 
             _selection = PreviewHighlight.ForSelection(() => Rig.Current.GetCamera(), () => Layers.OutlineHidden);
-            // The legend of the view's color map, in one corner of the viewport: in the bars around the render when it
-            // is letterboxed.
-            var legends = new VisualElement { pickingMode = PickingMode.Ignore };
-            legends.AddToClassList("colormap-legends");
-            legends.Add(_viewLegend);
-            Root.Q("render-container").Add(legends);
             ViewerSelection.changed += OnSelectionChanged;
             OnSelectionChanged(ViewerSelection.GameObject);
             RefreshCameraControls();
@@ -325,7 +318,7 @@ namespace PLUME.Viewer
             ViewModel.Update(new ViewportFrame(camera, _player.GetCurrentPlayTimeInNanoseconds(),
                 new Vector2Int(camera.pixelWidth, camera.pixelHeight), replayVersion, _pointer));
             // What the view drew for this frame.
-            Layers.Show(_host.Slots, ViewModel.ShowsNoView);
+            Layers.Show(_host.Slots, ViewModel.ShowsNoView, _host.View?.Name);
         }
 
         private void OnPointerMove(PointerMoveEvent evt)
@@ -415,12 +408,7 @@ namespace PLUME.Viewer
             _toolbarControl.Show(narrow ? null : slots.ToolbarControl);
             _popoverControl?.Show(narrow ? slots.ToolbarControl : null);
             _viewSettingsButton.SetEnabled(slots.Settings != null || narrow && slots.ToolbarControl != null);
-            Layers.Show(slots, ViewModel.ShowsNoView);
-
-            if (slots.Legend is { } legend)
-                _viewLegend.Show(legend, _host.View.Name);
-            else
-                _viewLegend.Hide();
+            Layers.Show(slots, ViewModel.ShowsNoView, _host.View?.Name);
 
             // Of a view hidden, or whose settings changed; or now offering its control in its toolbar instead.
             if (_settingsShown != slots.Settings || _settingsGeneration != _host.Generation || _narrow != narrow)

@@ -28,12 +28,10 @@ namespace PLUME.Viewer.Analysis
         private const int ValuesPass = 0;
         private const int NoSurfacePass = 1;
 
-        // The display settings last used, for each kind of heatmap, saved for the next viewports showing one.
-        private const string DefaultsPrefsKey = "PLUME.Viewer.HeatmapDisplay.";
-
         private static readonly List<string> RangeChoices = new() { "Auto", "Manual" };
         private readonly IHeatmapSource _source;
         private readonly ViewportSlots _slots;
+        private readonly ColorScale<HeatmapDisplaySettings> _scale;
         private readonly HeatmapDisplaySettings _settings;
         private readonly ViewportRedraw _redraw = new();
 
@@ -55,26 +53,22 @@ namespace PLUME.Viewer.Analysis
         {
             _source = source;
             _slots = slots;
-            var state = string.IsNullOrEmpty(savedState)
-                ? PlayerPrefs.GetString(DefaultsKey, "")
-                : savedState;
-            _settings = string.IsNullOrEmpty(state)
-                ? new HeatmapDisplaySettings()
-                : JsonUtility.FromJson<HeatmapDisplaySettings>(state);
+            // The settings last used are remembered for each kind of heatmap.
+            _scale = new ColorScale<HeatmapDisplaySettings>(slots, savedState,
+                "HeatmapDisplay." + source.GetType().Name, RefreshSettings);
+            _settings = _scale.Settings;
 
             slots.Settings = CreateSettings();
             // Only the render shows outlines, which would hide the heatmap's colors.
             slots.HidesOutline = true;
         }
 
-        private string DefaultsKey => DefaultsPrefsKey + _source.GetType().Name;
-
         // The values' unit shown, and what turns the source's into it.
         private (string Unit, float Factor) ShownUnit => _settings.relative && _source.Total.Value > 0
             ? ("%", 100 / _source.Total.Value)
             : (_source.Unit, 1);
 
-        public string SaveState() => JsonUtility.ToJson(_settings);
+        public string SaveState() => _scale.SaveState();
 
         public void Update(in ViewportFrame frame)
         {
@@ -136,7 +130,7 @@ namespace PLUME.Viewer.Analysis
             cmd.SetGlobalVector(EyeProperty, eye);
             cmd.SetGlobalVector(MappingProperty, _mapping.ShaderParameters);
             cmd.SetGlobalFloat(OpacityProperty, _settings.opacity);
-            cmd.SetGlobalTexture(ColormapProperty, ColormapField.Texture(_settings.colormap));
+            cmd.SetGlobalTexture(ColormapProperty, _settings.ColormapTexture);
         }
 
         // The objects with their values, then the no surface style behind them.
@@ -176,8 +170,8 @@ namespace PLUME.Viewer.Analysis
             var title = _settings.scale == HeatmapScale.Linear
                 ? _source.ValueName
                 : $"{_source.ValueName} ({ScaleName(_settings.scale)})";
-            return new LegendSpec(title, ColormapField.Texture(_settings.colormap), _mapping.Min * factor,
-                _mapping.Max * factor, unit, _mapping.Ticks(factor), _mapping.ClipsAbove);
+            return _scale.Legend(title, _mapping.Min * factor, _mapping.Max * factor, unit, _mapping.Ticks(factor),
+                _mapping.ClipsAbove);
         }
 
         private static string ScaleName(HeatmapScale scale) => scale == HeatmapScale.SquareRoot ? "sqrt" : "log";
@@ -188,23 +182,9 @@ namespace PLUME.Viewer.Analysis
         {
             var fields = new VisualElement();
 
-            void Add<T>(VisualElement parent, BaseField<T> field, T value, Action<T> set, string tooltip = null)
-            {
-                field.SetValueWithoutNotify(value);
-                field.tooltip = tooltip;
-                field.RegisterValueChangedCallback(evt =>
-                {
-                    set(evt.newValue);
-                    RefreshSettings();
-                    PlayerPrefs.SetString(DefaultsKey, SaveState());
-                    _slots.NotifyStateChanged();
-                });
-                parent.Add(field);
-            }
-
-            Add(fields, new ColormapField("Color map:"), _settings.colormap, v => _settings.colormap = v);
-            Add(fields, new DropdownField("Range:", RangeChoices, 0), RangeChoices[_settings.manualRange ? 1 : 0],
-                v =>
+            _scale.AddColormap(fields);
+            _scale.Add(fields, new DropdownField("Range:", RangeChoices, 0),
+                RangeChoices[_settings.manualRange ? 1 : 0], v =>
                 {
                     // From the range shown, or the values' if none is yet, rather than one unrelated to them.
                     if (!_settings.manualRange && v == RangeChoices[1])
@@ -215,37 +195,36 @@ namespace PLUME.Viewer.Analysis
                 }, "Auto: from 0 to the highest value. Manual: values above Max get its color.");
             _minField = new FloatField();
             _maxField = new FloatField();
-            Add(fields, _minField, 0, v => _settings.min = Mathf.Max(0, v / ShownUnit.Factor));
-            Add(fields, _maxField, 0, v => _settings.max = Mathf.Max(0, v / ShownUnit.Factor));
+            _scale.Add(fields, _minField, 0, v => _settings.min = Mathf.Max(0, v / ShownUnit.Factor));
+            _scale.Add(fields, _maxField, 0, v => _settings.max = Mathf.Max(0, v / ShownUnit.Factor));
             // Rounded again once typed in, when the focus has left.
             foreach (var field in new[] { _minField, _maxField })
                 field.RegisterCallback<FocusOutEvent>(_ => field.schedule.Execute(RefreshSettings));
-            Add(fields, new Slider("Opacity:", 0, 1) { showInputField = true }, _settings.opacity,
-                v => _settings.opacity = v, "Blends the heatmap over the render.");
+            _scale.AddOpacity(fields, "Blends the heatmap over the render.");
 
             var advanced = new Foldout { text = "Advanced", value = false };
             fields.Add(advanced);
-            Add(advanced, new EnumField("Scale:", HeatmapScale.Linear), _settings.scale,
+            _scale.Add(advanced, new EnumField("Scale:", HeatmapScale.Linear), _settings.scale,
                 v => _settings.scale = (HeatmapScale)v,
                 "Log and Square root spread the low values over more colors, to tell them apart.");
-            Add(advanced, new Toggle("Percentiles:"), _settings.percentileRange,
+            _scale.Add(advanced, new Toggle("Percentiles:"), _settings.percentileRange,
                 v => _settings.percentileRange = v,
                 "Auto range between two percentiles of the values above 0, rather than from 0 to the highest.");
             _percentiles = new VisualElement();
             advanced.Add(_percentiles);
-            Add(_percentiles, new FloatField("Low (%):"), _settings.lowPercentile,
+            _scale.Add(_percentiles, new FloatField("Low (%):"), _settings.lowPercentile,
                 v => _settings.lowPercentile = Mathf.Clamp(v, 0, 100));
-            Add(_percentiles, new FloatField("High (%):"), _settings.highPercentile,
+            _scale.Add(_percentiles, new FloatField("High (%):"), _settings.highPercentile,
                 v => _settings.highPercentile = Mathf.Clamp(v, 0, 100));
-            Add(advanced, new EnumField("Below min:", HeatmapBelowMin.ColormapMinimum), _settings.belowMin,
+            _scale.Add(advanced, new EnumField("Below min:", HeatmapBelowMin.ColormapMinimum), _settings.belowMin,
                 v => _settings.belowMin = (HeatmapBelowMin)v,
                 "Transparent: values at or below Min, and what is not a receiver, show the render under the heatmap.");
             var total = _source.Total;
             if (total.Value > 0)
             {
                 var valuesChoices = new List<string> { $"Absolute ({_source.Unit})", "Relative (%)" };
-                Add(advanced, new DropdownField("Values:", valuesChoices, 0), valuesChoices[_settings.relative ? 1 : 0],
-                    v => _settings.relative = v == valuesChoices[1],
+                _scale.Add(advanced, new DropdownField("Values:", valuesChoices, 0),
+                    valuesChoices[_settings.relative ? 1 : 0], v => _settings.relative = v == valuesChoices[1],
                     $"Relative: as a share of {total.Name}. Exports keep the absolute values.");
             }
 

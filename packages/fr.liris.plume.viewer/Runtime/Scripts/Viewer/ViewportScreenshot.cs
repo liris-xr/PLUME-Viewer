@@ -36,6 +36,8 @@ namespace PLUME.Viewer
 
         private static Material _material;
 
+        private static Font Font => Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+
         private static Material CompositeMaterial => _material != null
             ? _material
             : _material = new Material(Resources.Load<Shader>("Shaders/ViewportComposite"))
@@ -164,68 +166,52 @@ namespace PLUME.Viewer
             {
                 var style = label.resolvedStyle;
                 var scale = CaptionScale(_image.height);
-                var font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
                 var size = Mathf.Max(1, Mathf.RoundToInt(style.fontSize * scale));
                 var padding = scale *
                               new Vector4(style.paddingLeft, style.paddingTop, style.paddingRight, style.paddingBottom);
                 var margin = scale *
                              new Vector4(style.marginLeft, style.marginTop, style.marginRight, style.marginBottom);
-                var text = Fit(font, label.text, size, _image.width - margin.x - margin.z - padding.x - padding.z);
-                // Requested last: requesting characters may move those requested before in the font's texture.
-                font.RequestCharactersInTexture(text + "Hg", size);
-                font.GetCharacterInfo('H', out var ascender, size);
-                font.GetCharacterInfo('g', out var descender, size);
-                var boxSize = new Vector2(Advance(font, text, size) + padding.x + padding.z,
-                    ascender.maxY - descender.minY + padding.y + padding.w);
+                var text = Fit(Font, label.text, size, _image.width - margin.x - margin.z - padding.x - padding.z);
+                var boxSize = new Vector2(Advance(Font, text, size) + padding.x + padding.z,
+                    LineHeight(size) + padding.y + padding.w);
                 // The box's pivot at the pin, kept off it by the margins on that side.
                 var offset = new Vector2(Mathf.Lerp(margin.x, -margin.z, pivot.x),
                     Mathf.Lerp(margin.y, -margin.w, pivot.y));
                 var box = new Rect(Vector2.Scale(pin, new Vector2(_image.width, _image.height)) + offset -
                                    Vector2.Scale(pivot, boxSize), boxSize);
 
-                DrawQuads(Texture2D.whiteTexture, () =>
-                {
-                    GL.Color(Shown(style.backgroundColor, style.opacity));
-                    GL.Vertex3(box.xMin, box.yMin, 0);
-                    GL.Vertex3(box.xMax, box.yMin, 0);
-                    GL.Vertex3(box.xMax, box.yMax, 0);
-                    GL.Vertex3(box.xMin, box.yMax, 0);
-                });
-
-                var baseline = box.yMin + padding.y + ascender.maxY;
-                DrawQuads(font.material.mainTexture, () =>
-                {
-                    GL.Color(Shown(style.color, style.opacity));
-                    var x = box.xMin + padding.x;
-                    foreach (var character in text)
-                    {
-                        if (!font.GetCharacterInfo(character, out var glyph, size))
-                            continue;
-
-                        GL.TexCoord2(glyph.uvTopLeft.x, glyph.uvTopLeft.y);
-                        GL.Vertex3(x + glyph.minX, baseline - glyph.maxY, 0);
-                        GL.TexCoord2(glyph.uvTopRight.x, glyph.uvTopRight.y);
-                        GL.Vertex3(x + glyph.maxX, baseline - glyph.maxY, 0);
-                        GL.TexCoord2(glyph.uvBottomRight.x, glyph.uvBottomRight.y);
-                        GL.Vertex3(x + glyph.maxX, baseline - glyph.minY, 0);
-                        GL.TexCoord2(glyph.uvBottomLeft.x, glyph.uvBottomLeft.y);
-                        GL.Vertex3(x + glyph.minX, baseline - glyph.minY, 0);
-                        x += glyph.advance;
-                    }
-                });
+                DrawBox(box, Shown(style.backgroundColor, style.opacity));
+                DrawText(text, size, new Vector2(box.xMin + padding.x, box.yMin + padding.y),
+                    Shown(style.color, style.opacity));
             }
 
-            public void Fill(Color color)
+            // From the element's points to the image's pixels, at the labels' scale, or less for it to fit the image.
+            public void DrawInCorner(VisualElement element, Vector2 inset)
             {
-                DrawQuads(Texture2D.whiteTexture, () =>
+                var bounds = element.worldBound;
+                var scale = Mathf.Min(CaptionScale(_image.height), _image.width / (bounds.width + 2 * inset.x));
+                var origin = new Vector2(_image.width, _image.height) - (inset + bounds.size) * scale;
+                Draw(element);
+
+                void Draw(VisualElement shown)
                 {
-                    GL.Color(Shown(color, 1));
-                    GL.Vertex3(0, 0, 0);
-                    GL.Vertex3(_image.width, 0, 0);
-                    GL.Vertex3(_image.width, _image.height, 0);
-                    GL.Vertex3(0, _image.height, 0);
-                });
+                    var style = shown.resolvedStyle;
+                    if (style.display == DisplayStyle.None || !shown.visible)
+                        return;
+
+                    var box = new Rect(origin + (shown.worldBound.position - bounds.position) * scale,
+                        shown.worldBound.size * scale);
+                    DrawBox(box, Shown(style.backgroundColor, style.opacity));
+                    if (style.backgroundImage.texture is { } image)
+                        DrawImage(image, box);
+                    if (shown is Label { text: { Length: > 0 } } label)
+                        DrawText(label, box, scale);
+                    foreach (var child in shown.Children())
+                        Draw(child);
+                }
             }
+
+            public void Fill(Color color) => DrawBox(new Rect(0, 0, _image.width, _image.height), Shown(color, 1));
 
             /// <summary>The image, in sRGB, or why it can't be read.</summary>
             public UniTask<(Texture2D Image, string Error)> Read()
@@ -248,16 +234,106 @@ namespace PLUME.Viewer
                 return read.Task;
             }
 
-            // Quads in pixels from the image's top left, as the UI's, in their vertex colors at the alpha of the
-            // texture.
-            private void DrawQuads(Texture texture, Action quads)
+            private void DrawBox(Rect box, Color color)
+            {
+                if (color.a <= 0)
+                    return;
+
+                DrawQuads(Texture2D.whiteTexture, () =>
+                {
+                    GL.Color(color);
+                    GL.Vertex3(box.xMin, box.yMin, 0);
+                    GL.Vertex3(box.xMax, box.yMin, 0);
+                    GL.Vertex3(box.xMax, box.yMax, 0);
+                    GL.Vertex3(box.xMin, box.yMax, 0);
+                });
+            }
+
+            // Stretched over the box, its top at the top.
+            private void DrawImage(Texture image, Rect box)
+            {
+                CompositeMaterial.SetFloat(OpacityProperty, 1);
+                DrawQuads(image, () =>
+                {
+                    GL.TexCoord2(0, 1);
+                    GL.Vertex3(box.xMin, box.yMin, 0);
+                    GL.TexCoord2(1, 1);
+                    GL.Vertex3(box.xMax, box.yMin, 0);
+                    GL.TexCoord2(1, 0);
+                    GL.Vertex3(box.xMax, box.yMax, 0);
+                    GL.TexCoord2(0, 0);
+                    GL.Vertex3(box.xMin, box.yMax, 0);
+                }, LayerPass);
+            }
+
+            // The label's text in its box, aligned as its style aligns it there; cut short with an ellipsis only where
+            // the screen cuts it, the built-in font being a little wider or narrower than the UI's.
+            private void DrawText(Label label, Rect box, float scale)
+            {
+                var style = label.resolvedStyle;
+                var size = Mathf.Max(1, Mathf.RoundToInt(style.fontSize * scale));
+                var content = new Rect(box.x + style.paddingLeft * scale, box.y + style.paddingTop * scale,
+                    box.width - (style.paddingLeft + style.paddingRight) * scale,
+                    box.height - (style.paddingTop + style.paddingBottom) * scale);
+                var cut = label.MeasureTextSize(label.text, 0, VisualElement.MeasureMode.Undefined, 0,
+                    VisualElement.MeasureMode.Undefined).x > label.contentRect.width + 1;
+                var text = cut ? Fit(Font, label.text, size, content.width) : label.text;
+                Font.RequestCharactersInTexture(text, size);
+                // The spare room before the text by the anchor's column and row: none at the start, half in the middle.
+                var anchor = (int)style.unityTextAlign;
+                var spare = content.size - new Vector2(Advance(Font, text, size), LineHeight(size));
+                DrawText(text, size, content.position + Vector2.Scale(spare, new Vector2(anchor % 3, anchor / 3) / 2),
+                    Shown(style.color, style.opacity));
+            }
+
+            // From its top left, in pixels.
+            private void DrawText(string text, int size, Vector2 topLeft, Color color)
+            {
+                // Requested last: requesting characters may move those requested before in the font's texture.
+                Font.RequestCharactersInTexture(text + "H", size);
+                Font.GetCharacterInfo('H', out var ascender, size);
+                var baseline = topLeft.y + ascender.maxY;
+                DrawQuads(Font.material.mainTexture, () =>
+                {
+                    GL.Color(color);
+                    var x = topLeft.x;
+                    foreach (var character in text)
+                    {
+                        if (!Font.GetCharacterInfo(character, out var glyph, size))
+                            continue;
+
+                        GL.TexCoord2(glyph.uvTopLeft.x, glyph.uvTopLeft.y);
+                        GL.Vertex3(x + glyph.minX, baseline - glyph.maxY, 0);
+                        GL.TexCoord2(glyph.uvTopRight.x, glyph.uvTopRight.y);
+                        GL.Vertex3(x + glyph.maxX, baseline - glyph.maxY, 0);
+                        GL.TexCoord2(glyph.uvBottomRight.x, glyph.uvBottomRight.y);
+                        GL.Vertex3(x + glyph.maxX, baseline - glyph.minY, 0);
+                        GL.TexCoord2(glyph.uvBottomLeft.x, glyph.uvBottomLeft.y);
+                        GL.Vertex3(x + glyph.minX, baseline - glyph.minY, 0);
+                        x += glyph.advance;
+                    }
+                });
+            }
+
+            // From the top of an H to the bottom of a g.
+            private static float LineHeight(int size)
+            {
+                Font.RequestCharactersInTexture("Hg", size);
+                Font.GetCharacterInfo('H', out var ascender, size);
+                Font.GetCharacterInfo('g', out var descender, size);
+                return ascender.maxY - descender.minY;
+            }
+
+            // Quads in pixels from the image's top left, as the UI's: by default in their vertex colors at the alpha of
+            // the texture.
+            private void DrawQuads(Texture texture, Action quads, int pass = GeometryPass)
             {
                 var active = RenderTexture.active;
                 RenderTexture.active = _image;
                 GL.PushMatrix();
                 GL.LoadPixelMatrix(0, _image.width, _image.height, 0);
                 CompositeMaterial.mainTexture = texture;
-                CompositeMaterial.SetPass(GeometryPass);
+                CompositeMaterial.SetPass(pass);
                 GL.Begin(GL.QUADS);
                 quads();
                 GL.End();

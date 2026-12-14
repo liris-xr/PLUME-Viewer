@@ -31,20 +31,14 @@ namespace PLUME.Viewer.Analysis
     /// analysed.
     /// </summary>
     [Serializable]
-    public sealed class HeatmapDisplaySettings : ISerializationCallbackReceiver
+    public sealed class HeatmapDisplaySettings : ColorScaleSettings
     {
-        [NonSerialized] public Colormap colormap = Colormap.Turbo;
-
-        // Saved by name, which a reordered enum keeps; an unknown one is read as the default.
-        [SerializeField] private string colormapName;
-
         /// <summary>From <see cref="min"/> to <see cref="max"/>; else from 0 to the result's maximum, or between its
         /// percentiles when <see cref="percentileRange"/>.</summary>
         public bool manualRange;
 
         public float min;
         public float max = 1;
-        public float opacity = 1;
         public HeatmapScale scale = HeatmapScale.Linear;
         public bool percentileRange;
         public float lowPercentile = 1;
@@ -52,14 +46,9 @@ namespace PLUME.Viewer.Analysis
         public HeatmapBelowMin belowMin = HeatmapBelowMin.ColormapMinimum;
         public bool relative;
 
+        protected override Colormap DefaultColormap => Colormap.Turbo;
+
         public HeatmapDisplaySettings Clone() => JsonUtility.FromJson<HeatmapDisplaySettings>(JsonUtility.ToJson(this));
-
-        public void OnBeforeSerialize() => colormapName = colormap.ToString();
-
-        public void OnAfterDeserialize() =>
-            colormap = colormapName != null && Enum.IsDefined(typeof(Colormap), colormapName)
-                ? (Colormap)Enum.Parse(typeof(Colormap), colormapName)
-                : Colormap.Turbo;
     }
 
     /// <summary>
