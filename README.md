@@ -44,6 +44,21 @@ An addon adds analyses to the viewer without editing it: a Unity package, or a f
 
 Start from the sample: in the Package Manager, select PLUME Viewer, then Samples ▸ Proximity per Object ▸ Import. It measures how long each object stays within reach of the head, in one C# file, an options UXML and an assembly definition. [GLOSSARY.md](GLOSSARY.md) names what you will meet.
 
+### Fields you can use
+
+An analysis' options are a UXML file of fields, which `SetUpOptions` finds by name, e.g. `options.Q<ObjectPickerField>("camera")`. The panel already has the time range, Generate, its progress and Cancel. A result built on `ObjectValuesResult` gets its value table, Copy and Export CSV on its card; another one gets them by overriding `Table`.
+
+- `<PLUME.Viewer.Pickers.ObjectPickerField label="Camera:" required-components="Camera" reference="Component" name="camera"/>`: objects of the record, chosen in a searchable list, picked in the viewport or dropped from the hierarchy; `References` gives their GUIDs.
+  - `required-components`: recorded component types, separated by commas, of which the objects offered have one. A type the record does not have, e.g. misspelt, shows "No Camra in this record".
+  - `reference="Component"` references that component rather than its GameObject; `multiple="true"` takes several objects; `empty-text` is shown when empty, e.g. "required" or "All".
+  - In code, `Hint` chooses a default once the record is indexed: `ObjectHints.Tagged("MainCamera")`, `ObjectHints.Named("Head")`, `ObjectHints.Guids("…")`, or the first of them that finds one, `ObjectHints.FirstOf(…)`. `Constraint = ObjectConstraint.WithAnyComponent("Camera").And(other)` narrows what is offered.
+- `<PLUME.Viewer.Pickers.MarkerPickerField label="Markers:" name="markers"/>`: marker labels of the record, read from `Labels`.
+- `<PLUME.Viewer.Pickers.InputActionField label="Position action:" value-type="Vector3" name="position-action"/>`: an input action of the record with values of `value-type`, e.g. `Quaternion`, read from `ActionName`; `Hint = InputActionHints.BoundTo("<EyeGaze>/pose/position")` chooses a default.
+- `<PLUME.Viewer.Gaze.EyeGazeFrameField name="gaze-frame"/>`: what the eye gaze is relative to, asked when the record does not tell; call its `Refresh(Record, camera, positionAction, rotationAction, startTime, endTime)` from `RefreshOptions`, then read `ChosenFrame`, `UseHeadPose` and `MissingInput`.
+- `<PLUME.Viewer.Analysis.ResultPickerField label="Result:" name="result"/>`: a result of any analysis, among those given in code to `SetResults`, e.g. `Player.Instance.Views.InCategory(ViewportViews.Analysis)`, again on `Views.Changed`; its value is the id of the result's view, `Views.Find(value)`.
+- `<PLUME.Viewer.Visualizers.ColormapField label="Color map:" value="Turbo" name="colormap"/>`: a color map, shown by its gradient; `ColormapField.Texture(value)` gives its colors.
+- Unity's own fields work too: `FloatField`, `Toggle`, `EnumField`, `DropdownField`, `Vector3Field`… An enum of the addon needs its assembly in the type name: `<ui:EnumField label="Mode:" type="MyNamespace.MyEnum, MyAddonAssembly" name="mode"/>`.
+
 ## Contributing
 
 Contributions are what make the open source community such an amazing place to learn, inspire, and create. Any contributions you make are **greatly appreciated**. You can [open an issue](https://github.com/liris-xr/PLUME-Recorder/issues) to report a bug, request a feature, or submit a pull request.
