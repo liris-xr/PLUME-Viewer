@@ -147,15 +147,17 @@ namespace PLUME.Tests
             bool headPoseAccepted = false) => new(record, CameraId, Action, Action, frameChoice, headPoseAccepted);
 
         [Test]
-        public void ChosenAndRecordedXrRig_PlaceTheGazeAlike_OnAScaledAnchor()
+        public void XrRigAndHeadPose_PlaceTheGazeAlike_OnAScaledAnchor()
         {
             var recorded = Gaze(NewRecord(StandardRig(true), GazeFrom15Ms));
             // A record of an older recorder, which doesn't tell the frame.
             var chosen = Gaze(NewRecord(Array.Empty<IMessage>(), GazeFrom15Ms), EyeGazeCoordinateSystem.TrackingSpace);
+            var headPose = Gaze(NewRecord(StandardRig(false), GazeFrom15Ms), headPoseAccepted: true);
 
             Assert.AreEqual(EyeGazeFrameState.Recorded, recorded.FrameState);
             Assert.AreEqual(EyeGazeCoordinateSystem.TrackingSpace, chosen.ChosenFrame);
-            foreach (var gaze in new[] { recorded, chosen })
+            Assert.IsTrue(headPose.UseHeadPose);
+            foreach (var gaze in new[] { recorded, chosen, headPose })
             {
                 var pose = gaze.At(Second, _camera).Pose.Value;
                 AssertClose(_anchor.TransformPoint(Eye), pose.position);
@@ -164,17 +166,21 @@ namespace PLUME.Tests
         }
 
         [Test]
-        public void ChosenHead_IsRelativeToTheCamera_AndWorld_IsUsedAsIs()
+        public void ChosenHead_IsRelativeToTheCamera_ScaleIncluded_AndWorld_IsUsedAsIs()
         {
             var record = NewRecord(Array.Empty<IMessage>(), GazeFrom15Ms);
-
-            var head = Gaze(record, EyeGazeCoordinateSystem.Camera).At(Second, _camera).Pose.Value;
+            var head = Gaze(record, EyeGazeCoordinateSystem.Camera);
             var world = Gaze(record, EyeGazeCoordinateSystem.World).At(Second, _camera).Pose.Value;
 
-            AssertClose(_camera.position + _camera.rotation * Eye, head.position);
-            AssertClose(_camera.rotation * Look * Vector3.forward, head.forward);
+            // The eye's offset from the head scales with the rig, as a gaze in the tracking space does.
+            var scaled = head.At(Second, _camera).Pose.Value;
+            AssertClose(_camera.TransformPoint(Eye), scaled.position);
+            AssertClose(_camera.rotation * Look * Vector3.forward, scaled.forward);
             AssertClose(Eye, world.position);
             AssertClose(Look * Vector3.forward, world.forward);
+
+            _anchor.localScale = Vector3.one;
+            AssertClose(_camera.position + _camera.rotation * Eye, head.At(Second, _camera).Pose.Value.position);
         }
 
         [Test]

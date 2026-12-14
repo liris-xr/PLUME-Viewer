@@ -245,20 +245,17 @@ namespace PLUME.Viewer.Gaze
         // metres, as OpenXR eye gaze reports them: a bridge feeding another tracker must provide the same.
         private Pose Place(RawSample<InputAction> position, RawSample<InputAction> rotation, Transform xrCamera)
         {
-            var gaze = new Pose(position.Payload.Vector3.ToEngineType(), rotation.Payload.Quaternion.ToEngineType());
-
-            switch (ChosenFrame)
+            // Scale included, so that a gaze relative to the head lands where the same gaze in the tracking space does.
+            var frame = ChosenFrame switch
             {
-                case EyeGazeCoordinateSystem.World:
-                    return gaze;
-                case EyeGazeCoordinateSystem.Camera:
-                    return gaze.GetTransformedBy(new Pose(xrCamera.position, xrCamera.rotation));
-                default:
-                    // The XR tracking space, recorded or chosen alike: that of the rig's anchor, the camera's parent
-                    // (the world without one), scale included, as PLUME captures it at the end of the frame.
-                    var anchor = xrCamera.parent == null ? Matrix4x4.identity : xrCamera.parent.localToWorldMatrix;
-                    return new Pose(anchor.MultiplyPoint3x4(gaze.position), anchor.rotation * gaze.rotation);
-            }
+                EyeGazeCoordinateSystem.World => Matrix4x4.identity,
+                EyeGazeCoordinateSystem.Camera => xrCamera.localToWorldMatrix,
+                // The XR tracking space, recorded, chosen or the head pose alike: that of the rig's anchor, the
+                // camera's parent (the world without one), as PLUME captures it at the end of the frame.
+                _ => xrCamera.parent == null ? Matrix4x4.identity : xrCamera.parent.localToWorldMatrix
+            };
+            return new Pose(frame.MultiplyPoint3x4(position.Payload.Vector3.ToEngineType()),
+                frame.rotation * rotation.Payload.Quaternion.ToEngineType());
         }
 
         // The gaze sample in effect at a time: the last one before it, which holds until the next one since a value
