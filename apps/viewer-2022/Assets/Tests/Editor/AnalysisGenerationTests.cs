@@ -1,9 +1,13 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Text.RegularExpressions;
 using NUnit.Framework;
 using PLUME.Viewer.Analysis;
+using PLUME.Viewer.Analysis.Interaction;
+using PLUME.Viewer.Analysis.Trajectory;
 using UnityEngine;
 using UnityEngine.TestTools;
 using UnityEngine.UIElements;
@@ -135,6 +139,93 @@ namespace PLUME.Tests
                 _module.GenerationMessage);
             CollectionAssert.AreEqual(new[] { false }, _module.Ended);
             LogAssert.NoUnexpectedReceived();
+        }
+    }
+
+    // The built-in analyses generated over a record, as their panels run them, on the record of RecordQueriesTests.
+    public class BuiltInAnalysesTests
+    {
+        private string _path;
+        private Record _record;
+        private GameObject _modules;
+        private GameObject _host;
+
+        [SetUp]
+        public void LoadRecord()
+        {
+            _path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+            _record = RecordQueriesTests.WriteRecord(_path);
+            _modules = RecordQueriesTests.Modules();
+            _host = new GameObject("Analysis");
+        }
+
+        [TearDown]
+        public void DisposeRecord()
+        {
+            Object.DestroyImmediate(_host);
+            Object.DestroyImmediate(_modules);
+            _record.Dispose();
+            File.Delete(_path);
+        }
+
+        // The result generated over [start, end], complete or not.
+        private TResult Generate<TResult, TParameters>(AnalysisModule<TResult, TParameters> analysis,
+            TParameters parameters, ulong start, ulong end)
+            where TResult : AnalysisModuleResult where TParameters : IAnalysisParameters
+        {
+            TResult result = null;
+            analysis.GeneratingResultChanged += () => result ??= analysis.GeneratingResult;
+            RecordQueriesTests.Run(analysis.RunGeneration(analysis.GenerationOf(parameters,
+                new RecordQueries(_record, null, _modules.transform, start, end))));
+            return result;
+        }
+
+        [Test]
+        public void ATrajectory_HasAPointAtItsRangesStart_AndAtItsEnd()
+        {
+            var trajectory = _host.AddComponent<TrajectoryAnalysisModule>();
+
+            // The child is at 4, 6 then 8 along x from 10, 20 and 30: one segment, of no teleportation.
+            var result = Generate(trajectory, new TrajectoryAnalysisModuleParameters
+            {
+                ObjectIdentifier = RecordQueriesTests.Child, VisibleMarkers = new string[0],
+                TeleportationTolerance = 10, DecimationTolerance = 0.01f
+            }, 15, 35);
+
+            Assert.That(trajectory.LastGenerationCompleted, Is.True);
+            var points = result.Segments.Single();
+            Assert.That((points[0].Time, points[0].Position), Is.EqualTo((15UL, new Vector3(4, 0, 0))));
+            Assert.That((points[^1].Time, points[^1].Position), Is.EqualTo((35UL, new Vector3(8, 0, 0))));
+        }
+
+        [Test]
+        public void AnInteractionHeatmapWithoutInteractions_IsKeptWithAWarning()
+        {
+            var interactions = _host.AddComponent<InteractionHeatmapAnalysisModule>();
+
+            // The only interaction is at 20.
+            var result = Generate(interactions, new InteractionAnalysisModuleParameters
+            {
+                InteractorsIds = new[] { RecordQueriesTests.Parent }, InteractablesIds = new Guid[0],
+                InteractionType = InteractionType.Select
+            }, 0, 15);
+
+            Assert.That(interactions.LastGenerationCompleted, Is.True);
+            Assert.That(result.IsEmpty, Is.True);
+            Assert.That(result.Warnings,
+                Is.EqualTo(new[] { "No select interaction of these interactors in this time range." }));
+        }
+
+        [Test]
+        public void AnEmptyTrajectory_ClaimsNoSegment()
+        {
+            var trajectory = _host.AddComponent<TrajectoryAnalysisModule>();
+            var result = new TrajectoryAnalysisModuleResult(new TrajectoryAnalysisModuleParameters
+                { VisibleMarkers = new string[0] });
+
+            Assert.That(result.IsEmpty, Is.True);
+            Assert.That(trajectory.CardOf(result, _ => "").Outcome, Is.EqualTo("Segments: 0"));
+            Assert.That(result.Table.ToTsv(), Does.Contain("Segments\t0"));
         }
     }
 }

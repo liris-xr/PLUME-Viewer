@@ -15,14 +15,8 @@ namespace PLUME.Viewer.Analysis.Trajectory
         TrajectoryAnalysisModuleParameters>
     {
         // The object the viewer's scenes suggested by default, that of the record they were set up for: other
-        // records do not have it, the hint falling back to the main camera.
+        // records do not have it, the hint falling back to the main camera. The other defaults are the options'.
         private const string DefaultObjectId = "33b60d91957b471caf8b05fbcfd37d5d";
-        // Marker labels shown by default, separated by commas.
-        private const string DefaultMarkers = "";
-        private const float DefaultTeleportationTolerance = 0.1f;
-        private const bool DefaultTeleportationSegments = true;
-        private const float DefaultDecimationTolerance = 0.01f;
-        private const bool DefaultIncludeRotations = false;
 
         private ObjectPickerField _objectField;
         private MarkerPickerField _markersField;
@@ -37,20 +31,12 @@ namespace PLUME.Viewer.Analysis.Trajectory
 
         internal override int Order => 3;
 
-        /// <summary>Generates a trajectory: run with <see cref="AnalysisModuleWithResults{T}.Generate"/>.</summary>
-        public IEnumerator GenerateTrajectory(Record record, TrajectoryAnalysisModuleParameters parameters)
+        protected override TrajectoryAnalysisModuleResult NewResult(TrajectoryAnalysisModuleParameters parameters) =>
+            new(parameters);
+
+        protected override IEnumerator Fill(TrajectoryAnalysisModuleResult result,
+            TrajectoryAnalysisModuleParameters parameters)
         {
-            var inputsFailure = parameters.MissingInput(record);
-
-            if (inputsFailure != null)
-            {
-                FailGeneration(inputsFailure);
-                yield break;
-            }
-
-            var result = new TrajectoryAnalysisModuleResult(parameters);
-            BeginResult(result);
-
             var teleportationIndices = new List<int>();
             var markersIndices = new List<int>();
             var points = new List<TrajectorySegmentPoint>();
@@ -59,22 +45,15 @@ namespace PLUME.Viewer.Analysis.Trajectory
             // Each marker shown is at the first point at or after its time.
             var markers = parameters.VisibleMarkers == null
                 ? new List<RawSample<Marker>>()
-                : record.Markers.GetInTimeRange(parameters.StartTime, parameters.EndTime)
-                    .Where(sample => parameters.VisibleMarkers.Contains(sample.Payload.Label)).ToList();
+                : Queries.Markers().Where(sample => parameters.VisibleMarkers.Contains(sample.Payload.Label)).ToList();
             var nextMarker = 0;
 
-            yield return Queries.HeldFrames(parameters.StartTime, parameters.EndTime, frame =>
+            void AddPoint(ulong time, ObjectPose pose)
             {
-                // Object to generate the trajectory for is not present in the frame
-                if (frame.PoseOf(parameters.ObjectIdentifier) is not { } pose)
-                    return;
-
                 // TODO: if frame contains a teleportation sample, add a new segment, instead of using a threshold
 
                 Quaternion? rotation = parameters.IncludeRotations ? pose.Rotation : null;
-                // The frame holding the range's start is its first point, at the start.
-                var point = new TrajectorySegmentPoint(Math.Max(frame.Timestamp, parameters.StartTime), pose.Position,
-                    rotation, null);
+                var point = new TrajectorySegmentPoint(time, pose.Position, rotation, null);
 
                 if (points.Count > 0 && (points[^1].Position - point.Position).sqrMagnitude >= teleportationToleranceSq)
                 {
@@ -90,14 +69,24 @@ namespace PLUME.Viewer.Analysis.Trajectory
 
                 points.Add(point);
                 result.Segments[^1].Add(point);
-                result.NotifyValuesAdded();
+            }
+
+            // Where the object is in the last frame held, null while it is not there.
+            ObjectPose? lastPose = null;
+            yield return Queries.HeldFrames(frame =>
+            {
+                lastPose = frame.PoseOf(parameters.ObjectIdentifier);
+                // The frame holding the range's start is its first point, at the start.
+                if (lastPose is { } pose)
+                    AddPoint(Math.Max(frame.Timestamp, result.StartTime), pose);
             });
 
+            // And the last frame held holds the range's end, its last point.
+            if (lastPose is { } endPose)
+                AddPoint(result.EndTime, endPose);
+
             if (Queries.Missing("object", parameters.ObjectIdentifier) is { } missing)
-            {
                 FailGeneration(missing);
-                yield break;
-            }
 
             // Simplify trajectory but make sure that we keep the points with markers and teleportation intact
             var pointsToKeep = new List<int>();
@@ -153,7 +142,6 @@ namespace PLUME.Viewer.Analysis.Trajectory
 
             result.Segments.Clear();
             result.Segments.AddRange(segments);
-            result.NotifyValuesAdded();
         }
 
         protected internal override void SetUpOptions(VisualElement options)
@@ -167,30 +155,21 @@ namespace PLUME.Viewer.Analysis.Trajectory
 
             _objectField.Hint = ObjectHints.FirstOf(ObjectHints.Guids(DefaultObjectId),
                 ObjectHints.Tagged("MainCamera"));
-            _markersField.value = string.Join("\n", DefaultMarkers.Split(',').Select(marker => marker.Trim()));
-            _teleportationToleranceField.value = DefaultTeleportationTolerance;
-            _teleportationSegments.value = DefaultTeleportationSegments;
-            _decimationToleranceField.value = DefaultDecimationTolerance;
-            _includeRotations.value = DefaultIncludeRotations;
         }
 
-        protected internal override TrajectoryAnalysisModuleParameters ReadParameters(ulong startTime,
-            ulong endTime) => new()
+        protected internal override TrajectoryAnalysisModuleParameters ReadParameters() => new()
         {
             ObjectIdentifier = _objectField.References.FirstOrDefault(),
             VisibleMarkers = _markersField.Labels.ToArray(),
             IncludeRotations = _includeRotations.value,
             TeleportationSegments = _teleportationSegments.value,
             TeleportationTolerance = _teleportationToleranceField.value,
-            DecimationTolerance = _decimationToleranceField.value,
-            StartTime = startTime,
-            EndTime = endTime
+            DecimationTolerance = _decimationToleranceField.value
         };
 
-        protected internal override IEnumerator GenerationOf(TrajectoryAnalysisModuleParameters parameters) =>
-            GenerateTrajectory(player.Record, parameters);
-
+        // The segments with points: an empty trajectory has none.
         protected internal override ResultCard CardOf(TrajectoryAnalysisModuleResult result,
-            Func<Guid, string> nameOf) => result.GenerationParameters.Describe(result.Segments.Count, nameOf);
+            Func<Guid, string> nameOf) =>
+            result.GenerationParameters.Describe(result.Segments.Count(segment => segment.Count > 0), nameOf);
     }
 }

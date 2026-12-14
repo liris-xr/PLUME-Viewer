@@ -37,6 +37,8 @@ namespace PLUME.Viewer.Analysis
         /// <summary>The highest value, 0 while there are none.</summary>
         public float MaxValue { get; private set; }
 
+        public override bool IsEmpty => !(MaxValue > 0);
+
         /// <summary>From 0, the value of the objects without.</summary>
         public Vector2? Range => new Vector2(0, MaxValue);
 

@@ -62,29 +62,20 @@ namespace PLUME.Viewer.Analysis.Position
             ProjectionCamera.targetTexture = segmentedObjectDepthTexture;
         }
 
-        /// <summary>Generates a heatmap: run with <see cref="AnalysisModuleWithResults{T}.Generate"/>.</summary>
-        public IEnumerator GenerateHeatmap(Record record, PositionHeatmapAnalysisModuleParameters parameters)
+        protected override PositionHeatmapAnalysisResult NewResult(
+            PositionHeatmapAnalysisModuleParameters parameters) => new(parameters);
+
+        protected override IEnumerator Fill(PositionHeatmapAnalysisResult result,
+            PositionHeatmapAnalysisModuleParameters parameters)
         {
-            var inputsFailure = parameters.MissingInput(record) ??
-                                CheckProjectionSupport(HeatmapSamplePoints.UniformOverSurfaces);
-
-            if (inputsFailure != null)
-            {
-                FailGeneration(inputsFailure);
-                yield break;
-            }
-
             UnsampleableMeshes.Clear();
             SkippedSkinnedReceivers.Clear();
-
-            var result = new PositionHeatmapAnalysisResult(parameters);
-            BeginResult(result);
 
             var projectionKernel = PrepareProjectionShader(result, nSigmas);
 
             var stopwatch = Stopwatch.StartNew();
 
-            yield return Queries.HeldFrames(parameters.StartTime, parameters.EndTime, frame =>
+            yield return Queries.HeldFrames(frame =>
             {
                 var projectionCaster = frame.PoseOf(parameters.CasterIdentifier);
                 var receivers = ResolveReceivers(frame, parameters.ReceiversIdentifiers,
@@ -99,13 +90,9 @@ namespace PLUME.Viewer.Analysis.Position
             });
 
             if (Queries.Missing("caster", parameters.CasterIdentifier) is { } missing)
-            {
                 FailGeneration(missing);
-                yield break;
-            }
 
-            WarnOfSkipped(result, parameters.ReceiversIdentifiers,
-                "The caster may never be above them: check the caster and its offset.");
+            WarnOfSkipped(result, parameters.ReceiversIdentifiers);
 
             Debug.Log($"[PositionHeatmap] Generated {result.MeshValues.Count} mesh heatmap(s) " +
                       $"in {stopwatch.ElapsedMilliseconds} ms.");
@@ -123,22 +110,19 @@ namespace PLUME.Viewer.Analysis.Position
             _projectionReceiversField.Hint = ObjectHints.Guids(DefaultProjectionReceiversIds);
         }
 
-        protected internal override PositionHeatmapAnalysisModuleParameters ReadParameters(ulong startTime,
-            ulong endTime) => new()
+        protected internal override PositionHeatmapAnalysisModuleParameters ReadParameters() => new()
         {
             CasterIdentifier = _projectionCasterField.References.FirstOrDefault(),
             CasterOffset = _projectionCasterOffsetField.value,
             ReceiversIdentifiers = _projectionReceiversField.References.ToArray(),
-            StartTime = startTime,
-            EndTime = endTime,
             IncludeReceiversChildren = _includeReceiversChildrenToggle.value
         };
 
         protected internal override string MissingInput(PositionHeatmapAnalysisModuleParameters parameters) =>
             base.MissingInput(parameters) ?? CheckProjectionSupport(HeatmapSamplePoints.UniformOverSurfaces);
 
-        protected internal override IEnumerator GenerationOf(PositionHeatmapAnalysisModuleParameters parameters) =>
-            GenerateHeatmap(player.Record, parameters);
+        protected override string EmptyWarning(PositionHeatmapAnalysisModuleParameters parameters) =>
+            "No heat on any receiver. The caster may never be above them: check the caster and its offset.";
 
         protected internal override ResultCard CardOf(PositionHeatmapAnalysisResult result,
             Func<Guid, string> nameOf) => result.Parameters.Describe(result.MaxValue, nameOf);

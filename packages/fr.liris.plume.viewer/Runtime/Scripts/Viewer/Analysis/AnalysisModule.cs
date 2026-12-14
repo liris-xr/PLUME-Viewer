@@ -1,34 +1,15 @@
 ﻿using System;
 using System.Collections;
 using System.Collections.Generic;
-using PLUME.UI.Element;
 using UnityEngine;
 using UnityEngine.UIElements;
 
 namespace PLUME.Viewer.Analysis
 {
-    public abstract class AnalysisModule : MonoBehaviour
+    public abstract class AnalysisModuleWithResults<T> : MonoBehaviour where T : AnalysisModuleResult
     {
-        /// <summary>Whether the last generation finished, rather than being cancelled or failing.</summary>
-        public bool LastGenerationCompleted { get; protected set; }
-
-        /// <summary>Why the last generation did not finish, for the user, with how serious it is, or null.</summary>
-        public (string Text, HelpBoxMessageType Type)? GenerationMessage { get; protected set; }
-
-        /// <summary>Forgets <see cref="GenerationMessage"/>, e.g. once the inputs changed.</summary>
-        public void ClearGenerationMessage()
-        {
-            GenerationMessage = null;
-        }
-
-        /// <summary>A time range for the user, e.g. "between 0:00:01.000 and 0:00:05.000".</summary>
-        protected internal static string Between(ulong startTime, ulong endTime) =>
-            $"between {TimeFieldElement.Format(startTime, true)} and {TimeFieldElement.Format(endTime, true)}";
-    }
-
-    public abstract class AnalysisModuleWithResults<T> : AnalysisModule where T : AnalysisModuleResult
-    {
-        public Player.Player player;
+        // The player of the record analysed, set as the analysis is created.
+        internal Player.Player player;
 
         private Coroutine _generation;
 
@@ -38,12 +19,18 @@ namespace PLUME.Viewer.Analysis
         /// <summary>Whether a result is being generated, over several frames.</summary>
         public bool IsGenerating { get; private set; }
 
+        /// <summary>Whether the last generation finished, rather than being cancelled or failing.</summary>
+        public bool LastGenerationCompleted { get; private set; }
+
+        /// <summary>Why the last generation did not finish, for the user, with how serious it is, or null.</summary>
+        public (string Text, HelpBoxMessageType Type)? GenerationMessage { get; private set; }
+
         private float _generationProgress;
 
         public float GenerationProgress
         {
             get => _generationProgress;
-            protected set
+            internal set
             {
                 _generationProgress = value;
                 if (GeneratingResult != null)
@@ -54,26 +41,28 @@ namespace PLUME.Viewer.Analysis
         /// <summary>The result being generated, shown as it fills; null while none is.</summary>
         public T GeneratingResult { get; private set; }
 
-        private RecordQueries _queries;
-
         /// <summary>
-        /// What the generation running asks of the record, e.g. the frames holding its time range, which set
-        /// <see cref="GenerationProgress"/> as they are replayed: their replay, opened once they are asked for, is
-        /// disposed once the generation ends, however it ends, which hands the scene back to the main replay.
+        /// What the generation running asks of the record over its time range, e.g. the frames holding it, which set
+        /// <see cref="GenerationProgress"/> as they are replayed: their replay is disposed once the generation ends,
+        /// however it ends, which hands the scene back to the main replay.
         /// </summary>
-        protected RecordQueries Queries => _queries ??= new RecordQueries(player.Record, player.RecordAssetBundle,
-            player.playerModulesRoot, progress => GenerationProgress = progress);
+        protected RecordQueries Queries { get; private protected set; }
 
         /// <summary>Raised once a generation started filling <see cref="GeneratingResult"/>, and once it ended: the
         /// result is then added to its <see cref="AnalysisResults{T}"/> if it completed (see
-        /// <see cref="AnalysisModule.LastGenerationCompleted"/>), else discarded right after.</summary>
+        /// <see cref="LastGenerationCompleted"/>), else discarded right after.</summary>
         public event Action GeneratingResultChanged;
 
-        /// <summary>Starts a generation of the module, e.g. its GenerateHeatmap: see <see cref="RunGeneration"/>.
-        /// </summary>
-        public void Generate(IEnumerator generation)
+        /// <summary>Forgets <see cref="GenerationMessage"/>, e.g. once the inputs changed.</summary>
+        public void ClearGenerationMessage()
         {
-            if (player.GetModuleGenerating() != null)
+            GenerationMessage = null;
+        }
+
+        /// <summary>Starts a generation of the module: see <see cref="RunGeneration"/>.</summary>
+        internal void Generate(IEnumerator generation)
+        {
+            if (player.IsAnalysisGenerating)
             {
                 GenerationMessage = ("Another analysis is generating. Wait for it or cancel it.",
                     HelpBoxMessageType.Info);
@@ -100,7 +89,7 @@ namespace PLUME.Viewer.Analysis
         /// Shows <paramref name="result"/> while the generation running fills it, as <see cref="GeneratingResult"/>:
         /// it is among the results once the generation completes, else it is discarded.
         /// </summary>
-        protected void BeginResult(T result)
+        internal void BeginResult(T result)
         {
             GeneratingResult = result;
             result.Progress = GenerationProgress;
@@ -108,19 +97,17 @@ namespace PLUME.Viewer.Analysis
         }
 
         /// <summary>
-        /// Ends the generation running without a result, for a reason the user can act on (e.g. no gaze samples):
-        /// the generation then stops with <c>yield break</c>, and the message is shown in the module's panel.
+        /// Ends the generation running without a result, for a reason the user can act on (e.g. no gaze samples),
+        /// shown in the module's panel: nothing after it runs.
         /// </summary>
-        protected void FailGeneration(string message)
-        {
-            _failure = (message, HelpBoxMessageType.Error);
-        }
+        protected void FailGeneration(string message) => throw new GenerationFailure(message);
 
         /// <summary>
         /// Runs a generation, however it ends: finished, failed with <see cref="FailGeneration"/>, cancelled, or
         /// failed with an unexpected exception, reported once as a warning. <see cref="OnGenerationEnded"/> then
         /// releases what it holds, once, and the generating state is left. The enumerators it yields are run here too,
-        /// for their exceptions to end it the same way.
+        /// for their exceptions to end it the same way. The result's views are told it changed at every step and once
+        /// it is filled (see <see cref="AnalysisModuleResult.Version"/>).
         /// </summary>
         internal IEnumerator RunGeneration(IEnumerator generation)
         {
@@ -131,7 +118,7 @@ namespace PLUME.Viewer.Analysis
             _failure = null;
 
             if (player != null)
-                player.SetModuleGenerating(this);
+                player.IsAnalysisGenerating = true;
 
             var enumerators = new Stack<IEnumerator>();
             enumerators.Push(generation);
@@ -150,6 +137,12 @@ namespace PLUME.Viewer.Analysis
 
                     current = enumerators.Peek().Current;
                 }
+                catch (GenerationFailure failure)
+                {
+                    _failure = (failure.Message, HelpBoxMessageType.Error);
+                    EndGeneration(false);
+                    yield break;
+                }
                 catch (Exception e)
                 {
                     // A bug: reported for it to be fixed, while the viewer goes on as before the generation.
@@ -162,9 +155,15 @@ namespace PLUME.Viewer.Analysis
                 }
 
                 if (current is IEnumerator nested)
+                {
                     enumerators.Push(nested);
+                }
                 else
+                {
+                    // Values added since the last step are drawn.
+                    GeneratingResult?.NotifyValuesAdded();
                     yield return current;
+                }
             }
 
             EndGeneration(_failure == null);
@@ -180,7 +179,7 @@ namespace PLUME.Viewer.Analysis
 
             try
             {
-                _queries?.Dispose();
+                Queries?.Dispose();
                 OnGenerationEnded(completed);
             }
             catch (Exception e)
@@ -188,14 +187,14 @@ namespace PLUME.Viewer.Analysis
                 Debug.LogWarning($"{GetType().Name}: releasing the generation failed (internal error).\n{e}");
             }
 
-            _queries = null;
+            Queries = null;
             IsGenerating = false;
             LastGenerationCompleted = completed;
             GenerationMessage = completed ? null : _failure;
             EndResult(completed);
 
-            if (player != null && player.GetModuleGenerating() == this)
-                player.SetModuleGenerating(null);
+            if (player != null)
+                player.IsAnalysisGenerating = false;
         }
 
         // The result generated is complete, or hidden by the viewports showing it before it is released.
@@ -233,14 +232,24 @@ namespace PLUME.Viewer.Analysis
         {
             CancelGeneration();
         }
+
+        // Thrown by FailGeneration, for the generation to stop wherever it is.
+        private sealed class GenerationFailure : Exception
+        {
+            public GenerationFailure(string message) : base(message)
+            {
+            }
+        }
     }
 
     /// <summary>
     /// An analysis of the viewer, declared in one place: its <see cref="Title"/>, its options, the parameters read from
-    /// them, its generation and the card of its results. The viewer does the rest: it finds every public one in the
-    /// assemblies loaded, the viewer's and its addons' (see <see cref="Analyses"/>), creates it once the main window
-    /// opens and gives it a panel kind, a Window menu entry, and a panel with its options, the time range, Generate,
-    /// the progress and Cancel, then its results.
+    /// them, the result it fills and the card of its results. The viewer does the rest: it finds every public one in
+    /// the assemblies loaded, the viewer's and its addons' (see <see cref="Analyses"/>), creates it once the main
+    /// window opens and gives it a panel kind, a Window menu entry, and a panel with its options, the time range,
+    /// Generate, the progress and Cancel, then its results. It runs each generation: it checks the inputs again,
+    /// begins the result over the time range, has the analysis <see cref="Fill"/> it, and warns of a result left
+    /// empty.
     /// </summary>
     /// <typeparam name="TResult">The results it generates.</typeparam>
     /// <typeparam name="TParameters">The parameters of a generation, read from its options.</typeparam>
@@ -254,17 +263,27 @@ namespace PLUME.Viewer.Analysis
         /// range and Generate.</summary>
         protected internal abstract string OptionsPath { get; }
 
+        /// <summary>The record analysed, null while none is loaded.</summary>
+        protected Record Record => player != null ? player.Record : null;
+
         /// <summary>Finds its fields in <paramref name="options"/> and sets their defaults, once the record is loaded.
         /// </summary>
         protected internal abstract void SetUpOptions(VisualElement options);
 
-        /// <summary>The parameters its options are set to, over this time range of the record, in nanoseconds.
-        /// </summary>
-        protected internal abstract TParameters ReadParameters(ulong startTime, ulong endTime);
+        /// <summary>The parameters its options are set to.</summary>
+        protected internal abstract TParameters ReadParameters();
 
-        /// <summary>The generation of a result with these parameters, e.g. the module's GenerateHeatmap: see
-        /// <see cref="AnalysisModuleWithResults{T}.RunGeneration"/>.</summary>
-        protected internal abstract IEnumerator GenerationOf(TParameters parameters);
+        /// <summary>An empty result of a generation with these parameters: the viewer sets its time range, then shows
+        /// it as <see cref="Fill"/> fills it.</summary>
+        protected abstract TResult NewResult(TParameters parameters);
+
+        /// <summary>
+        /// Fills <paramref name="result"/> over its time range, asking the record through
+        /// <see cref="AnalysisModuleWithResults{T}.Queries"/>, or ends with
+        /// <see cref="AnalysisModuleWithResults{T}.FailGeneration"/>. Its views draw what was added at every step it
+        /// yields, e.g. as the frames are replayed.
+        /// </summary>
+        protected abstract IEnumerator Fill(TResult result, TParameters parameters);
 
         /// <summary>What the card of a result tells, as the parameters it was generated with describe it.</summary>
         /// <param name="nameOf">The name the hierarchy shows of an object.</param>
@@ -272,10 +291,14 @@ namespace PLUME.Viewer.Analysis
 
         /// <summary>
         /// The first input missing to generate, as what to do, for the user, or null: generating waits for it, the
-        /// button telling why. That of the parameters (see <see cref="IAnalysisParameters.MissingInput"/>), which the
-        /// generation checks again once started; an analysis adds what only its options or its module tell.
+        /// button telling why, and a generation started without it fails with it. That of the parameters (see
+        /// <see cref="IAnalysisParameters.MissingInput"/>); an analysis adds what only its options or its module tell.
         /// </summary>
-        protected internal virtual string MissingInput(TParameters parameters) => parameters.MissingInput(player.Record);
+        protected internal virtual string MissingInput(TParameters parameters) => parameters.MissingInput(Record);
+
+        /// <summary>Warns of a result left empty, e.g. "No heat on any receiver.": it is kept with the warning, on its
+        /// card and in its viewports.</summary>
+        protected virtual string EmptyWarning(TParameters parameters) => "Nothing found in this time range.";
 
         /// <summary>Updates its options every fixed frame once the record is loaded, after Generate is enabled or not,
         /// e.g. a field telling what the time range holds.</summary>
@@ -286,6 +309,37 @@ namespace PLUME.Viewer.Analysis
         /// <summary>Adds to the notes of a result's card what only this analysis tells, before its warnings.</summary>
         protected internal virtual void AddNotes(VisualElement notes, TResult result)
         {
+        }
+
+        /// <summary>Generates a result with these parameters over [<paramref name="startTime"/>,
+        /// <paramref name="endTime"/>], in nanoseconds of the record: see <see cref="GenerationOf"/>.</summary>
+        internal void Generate(TParameters parameters, ulong startTime, ulong endTime) =>
+            Generate(GenerationOf(parameters, new RecordQueries(Record, player.RecordAssetBundle,
+                player.playerModulesRoot, startTime, endTime, progress => GenerationProgress = progress)));
+
+        /// <summary>
+        /// The generation of a result with these parameters over the time range of <paramref name="queries"/>, run
+        /// with <see cref="AnalysisModuleWithResults{T}.RunGeneration"/>: the inputs checked again, as they may have
+        /// changed since Generate was offered, the result begun over the time range and filled, then warned of if
+        /// it is left empty.
+        /// </summary>
+        internal IEnumerator GenerationOf(TParameters parameters, RecordQueries queries)
+        {
+            Queries = queries;
+            if (MissingInput(parameters) is { } missing)
+                FailGeneration(missing);
+
+            var result = NewResult(parameters);
+            result.StartTime = queries.Start;
+            result.EndTime = queries.End;
+            BeginResult(result);
+
+            yield return Fill(result, parameters);
+
+            GenerationProgress = 1;
+            result.NotifyValuesAdded();
+            if (result.IsEmpty)
+                result.AddWarning(EmptyWarning(parameters));
         }
 
         // The built-in analyses come first in the Window menu, in the order they always had; the others after them,

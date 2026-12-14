@@ -218,7 +218,8 @@ namespace PLUME.Viewer
             Timeline.ClearTracks();
 
             // Replays nothing: the LSL channels are read from the record alone.
-            using var queries = new RecordQueries(player.Record, player.RecordAssetBundle, player.playerModulesRoot);
+            using var queries = new RecordQueries(player.Record, player.RecordAssetBundle, player.playerModulesRoot, 0,
+                player.Record.Duration);
 
             foreach (var channel in queries.LslChannels())
             {

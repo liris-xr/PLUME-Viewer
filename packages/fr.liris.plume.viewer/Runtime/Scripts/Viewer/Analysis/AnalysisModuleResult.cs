@@ -6,6 +6,11 @@ namespace PLUME.Viewer.Analysis
     {
         private readonly List<string> _warnings = new();
 
+        /// <summary>The time range analysed, in nanoseconds of the record, set as its generation starts.</summary>
+        public ulong StartTime { get; internal set; }
+
+        public ulong EndTime { get; internal set; }
+
         /// <summary>What to know of the result before using it, e.g. why it is empty, for the user: told by its
         /// analysis as it generates, and shown by its card, its views and the files exported of it.</summary>
         public IReadOnlyList<string> Warnings => _warnings;
@@ -24,10 +29,14 @@ namespace PLUME.Viewer.Analysis
         /// no viewport can show (see <see cref="AnalysisResultView.CanShow"/>) is its values only.</summary>
         public virtual ValueTable Table => null;
 
+        /// <summary>Whether it was generated without any value, e.g. no heat anywhere: it is kept, with a warning of
+        /// its analysis.</summary>
+        public virtual bool IsEmpty => false;
+
         /// <summary>Adds to its <see cref="Warnings"/>, as its analysis generates it.</summary>
         public void AddWarning(string warning) => _warnings.Add(warning);
 
         /// <summary>Tells the views of the result that values were added to it.</summary>
-        public void NotifyValuesAdded() => Version++;
+        internal void NotifyValuesAdded() => Version++;
     }
 }

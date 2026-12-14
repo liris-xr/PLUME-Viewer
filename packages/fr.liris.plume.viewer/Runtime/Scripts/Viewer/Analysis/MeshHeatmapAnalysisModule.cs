@@ -21,14 +21,13 @@ namespace PLUME.Viewer.Analysis
         public readonly HashSet<Guid> Receivers = new();
 
         /// <param name="valueName">What the values measure, e.g. "Presence time".</param>
-        /// <param name="startTime">The start of the time range analysed, in nanoseconds.</param>
-        /// <param name="endTime">Its end.</param>
-        protected MeshHeatmapResult(string valueName, HeatmapSamplePoints samplePoints, ulong startTime,
-            ulong endTime) : base(valueName, "s",
-            ("the duration analysed", (endTime - Math.Min(startTime, endTime)) / 1e9f))
+        protected MeshHeatmapResult(string valueName, HeatmapSamplePoints samplePoints) : base(valueName, "s", default)
         {
             SamplePoints = samplePoints;
         }
+
+        public override (string Name, float Value) Total =>
+            ("the duration analysed", (EndTime - Math.Min(StartTime, EndTime)) / 1e9f);
     }
 
     /// <summary>
@@ -124,11 +123,10 @@ namespace PLUME.Viewer.Analysis
 
         /// <summary>
         /// Tells, in the result and the log, what its projection left out: receivers absent from the time range, meshes
-        /// too large to sample, receivers projected on without heat, and no heat at all.
+        /// too large to sample, and receivers projected on without heat.
         /// </summary>
         /// <param name="receivers">The record identifiers of the receivers asked for.</param>
-        /// <param name="noHeatAdvice">What to check when no receiver got heat.</param>
-        protected void WarnOfSkipped(T result, Guid[] receivers, string noHeatAdvice)
+        protected void WarnOfSkipped(T result, Guid[] receivers)
         {
             if (Queries.Missing("receiver", receivers) is { } missing)
                 result.AddWarning(missing);
@@ -148,9 +146,6 @@ namespace PLUME.Viewer.Analysis
             if (_receiversWithoutHeat.Count > ReceiversWithoutHeatShown)
                 result.AddWarning($"{_receiversWithoutHeat.Count - ReceiversWithoutHeatShown} more receivers got " +
                                   "no heat, listed in the log.");
-
-            if (!(result.MaxValue > 0))
-                result.AddWarning($"No heat on any receiver. {noHeatAdvice}");
         }
 
         /// <summary>
@@ -326,8 +321,6 @@ namespace PLUME.Viewer.Analysis
                     bakedVertexBuffer?.Release();
                 }
             }
-
-            result.NotifyValuesAdded();
         }
 
         /// <summary>

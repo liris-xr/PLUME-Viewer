@@ -6,8 +6,6 @@ namespace PLUME.Viewer.Analysis.Trajectory
     public struct TrajectoryAnalysisModuleParameters : IAnalysisParameters
     {
         public Guid ObjectIdentifier;
-        public ulong StartTime;
-        public ulong EndTime;
         public bool IncludeRotations;
         public float TeleportationTolerance;
         public bool TeleportationSegments;
@@ -15,8 +13,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
         public string[] VisibleMarkers;
 
         public string MissingInput(Record record) =>
-            AnalysisParameters.MissingRecordOrTimeRange(record, StartTime, EndTime)
-            ?? (ObjectIdentifier == Guid.Empty ? "Choose an object to generate." : null);
+            ObjectIdentifier == Guid.Empty ? "Choose an object to generate." : null;
 
         /// <summary>The card of the result generated with these parameters.</summary>
         /// <param name="segments">How many segments it has.</param>
@@ -24,7 +21,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
         public ResultCard Describe(int segments, Func<Guid, string> nameOf)
         {
             var markers = string.Join(", ", VisibleMarkers);
-            return new ResultCard(StartTime, EndTime, ResultCard.Brief(new[] { ObjectIdentifier }, "objects", nameOf),
+            return new ResultCard(ResultCard.Brief(new[] { ObjectIdentifier }, "objects", nameOf),
                 $"Segments: {segments}", null,
                 new[]
                 {

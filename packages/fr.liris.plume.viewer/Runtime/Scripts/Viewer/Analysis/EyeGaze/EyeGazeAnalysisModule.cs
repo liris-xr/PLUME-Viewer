@@ -90,28 +90,19 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             ProjectionCamera.targetTexture = segmentedObjectDepthTexture;
         }
 
-        /// <summary>Generates a heatmap: run with <see cref="AnalysisModuleWithResults{T}.Generate"/>.</summary>
-        public IEnumerator GenerateHeatmap(Record record, EyeGazeAnalysisModuleParameters parameters)
+        protected override EyeGazeAnalysisResult NewResult(EyeGazeAnalysisModuleParameters parameters) =>
+            new(parameters);
+
+        protected override IEnumerator Fill(EyeGazeAnalysisResult result, EyeGazeAnalysisModuleParameters parameters)
         {
-            var inputsFailure = parameters.MissingInput(record) ?? CheckProjectionSupport(parameters.SamplePoints);
-
-            if (inputsFailure != null)
-            {
-                FailGeneration(inputsFailure);
-                yield break;
-            }
-
             // From the whole record: a value holds until the next sample, which can be before the time range.
-            var eyeGazePositionSamples = EyeGazeSamples.Of(record.InputActions,
+            var eyeGazePositionSamples = EyeGazeSamples.Of(Record.InputActions,
                 parameters.GazePositionAction, InputAction.ValueOneofCase.Vector3);
-            var eyeGazeRotationSamples = EyeGazeSamples.Of(record.InputActions,
+            var eyeGazeRotationSamples = EyeGazeSamples.Of(Record.InputActions,
                 parameters.GazeRotationAction, InputAction.ValueOneofCase.Quaternion);
 
             UnsampleableMeshes.Clear();
             SkippedSkinnedReceivers.Clear();
-
-            var result = new EyeGazeAnalysisResult(parameters);
-            BeginResult(result);
 
             ProjectionCamera.projectionMatrix = Matrix4x4.Perspective(
                 parameters.FovealVisionOpticalAxisAngle * 2, 1.0f,
@@ -121,16 +112,16 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
             var stopwatch = Stopwatch.StartNew();
 
-            var inputActionSamples = record.InputActions.GetInTimeRange(parameters.StartTime, parameters.EndTime);
+            var inputActionSamples = Record.InputActions.GetInTimeRange(result.StartTime, result.EndTime);
 
             Debug.Log($"[EyeGaze] {inputActionSamples.Count()} input action samples in " +
-                      $"[{parameters.StartTime}, {parameters.EndTime}]; in the record, " +
+                      $"[{result.StartTime}, {result.EndTime}]; in the record, " +
                       $"{eyeGazePositionSamples.Count()} are of position action '{parameters.GazePositionAction}', " +
                       $"{eyeGazeRotationSamples.Count()} are of rotation action '{parameters.GazeRotationAction}'");
 
-            var placer = new EyeGazePlacer(record, parameters.XrCameraIdentifier, parameters.ChosenFrame,
+            var placer = new EyeGazePlacer(Record, parameters.XrCameraIdentifier, parameters.ChosenFrame,
                 parameters.UseHeadPose);
-            yield return Queries.HeldFrames(parameters.StartTime, parameters.EndTime, frame =>
+            yield return Queries.HeldFrames(frame =>
             {
                 // Judged and counted for the time held, as the gaze frame field counts it, whether or not it is
                 // projected.
@@ -153,22 +144,16 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             });
 
             if (Queries.Missing("XR camera", parameters.XrCameraIdentifier) is { } missing)
-            {
                 FailGeneration(missing);
-                yield break;
-            }
 
             if (placer.Tally.WithGaze > 0 && placer.Tally.Used == 0)
-            {
-                FailGeneration($"No usable gaze {Between(parameters.StartTime, parameters.EndTime)}. Most of it is " +
-                               $"excluded because {placer.Tally.MainReason}.\n" +
+                FailGeneration($"No usable gaze {RecordQueries.Between(result.StartTime, result.EndTime)}. Most of " +
+                               $"it is excluded because {placer.Tally.MainReason}.\n" +
                                string.Join("\n",placer.Tally.DescribeExclusionsByLine()));
-                yield break;
-            }
 
             result.GazeFrame = placer.Report;
 
-            WarnOfSkipped(result, parameters.ReceiversIdentifiers, "The gaze never hits these receivers.");
+            WarnOfSkipped(result, parameters.ReceiversIdentifiers);
 
             Debug.Log($"[EyeGaze] Generated {result.MeshValues.Count} mesh heatmap(s) in " +
                       $"{stopwatch.ElapsedMilliseconds} ms.");
@@ -203,18 +188,18 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
         protected internal override void RefreshOptions(ulong startTime, ulong endTime)
         {
-            if (!player.IsRecordLoaded)
+            if (Record == null)
                 return;
 
             // One gaze source per record, shared with the other gaze modules.
-            if (_sourceRecord != player.Record)
+            if (_sourceRecord != Record)
             {
-                _sourceRecord = player.Record;
-                EyeGazeSourceSettings.For(player.Record).Bind(_xrCameraField, _gazePositionActionField,
+                _sourceRecord = Record;
+                EyeGazeSourceSettings.For(Record).Bind(_xrCameraField, _gazePositionActionField,
                     _gazeRotationActionField, _gazeFrameField);
             }
 
-            _gazeFrameField.Refresh(player.Record, _xrCameraField.References.FirstOrDefault(),
+            _gazeFrameField.Refresh(Record, _xrCameraField.References.FirstOrDefault(),
                 _gazePositionActionField.ActionName, _gazeRotationActionField.ActionName, startTime, endTime);
         }
 
@@ -226,14 +211,12 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                     : DisplayStyle.None;
         }
 
-        protected internal override EyeGazeAnalysisModuleParameters ReadParameters(ulong startTime, ulong endTime) =>
+        protected internal override EyeGazeAnalysisModuleParameters ReadParameters() =>
             new()
             {
                 XrCameraIdentifier = _xrCameraField.References.FirstOrDefault(),
                 ReceiversIdentifiers = _projectionReceiversField.References.ToArray(),
                 IncludeReceiversChildren = _includeReceiversChildrenToggle.value,
-                StartTime = startTime,
-                EndTime = endTime,
                 ChosenFrame = _gazeFrameField.ChosenFrame,
                 UseHeadPose = _gazeFrameField.UseHeadPose,
                 FovealVisionOpticalAxisAngle = _fovealAngleField.value,
@@ -249,8 +232,8 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             base.MissingInput(parameters) ?? _gazeFrameField.MissingInput ??
             CheckProjectionSupport(parameters.SamplePoints);
 
-        protected internal override IEnumerator GenerationOf(EyeGazeAnalysisModuleParameters parameters) =>
-            GenerateHeatmap(player.Record, parameters);
+        protected override string EmptyWarning(EyeGazeAnalysisModuleParameters parameters) =>
+            "No heat on any receiver. The gaze never hits these receivers.";
 
         protected internal override ResultCard CardOf(EyeGazeAnalysisResult result, Func<Guid, string> nameOf) =>
             result.Parameters.Describe(result.MaxValue, result.GazeFrame, nameOf);

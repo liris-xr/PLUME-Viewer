@@ -32,6 +32,8 @@ namespace PLUME.Viewer.Analysis.Trajectory
         /// simplified once it is.</summary>
         public List<List<TrajectorySegmentPoint>> Segments { get; } = new() { new List<TrajectorySegmentPoint>() };
 
+        public override bool IsEmpty => Segments.All(segment => segment.Count == 0);
+
         public TrajectoryAnalysisModuleResult()
         {
         }

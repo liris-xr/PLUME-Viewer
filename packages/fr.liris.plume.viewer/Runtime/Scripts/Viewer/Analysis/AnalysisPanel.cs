@@ -123,10 +123,8 @@ namespace PLUME.Viewer.Analysis
             _cancelButton.clicked += analysis.CancelGeneration;
 
             _results = new AnalysisResults<TResult>(analysis, _player.Views, (result, number) =>
-            {
-                var card = analysis.CardOf(result, NameOf);
-                return new ResultDescription(analysis.Title, number, card.Source, card.StartTime, card.EndTime);
-            });
+                new ResultDescription(analysis.Title, number, analysis.CardOf(result, NameOf).Source, result.StartTime,
+                    result.EndTime));
             _results.Changed += DrawResults;
             _player.Views.Changed += RefreshShownIn;
             DrawResults();
@@ -171,9 +169,8 @@ namespace PLUME.Viewer.Analysis
         public override void Refresh()
         {
             var generating = _analysis.IsGenerating;
-            var otherAnalysisGenerating = _player.GetModuleGenerating() != null &&
-                                          _player.GetModuleGenerating() != _analysis;
-            var missingInput = generating ? null : _analysis.MissingInput(ReadParameters());
+            var otherAnalysisGenerating = _player.IsAnalysisGenerating && !generating;
+            var missingInput = generating ? null : _analysis.MissingInput(_analysis.ReadParameters());
             _generateButton.SetEnabled(!generating && !otherAnalysisGenerating && missingInput == null);
             SetGenerationMessage(generating ? null
                 : missingInput != null ? (missingInput, HelpBoxMessageType.Error)
@@ -189,10 +186,8 @@ namespace PLUME.Viewer.Analysis
             _analysis.RefreshOptions(_timeRange.StartTime, _timeRange.EndTime);
         }
 
-        public override void Generate() => _analysis.Generate(_analysis.GenerationOf(ReadParameters()));
-
-        // The parameters the options are set to, the time range's included.
-        private TParameters ReadParameters() => _analysis.ReadParameters(_timeRange.StartTime, _timeRange.EndTime);
+        public override void Generate() =>
+            _analysis.Generate(_analysis.ReadParameters(), _timeRange.StartTime, _timeRange.EndTime);
 
         // The card of each result, from the results' state and what its parameters describe.
         private void DrawResults()

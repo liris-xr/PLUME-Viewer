@@ -98,9 +98,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
             _legendGradient.SetPixels(Enumerable.Range(0, 256)
                 .Select(i => Color.Lerp(StartColor, EndColor, i / 255f)).ToArray());
             _legendGradient.Apply();
-            var parameters = result.GenerationParameters;
-            slots.Legend = new LegendSpec("Time", _legendGradient, parameters.StartTime / 1e9f,
-                parameters.EndTime / 1e9f, "s");
+            slots.Legend = new LegendSpec("Time", _legendGradient, result.StartTime / 1e9f, result.EndTime / 1e9f, "s");
             slots.Settings = CreateSettings();
             slots.ToolbarControl = LineWidthControl();
         }
@@ -327,10 +325,9 @@ namespace PLUME.Viewer.Analysis.Trajectory
 
         private Color ColorAt(ulong time)
         {
-            var parameters = _result.GenerationParameters;
-            var duration = parameters.EndTime - Math.Min(parameters.StartTime, parameters.EndTime);
+            var duration = _result.EndTime - Math.Min(_result.StartTime, _result.EndTime);
             return Color.Lerp(StartColor, EndColor,
-                duration == 0 ? 0 : (time - Math.Min(parameters.StartTime, time)) / (float)duration);
+                duration == 0 ? 0 : (time - Math.Min(_result.StartTime, time)) / (float)duration);
         }
 
         private VisualElement CreateSettings()

@@ -28,27 +28,24 @@ namespace PLUME.Tests
             ComponentDeclaration.Descriptor, GameObjectUpdate.Descriptor, TransformUpdate.Descriptor,
             XRITKInteraction.Descriptor, StreamOpen.Descriptor, StreamSample.Descriptor);
 
-        private static readonly Guid Parent = Guid.NewGuid();
-        private static readonly Guid Child = Guid.NewGuid();
-        private static readonly Guid Late = Guid.NewGuid();
+        internal static readonly Guid Parent = Guid.NewGuid();
+        internal static readonly Guid Child = Guid.NewGuid();
+        internal static readonly Guid Late = Guid.NewGuid();
 
         private string _path;
         private Record _record;
         private GameObject _modules;
-        private RecordQueries _queries;
+        private readonly List<RecordQueries> _queries = new();
 
         private static string Header(string name, string format, int channels) =>
             $"<info><name>{name}</name><channel_format>{format}</channel_format>" +
             $"<channel_count>{channels}</channel_count><nominal_srate>99.5</nominal_srate></info>";
 
         // A parent scaled by 2 at the origin with a child moving 1 along x every frame, an object created at 20, an
-        // interaction, and LSL streams.
-        [SetUp]
-        public void LoadRecord()
+        // interaction, and LSL streams, written to a file and loaded.
+        internal static Record WriteRecord(string path)
         {
-            _path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
-
-            using (var file = File.Create(_path))
+            using (var file = File.Create(path))
             using (var segment = ReplayTests.Segment(file))
             {
                 var guids = new[] { Parent, Child, Late };
@@ -97,23 +94,42 @@ namespace PLUME.Tests
                 ReplayTests.Write(segment, ReplayTests.FrameOf(false, ReplayTests.Move(2, 4)), 30);
             }
 
-            using var loader = new RecordLoader(_path, Registry);
-            _record = loader.Load();
-            _modules = new GameObject("Modules", typeof(GameObjectPlayerModule), typeof(TransformPlayerModule));
-            _queries = new RecordQueries(_record, null, _modules.transform);
+            using var loader = new RecordLoader(path, Registry);
+            return loader.Load();
+        }
+
+        // The player modules the replays of the frames held play with copies of.
+        internal static GameObject Modules() =>
+            new("Modules", typeof(GameObjectPlayerModule), typeof(TransformPlayerModule));
+
+        [SetUp]
+        public void LoadRecord()
+        {
+            _path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+            _record = WriteRecord(_path);
+            _modules = Modules();
         }
 
         [TearDown]
         public void DisposeRecord()
         {
-            _queries.Dispose();
+            foreach (var queries in _queries)
+                queries.Dispose();
+            _queries.Clear();
             Object.DestroyImmediate(_modules);
             _record.Dispose();
             File.Delete(_path);
         }
 
+        private RecordQueries Queries(ulong start, ulong end)
+        {
+            var queries = new RecordQueries(_record, null, _modules.transform, start, end);
+            _queries.Add(queries);
+            return queries;
+        }
+
         // As a generation runs, the enumerators it yields included, once the frames are decoded by another thread.
-        private static void Run(IEnumerator coroutine)
+        internal static void Run(IEnumerator coroutine)
         {
             var watch = Stopwatch.StartNew();
             var running = new Stack<IEnumerator>();
@@ -137,7 +153,7 @@ namespace PLUME.Tests
         {
             var held = new List<(ulong Timestamp, ulong Held, Vector3 Position)>();
 
-            Run(_queries.HeldFrames(15, 35,
+            Run(Queries(15, 35).HeldFrames(
                 frame => held.Add((frame.Timestamp, frame.Held, frame.PoseOf(Child).Value.Position))));
 
             // The frame at 10 holds [15, 20), the child then at 2 in its parent scaled by 2.
@@ -153,7 +169,7 @@ namespace PLUME.Tests
         {
             var poses = new List<ObjectPose>();
 
-            Run(_queries.HeldFrames(0, 5, frame => poses.Add(frame.PoseOf(Child).Value)));
+            Run(Queries(0, 5).HeldFrames(frame => poses.Add(frame.PoseOf(Child).Value)));
 
             var pose = poses.Single();
             Assert.That(pose.Position, Is.EqualTo(new Vector3(2, 0, 0)));
@@ -171,24 +187,25 @@ namespace PLUME.Tests
                     warnings++;
             }
 
+            var queries = Queries(0, 15);
             Application.logMessageReceived += Count;
             try
             {
                 // Held at 0 and 10, before it is created.
-                Run(_queries.HeldFrames(0, 15, frame =>
+                Run(queries.HeldFrames(frame =>
                 {
                     Assert.IsNull(frame.ObjectOf(Late));
                     Assert.IsNull(frame.PoseOf(Late));
                     Assert.IsNotNull(frame.ObjectOf(Parent));
                 }));
 
-                Assert.That(_queries.Missing("object", Late), Is.EqualTo(
-                    $"The object isn't in the scene {AnalysisModule.Between(0, 15)}. Choose another object or " +
+                Assert.That(queries.Missing("object", Late), Is.EqualTo(
+                    $"The object isn't in the scene {RecordQueries.Between(0, 15)}. Choose another object or " +
                     "widen the time range."));
                 Assert.That(warnings, Is.EqualTo(1));
-                Assert.That(_queries.Missing("object", Parent), Is.Null);
-                Assert.That(_queries.Missing("receiver", Parent, Late),
-                    Is.EqualTo($"1 of 2 receivers aren't in the scene {AnalysisModule.Between(0, 15)}."));
+                Assert.That(queries.Missing("object", Parent), Is.Null);
+                Assert.That(queries.Missing("receiver", Parent, Late),
+                    Is.EqualTo($"1 of 2 receivers aren't in the scene {RecordQueries.Between(0, 15)}."));
             }
             finally
             {
@@ -199,24 +216,25 @@ namespace PLUME.Tests
         [Test]
         public void AnObjectInSomeFrameHeld_IsNotMissing()
         {
-            Run(_queries.HeldFrames(15, 35, frame => frame.ObjectOf(Late)));
+            var queries = Queries(15, 35);
+            Run(queries.HeldFrames(frame => frame.ObjectOf(Late)));
 
-            Assert.That(_queries.Missing("object", Late), Is.Null);
+            Assert.That(queries.Missing("object", Late), Is.Null);
         }
 
         [Test]
         public void Interactions_AreByTheirGameObjects()
         {
-            Assert.That(_queries.Interactions(0, 30).Select(interaction => (interaction.Time, interaction.Type,
+            Assert.That(Queries(0, 30).Interactions().Select(interaction => (interaction.Time, interaction.Type,
                     interaction.Interactor, interaction.Interactable)),
                 Is.EqualTo(new[] { (20UL, XRITKInteractionType.SelectEnter, Parent, Child) }));
-            Assert.That(_queries.Interactions(0, 15), Is.Empty);
+            Assert.That(Queries(0, 15).Interactions(), Is.Empty);
         }
 
         [Test]
         public void LslChannels_AreTheNumericStreamsChannels_WithTheirSamples()
         {
-            var channels = _queries.LslChannels();
+            var channels = Queries(0, 0).LslChannels();
 
             // Once for the stream opened again, without the string stream.
             Assert.That(channels.Select(channel => (channel.StreamName, channel.NominalSamplingRate, channel.Index)),
@@ -234,7 +252,7 @@ namespace PLUME.Tests
             CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fr-FR");
             try
             {
-                Assert.That(_queries.LslChannels()[0].NominalSamplingRate, Is.EqualTo(99.5f));
+                Assert.That(Queries(0, 0).LslChannels()[0].NominalSamplingRate, Is.EqualTo(99.5f));
             }
             finally
             {

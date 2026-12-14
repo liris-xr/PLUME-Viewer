@@ -2,7 +2,6 @@
 using System.Collections.Generic;
 using System.Globalization;
 using System.Threading;
-using PLUME.Viewer.Analysis;
 using PLUME.Viewer.Visualizers;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -67,7 +66,8 @@ namespace PLUME.Viewer.Player
 
         public Action<IHierarchyUpdateEvent> mainContextUpdatedHierarchy;
 
-        private AnalysisModule _generatingModule;
+        /// <summary>Whether an analysis is generating a result: one at a time, the playback paused meanwhile.</summary>
+        public bool IsAnalysisGenerating { get; internal set; }
 
         [RuntimeInitializeOnLoadMethod]
         public static void OnInitialize()
@@ -212,7 +212,7 @@ namespace PLUME.Viewer.Player
 
             AudioListener.pause = !_isPlaying || _waitingForFrames;
 
-            if (GetModuleGenerating() != null && _isPlaying)
+            if (IsAnalysisGenerating && _isPlaying)
             {
                 PausePlaying();
             }
@@ -329,16 +329,6 @@ namespace PLUME.Viewer.Player
             }
 
             return null;
-        }
-
-        public void SetModuleGenerating(AnalysisModule module)
-        {
-            _generatingModule = module;
-        }
-
-        public AnalysisModule GetModuleGenerating()
-        {
-            return _generatingModule;
         }
     }
 }

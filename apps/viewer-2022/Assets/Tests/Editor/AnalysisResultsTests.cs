@@ -45,7 +45,6 @@ namespace PLUME.Tests
             for (var i = 0; i < steps; i++)
             {
                 GenerationProgress = (float)i / steps;
-                result.NotifyValuesAdded();
                 yield return null;
             }
 

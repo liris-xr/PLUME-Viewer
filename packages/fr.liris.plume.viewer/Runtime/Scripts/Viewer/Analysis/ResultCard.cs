@@ -6,15 +6,10 @@ namespace PLUME.Viewer.Analysis
 {
     /// <summary>
     /// What the card of a result tells, as the parameters it was generated with describe it: its outcome, then its
-    /// time range and parameters, folded. What it is generated from names it in pickers and captions.
+    /// parameters, folded, after the result's time range. What it is generated from names it in pickers and captions.
     /// </summary>
     public sealed class ResultCard
     {
-        /// <summary>The time range analysed, in nanoseconds.</summary>
-        public ulong StartTime { get; }
-
-        public ulong EndTime { get; }
-
         /// <summary>What it is generated from, e.g. "Main → PB Ground" (see <see cref="Brief"/>).</summary>
         public string Source { get; }
 
@@ -27,11 +22,9 @@ namespace PLUME.Viewer.Analysis
         /// <summary>Its parameters, but its time range, in the order the card shows them.</summary>
         public IReadOnlyList<ResultParameter> Parameters { get; }
 
-        public ResultCard(ulong startTime, ulong endTime, string source, string outcome, string outcomeTooltip,
+        public ResultCard(string source, string outcome, string outcomeTooltip,
             IReadOnlyList<ResultParameter> parameters)
         {
-            StartTime = startTime;
-            EndTime = endTime;
             Source = source;
             Outcome = outcome;
             OutcomeTooltip = outcomeTooltip;

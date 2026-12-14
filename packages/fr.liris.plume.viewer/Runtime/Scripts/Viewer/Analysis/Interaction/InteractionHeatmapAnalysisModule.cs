@@ -26,22 +26,13 @@ namespace PLUME.Viewer.Analysis.Interaction
 
         internal override int Order => 2;
 
-        /// <summary>Generates a heatmap, filled as the interactions are counted: run with
-        /// <see cref="AnalysisModuleWithResults{T}.Generate"/>.</summary>
-        public IEnumerator GenerateHeatmap(Record record, InteractionAnalysisModuleParameters parameters)
+        protected override InteractionHeatmapAnalysisResult NewResult(InteractionAnalysisModuleParameters parameters) =>
+            new(parameters);
+
+        protected override IEnumerator Fill(InteractionHeatmapAnalysisResult result,
+            InteractionAnalysisModuleParameters parameters)
         {
-            var inputsFailure = parameters.MissingInput(record);
-
-            if (inputsFailure != null)
-            {
-                FailGeneration(inputsFailure);
-                yield break;
-            }
-
-            var result = new InteractionHeatmapAnalysisResult(parameters);
-            BeginResult(result);
-
-            foreach (var interaction in Queries.Interactions(parameters.StartTime, parameters.EndTime))
+            foreach (var interaction in Queries.Interactions())
             {
                 if (parameters.InteractionType == InteractionType.Hover &&
                     interaction.Type != XRITKInteractionType.HoverEnter)
@@ -61,12 +52,7 @@ namespace PLUME.Viewer.Analysis.Interaction
                 result.Add(interaction.Interactable, 1);
             }
 
-            if (result.Total.Value == 0)
-            {
-                FailGeneration($"No {parameters.InteractionType.ToString().ToLowerInvariant()} interaction of these " +
-                               "interactors in this time range.");
-                yield break;
-            }
+            yield break;
         }
 
         protected internal override void SetUpOptions(VisualElement options)
@@ -80,18 +66,16 @@ namespace PLUME.Viewer.Analysis.Interaction
             _interactionTypeEnumField.value = DefaultInteractionType;
         }
 
-        protected internal override InteractionAnalysisModuleParameters ReadParameters(ulong startTime,
-            ulong endTime) => new()
+        protected internal override InteractionAnalysisModuleParameters ReadParameters() => new()
         {
             InteractorsIds = _interactorsField.References.ToArray(),
             InteractablesIds = _interactablesField.References.ToArray(),
-            InteractionType = (InteractionType)_interactionTypeEnumField.value,
-            StartTime = startTime,
-            EndTime = endTime
+            InteractionType = (InteractionType)_interactionTypeEnumField.value
         };
 
-        protected internal override IEnumerator GenerationOf(InteractionAnalysisModuleParameters parameters) =>
-            GenerateHeatmap(player.Record, parameters);
+        protected override string EmptyWarning(InteractionAnalysisModuleParameters parameters) =>
+            $"No {parameters.InteractionType.ToString().ToLowerInvariant()} interaction of these interactors in this " +
+            "time range.";
 
         protected internal override ResultCard CardOf(InteractionHeatmapAnalysisResult result,
             Func<Guid, string> nameOf) => result.GenerationParameters.Describe((int)result.MaxValue, nameOf);
