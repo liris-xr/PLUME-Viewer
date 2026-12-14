@@ -1,0 +1,87 @@
+# PLUME Viewer
+
+Replays a record of an XR session and analyses it. The words below are those of the code (its type names in
+brackets) and of its pull requests.
+
+## Records
+
+**Record** (`Record`):
+A file PLUME Recorder wrote of one XR session: its frames, markers, interactions, input actions and LSL streams.
+
+**Record session** (`RecordSession`):
+A **Record** opened with its asset bundle, from choosing the files to being ready to replay, undone when closed.
+
+**Replay** (`Replay`):
+The record's scene rebuilt in Unity at a time. The main replay is the one shown; a **Generation** plays its own.
+
+**Held frame** (`HeldFrame`):
+A frame of the record with the time it holds in a time range, until the next frame. The range's start holds the
+last frame before it.
+
+**Record queries** (`RecordQueries`):
+What an **Analysis** asks of the record over a time range: its **Held frames**, the objects missing from them, the
+interactions, the markers.
+
+## Analyses
+
+**Analysis** (`AnalysisModule`):
+One measure over a time range, declared in one class: its title, options, parameters, result and card.
+
+**Generation**:
+One run of an **Analysis** over a time range, from Generate to a **Result** kept, or discarded when cancelled or
+failed.
+
+**Result** (`AnalysisModuleResult`):
+What a **Generation** produced, with its time range and warnings. An empty one is kept, with a warning.
+
+**Result card** (`ResultCard`):
+What the analysis panel shows of a **Result**: what it was generated from, its outcome and its parameters.
+
+**Plot brick**:
+A **Result** the viewer already shows and exports, so that an analysis only adds values: **values per object**
+(`ObjectValuesResult`) or **values per vertex** of meshes (`MeshValuesResult`).
+
+**Projection heatmap** (`HeatmapProjection`):
+Values per vertex projected frame after frame from a **Point of view** onto the meshes of receivers, as the Position
+and Eye Gaze heatmaps are.
+
+**Point of view**:
+Where a **Projection heatmap** looks from at a **Held frame**, e.g. above the caster or at the eye gaze; none skips
+the frame.
+
+**Granularity** (`EyeGazeGranularity`):
+What the Eye Gaze heatmap counts gaze time on: each object as a whole, mesh vertices, or points over surfaces.
+
+## Gaze
+
+**Gaze over time** (`GazeOverTime`):
+The eye gaze of a **Record** from one source, an XR camera and its gaze input actions: where it is at a time, or why
+there is none.
+
+**Gaze hits** (`GazeHits`):
+What the centre of the gaze lands on at each frame: the object the gaze visualizer names, the Eye Gaze heatmap per
+object.
+
+## Viewports
+
+**Viewport** (`Viewport`):
+A pane of the main window showing the **Replay**, with a camera of its own.
+
+**View** (`IViewportView`):
+What a **Viewport** shows instead of its plain render: a buffer, or a **Result**.
+
+**Layer stack** (`ViewportLayers`):
+The one order a **Viewport** draws over its render, on screen and in screenshots: the **View**'s layer,
+**Annotations**, the **View**'s UI, the legend, the indicators.
+
+**Annotations** (`Annotations`):
+Lines, rings, images and labels a **Viewport** draws at points of the world, e.g. a trajectory or the eye gaze.
+
+**Color scale** (`ColorScale`):
+How a **View** turns values into colors: its color map, opacity and legend, saved with the layout.
+
+## Extending
+
+**Addon**:
+A Unity package, or an assembly referencing `PLUME.Viewer`, that adds **Analyses** to a viewer built with it (see
+`docs/adr/0001-addons-are-unity-packages.md`).
