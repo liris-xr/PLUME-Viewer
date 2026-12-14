@@ -1,0 +1,5 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements" editor-extension-mode="False">
+    <PLUME.Viewer.Pickers.ObjectPickerField label="Camera:" required-components="Camera" reference="Component" name="camera"/>
+    <PLUME.Viewer.Analysis.ResultPickerField label="Result:" name="result"/>
+    <PLUME.Viewer.Visualizers.ColormapField label="Color map:" value="Turbo" name="colormap"/>
+</ui:UXML>

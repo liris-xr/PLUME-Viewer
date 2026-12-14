@@ -4,20 +4,36 @@ using System.Linq;
 using PLUME.UI.Element;
 using PLUME.Viewer.Pickers;
 using UnityEngine;
+using UnityEngine.Scripting;
 using UnityEngine.UIElements;
 
+#pragma warning disable CS0618 // UxmlTraits/UxmlFactory retained for Unity 2022 compatibility (UxmlElement is 2023.2+)
 namespace PLUME.Viewer.Analysis
 {
     /// <summary>
-    /// Field of the result a viewport shows, by the id of its view, chosen in a <see cref="PickerWindow{T}"/> that
-    /// lists the results grouped by analysis, searched by name and parameters, sorted on any column, e.g. by date.
+    /// Field of a result, e.g. the one a viewport shows, by the id of its view, chosen in a
+    /// <see cref="PickerWindow{T}"/> that lists the results of <see cref="SetResults"/> grouped by analysis, searched
+    /// by name and parameters, sorted on any column, e.g. by date.
     /// </summary>
     public sealed class ResultPickerField : BaseField<string>
     {
+        [Preserve]
+        public new class UxmlFactory : UxmlFactory<ResultPickerField, UxmlTraits>
+        {
+        }
+
+        public new class UxmlTraits : BaseFieldTraits<string, UxmlStringAttributeDescription>
+        {
+        }
+
         private const string StyleSheetPath = "UI/Styles/picker";
 
         private readonly PickerBox _box;
         private List<AnalysisResultView> _results = new();
+
+        public ResultPickerField() : this(null)
+        {
+        }
 
         public ResultPickerField(string label) : base(label, new VisualElement())
         {
@@ -140,3 +156,4 @@ namespace PLUME.Viewer.Analysis
         }
     }
 }
+#pragma warning restore CS0618

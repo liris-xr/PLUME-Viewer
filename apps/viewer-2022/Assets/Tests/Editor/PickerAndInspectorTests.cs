@@ -1,9 +1,12 @@
 using System;
 using NUnit.Framework;
 using PLUME.Viewer;
+using PLUME.Viewer.Analysis;
 using PLUME.Viewer.Inspector;
 using PLUME.Viewer.Pickers;
+using PLUME.Viewer.Visualizers;
 using UnityEngine;
+using UnityEngine.UIElements;
 
 namespace PLUME.Tests
 {
@@ -123,6 +126,21 @@ namespace PLUME.Tests
             Assert.IsNull(ObjectPickerField.NoneRecorded(new[] { "Camra", "Camera" }, recorded));
             Assert.IsNull(ObjectPickerField.NoneRecorded(Array.Empty<string>(), recorded));
             Assert.IsNull(ObjectPickerField.NoneRecorded(new[] { "Camra" }, null), "The record is not indexed yet.");
+        }
+
+        [Test]
+        public void FieldsAreMadeFromUxmlWithTheirAttributes()
+        {
+            var options = Resources.Load<VisualTreeAsset>("addon_field_options").CloneTree();
+
+            var camera = options.Q<ObjectPickerField>("camera");
+            Assert.AreEqual("Camera:", camera.label);
+            CollectionAssert.AreEqual(new[] { "Camera" }, camera.RequiredComponents);
+            Assert.AreEqual(ObjectReference.Component, camera.Reference);
+            Assert.AreEqual("Result:", options.Q<ResultPickerField>("result").label);
+            var colormap = options.Q<ColormapField>("colormap");
+            Assert.AreEqual("Color map:", colormap.label);
+            Assert.AreEqual(Colormap.Turbo, colormap.value);
         }
 
         [Test]
