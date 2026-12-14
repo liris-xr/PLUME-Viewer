@@ -69,7 +69,7 @@ namespace PLUME.Tests
         {
             XrCameraIdentifier = camera, ReceiversIdentifiers = receivers, GazePositionAction = positionAction,
             GazeRotationAction = rotationAction, FovealVisionOpticalAxisAngle = 2.5f, NSigmas = 4,
-            SamplePoints = HeatmapSamplePoints.UniformOverSurfaces, SamplesPerSquareMeter = 1000
+            Granularity = EyeGazeGranularity.Surface, SamplesPerSquareMeter = 1000
         };
 
         private static InteractionAnalysisModuleParameters Interaction(Guid[] interactors, Guid[] interactables) =>
@@ -110,6 +110,9 @@ namespace PLUME.Tests
                 $"{GazeRotation}.");
             yield return Case("EyeGaze_NoReceivers", EyeGaze(Main, new Guid[0]), record,
                 "Add at least one receiver to generate.");
+            var perObject = EyeGaze(Main, new Guid[0]);
+            perObject.Granularity = EyeGazeGranularity.Object;
+            yield return Case("EyeGaze_PerObjectWithoutReceivers", perObject, record, null);
             yield return Case("EyeGaze_Complete", EyeGaze(Main, receivers), record, null);
 
             yield return Case("Interaction_NoInteractors", Interaction(new Guid[0], receivers), record,
@@ -162,7 +165,7 @@ namespace PLUME.Tests
 
             var card = parameters.Describe(3.5f, null, NameOf);
 
-            Assert.That(card.Source, Is.EqualTo("Main → 3 receivers"));
+            Assert.That(card.Source, Is.EqualTo("Main → 3 receivers (per surface)"));
             Assert.That(card.Outcome, Is.EqualTo("Peak gaze duration: 3.5 s"));
             Assert.That(card.OutcomeTooltip, Does.StartWith("Accumulated gaze duration"));
             CollectionAssert.AreEqual(new[]
@@ -175,22 +178,44 @@ namespace PLUME.Tests
                 "Include children: No",
                 "Foveal angle (°): 2.5°",
                 "Spread (σ): 4",
-                "Sample points: Uniform over surfaces (1000/m²)"
+                "Granularity: Surface (1000/m²)"
             }, Rows(card));
         }
 
         [Test]
-        public void EyeGazeHeatmap_DescribesTheFrameItsGazeWasReadIn_AndMeshVertices()
+        public void EyeGazeHeatmap_DescribesTheFrameItsGazeWasReadIn_AndItsVertexGranularity()
         {
             var parameters = EyeGaze(Main, new[] { Ground });
-            parameters.SamplePoints = HeatmapSamplePoints.MeshVertices;
+            parameters.Granularity = EyeGazeGranularity.Vertex;
             var frame = new EyeGazeFrameReport(EyeGazeCoordinateSystem.World, EyeGazeFrameProvenance.ChosenByUser,
                 null);
 
-            var rows = Rows(parameters.Describe(1, frame, NameOf));
+            var card = parameters.Describe(1, frame, NameOf);
 
-            Assert.That(rows, Has.Member("Gaze relative to: World, chosen by the user"));
-            Assert.That(rows, Has.Member("Sample points: Mesh vertices"));
+            Assert.That(card.Source, Is.EqualTo("Main → Ground (per vertex)"));
+            Assert.That(Rows(card), Has.Member("Gaze relative to: World, chosen by the user"));
+            Assert.That(Rows(card), Has.Member("Granularity: Vertex"));
+        }
+
+        [Test]
+        public void EyeGazeHeatmapPerObject_DescribesItsGazeSourceOnly_ForAllObjects()
+        {
+            var parameters = EyeGaze(Main, new[] { Ground });
+            parameters.Granularity = EyeGazeGranularity.Object;
+
+            var card = parameters.Describe(3.5f, null, NameOf);
+
+            Assert.That(card.Source, Is.EqualTo("Main → all objects (per object)"));
+            Assert.That(card.Outcome, Is.EqualTo("Peak gaze duration: 3.5 s"));
+            Assert.That(card.OutcomeTooltip, Does.StartWith("Total gaze duration on the most-viewed object"));
+            CollectionAssert.AreEqual(new[]
+            {
+                "XR camera: [Main]",
+                $"Position action: {GazePosition}",
+                $"Rotation action: {GazeRotation}",
+                "Gaze relative to: ",
+                "Granularity: Object"
+            }, Rows(card));
         }
 
         [Test]

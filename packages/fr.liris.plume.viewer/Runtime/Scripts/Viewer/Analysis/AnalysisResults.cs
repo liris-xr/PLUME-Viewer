@@ -139,12 +139,13 @@ namespace PLUME.Viewer.Analysis
         }
 
         // A result starting to be generated shows where ViewportViews.PlacesOfNewResult says, else in a new viewport.
+        // The analysis' results are its own, not those of its type: e.g. the eye gaze heatmap's are of two types.
         private void ShowNew(AnalysisResultView view)
         {
             var viewports = _views.Viewports.ToList();
             var places = ViewportViews.PlacesOfNewResult(
                 viewports.Select(viewport => (viewport.View, viewport.ViewCategory)).ToList(),
-                shown => shown is AnalysisResultView { Result: T });
+                shown => shown is AnalysisResultView resultView && _resultViews.ContainsValue(resultView));
             foreach (var viewport in places.Select(index => viewports[index]))
             {
                 if (viewport.View is AnalysisResultView shown)
