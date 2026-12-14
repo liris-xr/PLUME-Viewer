@@ -113,6 +113,19 @@ namespace PLUME.Tests
         }
 
         [Test]
+        public void PickerFieldSaysWhenTheRecordHasNoneOfItsRequiredComponents()
+        {
+            var recorded = new[] { "Transform", "Camera" };
+
+            Assert.AreEqual("No Camra in this record", ObjectPickerField.NoneRecorded(new[] { "Camra" }, recorded));
+            Assert.AreEqual("No Camra or Lihgt in this record",
+                ObjectPickerField.NoneRecorded(new[] { "Camra", "Lihgt" }, recorded));
+            Assert.IsNull(ObjectPickerField.NoneRecorded(new[] { "Camra", "Camera" }, recorded));
+            Assert.IsNull(ObjectPickerField.NoneRecorded(Array.Empty<string>(), recorded));
+            Assert.IsNull(ObjectPickerField.NoneRecorded(new[] { "Camra" }, null), "The record is not indexed yet.");
+        }
+
+        [Test]
         public void SelectionTogglesAndAddsLikeTheUnityEditor()
         {
             Guid a = Guid.NewGuid(), b = Guid.NewGuid();
