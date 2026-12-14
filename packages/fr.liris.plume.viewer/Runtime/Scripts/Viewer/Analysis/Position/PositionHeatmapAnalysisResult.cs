@@ -41,11 +41,9 @@ namespace PLUME.Viewer.Analysis.Position
         public PositionHeatmapAnalysisModuleParameters Parameters;
 
         public PositionHeatmapAnalysisResult(PositionHeatmapAnalysisModuleParameters parameters)
-            : base(HeatmapSamplePoints.UniformOverSurfaces, parameters.StartTime, parameters.EndTime)
+            : base("Presence time", HeatmapSamplePoints.UniformOverSurfaces, parameters.StartTime, parameters.EndTime)
         {
             Parameters = parameters;
         }
-
-        public override string ValueName => "Presence time";
     }
 }

@@ -1,0 +1,271 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.InteropServices;
+using PLUME.Viewer.Player;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace PLUME.Viewer.Analysis
+{
+    /// <summary>
+    /// A result of values over the meshes of objects, e.g. how long each point of a receiver was looked at: viewports
+    /// draw them on those meshes as a heatmap, and its card exports them as point clouds (see
+    /// <see cref="MeshHeatmapExport"/>). An analysis sets them per vertex (<see cref="SetVertexValues"/>), or adds to
+    /// them with a compute shader (<see cref="ValuesOf"/> and <see cref="BindRange"/>).
+    /// </summary>
+    public class MeshValuesResult : AnalysisModuleResult, IHeatmapSource, IDisposable
+    {
+        private static readonly int MinValueProperty = Shader.PropertyToID("samples_min_value");
+        private static readonly int MaxValueProperty = Shader.PropertyToID("samples_max_value");
+
+        // The values on the mesh of each object, by the record identifiers of both (see ValuesOf).
+        private readonly Dictionary<int, MeshHeatmapValues> _meshValues = new();
+
+        // The material of each submesh with values.
+        private readonly Dictionary<(MeshHeatmapValues Values, int SubMesh), Material> _materials = new();
+
+        // The lowest and highest values, the bits of floats in uints for the kernels' atomics.
+        private readonly ComputeBuffer _minValueBuffer = new(1, Marshal.SizeOf(typeof(uint)));
+        private readonly ComputeBuffer _maxValueBuffer = new(1, Marshal.SizeOf(typeof(uint)));
+
+        // The range last read, and the one being read, of the version last asked for.
+        private Vector2? _range;
+        private Vector2 _rangeRead;
+        private int _rangeReadVersion = -1;
+        private int _rangeReadsPending;
+
+        // The highest value read at once, and the version it is of.
+        private float _maxValue;
+        private int _maxValueVersion = -1;
+
+        // The values above 0 in increasing order, once read back; the values read so far meanwhile.
+        private List<float> _sortedValues;
+        private List<float> _valuesRead;
+        private int _valuesReadsPending;
+
+        /// <param name="valueName">What the values measure, e.g. "Presence time".</param>
+        /// <param name="unit">Of the values, e.g. "s".</param>
+        /// <param name="total">What a relative value is a share of, e.g. "the duration analysed", and its total in
+        /// <paramref name="unit"/>; a total of 0 when the values have none.</param>
+        public MeshValuesResult(string valueName, string unit, (string Name, float Value) total)
+        {
+            ValueName = valueName;
+            Unit = unit;
+            Total = total;
+            _minValueBuffer.SetData(new[] { uint.MaxValue });
+            _maxValueBuffer.SetData(new[] { uint.MinValue });
+        }
+
+        public string ValueName { get; }
+        public string Unit { get; }
+        public (string Name, float Value) Total { get; }
+
+        /// <summary>The values on each mesh, by the hash of the record identifiers of its object and itself.</summary>
+        internal IReadOnlyDictionary<int, MeshHeatmapValues> MeshValues => _meshValues;
+
+        /// <summary>
+        /// The values on the mesh of a renderer of <paramref name="replay"/> (e.g. the generation's or the main one),
+        /// those of its object and mesh in the record, whichever replays them: null for a renderer without a mesh, or
+        /// one the record does not identify.
+        /// </summary>
+        /// <param name="create">Creates values on the mesh when it has none yet, e.g. at its vertices with
+        /// <see cref="MeshVertexValues.Of"/>, for a kernel to add to; null to only look them up.</param>
+        public MeshHeatmapValues ValuesOf(PlayerContext replay, Renderer renderer,
+            Func<Mesh, MeshHeatmapValues> create = null)
+        {
+            var mesh = renderer switch
+            {
+                SkinnedMeshRenderer smr => smr.sharedMesh,
+                _ => renderer.TryGetComponent<MeshFilter>(out var meshFilter) ? meshFilter.sharedMesh : null
+            };
+
+            if (mesh == null)
+                return null;
+
+            var gameObjectIdentifier = replay.GetRecordIdentifier(renderer.gameObject.GetInstanceID());
+            var meshIdentifier = replay.GetRecordIdentifier(mesh.GetInstanceID());
+
+            if (gameObjectIdentifier == Guid.Empty || meshIdentifier == Guid.Empty)
+                return null;
+
+            // Two GameObjects might have the same sharedMesh. We add the gameObjectIdentifier as a discriminator.
+            var key = HashCode.Combine(gameObjectIdentifier, meshIdentifier);
+            if (_meshValues.TryGetValue(key, out var values) || create == null)
+                return values;
+
+            values = create(mesh);
+            values.Name = renderer.gameObject.name + "_" + (uint)key;
+            _meshValues.Add(key, values);
+            return values;
+        }
+
+        /// <summary>
+        /// Sets the values at the vertices of the mesh of a renderer of <paramref name="replay"/>, once per renderer:
+        /// a renderer without a mesh, or one the record does not identify, gets none (see <see cref="ValuesOf"/>).
+        /// </summary>
+        /// <param name="values">One per vertex of the mesh.</param>
+        /// <exception cref="ArgumentException">Not one value per vertex.</exception>
+        public void SetVertexValues(PlayerContext replay, Renderer renderer, float[] values)
+        {
+            if (ValuesOf(replay, renderer, MeshVertexValues.Of) is not { } meshValues)
+                return;
+
+            if (values.Length != meshValues.NVertices)
+                throw new ArgumentException($"'{renderer.name}' has {meshValues.NVertices} vertices, not " +
+                                            $"{values.Length} values.", nameof(values));
+
+            meshValues.ValuesBuffer.SetData(values);
+            // As the kernels' atomics keep it. Mathf.Min gives the values' minimum over the cleared minimum, a NaN.
+            _minValueBuffer.SetData(new[] { Mathf.Min(Read(_minValueBuffer), values.Min()) });
+            _maxValueBuffer.SetData(new[] { Mathf.Max(Read(_maxValueBuffer), values.Max()) });
+            NotifyValuesAdded();
+        }
+
+        /// <summary>
+        /// Binds the range of the values to a kernel adding to them, which keeps it with InterlockedMin and
+        /// InterlockedMax of their bits into <c>samples_min_value</c> and <c>samples_max_value</c> (see
+        /// <c>StdNormalDistributionProjection.compute</c>); a kernel tracking no minimum leaves it at 0.
+        /// </summary>
+        public void BindRange(ComputeShader shader, int kernel)
+        {
+            shader.SetBuffer(kernel, MinValueProperty, _minValueBuffer);
+            shader.SetBuffer(kernel, MaxValueProperty, _maxValueBuffer);
+        }
+
+        /// <summary>
+        /// The highest value, e.g. for the result's card: that of <see cref="Range"/> once read for these values, else
+        /// read at once (stalling the frame), once for each <see cref="AnalysisModuleResult.Version"/>.
+        /// </summary>
+        public float MaxValue
+        {
+            get
+            {
+                if (_rangeReadsPending == 0 && _rangeReadVersion == Version && _range is { } range)
+                    return range.y;
+
+                if (_maxValueVersion != Version)
+                    (_maxValue, _maxValueVersion) = (Read(_maxValueBuffer), Version);
+                return _maxValue;
+            }
+        }
+
+        private static float Read(ComputeBuffer value)
+        {
+            var read = new float[1];
+            value.GetData(read);
+            return read[0];
+        }
+
+        /// <summary>
+        /// The range of the values, read a few frames late once asked for (a synchronous read stalls the frame): null
+        /// until then. Read again once values were added, one read at a time, the last range read meanwhile.
+        /// </summary>
+        public Vector2? Range
+        {
+            get
+            {
+                if (_rangeReadsPending == 0 && _rangeReadVersion != Version)
+                {
+                    _rangeReadVersion = Version;
+                    _rangeReadsPending = 2;
+                    AsyncGPUReadback.Request(_minValueBuffer, request => OnRangeRead(request, 0));
+                    AsyncGPUReadback.Request(_maxValueBuffer, request => OnRangeRead(request, 1));
+                }
+
+                return _range;
+            }
+        }
+
+        private void OnRangeRead(AsyncGPUReadbackRequest request, int end)
+        {
+            if (!request.hasError)
+            {
+                var value = request.GetData<float>()[0];
+                // NaN, from the cleared bits, until a kernel tracking the minimum adds a value.
+                _rangeRead[end] = float.IsNaN(value) ? 0 : value;
+            }
+
+            if (--_rangeReadsPending == 0)
+                _range = _rangeRead;
+        }
+
+        /// <summary>
+        /// The values above 0 in increasing order, e.g. for percentiles, read a few frames late (a synchronous read
+        /// stalls the frame) once asked for: null until then, and while the result is generated, as reading every
+        /// value would slow the generation down.
+        /// </summary>
+        public IReadOnlyList<float> SortedValues
+        {
+            get
+            {
+                if (Progress != null || _sortedValues != null || _valuesRead != null)
+                    return _sortedValues;
+
+                _valuesRead = new List<float>();
+                _valuesReadsPending = _meshValues.Count;
+                if (_valuesReadsPending == 0)
+                    _sortedValues = _valuesRead;
+                foreach (var values in _meshValues.Values)
+                    AsyncGPUReadback.Request(values.ValuesBuffer, OnValuesRead);
+                return _sortedValues;
+            }
+        }
+
+        private void OnValuesRead(AsyncGPUReadbackRequest request)
+        {
+            if (!request.hasError)
+            {
+                foreach (var value in request.GetData<float>())
+                {
+                    if (value > 0)
+                        _valuesRead.Add(value);
+                }
+            }
+
+            if (--_valuesReadsPending > 0)
+                return;
+
+            _valuesRead.Sort();
+            _sortedValues = _valuesRead;
+        }
+
+        // A mesh gets its values once first set or added to.
+        public int MaterialsVersion => _meshValues.Count;
+
+        // The values are on the meshes' surfaces only.
+        public float ValueOf(Component drawn) => 0;
+
+        /// <summary>
+        /// The material drawing the values of a submesh of a renderer the main replay shows in a viewport's redraw
+        /// (see <c>MeshHeatmap.cginc</c>), null for an object without: the colors are the viewport's, set globally
+        /// when it draws.
+        /// </summary>
+        public Material MaterialOf(Component drawn, int subMesh)
+        {
+            if (drawn is not Renderer r || ValuesOf(Player.Player.Instance.GetMainPlayerContext(), r) is not { } values)
+                return null;
+
+            if (_materials.TryGetValue((values, subMesh), out var material))
+                return material;
+
+            material = new Material(HeatmapViewInstance.Shader) { hideFlags = HideFlags.HideAndDontSave };
+            values.SetValues(material, subMesh);
+            _materials.Add((values, subMesh), material);
+            return material;
+        }
+
+        public void Dispose()
+        {
+            foreach (var material in _materials.Values)
+                UnityEngine.Object.Destroy(material);
+            _materials.Clear();
+
+            foreach (var meshValues in _meshValues.Values)
+                meshValues.Dispose();
+
+            _minValueBuffer.Release();
+            _maxValueBuffer.Release();
+        }
+    }
+}

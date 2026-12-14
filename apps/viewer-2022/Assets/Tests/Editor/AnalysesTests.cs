@@ -47,6 +47,53 @@ namespace PLUME.Tests
             new(0, 0, result.Word, $"Letters: {result.Word.Length}", null, Array.Empty<ResultParameter>());
     }
 
+    // Results an addon builds on the viewer's plot bricks: one value per object, and values per vertex.
+    internal sealed class DwellResult : ObjectValuesResult
+    {
+        public DwellResult() : base("Dwell", "s", "all dwell")
+        {
+        }
+    }
+
+    internal sealed class WearResult : MeshValuesResult
+    {
+        public WearResult() : base("Wear", "mm", ("the most wear", 1))
+        {
+        }
+    }
+
+    // An addon's analysis of a result on a brick, generated empty.
+    internal abstract class BrickAnalysis<TResult> : AnalysisModule<TResult, WordParameters>
+        where TResult : AnalysisModuleResult, new()
+    {
+        protected internal override string OptionsPath => "word_options";
+
+        protected internal override void SetUpOptions(VisualElement options)
+        {
+        }
+
+        protected internal override WordParameters ReadParameters(ulong startTime, ulong endTime) => default;
+
+        protected internal override IEnumerator GenerationOf(WordParameters parameters)
+        {
+            BeginResult(new TResult());
+            yield break;
+        }
+
+        protected internal override ResultCard CardOf(TResult result, Func<Guid, string> nameOf) =>
+            new(0, 0, "", "", null, Array.Empty<ResultParameter>());
+    }
+
+    internal sealed class DwellAnalysis : BrickAnalysis<DwellResult>
+    {
+        public override string Title => "Dwell";
+    }
+
+    internal sealed class WearAnalysis : BrickAnalysis<WearResult>
+    {
+        public override string Title => "Wear";
+    }
+
     // The analyses as the main window lists and shows them, found wherever they are declared, e.g. by an addon.
     public class AnalysesTests
     {
@@ -117,6 +164,47 @@ namespace PLUME.Tests
             var cards = panel.Root.Query(className: "result-entry").ToList();
             Assert.That(cards, Has.Count.EqualTo(1));
             Assert.That(cards[0].Q<Label>("result-outcome").text, Is.EqualTo("Letters: 5"));
+        }
+
+        [Test]
+        public void AnAddonsResultOnAPlotBrick_IsShownInViewports_AndExported()
+        {
+            using var analyses = new Analyses(_player, new[] { typeof(DwellAnalysis), typeof(WearAnalysis) });
+            // Empty Analysis viewports, where new results show.
+            var viewports = new[]
+            {
+                new TestViewport(_player.Views, ViewportViews.Analysis),
+                new TestViewport(_player.Views, ViewportViews.Analysis)
+            };
+
+            try
+            {
+                analyses.Open(10_000_000_000);
+                analyses.PanelOf("Dwell").Generate();
+                analyses.PanelOf("Wear").Generate();
+
+                var dwell = analyses.PanelOf("Dwell").Root.Q(className: "result-entry");
+                var wear = analyses.PanelOf("Wear").Root.Q(className: "result-entry");
+                Assert.That(dwell.Q<ValueTableElement>(), Is.Not.Null, "its values, exported as CSV");
+                Assert.That(wear.Q<Button>("export-btn").style.display.value, Is.EqualTo(DisplayStyle.Flex),
+                    "exported as point clouds");
+                foreach (var card in new[] { dwell, wear })
+                    Assert.That(card.Q(className: "result-controls__show-in"), Is.Not.Null, "offered in viewports");
+
+                Assert.That(viewports.Select(viewport => (viewport.View as AnalysisResultView)?.Result.GetType()),
+                    Is.EqualTo(new[] { typeof(DwellResult), typeof(WearResult) }));
+                foreach (var viewport in viewports)
+                {
+                    // No camera in tests: the heatmap is not drawn, but its display settings are offered.
+                    viewport.Host.Update(new ViewportFrame(null, 0, Vector2Int.zero, 0, null));
+                    Assert.That(viewport.Host.Slots.Settings, Is.Not.Null, viewport.View.Name);
+                }
+            }
+            finally
+            {
+                foreach (var viewport in viewports)
+                    viewport.Dispose();
+            }
         }
     }
 }

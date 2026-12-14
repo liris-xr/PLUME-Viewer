@@ -152,11 +152,9 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         public EyeGazeFrameReport GazeFrame;
 
         public EyeGazeAnalysisResult(EyeGazeAnalysisModuleParameters parameters)
-            : base(parameters.SamplePoints, parameters.StartTime, parameters.EndTime)
+            : base("Gaze duration", parameters.SamplePoints, parameters.StartTime, parameters.EndTime)
         {
             Parameters = parameters;
         }
-
-        public override string ValueName => "Gaze duration";
     }
 }
