@@ -53,7 +53,7 @@ namespace PLUME.Tests
         }
 
         private static ViewportSlots Slots(Action stateChanged = null) =>
-            new(new VisualElement(), new VisualElement(), stateChanged);
+            new(new VisualElement(), new Annotations(), stateChanged);
 
         private static HeatmapMapping Mapping(float min, float max, HeatmapScale scale) =>
             new(min, max, scale, false, false);
@@ -325,8 +325,8 @@ namespace PLUME.Tests
             var overlays = new[] { new VisualElement(), new VisualElement() };
             var hosts = new[]
             {
-                new ViewportViewHost(views, overlays[0], new VisualElement(), null),
-                new ViewportViewHost(views, overlays[1], new VisualElement(), null)
+                new ViewportViewHost(views, overlays[0], new Annotations(), null),
+                new ViewportViewHost(views, overlays[1], new Annotations(), null)
             };
             var turbo = JsonUtility.ToJson(new HeatmapDisplaySettings());
             var viridis = JsonUtility.ToJson(new HeatmapDisplaySettings

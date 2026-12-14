@@ -24,7 +24,7 @@ namespace PLUME.Viewer
 
         private readonly ViewportViews _views;
         private readonly VisualElement _overlay;
-        private readonly VisualElement _labels;
+        private readonly Annotations _annotations;
         private readonly Action _stateChanged;
         private IViewportViewInstance _instance;
 
@@ -34,15 +34,17 @@ namespace PLUME.Viewer
         private string _removalReason;
 
         /// <param name="overlay">The views' UI over the render, see <see cref="ViewportSlots.Overlay"/>.</param>
-        /// <param name="labels">The labels pinned to the render, see <see cref="ViewportSlots.Labels"/>.</param>
+        /// <param name="annotations">What the viewport shows at points of the world, see
+        /// <see cref="ViewportSlots.Annotations"/>.</param>
         /// <param name="stateChanged">Saves the layout, when a view asks to.</param>
-        public ViewportViewHost(ViewportViews views, VisualElement overlay, VisualElement labels, Action stateChanged)
+        public ViewportViewHost(ViewportViews views, VisualElement overlay, Annotations annotations,
+            Action stateChanged)
         {
             _views = views;
             _overlay = overlay;
-            _labels = labels;
+            _annotations = annotations;
             _stateChanged = stateChanged;
-            Slots = new ViewportSlots(overlay, labels, stateChanged);
+            Slots = new ViewportSlots(overlay, annotations, stateChanged);
             _views.Removed += OnRemoved;
             Live.Add(this);
         }
@@ -285,7 +287,7 @@ namespace PLUME.Viewer
             DisposeIsolated(instance);
             Slots.Clear();
             // Fresh: a view keeping the former ones can no longer change what the viewport shows.
-            Slots = new ViewportSlots(_overlay, _labels, _stateChanged);
+            Slots = new ViewportSlots(_overlay, _annotations, _stateChanged);
         }
 
         private static void DisposeIsolated(IDisposable disposable)

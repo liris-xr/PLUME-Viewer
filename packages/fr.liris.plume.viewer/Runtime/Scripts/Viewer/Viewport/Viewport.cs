@@ -200,7 +200,7 @@ namespace PLUME.Viewer
             OnSelectionChanged(ViewerSelection.GameObject);
             RefreshCameraControls();
 
-            _host = new ViewportViewHost(_views, Layers.Overlay, Layers.Labels, stateChanged);
+            _host = new ViewportViewHost(_views, Layers.Overlay, Layers.Annotations, stateChanged);
             ViewModel = new ViewportViewModel(_views, _host, state);
             _aspectField.index = Mathf.Clamp(ViewModel.Aspect, 0, AspectPresets.Length);
             ViewModel.Aspect = _aspectField.index;
@@ -318,6 +318,7 @@ namespace PLUME.Viewer
             ViewModel.Update(new ViewportFrame(camera, _player.GetCurrentPlayTimeInNanoseconds(),
                 new Vector2Int(camera.pixelWidth, camera.pixelHeight), replayVersion, _pointer));
             // What the view drew for this frame.
+            Layers.Annotations.Draw(camera);
             Layers.Show(_host.Slots, ViewModel.ShowsNoView, _host.View?.Name);
         }
 

@@ -1,5 +1,4 @@
 using System;
-using System.Linq;
 using PLUME.Viewer.Visualizers;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -9,21 +8,18 @@ namespace PLUME.Viewer
 {
     /// <summary>
     /// What a viewport draws over its render, in one order that the screen and its screenshots both follow, from the
-    /// bottom: the view's layer, the eye gaze, the labels pinned to the render, the view's UI (not in screenshots), the
-    /// cover of no view, the legend of the view's colors, then the indicators, the caption among them. Decides from
-    /// the view shown whether the camera renders and whether the selection's outline is shown.
+    /// bottom: the view's layer, the annotations (the view's and those of what every viewport shows, e.g. the eye
+    /// gaze), the view's UI (not in screenshots), the cover of no view, the legend of the view's colors, then the
+    /// indicators, the caption among them. Decides from the view shown whether the camera renders and whether the
+    /// selection's outline is shown.
     /// </summary>
     public sealed class ViewportLayers : IDisposable
     {
-        // Each label's bottom centre at its point, as the viewport-label style places it.
-        private static readonly Vector2 LabelPivot = new(0.5f, 1);
-
         private readonly VisualElement _render;
         private readonly RenderTexture _rendered;
         private readonly Func<Camera> _camera;
         private readonly VisualElement _view = new() { pickingMode = PickingMode.Ignore };
         private readonly LayerComposite _composite;
-        private readonly EyeGazeOverlay _gaze;
         private readonly VisualElement _cover = new() { pickingMode = PickingMode.Ignore };
         private readonly VisualElement _legends = new() { pickingMode = PickingMode.Ignore };
         private readonly ColormapLegend _legend = new();
@@ -50,9 +46,7 @@ namespace PLUME.Viewer
             _rendered = rendered;
             _camera = camera;
             _composite = new LayerComposite(_view);
-            _gaze = new EyeGazeOverlay(render, camera);
             _view.AddToClassList("viewport-overlay");
-            Labels.AddToClassList("viewport-overlay");
             Overlay.AddToClassList("viewport-overlay");
             _cover.AddToClassList("preview-empty-analysis");
             // In a corner of the render, away from the caption.
@@ -63,8 +57,7 @@ namespace PLUME.Viewer
             _layers = new (VisualElement, Action<IScreenshotCanvas>)[]
             {
                 (_view, canvas => canvas.Draw(BackgroundOf(_view))),
-                (_gaze.Layer, DrawGaze),
-                (Labels, DrawLabels),
+                (Annotations.Element, Annotations.Compose),
                 (Overlay, null),
                 (_cover, canvas => canvas.Fill(_cover.resolvedStyle.backgroundColor)),
                 (_legends, DrawLegend),
@@ -91,8 +84,9 @@ namespace PLUME.Viewer
         /// <summary>The views' UI over the render, see <see cref="ViewportSlots.Overlay"/>.</summary>
         public VisualElement Overlay { get; } = new() { pickingMode = PickingMode.Ignore };
 
-        /// <summary>The labels pinned to the render, see <see cref="ViewportSlots.Labels"/>.</summary>
-        public VisualElement Labels { get; } = new() { pickingMode = PickingMode.Ignore };
+        /// <summary>What the viewport shows at points of the world, see <see cref="ViewportSlots.Annotations"/>.
+        /// </summary>
+        public Annotations Annotations { get; } = new();
 
         /// <summary>Whether the camera renders: not while the view's layer covers the render, nor while no view is
         /// shown.</summary>
@@ -101,9 +95,6 @@ namespace PLUME.Viewer
         /// <summary>Whether the selection's outline is hidden: over a view whose colors it would hide, or no view.
         /// </summary>
         public bool OutlineHidden => _noView || _slots is { HidesOutline: true };
-
-        /// <summary>The eye gaze's layer, above the view's.</summary>
-        internal VisualElement Gaze => _gaze.Layer;
 
         private bool CoversRender =>
             _slots != null && _slots.Layer != null && _slots.CoversRender && _slots.Opacity >= 1;
@@ -147,39 +138,18 @@ namespace PLUME.Viewer
             RenderPipelineManager.endCameraRendering -= OnEndCameraRendering;
             Camera.onPostRender -= OnPostRender;
             _composite.Dispose();
-            _gaze.Dispose();
+            Annotations.Dispose();
         }
 
         private static bool Shown(VisualElement element) => element.style.display != DisplayStyle.None;
 
         private static Texture BackgroundOf(VisualElement element) => element.resolvedStyle.backgroundImage.renderTexture;
 
-        // Its texture, then the circle of the foveal angle, from the element's points to shares of the image.
-        private void DrawGaze(IScreenshotCanvas canvas)
-        {
-            canvas.Draw(BackgroundOf(_gaze.Layer));
-            var shown = _render.layout.size;
-            var cursor = _gaze.Cursor;
-            if (!Shown(cursor) || !(shown.y > 0))
-                return;
-
-            var rect = cursor.layout;
-            canvas.DrawRing(new Rect(rect.x / shown.x, rect.y / shown.y, rect.width / shown.x, rect.height / shown.y),
-                cursor.resolvedStyle.borderTopWidth / shown.y);
-        }
-
         // At its distance from the render's bottom right corner.
         private void DrawLegend(IScreenshotCanvas canvas)
         {
             if (Shown(_legend))
                 canvas.DrawInCorner(_legend, _render.worldBound.max - _legend.worldBound.max);
-        }
-
-        private void DrawLabels(IScreenshotCanvas canvas)
-        {
-            foreach (var label in Labels.Children().OfType<Label>().Where(Shown))
-                canvas.DrawLabel(label, new Vector2(label.style.left.value.value, label.style.top.value.value) / 100,
-                    LabelPivot);
         }
 
         private void OnEndCameraRendering(ScriptableRenderContext context, Camera camera)

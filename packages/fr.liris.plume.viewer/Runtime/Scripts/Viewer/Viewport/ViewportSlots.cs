@@ -17,21 +17,21 @@ namespace PLUME.Viewer
         private readonly Action _stateChanged;
 
         /// <param name="overlay">The view's UI over the render, emptied when the view is hidden.</param>
-        /// <param name="labels">The labels pinned to the render, emptied when the view is hidden.</param>
+        /// <param name="annotations">What the viewport shows at points of the world, added anew every frame.</param>
         /// <param name="stateChanged">Saves the layout, as <see cref="NotifyStateChanged"/> asks.</param>
-        public ViewportSlots(VisualElement overlay, VisualElement labels, Action stateChanged)
+        public ViewportSlots(VisualElement overlay, Annotations annotations, Action stateChanged)
         {
             Overlay = overlay;
-            Labels = labels;
+            Annotations = annotations;
             _stateChanged = stateChanged;
         }
 
         /// <summary>The view's UI over the render, stretched to it, e.g. a tooltip: not in screenshots.</summary>
         public VisualElement Overlay { get; }
 
-        /// <summary>Labels pinned to points of the render, in screenshots too: each placed by its style's left and top,
-        /// in percent of the render, its bottom centre at the point, as the viewport-label style places it.</summary>
-        public VisualElement Labels { get; }
+        /// <summary>Lines, labels and rings at points of the world, in screenshots too, which the view adds in each
+        /// <see cref="IViewportViewInstance.Update"/>: once it is hidden, it adds none.</summary>
+        public Annotations Annotations { get; }
 
         /// <summary>The view's image, stretched over the render, its alpha the view's opacity; or null.</summary>
         public RenderTexture Layer { get; set; }
@@ -100,7 +100,6 @@ namespace PLUME.Viewer
 
             _owned.Clear();
             Overlay.Clear();
-            Labels.Clear();
             Layer = null;
             Opacity = 1;
             AfterRender = null;

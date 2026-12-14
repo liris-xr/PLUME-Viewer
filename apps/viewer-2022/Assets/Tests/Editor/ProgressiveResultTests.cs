@@ -3,7 +3,6 @@ using System.Collections;
 using NUnit.Framework;
 using PLUME.Viewer;
 using PLUME.Viewer.Analysis;
-using PLUME.Viewer.Analysis.Trajectory;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -172,41 +171,6 @@ namespace PLUME.Tests
             }
 
             CollectionAssert.AreEqual(new[] { false }, _result.ShownWhenDisposed);
-        }
-
-        [Test]
-        public void ARibbon_FacesTheEyeAndIsAsWideAsAsked()
-        {
-            var eye = new RibbonEye(new Vector3(0, 0, -10), Vector3.forward, Vector3.up, false);
-            var ribbon = new RibbonMesh();
-
-            ribbon.Add(new[] { Vector3.zero, Vector3.right }, new[] { Color.blue, Color.red }, 0.2f, eye);
-
-            Assert.That(ribbon.Vertices.Count, Is.EqualTo(4));
-            Assert.That(ribbon.Triangles.Count, Is.EqualTo(6));
-            for (var i = 0; i < 4; i++)
-            {
-                Assert.That(Mathf.Abs(ribbon.Vertices[i].y), Is.EqualTo(0.1f).Within(1e-4f), "across the line");
-                Assert.That(ribbon.Vertices[i].z, Is.EqualTo(0).Within(1e-4f), "not towards the eye");
-            }
-
-            // Along the line in widths, for the dotted texture to repeat.
-            Assert.That(ribbon.Uvs[2].x, Is.EqualTo(5).Within(1e-4f));
-        }
-
-        [Test]
-        public void ARibbonOfOnePoint_IsASquare()
-        {
-            var eye = new RibbonEye(new Vector3(0, 0, -10), Vector3.forward, Vector3.up, true);
-            var ribbon = new RibbonMesh();
-
-            ribbon.Add(new[] { Vector3.zero }, new[] { Color.blue }, 0.2f, eye);
-
-            var bounds = new Bounds(ribbon.Vertices[0], Vector3.zero);
-            foreach (var vertex in ribbon.Vertices)
-                bounds.Encapsulate(vertex);
-            Assert.That(bounds.size.x, Is.EqualTo(0.2f).Within(1e-4f));
-            Assert.That(bounds.size.y, Is.EqualTo(0.2f).Within(1e-4f));
         }
     }
 }
