@@ -2,17 +2,10 @@
 using System.Collections.Generic;
 using System.Linq;
 using PLUME.Sample.Unity;
+using PLUME.Viewer.Gaze;
 
 namespace PLUME.Viewer.Analysis.EyeGaze
 {
-    // cf. https://developer.tobii.com/xr/learn/technical-information/coordinate-systems/#eye-tracking-coordinate-system
-    public enum EyeGazeCoordinateSystem
-    {
-        TrackingSpace,
-        World,
-        Camera
-    }
-
     public struct EyeGazeAnalysisModuleParameters : IAnalysisParameters
     {
         public Guid XrCameraIdentifier;
@@ -83,8 +76,9 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 return last.Missing;
 
             var missing = DescribeMissingSamples(inputActions,
-                EyeGazeSamples.Of(inputActions, positionAction, InputAction.ValueOneofCase.Vector3), positionAction,
-                EyeGazeSamples.Of(inputActions, rotationAction, InputAction.ValueOneofCase.Quaternion),
+                GazeOverTime.SamplesOf(inputActions, positionAction, InputAction.ValueOneofCase.Vector3),
+                positionAction,
+                GazeOverTime.SamplesOf(inputActions, rotationAction, InputAction.ValueOneofCase.Quaternion),
                 rotationAction);
             _lastMissingSamples = (inputActions, positionAction, rotationAction, missing);
             return missing;

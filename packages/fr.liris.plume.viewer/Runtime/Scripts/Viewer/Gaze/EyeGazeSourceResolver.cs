@@ -7,7 +7,7 @@ using PLUME.Sample.Unity.Settings;
 using PLUME.Sample.Unity.XR;
 using InputDevice = PLUME.Sample.Unity.InputDevice;
 
-namespace PLUME.Viewer.Analysis.EyeGaze
+namespace PLUME.Viewer.Gaze
 {
     public enum EyeGazeSourceVerdict
     {

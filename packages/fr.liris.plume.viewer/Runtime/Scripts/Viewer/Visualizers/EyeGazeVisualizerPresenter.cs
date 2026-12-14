@@ -1,5 +1,5 @@
 using System.Linq;
-using PLUME.Viewer.Analysis.EyeGaze;
+using PLUME.Viewer.Gaze;
 using PLUME.Viewer.Pickers;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -30,11 +30,6 @@ namespace PLUME.Viewer.Visualizers
         private void FixedUpdate()
         {
             module.isEnabled = ui.EnabledToggle.value;
-            module.xrCameraId = ui.XrCameraField.value.Trim();
-            module.gazePositionAction = ui.GazePositionActionField.ActionName;
-            module.gazeRotationAction = ui.GazeRotationActionField.ActionName;
-            module.chosenFrame = ui.GazeFrameField.ChosenFrame;
-            module.useHeadPose = ui.GazeFrameField.UseHeadPose;
 
             if (module.player.IsRecordLoaded)
             {
@@ -43,13 +38,14 @@ namespace PLUME.Viewer.Visualizers
                 {
                     _sourceRecord = module.player.Record;
                     EyeGazeSourceSettings.For(_sourceRecord).Bind(ui.XrCameraField, ui.GazePositionActionField,
-                        ui.GazeRotationActionField, ui.GazeFrameField);
+                        ui.GazeRotationActionField, ui.GazeFrameField, ui.FovealAngleField, ui.NSigmasField);
                 }
 
                 ui.GazeFrameField.Refresh(module.player.Record, ui.XrCameraField.References.FirstOrDefault(),
                     ui.GazePositionActionField.ActionName, ui.GazeRotationActionField.ActionName, 0,
                     module.player.Record.Duration);
             }
+            module.gazeOverTime = ui.GazeFrameField.Gaze;
             module.halfAngleDeg = ui.FovealAngleField.value;
             module.nSigmas = ui.NSigmasField.value;
             // A slot kept while enabled, hidden but laid out without a status, for playback not to shift the panel.

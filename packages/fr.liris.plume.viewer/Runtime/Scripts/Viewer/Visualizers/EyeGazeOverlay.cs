@@ -1,4 +1,5 @@
 using System;
+using PLUME.Viewer.Gaze;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -96,7 +97,7 @@ namespace PLUME.Viewer.Visualizers
             var gaze = visualizer.Gaze.Value;
             var xrCamera = visualizer.XrCamera;
             var point = camera.WorldToViewportPoint(
-                gaze.position + gaze.forward * (visualizer.HitDistance ?? EyeGazeVisualizer.Far));
+                gaze.position + gaze.forward * (visualizer.HitDistance ?? GazeOverTime.Far));
             var looksThrough = Vector3.Distance(camera.transform.position, xrCamera.position) < 0.001f &&
                                Quaternion.Angle(camera.transform.rotation, xrCamera.rotation) < 0.1f;
 

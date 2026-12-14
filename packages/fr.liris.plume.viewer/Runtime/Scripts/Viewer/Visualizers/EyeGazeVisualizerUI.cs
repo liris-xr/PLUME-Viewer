@@ -1,4 +1,4 @@
-using PLUME.Viewer.Analysis.EyeGaze;
+using PLUME.Viewer.Gaze;
 using PLUME.Viewer.Pickers;
 using UnityEngine.UIElements;
 

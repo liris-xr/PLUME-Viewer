@@ -2,9 +2,8 @@
 using System.Collections;
 using System.Linq;
 using PLUME.Sample;
-using PLUME.Sample.Unity;
+using PLUME.Viewer.Gaze;
 using PLUME.Viewer.Pickers;
-using UnityEngine;
 using UnityEngine.UIElements;
 
 namespace PLUME.Viewer.Analysis.EyeGaze
@@ -68,48 +67,23 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
         protected override IEnumerator Fill(EyeGazeAnalysisResult result, EyeGazeAnalysisModuleParameters parameters)
         {
-            // From the whole record: a value holds until the next sample, which can be before the time range.
-            var eyeGazePositionSamples = EyeGazeSamples.Of(Record.InputActions,
-                parameters.GazePositionAction, InputAction.ValueOneofCase.Vector3);
-            var eyeGazeRotationSamples = EyeGazeSamples.Of(Record.InputActions,
-                parameters.GazeRotationAction, InputAction.ValueOneofCase.Quaternion);
-
-            var inputActionSamples = Record.InputActions.GetInTimeRange(result.StartTime, result.EndTime);
-
-            Debug.Log($"[EyeGaze] {inputActionSamples.Count()} input action samples in " +
-                      $"[{result.StartTime}, {result.EndTime}]; in the record, " +
-                      $"{eyeGazePositionSamples.Count()} are of position action '{parameters.GazePositionAction}', " +
-                      $"{eyeGazeRotationSamples.Count()} are of rotation action '{parameters.GazeRotationAction}'");
-
-            var placer = new EyeGazePlacer(Record, parameters.XrCameraIdentifier, parameters.ChosenFrame,
-                parameters.UseHeadPose);
+            var gaze = new GazeOverTime(Record, parameters.XrCameraIdentifier, parameters.GazePositionAction,
+                parameters.GazeRotationAction, parameters.ChosenFrame, parameters.UseHeadPose);
+            // No gaze to project before the first sample, while tracking is lost, or when left out.
             yield return Projection.Project(result, Queries, parameters.ReceiversIdentifiers,
-                parameters.IncludeReceiversChildren,
-                Matrix4x4.Perspective(parameters.FovealVisionOpticalAxisAngle * 2, 1, 0.3f, 1000), frame =>
-                {
-                    // Judged and counted for the time held, as the gaze frame field counts it, whether or not it is
-                    // projected.
-                    var eyeGazePosition = EyeGazeSamples.At(eyeGazePositionSamples, frame.Timestamp);
-                    var eyeGazeRotation = EyeGazeSamples.At(eyeGazeRotationSamples, frame.Timestamp);
-                    var gazeAdmitted = placer.Admits(eyeGazePosition, eyeGazeRotation, frame.Timestamp, frame.Held);
-
-                    var xrCamera = frame.ObjectOf(parameters.XrCameraIdentifier);
-
-                    // No gaze to project before the first sample, while tracking is lost, or when left out.
-                    return xrCamera != null && gazeAdmitted
-                        ? placer.Place(eyeGazePosition, eyeGazeRotation, xrCamera.transform)
-                        : null;
-                });
+                parameters.IncludeReceiversChildren, GazeOverTime.Lens(parameters.FovealVisionOpticalAxisAngle),
+                frame => gaze.At(frame).Pose);
 
             if (Queries.Missing("XR camera", parameters.XrCameraIdentifier) is { } missing)
                 FailGeneration(missing);
 
-            if (placer.Tally.WithGaze > 0 && placer.Tally.Used == 0)
+            var report = gaze.Report(result.StartTime, result.EndTime);
+            if (report.Tally.WithGaze > 0 && report.Tally.Used == 0)
                 FailGeneration($"No usable gaze {RecordQueries.Between(result.StartTime, result.EndTime)}. Most of " +
-                               $"it is excluded because {placer.Tally.MainReason}.\n" +
-                               string.Join("\n",placer.Tally.DescribeExclusionsByLine()));
+                               $"it is excluded because {report.Tally.MainReason}.\n" +
+                               string.Join("\n", report.Tally.DescribeExclusionsByLine()));
 
-            result.GazeFrame = placer.Report;
+            result.GazeFrame = report;
         }
 
         protected internal override void SetUpOptions(VisualElement options)
@@ -149,7 +123,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             {
                 _sourceRecord = Record;
                 EyeGazeSourceSettings.For(Record).Bind(_xrCameraField, _gazePositionActionField,
-                    _gazeRotationActionField, _gazeFrameField);
+                    _gazeRotationActionField, _gazeFrameField, _fovealAngleField, _nSigmasField);
             }
 
             _gazeFrameField.Refresh(Record, _xrCameraField.References.FirstOrDefault(),

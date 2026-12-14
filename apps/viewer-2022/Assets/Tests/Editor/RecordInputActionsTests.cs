@@ -2,7 +2,7 @@ using System.Linq;
 using NUnit.Framework;
 using PLUME.Sample.Common;
 using PLUME.Sample.Unity;
-using PLUME.Viewer.Analysis.EyeGaze;
+using PLUME.Viewer.Gaze;
 using PLUME.Viewer.Pickers;
 
 namespace PLUME.Tests
@@ -59,7 +59,7 @@ namespace PLUME.Tests
         [Test]
         public void PickingTheGazeAction_TakesOnlyItsSamples_ThoughItSharesAPathWithTheHead()
         {
-            var gaze = EyeGazeSamples.Of(Samples().AsReadOnly(), GazePosition, InputAction.ValueOneofCase.Vector3);
+            var gaze = GazeOverTime.SamplesOf(Samples().AsReadOnly(), GazePosition, InputAction.ValueOneofCase.Vector3);
 
             Assert.AreEqual(5, gaze.Count);
             Assert.IsTrue(gaze.All(s => s.Payload.Name == GazePosition));
