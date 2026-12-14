@@ -168,9 +168,11 @@ namespace PLUME.Tests
                 document.rootVisualElement.Add(field);
                 Assert.IsTrue(field.enabledSelf);
                 Assert.AreEqual("None", Shown());
+                Assert.IsNull(field.Picked);
 
                 views.Add(second);
                 Assert.AreEqual("Test 2", Shown(), "A result added since is listed.");
+                Assert.AreSame(second.Result, field.Picked);
 
                 field.RemoveFromHierarchy();
                 views.Remove(first);

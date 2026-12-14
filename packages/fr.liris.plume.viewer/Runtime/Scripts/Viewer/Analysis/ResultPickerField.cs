@@ -78,6 +78,11 @@ namespace PLUME.Viewer.Analysis
             Refresh();
         }
 
+        /// <summary>The result picked, null when none is or it was deleted.</summary>
+        public AnalysisModuleResult Picked => PickedView?.Result;
+
+        private AnalysisResultView PickedView => _results.FirstOrDefault(result => result.Id == value);
+
         public override void SetValueWithoutNotify(string newValue)
         {
             base.SetValueWithoutNotify(newValue);
@@ -89,7 +94,7 @@ namespace PLUME.Viewer.Analysis
             if (_box == null)
                 return;
 
-            var shown = _results.FirstOrDefault(result => result.Id == value);
+            var shown = PickedView;
             _box.Show(shown?.Name ?? "None", shown == null);
             SetEnabled(_results.Count > 0);
         }

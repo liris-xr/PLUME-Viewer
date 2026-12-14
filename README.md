@@ -55,7 +55,7 @@ An analysis' options are a UXML file of fields, which `SetUpOptions` finds by na
 - `<PLUME.Viewer.Pickers.MarkerPickerField label="Markers:" name="markers"/>`: marker labels of the record, read from `Labels`.
 - `<PLUME.Viewer.Pickers.InputActionField label="Position action:" value-type="Vector3" name="position-action"/>`: an input action of the record with values of `value-type`, e.g. `Quaternion`, read from `ActionName`; `Hint = InputActionHints.BoundTo("<EyeGaze>/pose/position")` chooses a default.
 - `<PLUME.Viewer.Gaze.EyeGazeFrameField name="gaze-frame"/>`: what the eye gaze is relative to, asked when the record does not tell; call its `Refresh(Record, camera, positionAction, rotationAction, startTime, endTime)` from `RefreshOptions`, then read `ChosenFrame`, `UseHeadPose` and `MissingInput`.
-- `<PLUME.Viewer.Analysis.ResultPickerField label="Result:" name="result"/>`: a result of any analysis, listed as results are generated, renamed and deleted; its value is the id of the result's view, `Player.Instance.Views.Find(value)`.
+- `<PLUME.Viewer.Analysis.ResultPickerField label="Result:" name="result"/>`: a result of any analysis, listed as results are generated, renamed and deleted; `Picked` is the result chosen (cast it to your result type).
 - `<PLUME.Viewer.Visualizers.ColormapField label="Color map:" value="Turbo" name="colormap"/>`: a color map, shown by its gradient; `ColormapField.Texture(value)` gives its colors.
 - Unity's own fields work too: `FloatField`, `Toggle`, `EnumField`, `DropdownField`, `Vector3Field`… An enum of the addon needs its assembly in the type name: `<ui:EnumField label="Mode:" type="MyNamespace.MyEnum, MyAddonAssembly" name="mode"/>`.
 
