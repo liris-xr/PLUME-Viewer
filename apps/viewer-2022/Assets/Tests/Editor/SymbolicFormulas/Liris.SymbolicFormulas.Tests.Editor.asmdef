@@ -1,0 +1,31 @@
+{
+    "name": "Liris.SymbolicFormulas.Tests.Editor",
+    "rootNamespace": "Liris.SymbolicFormulas.Tests",
+    "references": [
+        "Liris.SymbolicFormulas",
+        "Unity.Burst",
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.unity.burst",
+            "expression": "",
+            "define": "LIRIS_SYMBOLIC_FORMULAS_BURST"
+        }
+    ],
+    "noEngineReferences": false
+}
