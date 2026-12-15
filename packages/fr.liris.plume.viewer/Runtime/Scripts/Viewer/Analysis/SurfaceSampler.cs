@@ -1,0 +1,254 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+using UnityEngine.Rendering;
+using Object = UnityEngine.Object;
+
+namespace PLUME.Viewer.Analysis
+{
+    /// <summary>The points of the receivers' meshes a heatmap holds its values at.</summary>
+    public enum HeatmapSamplePoints
+    {
+        /// <summary>Evenly spaced over every triangle: the same resolution everywhere, independent of the mesh.
+        /// </summary>
+        [InspectorName("Uniform over surfaces")] UniformOverSurfaces,
+
+        /// <summary>The mesh's own vertices: lighter, but only as fine as the mesh.</summary>
+        [InspectorName("Mesh vertices")] MeshVertices
+    }
+
+    /// <summary>
+    /// The samples of one receiver's mesh, where a heatmap holds its values (see <see cref="HeatmapSamplePoints"/>), and
+    /// every operation on values at them: adding a projection to them, showing and exporting them. It holds no values:
+    /// a result keeps its own, one per sample (see <see cref="MeshHeatmapValues"/>). Its kernels and the display find
+    /// the samples with <c>SurfaceSamples.cginc</c>.
+    /// </summary>
+    public abstract class SurfaceSampler : IDisposable
+    {
+        private const string ProjectionKernelName = "project";
+
+        /// <summary>The rest pose of the mesh, projected unless a pose is given in its place.</summary>
+        private protected readonly GraphicsBuffer VertexBuffer;
+
+        private protected readonly int VertexPositionOffset;
+
+        // Readable copy the buffers belong to: it must outlive them.
+        private readonly Mesh _readableMesh;
+
+        /// <param name="shader">The sampler's kernels, among which "project" adds a projection.</param>
+        private protected SurfaceSampler(ComputeShader shader, Mesh readableMesh, GraphicsBuffer vertexBuffer,
+            int sampleCount)
+        {
+            ProjectionKernel = (shader, shader.FindKernel(ProjectionKernelName));
+            _readableMesh = readableMesh;
+            VertexBuffer = vertexBuffer;
+            VertexPositionOffset = readableMesh.GetVertexAttributeOffset(VertexAttribute.Position);
+            SampleCount = sampleCount;
+        }
+
+        /// <summary>How many samples, and so values, the mesh has.</summary>
+        internal int SampleCount { get; }
+
+        /// <summary>How many vertices the mesh has, as a pose projected in place of its rest pose must.</summary>
+        internal int VertexCount => VertexBuffer.count;
+
+        /// <summary>
+        /// The kernel adding a projection to the samples (see <see cref="Project"/>), for
+        /// <see cref="HeatmapProjection"/> to bind its point of view and the receiver to, as <c>SurfaceSamples.cginc</c>
+        /// declares them.
+        /// </summary>
+        internal (ComputeShader Shader, int Kernel) ProjectionKernel { get; }
+
+        /// <summary>The samples of <paramref name="mesh"/>, which need not be readable, at these sample points.
+        /// </summary>
+        /// <param name="samplesPerSquareMeter">The density of the points uniform over surfaces.</param>
+        /// <param name="worldScale">The lossy scale of the receiver in the world, where that density is kept.</param>
+        /// <exception cref="MeshSamplingException">The mesh cannot be sampled uniformly over its surfaces.
+        /// </exception>
+        internal static SurfaceSampler Of(HeatmapSamplePoints samplePoints, Mesh mesh, float samplesPerSquareMeter,
+            Vector3 worldScale) =>
+            samplePoints == HeatmapSamplePoints.MeshVertices
+                ? VertexSampler.Of(mesh)
+                : TriangleGridSampler.Sample(mesh, samplesPerSquareMeter, worldScale);
+
+        /// <summary>Why this GPU cannot add a projection to these sample points, for the user, or null.</summary>
+        internal static string CheckSupport(HeatmapSamplePoints samplePoints)
+        {
+            var shader = Resources.Load<ComputeShader>(samplePoints == HeatmapSamplePoints.MeshVertices
+                ? VertexSampler.ShaderPath
+                : TriangleGridSampler.ShaderPath);
+
+            if (!SystemInfo.supportsComputeShaders || shader == null || !shader.HasKernel(ProjectionKernelName) ||
+                !shader.IsSupported(shader.FindKernel(ProjectionKernelName)))
+                return "This GPU can't run the heatmap projection (compute shader missing or unsupported).";
+            return null;
+        }
+
+        /// <summary>New values at the samples, all 0, a float each.</summary>
+        internal abstract ComputeBuffer NewValues();
+
+        /// <summary>
+        /// Adds to <paramref name="values"/> what the point of view bound to <see cref="ProjectionKernel"/> sees of the
+        /// samples.
+        /// </summary>
+        /// <param name="pose">The current vertices of the mesh, e.g. the baked pose of a skinned mesh, or null for its
+        /// rest pose.</param>
+        /// <param name="posePositionOffset">Where the position is in a vertex of <paramref name="pose"/>.</param>
+        internal abstract void Project(ComputeBuffer values, GraphicsBuffer pose, int posePositionOffset);
+
+        /// <summary>
+        /// Gives <paramref name="material"/>, of <c>Hidden/PLUME/MeshHeatmap</c>, the shader and values of a submesh,
+        /// unless the submesh has none.
+        /// </summary>
+        internal abstract void SetValues(Material material, int subMesh, ComputeBuffer values);
+
+        /// <summary>The position of each sample in the mesh's space, in the order of its values, for exports.</summary>
+        internal abstract Vector3[] ReadPositions();
+
+        // Binds the vertices to the projection kernel: those of the pose when given, else the rest pose.
+        private protected void BindVertices(GraphicsBuffer pose, int posePositionOffset)
+        {
+            var (shader, kernel) = ProjectionKernel;
+            var vertices = pose ?? VertexBuffer;
+            shader.SetBuffer(kernel, "vertex_buffer", vertices);
+            shader.SetInt("vertex_buffer_stride", vertices.stride);
+            shader.SetInt("vertex_buffer_position_offset", pose != null ? posePositionOffset : VertexPositionOffset);
+        }
+
+        private protected Vector3[] ReadVertexPositions()
+        {
+            var vertices = new byte[VertexBuffer.count * VertexBuffer.stride];
+            VertexBuffer.GetData(vertices);
+
+            var positions = new Vector3[VertexBuffer.count];
+            for (var i = 0; i < positions.Length; ++i)
+            {
+                var offset = i * VertexBuffer.stride + VertexPositionOffset;
+                positions[i] = new Vector3(BitConverter.ToSingle(vertices, offset),
+                    BitConverter.ToSingle(vertices, offset + 4), BitConverter.ToSingle(vertices, offset + 8));
+            }
+
+            return positions;
+        }
+
+        /// <summary>
+        /// Copies <paramref name="nonReadableMesh"/> through its GPU buffers, so that meshes loaded from asset bundles
+        /// (not readable) can be sampled.
+        /// <para>
+        /// The copy has a single submesh holding the triangles of every triangle submesh of the source, in order, with
+        /// each submesh's baseVertex folded into its indices: the sampler and the projection read the index buffer as
+        /// one triangle list. Submeshes of another topology (lines, points, quads) are dropped.
+        /// </para>
+        /// </summary>
+        /// <param name="subMeshFirstTriangle">For each submesh of the source, the index of its first triangle in the
+        /// copy, or -1 when the submesh was dropped.</param>
+        private protected static Mesh MakeReadableMeshCopy(Mesh nonReadableMesh, out int[] subMeshFirstTriangle)
+        {
+            // We were forced to do this because the Stanford Bunny model would disappear when changing the graphics buffer targets.
+            // This is probably due to the fact that they are not readable when loading from the asset bundle.
+            // TODO: find a way to make all mesh readable in the asset bundle
+            var meshCopy = new Mesh();
+
+            // Handle vertices
+            var verticesBuffer = nonReadableMesh.GetVertexBuffer(0);
+            var totalSize = verticesBuffer.stride * verticesBuffer.count;
+            var data = new byte[totalSize];
+            verticesBuffer.GetData(data);
+            meshCopy.SetVertexBufferParams(nonReadableMesh.vertexCount, nonReadableMesh.GetVertexAttributes());
+            meshCopy.SetVertexBufferData(data, 0, 0, totalSize);
+            verticesBuffer.Release();
+
+            // Handle triangles
+            var sourceIndices = ReadIndexBuffer(nonReadableMesh);
+            var subMeshCount = nonReadableMesh.subMeshCount;
+            var indices = new List<uint>(sourceIndices.Length);
+            subMeshFirstTriangle = new int[subMeshCount];
+
+            for (var i = 0; i < subMeshCount; i++)
+            {
+                var subMesh = nonReadableMesh.GetSubMesh(i);
+
+                if (subMesh.topology != MeshTopology.Triangles)
+                {
+                    subMeshFirstTriangle[i] = -1;
+                    continue;
+                }
+
+                subMeshFirstTriangle[i] = indices.Count / 3;
+                var indexCount = subMesh.indexCount - subMesh.indexCount % 3;
+
+                for (var j = 0; j < indexCount; j++)
+                    indices.Add((uint)(sourceIndices[subMesh.indexStart + j] + subMesh.baseVertex));
+            }
+
+            if (nonReadableMesh.vertexCount > ushort.MaxValue)
+            {
+                meshCopy.SetIndexBufferParams(indices.Count, IndexFormat.UInt32);
+                meshCopy.SetIndexBufferData(indices, 0, 0, indices.Count);
+            }
+            else
+            {
+                meshCopy.SetIndexBufferParams(indices.Count, IndexFormat.UInt16);
+                meshCopy.SetIndexBufferData(indices.Select(index => (ushort)index).ToArray(), 0, 0, indices.Count);
+            }
+
+            meshCopy.subMeshCount = 1;
+            meshCopy.SetSubMesh(0, new SubMeshDescriptor(0, indices.Count), MeshUpdateFlags.DontRecalculateBounds);
+
+            // Recalculate normals and bounds
+            meshCopy.RecalculateNormals();
+            meshCopy.RecalculateBounds();
+
+            return meshCopy;
+        }
+
+        private static uint[] ReadIndexBuffer(Mesh mesh)
+        {
+            var buffer = mesh.GetIndexBuffer();
+
+            if (buffer == null)
+                return Array.Empty<uint>();
+
+            try
+            {
+                return ReadIndices(buffer);
+            }
+            finally
+            {
+                buffer.Release();
+            }
+        }
+
+        /// <summary>
+        /// Reads an index buffer back to the CPU. Meshes with more than 65535 vertices use 32-bit indices, so the
+        /// buffer must be read at its own index size.
+        /// </summary>
+        private protected static uint[] ReadIndices(GraphicsBuffer indexBuffer)
+        {
+            var indices = new uint[indexBuffer.count];
+
+            if (indexBuffer.stride == 2)
+            {
+                var shortIndices = new ushort[indexBuffer.count];
+                indexBuffer.GetData(shortIndices);
+                for (var i = 0; i < shortIndices.Length; ++i)
+                    indices[i] = shortIndices[i];
+            }
+            else
+            {
+                indexBuffer.GetData(indices);
+            }
+
+            return indices;
+        }
+
+        public virtual void Dispose()
+        {
+            VertexBuffer?.Dispose();
+
+            if (_readableMesh != null)
+                Object.Destroy(_readableMesh);
+        }
+    }
+}

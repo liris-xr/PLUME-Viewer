@@ -48,13 +48,13 @@ namespace PLUME.Viewer.Analysis
     /// replays the frames itself (see <see cref="RecordQueries.HeldFrames"/>) and adds each one from where the point of
     /// view is then, for an amount, e.g. above a position or at the eye gaze for the time the frame is held (see
     /// <see cref="Add"/>), between <see cref="Begin"/> and <see cref="End"/>. It owns the rest: the receivers in each
-    /// frame, the camera rendering what the point of view sees and the kernels, the sampling of the receivers' meshes
-    /// and the baking of the skinned ones, and the warnings of what it left out.
+    /// frame, the camera rendering what the point of view sees, the baking of the skinned receivers, and the warnings of
+    /// what it left out. Each receiver's sampler (see <see cref="SurfaceSampler"/>) adds the frame to its samples.
     /// </summary>
     public sealed class HeatmapProjection : IDisposable
     {
         private static readonly int ViewProperty = Shader.PropertyToID("_PlumeView");
-        private static readonly int FrameWeightProperty = Shader.PropertyToID("frame_weight");
+        private static readonly int AmountProperty = Shader.PropertyToID("amount");
         private static readonly int OrthographicProperty = Shader.PropertyToID("_PlumeOrthographic");
 
         private const int DepthTextureResolution = 512;
@@ -65,15 +65,6 @@ namespace PLUME.Viewer.Analysis
 
         // What to change when a receiver mesh is too large to be sampled, which only points uniform over surfaces are.
         private const string SamplingAdvice = "Lower the density (samples/m²) or use smaller receiver meshes.";
-
-        /**
-         * The standard normal distribution projection shaders, onto points over surfaces and onto mesh vertices.
-         */
-        private readonly ComputeShader _projectionShader;
-
-        private readonly ComputeShader _vertexProjectionShader;
-
-        private readonly MeshSampler _meshSampler;
 
         // Renders the receivers seen from the point of view, into the depth texture.
         private readonly Camera _camera;
@@ -104,18 +95,14 @@ namespace PLUME.Viewer.Analysis
         private RecordQueries _queries;
         private Guid[] _receivers;
         private bool _includeChildren;
-        private int _projectionKernel;
+        private bool _orthographic;
         private Stopwatch _stopwatch;
 
-        /// <param name="host">The GameObject of its analysis, which gets its camera and mesh sampler.</param>
+        /// <param name="host">The GameObject of its analysis, which gets its camera.</param>
         public HeatmapProjection(GameObject host)
         {
             // Encodes the depth and the instance id of the objects seen into a RenderTexture.
             _segmentedObjectDepthMaterial = new Material(Resources.Load<Shader>("Shaders/SegmentedObjectDepth"));
-            _projectionShader = Resources.Load<ComputeShader>("Shaders/StdNormalDistributionProjection");
-            _vertexProjectionShader = Resources.Load<ComputeShader>("Shaders/EyeGazeVertexProjection");
-            _meshSampler = host.AddComponent<MeshSampler>();
-            _meshSampler.meshSamplingShader = Resources.Load<ComputeShader>("Shaders/MeshSampling");
 
             _depthTexture = new RenderTexture(DepthTextureResolution, DepthTextureResolution, 24,
                 GraphicsFormat.R32G32B32A32_SFloat, 1);
@@ -129,24 +116,10 @@ namespace PLUME.Viewer.Analysis
             _camera.targetTexture = _depthTexture;
         }
 
-        // The shader and kernel projecting onto these sample points.
-        private (ComputeShader Shader, string Kernel) ProjectionOf(HeatmapSamplePoints samplePoints) =>
-            samplePoints == HeatmapSamplePoints.MeshVertices
-                ? (_vertexProjectionShader, "project_eye_gaze_to_vertices")
-                : (_projectionShader, "project_std_normal_distribution");
-
         /// <summary>Why this GPU cannot project a heatmap onto these sample points, for the user, or null: for its
         /// analysis to check once its parameters are complete (see
         /// <see cref="AnalysisModule{TResult,TParameters}.MissingInput"/>).</summary>
-        public string CheckSupport(HeatmapSamplePoints samplePoints)
-        {
-            var (projectionShader, kernel) = ProjectionOf(samplePoints);
-
-            if (!SystemInfo.supportsComputeShaders || projectionShader == null || !projectionShader.HasKernel(kernel) ||
-                !projectionShader.IsSupported(projectionShader.FindKernel(kernel)))
-                return "This GPU can't run the heatmap projection (compute shader missing or unsupported).";
-            return null;
-        }
+        public string CheckSupport(HeatmapSamplePoints samplePoints) => SurfaceSampler.CheckSupport(samplePoints);
 
         /// <summary>
         /// Begins projecting into the values of <paramref name="result"/> on the meshes of the receivers, over the
@@ -174,18 +147,9 @@ namespace PLUME.Viewer.Analysis
             DestroyBakedMeshes();
 
             // An orthographic lens keeps w at 1, a perspective one makes it the depth.
-            var orthographic = lens.m32 == 0;
+            _orthographic = lens.m32 == 0;
             _camera.projectionMatrix = lens;
-            _segmentedObjectDepthMaterial.SetFloat(OrthographicProperty, orthographic ? 1 : 0);
-
-            var (projectionShader, kernelName) = ProjectionOf(result.SamplePoints);
-            _projectionKernel = projectionShader.FindKernel(kernelName);
-            projectionShader.SetFloat("n_sigmas", result.NSigmas);
-            projectionShader.SetTexture(_projectionKernel, "segmented_object_depth_texture", _depthTexture);
-            projectionShader.SetMatrix("projection_mtx", lens);
-            projectionShader.SetBool("is_projection_orthographic", orthographic);
-            // The vertex kernel tracks no minimum, and ignores it.
-            result.BindRange(projectionShader, _projectionKernel);
+            _segmentedObjectDepthMaterial.SetFloat(OrthographicProperty, _orthographic ? 1 : 0);
 
             _stopwatch = Stopwatch.StartNew();
         }
@@ -206,7 +170,7 @@ namespace PLUME.Viewer.Analysis
             if (pointOfView is { } pose && receiverObjects.Length > 0)
             {
                 _camera.transform.SetPositionAndRotation(pose.position, pose.rotation);
-                ProjectFrame(frame, receiverObjects, _result, _projectionKernel, amount);
+                ProjectFrame(frame, receiverObjects, _result, amount);
             }
         }
 
@@ -289,12 +253,9 @@ namespace PLUME.Viewer.Analysis
 
         // Projects the frame onto the receivers seen by the camera, placed beforehand, see Add.
         private void ProjectFrame(HeldFrame frame, GameObject[] projectionReceiversGameObjects,
-            MeshHeatmapResult result, int projectionKernel, float amount)
+            MeshHeatmapResult result, float amount)
         {
             var ctx = frame.Context;
-            var projectionShader = ProjectionOf(result.SamplePoints).Shader;
-            // Over phi(0) = 1 / sqrt(2 pi).
-            projectionShader.SetFloat(FrameWeightProperty, amount * Mathf.Sqrt(2 * Mathf.PI));
 
             // The depth of the receivers seen, each with its instance id, and of the terrains, whatever the render
             // pipeline.
@@ -330,8 +291,6 @@ namespace PLUME.Viewer.Analysis
                     : Vector4.zero, _segmentedObjectDepthMaterial, 0);
 
             var planes = GeometryUtility.CalculateFrustumPlanes(_camera);
-
-            projectionShader.SetMatrix("view_mtx", _camera.worldToCameraMatrix);
 
             foreach (var go in projectionReceiversGameObjects)
             {
@@ -377,11 +336,9 @@ namespace PLUME.Viewer.Analysis
                     if (meshValues == null)
                         continue;
 
-                    // Default (static MeshFilter): rest-pose buffer, model_mtx carries T/R/S.
-                    var vertexBuffer = meshValues.VertexBuffer;
-                    var vertexBufferStride = meshValues.VertexBufferStride;
-                    var vertexBufferPositionOffset = meshValues.VertexBufferPositionOffset;
+                    // Default (static MeshFilter): the rest pose, model_mtx carries T/R/S.
                     GraphicsBuffer bakedVertexBuffer = null;
+                    var bakedPositionOffset = 0;
 
                     // Skinned: bake the current pose so projection uses deformed positions.
                     // useScale:false keeps vertices unscaled so localToWorldMatrix applies scale exactly once.
@@ -390,23 +347,28 @@ namespace PLUME.Viewer.Analysis
                         if (_skippedSkinnedReceivers.Contains(go.GetInstanceID()))
                             continue;
 
-                        bakedVertexBuffer = TryBakeSkinnedMesh(go, smr, meshValues, out vertexBufferPositionOffset);
+                        bakedVertexBuffer = TryBakeSkinnedMesh(go, smr, meshValues, out bakedPositionOffset);
 
                         if (bakedVertexBuffer == null)
                             continue;
-
-                        vertexBuffer = bakedVertexBuffer;
-                        vertexBufferStride = bakedVertexBuffer.stride;
                     }
 
-                    projectionShader.SetInt("object_instance_id", go.GetInstanceID());
+                    // The point of view and the receiver, on its sampler's kernel: the sampler binds its samples, the
+                    // pose and the values.
+                    var (shader, kernel) = meshValues.Sampler.ProjectionKernel;
+                    shader.SetFloat("n_sigmas", result.NSigmas);
+                    shader.SetFloat(AmountProperty, amount);
+                    shader.SetTexture(kernel, "segmented_object_depth_texture", _depthTexture);
+                    shader.SetMatrix("projection_mtx", _camera.projectionMatrix);
+                    shader.SetBool("is_projection_orthographic", _orthographic);
+                    shader.SetMatrix("view_mtx", _camera.worldToCameraMatrix);
+                    shader.SetInt("object_instance_id", go.GetInstanceID());
                     // The transform's matrix, not the renderer's: BakeMesh writes vertices in the transform's space,
                     // while a SkinnedMeshRenderer's localToWorldMatrix may follow its root bone.
-                    projectionShader.SetMatrix("model_mtx", go.transform.localToWorldMatrix);
-                    projectionShader.SetBuffer(projectionKernel, "vertex_buffer", vertexBuffer);
-                    projectionShader.SetInt("vertex_buffer_stride", vertexBufferStride);
-                    projectionShader.SetInt("vertex_buffer_position_offset", vertexBufferPositionOffset);
-                    meshValues.Project(projectionShader, projectionKernel);
+                    shader.SetMatrix("model_mtx", go.transform.localToWorldMatrix);
+                    // The vertex kernel tracks no minimum, and ignores it.
+                    result.BindRange(shader, kernel);
+                    meshValues.Sampler.Project(meshValues.ValuesBuffer, bakedVertexBuffer, bakedPositionOffset);
 
                     bakedVertexBuffer?.Release();
                 }
@@ -430,7 +392,7 @@ namespace PLUME.Viewer.Analysis
                 var baked = GetOrCreateBakedMesh(go.GetInstanceID());
                 smr.BakeMesh(baked, false);
 
-                if (baked.vertexCount == meshValues.NVertices)
+                if (baked.vertexCount == meshValues.Sampler.VertexCount)
                 {
                     bakedVertexBuffer = baked.GetVertexBuffer(0);
                     positionOffset = baked.GetVertexAttributeOffset(VertexAttribute.Position);
@@ -490,9 +452,8 @@ namespace PLUME.Viewer.Analysis
 
             try
             {
-                return result.ValuesOf(ctx, r, receiverMesh => result.SamplePoints == HeatmapSamplePoints.MeshVertices
-                    ? MeshVertexValues.Of(receiverMesh)
-                    : _meshSampler.Sample(receiverMesh, result.SamplesPerSquareMeter, go.transform.lossyScale));
+                return result.ValuesOf(ctx, r, receiverMesh => SurfaceSampler.Of(result.SamplePoints, receiverMesh,
+                    result.SamplesPerSquareMeter, go.transform.lossyScale));
             }
             catch (MeshSamplingException e)
             {
@@ -505,7 +466,7 @@ namespace PLUME.Viewer.Analysis
         }
 
         /// <summary>Releases its render texture and the poses it baked, e.g. once its analysis is destroyed: its
-        /// camera and sampler go with their GameObject.</summary>
+        /// camera goes with its GameObject.</summary>
         public void Dispose()
         {
             DestroyBakedMeshes();

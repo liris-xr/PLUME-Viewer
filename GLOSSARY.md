@@ -39,19 +39,25 @@ What the analysis panel shows of a **Result**: what it was generated from, its o
 
 **Plot brick**:
 A **Result** the viewer already shows and exports, so that an analysis only adds values: **values per object**
-(`ObjectValuesResult`) or **values per vertex** of meshes (`MeshValuesResult`).
+(`ObjectValuesResult`) or **values over meshes** (`MeshValuesResult`), at the samples of a **Sampler**.
 
 **Projection heatmap** (`HeatmapProjection`):
-Values per vertex projected onto the meshes of receivers: its analysis replays the **Held frames** and adds each one
-it wants from a **Point of view**, for an amount (e.g. the time the frame is held), as the Position and Eye Gaze
-heatmaps do.
+Values projected onto the samples of receivers' meshes (see **Sampler**): its analysis replays the **Held frames** and
+adds each one it wants from a **Point of view**, for an amount (e.g. the time the frame is held), as the Position and
+Eye Gaze heatmaps do.
 
 **Point of view**:
 Where a **Projection heatmap** is added from at a **Held frame**, e.g. above the caster or at the eye gaze; none adds
 nothing.
 
+**Sampler** (`SurfaceSampler`):
+Where a heatmap keeps its values on the mesh of one receiver, and what is done to values there: adding a **Point of
+view**, drawing and exporting them. A grid over each triangle for a density (`TriangleGridSampler`), or the mesh's
+vertices (`VertexSampler`). It holds no values: each **Result** keeps its own, one per sample.
+
 **Granularity** (`EyeGazeGranularity`):
-What the Eye Gaze heatmap counts gaze time on: each object as a whole, mesh vertices, or points over surfaces.
+What the Eye Gaze heatmap counts gaze time on: each object as a whole, or the samples of a **Sampler**, mesh vertices
+or points over surfaces.
 
 ## Gaze
 

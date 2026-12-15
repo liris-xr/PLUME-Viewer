@@ -1,0 +1,114 @@
+#include "../../Shaders/MeshData.cginc"
+#include "../../Shaders/SplitDispatch.cginc"
+#include "../../Shaders/SurfaceSamples.cginc"
+
+// The kernels of TriangleGridSampler: the resolution of each triangle, clearing values, and adding a projection.
+
+uint n_triangles;
+uint n_samples;
+float3 scale;
+RWStructuredBuffer<uint> triangles_resolution_buffer;
+RWStructuredBuffer<uint> triangles_max_resolution_buffer;
+RWStructuredBuffer<uint> triangles_samples_index_offset_buffer;
+RWStructuredBuffer<float> samples_value_buffer;
+
+RWStructuredBuffer<uint> samples_min_value;
+RWStructuredBuffer<uint> samples_max_value;
+
+float samples_density; // Number of samples per square meter
+
+#pragma kernel clear_samples_value
+[numthreads(64,1,1)]
+void clear_samples_value(const uint id : SV_DispatchThreadID)
+{
+    if (id.x >= n_samples)
+        return;
+
+    samples_value_buffer[id.x] = 0;
+}
+
+#pragma kernel compute_triangles_resolution
+[numthreads(64,1,1)]
+void compute_triangles_resolution(const uint id : SV_DispatchThreadID)
+{
+    const uint triangle_index_offset = x_dispatch_index * dispatch_max_thread_group;
+    const uint triangle_index = id.x + triangle_index_offset;
+
+    if (triangle_index >= n_triangles)
+        return;
+
+    const uint3 triangle_indices = load_triangle_indices(triangle_index);
+    const float3 pos0 = load_vertex_position(triangle_indices[0]) * scale;
+    const float3 pos1 = load_vertex_position(triangle_indices[1]) * scale;
+    const float3 pos2 = load_vertex_position(triangle_indices[2]) * scale;
+
+    const float triangle_area = length(cross(pos1 - pos0, pos2 - pos0)) / 2.0;
+
+    /*
+     * Solving the system of equations for r:
+     * (1) #s = samples_density * triangle_area
+     * (2) #s = (r + 1) * (r + 2) / 2
+     */
+    const float delta = 1 + 8 * samples_density * triangle_area;
+    const uint resolution = max(1, ceil((-3 + sqrt(delta)) / 2.0));
+
+    triangles_resolution_buffer[triangle_index] = resolution;
+    InterlockedMax(triangles_max_resolution_buffer[0], resolution);
+}
+
+// #pragma kernel compute_triangles_samples_index_offset
+// [numthreads(1, 1, 1)]
+// void compute_triangles_samples_index_offset() {
+//
+//     // This sequential algorithm is a dumb thing to do on a GPU but prevents a I/O to CPU.
+//     // TODO: The parallel prefix sum can be used instead but needs to be adapted.
+//
+//     triangles_samples_index_offset_buffer[0] = 0;
+//
+//     // [unroll]
+//     for(uint i = 1; i < n_triangles; ++i)
+//     {
+//         triangles_samples_index_offset_buffer[i] = triangles_samples_index_offset_buffer[i - 1] + grid_sample_count(triangles_resolution_buffer[i - 1]);
+//     }
+// }
+
+#pragma kernel project
+[numthreads(8, 8, 1)]
+void project(const uint2 id : SV_DispatchThreadID)
+{
+    const uint triangle_index_offset = x_dispatch_index * dispatch_max_thread_group;
+    const uint sample_index_offset = y_dispatch_index * dispatch_max_thread_group;
+
+    const uint triangle_index = id.x + triangle_index_offset;
+    const uint sample_index = id.y + sample_index_offset;
+
+    if (triangle_index >= n_triangles)
+        return;
+
+    const uint triangle_resolution = triangles_resolution_buffer[triangle_index];
+
+    if (sample_index >= grid_sample_count(triangle_resolution))
+        return;
+
+    const uint sample_value_index = triangles_samples_index_offset_buffer[triangle_index] + sample_index;
+
+    const uint3 triangle_indices = load_triangle_indices(triangle_index);
+    const float3 pos0 = load_vertex_position(triangle_indices[0]);
+    const float3 pos1 = load_vertex_position(triangle_indices[1]);
+    const float3 pos2 = load_vertex_position(triangle_indices[2]);
+
+    const float3 barycentric_weights = grid_sample_weights(sample_index, triangle_resolution);
+
+    const float3 local_pos =
+        pos0 * barycentric_weights.x +
+        pos1 * barycentric_weights.y +
+        pos2 * barycentric_weights.z;
+
+    float added;
+    if (!project_sample(local_pos, added))
+        return;
+
+    samples_value_buffer[sample_value_index] += added;
+    InterlockedMin(samples_min_value[0], asuint(samples_value_buffer[sample_value_index]));
+    InterlockedMax(samples_max_value[0], asuint(samples_value_buffer[sample_value_index]));
+}

@@ -18,6 +18,7 @@ Shader "Hidden/PLUME/MeshHeatmapSamples"
             #pragma fragment frag
 
             #include "../../Shaders/MeshHeatmap.cginc"
+            #include "../../Shaders/SurfaceSamples.cginc"
 
             // SV_PrimitiveID restarts at 0 for every submesh draw, while the sampler buffers are indexed over the
             // whole index buffer. This is the index of the drawn submesh's first triangle in that buffer.
@@ -72,13 +73,6 @@ Shader "Hidden/PLUME/MeshHeatmapSamples"
                 }
             }
 
-            uint scaled_barycentric_weights_to_sample_idx(const int2 sub_triangle_grid_pos, const uint resolution)
-            {
-                const uint col = sub_triangle_grid_pos.x;
-                const uint row = resolution - sub_triangle_grid_pos.y;
-                return col + row * (row + 1) / 2;
-            }
-
             // Mesh Colors, cf. http://www.cemyuksel.com/research/meshcolors/: the triangle is divided into
             // sub-triangles whose vertices are the samples, interpolated with the local barycentric weights.
             float4 samples_color(g2f i)
@@ -101,19 +95,19 @@ Shader "Hidden/PLUME/MeshHeatmapSamples"
                 // Left side of the parallelogram composed of the two triangles, else its right side, else a sample:
                 // where the fractions add up to 1, 2 or 0, rounded, as float precision drifts far above epsilon on
                 // finely sampled triangles.
-                uint3 idx = scaled_barycentric_weights_to_sample_idx(b, triangle_resolution);
+                uint3 idx = grid_sample_index(b, triangle_resolution);
                 const float fractions = round(w.x + w.y + w.z);
                 if (fractions == 1)
                 {
-                    idx = uint3(scaled_barycentric_weights_to_sample_idx(b + int2(1, 0), triangle_resolution),
-                                scaled_barycentric_weights_to_sample_idx(b + int2(0, 1), triangle_resolution),
-                                scaled_barycentric_weights_to_sample_idx(b + int2(0, 0), triangle_resolution));
+                    idx = uint3(grid_sample_index(b + int2(1, 0), triangle_resolution),
+                                grid_sample_index(b + int2(0, 1), triangle_resolution),
+                                grid_sample_index(b + int2(0, 0), triangle_resolution));
                 }
                 else if (fractions == 2)
                 {
-                    idx = uint3(scaled_barycentric_weights_to_sample_idx(b + int2(0, 1), triangle_resolution),
-                                scaled_barycentric_weights_to_sample_idx(b + int2(1, 0), triangle_resolution),
-                                scaled_barycentric_weights_to_sample_idx(b + int2(1, 1), triangle_resolution));
+                    idx = uint3(grid_sample_index(b + int2(0, 1), triangle_resolution),
+                                grid_sample_index(b + int2(1, 0), triangle_resolution),
+                                grid_sample_index(b + int2(1, 1), triangle_resolution));
                     w = float3(1, 1, 1) - w;
                 }
                 else
