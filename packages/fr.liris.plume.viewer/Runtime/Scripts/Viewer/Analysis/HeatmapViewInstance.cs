@@ -36,8 +36,6 @@ namespace PLUME.Viewer.Analysis
         private readonly ViewportSlots _slots;
         private readonly HeatmapDisplaySettings _settings;
         private readonly ViewportRedraw _redraw = new();
-        private readonly VisualElement _image = new() { pickingMode = PickingMode.Ignore };
-        private readonly LayerComposite _composite;
 
         // Draws the objects whose values are whole, by the value of each draw.
         private readonly Material _objectValues = new(Shader) { hideFlags = HideFlags.HideAndDontSave };
@@ -64,10 +62,6 @@ namespace PLUME.Viewer.Analysis
                 ? new HeatmapDisplaySettings()
                 : JsonUtility.FromJson<HeatmapDisplaySettings>(state);
 
-            _image.style.position = UnityEngine.UIElements.Position.Absolute;
-            _image.style.left = _image.style.top = _image.style.right = _image.style.bottom = 0;
-            slots.Overlay.Add(_image);
-            _composite = new LayerComposite(_image);
             slots.Settings = CreateSettings();
             // Only the render shows outlines, which would hide the heatmap's colors.
             slots.HidesOutline = true;
@@ -91,9 +85,9 @@ namespace PLUME.Viewer.Analysis
                 ? (NoHeatMessage(result), HelpBoxMessageType.Warning)
                 : null;
             var shown = camera != null && ReplayObjects.IsAvailable && range != null;
-            _image.style.display = shown ? DisplayStyle.Flex : DisplayStyle.None;
             if (!shown)
             {
+                _slots.Layer = null;
                 _slots.CoversRender = false;
                 _slots.Legend = null;
                 return;
@@ -103,7 +97,8 @@ namespace PLUME.Viewer.Analysis
                 ? HeatmapMapping.Percentiles(_source.SortedValues, _settings.lowPercentile, _settings.highPercentile)
                 : null;
             _mapping = HeatmapMapping.Of(_settings, range.Value.y, percentiles);
-            _slots.CoversRender = _settings.opacity >= 1 && !_mapping.Transparent;
+            _slots.Opacity = _settings.opacity;
+            _slots.CoversRender = !_mapping.Transparent;
             // None until the auto range has values, rather than an empty one.
             _slots.Legend = _settings.manualRange || range.Value.y > 0 ? Legend() : null;
 
@@ -113,8 +108,7 @@ namespace PLUME.Viewer.Analysis
                 _source.Version);
             _redraw.Draw(target, camera, frame.ReplayVersion, _source.MaterialsVersion,
                 (cmd, drawn) => Record(cmd, target, camera, drawn), cmd => SetParameters(cmd, camera), imageVersion);
-            _composite.Show(target, camera, _slots.CoversRender);
-            _image.MarkDirtyRepaint();
+            _slots.Layer = target;
         }
 
         /// <summary>Why a heatmap has no heat, as its result's warnings tell.</summary>
@@ -123,7 +117,6 @@ namespace PLUME.Viewer.Analysis
 
         public void Dispose()
         {
-            _composite.Dispose();
             _redraw.Dispose();
             CoreUtils.Destroy(_objectValues);
             if (_target == null)

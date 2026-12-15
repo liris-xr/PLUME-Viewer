@@ -21,8 +21,8 @@ namespace PLUME.Viewer.Analysis.Trajectory
 
     /// <summary>
     /// A trajectory shown in one viewport, over its render: lines drawn for the viewport's camera only, facing it, in
-    /// the colors of their time; and the labels of its markers in the viewport's overlay, at their points, dimmed behind
-    /// the render's geometry and left out where they overlap. Nothing is added to the scene, which the other viewports'
+    /// the colors of their time; and the labels of its markers pinned to the render, at their points, dimmed behind the
+    /// render's geometry and left out where they overlap. Nothing is added to the scene, which the other viewports'
     /// cameras render too.
     /// </summary>
     public sealed class TrajectoryViewInstance : IViewportViewInstance
@@ -162,7 +162,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
                 Matrix4x4.identity);
         }
 
-        // The labels of the markers the result got since, in the overlay.
+        // The labels of the markers the result got since.
         private void AddMarkerLabels()
         {
             var labelled = _markers.Select(marker => marker.Point).ToHashSet();
@@ -175,7 +175,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
                 var label = new Label(point.Marker.Label) { pickingMode = PickingMode.Ignore };
                 label.AddToClassList("viewport-label");
                 label.style.display = DisplayStyle.None;
-                _slots.Overlay.Add(label);
+                _slots.Labels.Add(label);
                 markers.Add(new MarkerLabel { Point = point, Label = label });
             }
 
@@ -187,7 +187,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
         // before it; dimmed when its point was behind the render's depth.
         private void PlaceMarkers(Camera camera)
         {
-            var overlay = _slots.Overlay.layout.size;
+            var overlay = _slots.Labels.layout.size;
             var points = _markers.Select(marker => camera.WorldToViewportPoint(marker.Point.Position)).ToList();
             var rects = _markers.Select((marker, i) => LabelRect(marker.Label, points[i], overlay)).ToList();
             var shown = Declutter(rects);

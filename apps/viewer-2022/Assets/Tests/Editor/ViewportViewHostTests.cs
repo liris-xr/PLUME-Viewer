@@ -66,6 +66,9 @@ namespace PLUME.Tests
                 ShownState = savedState;
                 Owned.Add(slots.Own(new Disposable()));
                 slots.Overlay.Add(new VisualElement());
+                slots.Labels.Add(new Label("Marker"));
+                slots.Opacity = 0.5f;
+                slots.AfterRender = (_, _) => { };
                 slots.Settings = new VisualElement();
                 slots.Legend = new LegendSpec("Value", null, 0, 1, "s");
                 slots.Message = ("Hello", HelpBoxMessageType.Info);
@@ -85,7 +88,7 @@ namespace PLUME.Tests
 
         private ViewportViews _views;
         private FakeView _view;
-        private VisualElement _overlay;
+        private (VisualElement Overlay, VisualElement Labels) _layers;
         private ViewportViewHost _host;
         private int _closings;
 
@@ -94,7 +97,7 @@ namespace PLUME.Tests
         {
             _view = new FakeView();
             _views = new ViewportViews(new IViewportView[] { _view });
-            (_host, _overlay) = NewHost();
+            (_host, _layers) = NewHost();
             _closings = 0;
             _host.Closed += () => _closings++;
         }
@@ -102,17 +105,21 @@ namespace PLUME.Tests
         [TearDown]
         public void TearDown() => _host.Dispose();
 
-        private (ViewportViewHost Host, VisualElement Overlay) NewHost()
+        private (ViewportViewHost Host, (VisualElement Overlay, VisualElement Labels) Layers) NewHost()
         {
-            var overlay = new VisualElement();
-            return (new ViewportViewHost(_views, overlay, null), overlay);
+            var layers = (new VisualElement(), new VisualElement());
+            return (new ViewportViewHost(_views, layers.Item1, layers.Item2, null), layers);
         }
 
         private static ViewportFrame Frame => new(null, 0, Vector2Int.zero, 0, null);
 
-        private static void AssertEmpty(ViewportSlots slots, VisualElement overlay)
+        private static void AssertEmpty(ViewportSlots slots, (VisualElement Overlay, VisualElement Labels) layers)
         {
-            Assert.That(overlay.childCount, Is.Zero);
+            Assert.That(layers.Overlay.childCount, Is.Zero);
+            Assert.That(layers.Labels.childCount, Is.Zero);
+            Assert.That(slots.Layer, Is.Null);
+            Assert.That(slots.Opacity, Is.EqualTo(1));
+            Assert.That(slots.AfterRender, Is.Null);
             Assert.That(slots.Settings, Is.Null);
             Assert.That(slots.Legend, Is.Null);
             Assert.That(slots.Message, Is.Null);
@@ -132,7 +139,7 @@ namespace PLUME.Tests
             Assert.That(_host.View, Is.Null);
             Assert.That(_view.Instances[0].Disposals, Is.EqualTo(1));
             Assert.That(_view.Owned[0].Disposals, Is.EqualTo(1));
-            AssertEmpty(_host.Slots, _overlay);
+            AssertEmpty(_host.Slots, _layers);
             Assert.That(_closings, Is.Zero);
         }
 
@@ -148,7 +155,7 @@ namespace PLUME.Tests
             Assert.That(_host.Failure, Does.Contain("Fake"));
             Assert.That(_host.WasRemoved, Is.False);
             Assert.That(_view.Owned[0].Disposals, Is.EqualTo(1));
-            AssertEmpty(_host.Slots, _overlay);
+            AssertEmpty(_host.Slots, _layers);
             Assert.That(_closings, Is.EqualTo(1));
         }
 
@@ -161,7 +168,7 @@ namespace PLUME.Tests
 
             Assert.That(_host.View, Is.Null);
             Assert.That(_host.Failure, Does.Contain("Fake"));
-            AssertEmpty(_host.Slots, _overlay);
+            AssertEmpty(_host.Slots, _layers);
         }
 
         [Test]
@@ -178,7 +185,7 @@ namespace PLUME.Tests
             Assert.That(_host.Failure, Does.Contain("Fake"));
             Assert.That(instance.Disposals, Is.EqualTo(1));
             Assert.That(_view.Owned[0].Disposals, Is.EqualTo(1));
-            AssertEmpty(_host.Slots, _overlay);
+            AssertEmpty(_host.Slots, _layers);
 
             // Not updated any more.
             _host.Update(Frame);
@@ -195,7 +202,7 @@ namespace PLUME.Tests
             Assert.DoesNotThrow(() => _host.Show(null, null));
 
             Assert.That(_view.Owned[0].Disposals, Is.EqualTo(1));
-            AssertEmpty(_host.Slots, _overlay);
+            AssertEmpty(_host.Slots, _layers);
         }
 
         [Test]
@@ -215,7 +222,7 @@ namespace PLUME.Tests
         [Test]
         public void AViewRemoved_IsClosedInEveryViewportShowingIt_WithoutAFailure()
         {
-            var (other, otherOverlay) = NewHost();
+            var (other, otherLayers) = NewHost();
             try
             {
                 _host.Show(_view, null);
@@ -225,12 +232,12 @@ namespace PLUME.Tests
 
                 _views.Remove(_view);
 
-                foreach (var (host, overlay) in new[] { (_host, _overlay), (other, otherOverlay) })
+                foreach (var (host, layers) in new[] { (_host, _layers), (other, otherLayers) })
                 {
                     Assert.That(host.View, Is.Null);
                     Assert.That(host.WasRemoved, Is.True);
                     Assert.That(host.Failure, Is.Null);
-                    AssertEmpty(host.Slots, overlay);
+                    AssertEmpty(host.Slots, layers);
                 }
 
                 Assert.That(_view.Instances, Has.All.Matches<FakeInstance>(instance => instance.Disposals == 1));
@@ -261,7 +268,7 @@ namespace PLUME.Tests
             Assert.That(instance.Disposals, Is.EqualTo(1));
             Assert.That(_host.View, Is.Null);
             Assert.That(_host.WasRemoved, Is.True);
-            AssertEmpty(_host.Slots, _overlay);
+            AssertEmpty(_host.Slots, _layers);
         }
 
         [Test]
