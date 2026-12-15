@@ -139,7 +139,7 @@ namespace Liris.SymbolicFormulas.Tests
         {
             RequireComputeShaders();
             var shader = AssetDatabase.LoadAssetAtPath<ComputeShader>(
-                "Assets/Tests/Editor/SymbolicFormulas/SymbolicFormulaTestKernel.compute");
+                "Packages/fr.liris.symbolic-formulas/Tests/Editor/SymbolicFormulaTestKernel.compute");
             var kernel = shader.FindKernel("EvaluateTwoFormulas");
             using var falloff = SymbolicFormula.Compile(d => Saturate(1 - d * d));
             using var blend = SymbolicFormula.Compile(formulaCase.Formula);

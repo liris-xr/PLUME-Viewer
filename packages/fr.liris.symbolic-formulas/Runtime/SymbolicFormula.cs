@@ -127,7 +127,7 @@ namespace Liris.SymbolicFormulas
 
         /// <summary>
         /// Binds the formula to <paramref name="kernel"/> of <paramref name="shader"/>, which includes
-        /// <c>SymbolicFormulas/ShaderLibrary/SymbolicFormula.hlsl</c>, declares the formula with
+        /// <c>Packages/fr.liris.symbolic-formulas/ShaderLibrary/SymbolicFormula.hlsl</c>, declares the formula with
         /// <c>SYMBOLIC_FORMULA(name)</c> and evaluates it with <c>EVALUATE_SYMBOLIC_FORMULA(name, x)</c>, or
         /// <c>EVALUATE_SYMBOLIC_FORMULA4(name, float4(x, y, z, w))</c> for several inputs.
         /// </summary>

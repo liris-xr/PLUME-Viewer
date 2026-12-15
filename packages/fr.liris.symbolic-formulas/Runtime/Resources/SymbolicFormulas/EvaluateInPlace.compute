@@ -1,7 +1,7 @@
 // SymbolicFormula.Dispatch: replaces each value of a buffer by a formula's value at it.
 #pragma kernel EvaluateInPlace
 
-#include "../../ShaderLibrary/SymbolicFormula.hlsl"
+#include "Packages/fr.liris.symbolic-formulas/ShaderLibrary/SymbolicFormula.hlsl"
 
 SYMBOLIC_FORMULA(formula);
 RWStructuredBuffer<float> values;

@@ -1,7 +1,7 @@
 // An author's kernel evaluating two formulas, as SymbolicFormulaBackendTests binds them.
 #pragma kernel EvaluateTwoFormulas
 
-#include "Packages/fr.liris.plume.viewer/Runtime/SymbolicFormulas/ShaderLibrary/SymbolicFormula.hlsl"
+#include "Packages/fr.liris.symbolic-formulas/ShaderLibrary/SymbolicFormula.hlsl"
 
 SYMBOLIC_FORMULA(falloff);
 SYMBOLIC_FORMULA(blend);
