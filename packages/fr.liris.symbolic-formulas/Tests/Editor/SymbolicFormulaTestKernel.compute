@@ -1,0 +1,19 @@
+// An author's kernel evaluating two formulas, as SymbolicFormulaBackendTests binds them.
+#pragma kernel EvaluateTwoFormulas
+
+#include "Packages/fr.liris.symbolic-formulas/ShaderLibrary/SymbolicFormula.hlsl"
+
+SYMBOLIC_FORMULA(falloff);
+SYMBOLIC_FORMULA(blend);
+StructuredBuffer<float2> inputs;
+RWStructuredBuffer<float2> results;
+uint count;
+
+[numthreads(64, 1, 1)]
+void EvaluateTwoFormulas(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= count) return;
+    const float2 input = inputs[id.x];
+    results[id.x] = float2(EVALUATE_SYMBOLIC_FORMULA(falloff, input.x),
+                           EVALUATE_SYMBOLIC_FORMULA4(blend, float4(input, 0, 0)));
+}

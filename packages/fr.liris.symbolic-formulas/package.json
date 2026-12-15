@@ -1,0 +1,12 @@
+{
+  "name": "fr.liris.symbolic-formulas",
+  "version": "0.1.0",
+  "displayName": "Symbolic Formulas",
+  "description": "A formula written once as a C# lambda, recorded into a small program that runs the same in C#, in Burst jobs and in compute shaders. Burst is optional.",
+  "unity": "2022.3",
+  "author": {
+    "name": "LIRIS - Charles Javerliat",
+    "email": "charles.javerliat@gmail.com"
+  },
+  "dependencies": {}
+}

@@ -9,6 +9,7 @@
     "com.unity.xr.legacyinputhelpers": "3.0.1",
     "com.unity.xr.management": "4.6.1",
     "fr.liris.plume.viewer": "file:../../../packages/fr.liris.plume.viewer",
+    "fr.liris.symbolic-formulas": "file:../../../packages/fr.liris.symbolic-formulas",
     "com.unity.modules.ai": "1.0.0",
     "com.unity.modules.androidjni": "1.0.0",
     "com.unity.modules.animation": "1.0.0",

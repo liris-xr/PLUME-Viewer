@@ -1,0 +1,22 @@
+{
+    "name": "Liris.SymbolicFormulas",
+    "rootNamespace": "Liris.SymbolicFormulas",
+    "references": [
+        "Unity.Burst"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": true,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [
+        {
+            "name": "com.unity.burst",
+            "expression": "",
+            "define": "LIRIS_SYMBOLIC_FORMULAS_BURST"
+        }
+    ],
+    "noEngineReferences": false
+}
