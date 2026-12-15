@@ -75,7 +75,6 @@ namespace PLUME.Tests
             Assert.That(_result.ValuesOf(_replay, Replayed("Other wall", Guid.NewGuid())), Is.Null,
                 "another object of the same mesh");
             Assert.That(_result.ValuesOf(_replay, Replayed("Made by the viewer", Guid.Empty)), Is.Null);
-            Assert.That(_result.MaterialsVersion, Is.EqualTo(1));
             Assert.Throws<ArgumentException>(() => _result.SetVertexValues(_replay, _wall, new[] { 1f }));
         }
 

@@ -2,15 +2,15 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using PLUME.Viewer.Pickers;
-using PLUME.Viewer.Player;
 using UnityEngine;
 
 namespace PLUME.Viewer.Analysis
 {
     /// <summary>
     /// A result of one value per object, e.g. how many times each was interacted with: viewports color each object by
-    /// the value of the nearest one up from it as a heatmap, and its card shows the values as a table, exported as CSV.
-    /// An analysis adds the values by the record identifiers of the GameObjects (see <see cref="Add"/>).
+    /// the value of the nearest one up from it as a heatmap (see <see cref="HeatmapDrawing"/>), and its card shows the
+    /// values as a table, exported as CSV. An analysis adds the values by the record identifiers of the GameObjects (see
+    /// <see cref="Add"/>).
     /// </summary>
     public class ObjectValuesResult : AnalysisModuleResult, IHeatmapSource
     {
@@ -45,9 +45,6 @@ namespace PLUME.Viewer.Analysis
         public IReadOnlyList<float> SortedValues => _sortedValues ??=
             _values.Values.Where(value => value > 0).OrderBy(value => value).ToList();
 
-        // The values of the objects are recorded with their draws.
-        public int MaterialsVersion => Version;
-
         /// <summary>Adds to the value of a GameObject, by its record identifier, e.g. 1 for one more interaction.
         /// </summary>
         public void Add(Guid gameObject, float value)
@@ -59,24 +56,8 @@ namespace PLUME.Viewer.Analysis
             NotifyValuesAdded();
         }
 
-        public float ValueOf(Component drawn) => ValueOf(Player.Player.Instance.GetMainPlayerContext(), drawn);
-
-        /// <summary>The value of the nearest object up from one <paramref name="replay"/> draws, itself included: an
-        /// object with a value inside another shows its own.</summary>
-        internal float ValueOf(PlayerContext replay, Component drawn)
-        {
-            for (var t = drawn.transform; t != null; t = t.parent)
-            {
-                var id = replay.GetRecordIdentifier(t.gameObject.GetInstanceID());
-                if (id != Guid.Empty && _values.TryGetValue(id, out var value) && value > 0)
-                    return value;
-            }
-
-            return 0;
-        }
-
-        // One value for the whole object.
-        public Material MaterialOf(Component drawn, int subMesh) => null;
+        /// <summary>The value of a GameObject, by its record identifier; 0 for one without.</summary>
+        public float ValueOf(Guid gameObject) => _values.GetValueOrDefault(gameObject);
 
         /// <summary>The value of each object, highest first, by the name the hierarchy shows and its record
         /// identifier.</summary>
