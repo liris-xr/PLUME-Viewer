@@ -278,9 +278,9 @@ namespace PLUME.Tests
         }
 
         // The child, no receiver, gets a recorded plane as large as the parent's, half a metre above or below it.
-        [TestCase(0.5f, ExpectedResult = true)]
-        [TestCase(-0.5f, ExpectedResult = false)]
-        public bool AnObjectThatIsNoReceiver_HidesTheReceiverBehindIt(float height)
+        [TestCase(0.5f, PipelineSmokeTests.Hiding.None, ExpectedResult = true)]
+        [TestCase(-0.5f, PipelineSmokeTests.Hiding.None, ExpectedResult = false)]
+        public bool AnObjectThatIsNoReceiver_HidesTheReceiverBehindIt(float height, PipelineSmokeTests.Hiding hiding)
         {
             _record.Ids.Declare(new ComponentDeclaration
                 { Id = 10, Guid = Guid.NewGuid().ToString(), GameObject = new GameObjectIdentifier { Id = 2 } });
@@ -293,6 +293,7 @@ namespace PLUME.Tests
             var walls = _modules.AddComponent<RecordedPlanesPlayerModule>();
             walls.plane = wall;
             walls.renderers = new uint[] { 10 };
+            walls.hiding = hiding;
             var result = new LookResult();
 
             AddFirstFrame(result, 0.5f);

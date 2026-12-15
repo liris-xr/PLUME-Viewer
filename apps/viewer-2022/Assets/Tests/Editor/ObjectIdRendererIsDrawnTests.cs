@@ -103,6 +103,18 @@ namespace PLUME.Tests
         }
 
         [Test]
+        public void TheGraphicOfAMaskNotShowingIt_IsNotDrawn()
+        {
+            var image = WorldSpaceImage();
+            var mask = image.gameObject.AddComponent<Mask>();
+            Assert.That(ObjectIdRenderer.IsDrawn(image, _camera), Is.True);
+
+            mask.showMaskGraphic = false;
+
+            Assert.That(ObjectIdRenderer.IsDrawn(image, _camera), Is.False);
+        }
+
+        [Test]
         public void ADeactivatedTerrainIsDrawnWhenActiveInTheReplay()
         {
             var terrain = new GameObject("Terrain").AddComponent<Terrain>();

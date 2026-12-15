@@ -99,8 +99,8 @@ namespace PLUME.Viewer
         private void Collect(Camera camera)
         {
             ObjectIdRenderer.Cull(ReplayObjects.Renderers, ReplayObjects.LodGroups, camera.worldToCameraMatrix,
-                camera.projectionMatrix, r => r != null && r.enabled && ReplayObjects.IsActiveInReplay(r.gameObject) &&
-                                              (camera.cullingMask & (1 << r.gameObject.layer)) != 0, _seen,
+                camera.projectionMatrix,
+                r => ObjectIdRenderer.IsDrawn(r, camera.cullingMask, ReplayObjects.IsActiveInReplay), _seen,
                 ReplayObjects.IsActiveInReplay);
             _drawn.Clear();
             _drawn.AddRange(_seen);

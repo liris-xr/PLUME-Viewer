@@ -88,10 +88,9 @@ namespace PLUME.Viewer.Gaze
                    Matrix4x4.TRS(gaze.position, gaze.rotation, Vector3.one).inverse;
             _material.SetMatrix(GazeViewProperty, View);
 
-            ObjectIdRenderer.Cull(_renderers, _lodGroups, View, lens,
-                r => xrCamera == null
-                    ? r != null && r.enabled && r.gameObject.activeInHierarchy
-                    : ObjectIdRenderer.IsDrawn(r, xrCamera), _seen);
+            var cullingMask = xrCamera == null ? ~0 : xrCamera.cullingMask;
+            ObjectIdRenderer.Cull(_renderers, _lodGroups, View, lens, r => ObjectIdRenderer.IsDrawn(r, cullingMask),
+                _seen);
             _ids.Clear();
             for (var i = 0; i < _seen.Count; i++)
                 _ids[_seen[i]] = i + 1;

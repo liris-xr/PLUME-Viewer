@@ -22,6 +22,7 @@ namespace PLUME.Tests
     {
         public Mesh plane;
         public uint[] renderers;
+        public PipelineSmokeTests.Hiding hiding;
 
         public override void PlaySample(PlayerContext ctx, RawSample rawSample)
         {
@@ -32,8 +33,11 @@ namespace PLUME.Tests
             foreach (var id in renderers)
             {
                 var r = ctx.GetOrCreateComponentByIdentifier<MeshRenderer>(new ComponentIdentifier { Id = id });
-                if (!r.TryGetComponent<MeshFilter>(out _))
-                    r.gameObject.AddComponent<MeshFilter>().sharedMesh = plane;
+                if (r.TryGetComponent<MeshFilter>(out _))
+                    continue;
+
+                r.gameObject.AddComponent<MeshFilter>().sharedMesh = plane;
+                PipelineSmokeTests.Hide(r, hiding);
             }
         }
     }
