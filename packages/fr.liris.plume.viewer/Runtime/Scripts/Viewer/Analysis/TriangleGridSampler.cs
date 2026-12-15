@@ -228,10 +228,10 @@ namespace PLUME.Viewer.Analysis
             return values;
         }
 
-        internal override void Project(ComputeBuffer values, GraphicsBuffer pose, int posePositionOffset)
+        internal override void Project(ComputeBuffer values, RendererGeometry geometry)
         {
             var (shader, kernel) = ProjectionKernel;
-            BindVertices(pose, posePositionOffset);
+            BindVertices(geometry);
             shader.SetInt("n_triangles", TriangleCount);
             shader.SetBuffer(kernel, "index_buffer", _indexBuffer);
             shader.SetInt("index_buffer_stride", _indexBuffer.stride);

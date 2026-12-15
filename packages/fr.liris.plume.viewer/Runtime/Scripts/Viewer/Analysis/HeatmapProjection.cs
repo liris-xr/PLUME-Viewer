@@ -45,8 +45,8 @@ namespace PLUME.Viewer.Analysis
     /// replays the frames itself (see <see cref="RecordQueries.HeldFrames"/>) and adds each one from where the point of
     /// view is then, for an amount, e.g. above a position or at the eye gaze for the time the frame is held (see
     /// <see cref="Add"/>), between <see cref="Begin"/> and <see cref="End"/>. It owns the rest: the receivers in each
-    /// frame, the camera rendering what the point of view sees, the current pose of the skinned receivers, and the
-    /// warnings of what it left out. Each receiver's sampler (see <see cref="SurfaceSampler"/>) adds the frame to its
+    /// frame, the camera rendering what the point of view sees, the receivers' geometry as Unity draws it (see
+    /// <see cref="RendererGeometry"/>), and the warnings of what it left out. Each receiver's sampler (see <see cref="SurfaceSampler"/>) adds the frame to its
     /// samples. Made for a generation, then disposed: its camera is on a hidden GameObject of its own.
     /// </summary>
     public sealed class HeatmapProjection : IDisposable
@@ -62,7 +62,6 @@ namespace PLUME.Viewer.Analysis
         private static readonly int IsOrthographicProperty = Shader.PropertyToID("is_projection_orthographic");
         private static readonly int ViewMatrixProperty = Shader.PropertyToID("view_mtx");
         private static readonly int ObjectInstanceIdProperty = Shader.PropertyToID("object_instance_id");
-        private static readonly int ModelMatrixProperty = Shader.PropertyToID("model_mtx");
 
         private const int DepthTextureResolution = 512;
         private const string LogTag = "[HeatmapProjection]";
@@ -81,9 +80,9 @@ namespace PLUME.Viewer.Analysis
         private readonly Material _segmentedObjectDepthMaterial;
 
         // The receivers' meshes the sampler rejected during the current projection, by the record identifiers of the
-        // receiver and its mesh.
+        // receiver and its mesh; the receivers whose geometry stopped matching their values, by instance id.
         private readonly HashSet<(Guid GameObject, Guid Mesh)> _unsampleableMeshes = new();
-        private readonly HashSet<int> _skippedSkinnedReceivers = new();
+        private readonly HashSet<int> _mismatchedReceivers = new();
 
         // The receivers projected on that cannot get heat during the current projection, by GameObject instance id.
         private readonly Dictionary<int, (string Name, string Reason)> _receiversWithoutHeat = new();
@@ -158,7 +157,7 @@ namespace PLUME.Viewer.Analysis
             _includeChildren = includeChildren;
 
             _unsampleableMeshes.Clear();
-            _skippedSkinnedReceivers.Clear();
+            _mismatchedReceivers.Clear();
             _receiversWithoutHeat.Clear();
 
             // An orthographic lens keeps w at 1, a perspective one makes it the depth.
@@ -305,55 +304,23 @@ namespace PLUME.Viewer.Analysis
             foreach (var r in _renderers)
             {
                 var go = r.gameObject;
-
-                Mesh mesh = null;
-                SkinnedMeshRenderer smr = null;
-
-                if (go.TryGetComponent<MeshFilter>(out var meshFilter))
-                {
-                    mesh = meshFilter.sharedMesh;
-                }
-                else if (go.TryGetComponent<SkinnedMeshRenderer>(out smr))
-                {
-                    // Topology/resolution come from the rest pose; deformed positions are bound below.
-                    mesh = smr.sharedMesh;
-                }
-                else
-                {
-                    continue;
-                }
-
-                if (mesh == null)
-                {
-                    _receiversWithoutHeat.TryAdd(go.GetInstanceID(),
-                        (go.name, "it has no mesh, which the record's asset bundle lacks"));
-                    continue;
-                }
-
-                if (mesh.vertexBufferCount == 0)
+                if (_mismatchedReceivers.Contains(go.GetInstanceID()) ||
+                    GetOrCreateMeshValues(ctx, r, result) is not { } meshValues)
                     continue;
 
-                var meshValues = GetOrCreateMeshValues(ctx, r, mesh, result);
-
-                if (meshValues == null)
-                    continue;
-
-                // The vertices as the draw above left them: a skinned receiver's skinned in its current pose, the
-                // others' at rest.
-                GraphicsBuffer pose = null;
-                if (smr != null)
+                // As the draw above left them: a skinned receiver in the pose of the frame.
+                using var geometry = RendererGeometry.Of(r);
+                if (geometry == null || geometry.Vertices.count != meshValues.Sampler.VertexCount)
                 {
-                    if (_skippedSkinnedReceivers.Contains(go.GetInstanceID()))
-                        continue;
-
-                    pose = TryGetSkinnedPose(go, smr, meshValues);
-
-                    if (pose == null)
-                        continue;
+                    // Skipped for the rest of the projection so the other receivers still get their heatmap.
+                    _mismatchedReceivers.Add(go.GetInstanceID());
+                    Debug.LogWarning($"{LogTag} Receiver '{go.name}' was skipped for the rest of the generation: " +
+                                     "its vertices no longer match the mesh of its heatmap.");
+                    continue;
                 }
 
                 // The point of view and the receiver, on its sampler's kernel: the sampler binds its samples, the
-                // pose and the values.
+                // vertices and the values.
                 var (shader, kernel) = meshValues.Sampler.ProjectionKernel;
                 shader.SetFloat(NSigmasProperty, result.NSigmas);
                 shader.SetFloat(AmountProperty, amount);
@@ -362,14 +329,9 @@ namespace PLUME.Viewer.Analysis
                 shader.SetBool(IsOrthographicProperty, _orthographic);
                 shader.SetMatrix(ViewMatrixProperty, view);
                 shader.SetInt(ObjectInstanceIdProperty, go.GetInstanceID());
-                shader.SetMatrix(ModelMatrixProperty, ObjectIdRenderer.DrawMatrix(r));
                 // The vertex kernel tracks no minimum, and ignores it.
                 result.BindRange(shader, kernel);
-                // The skinned pose holds the skinned attributes of the mesh's first stream, its position among them.
-                meshValues.Sampler.Project(meshValues.ValuesBuffer, pose,
-                    pose != null ? mesh.GetVertexAttributeOffset(VertexAttribute.Position) : 0);
-
-                pose?.Release();
+                meshValues.Sampler.Project(meshValues.ValuesBuffer, geometry);
             }
         }
 
@@ -388,13 +350,7 @@ namespace PLUME.Viewer.Analysis
                 if (!go.TryGetComponent<Renderer>(out var goRenderer))
                     continue;
 
-                // Skinned on the GPU by the draw of each frame, where the kernels read it (see ProjectFrame).
-                if (goRenderer is SkinnedMeshRenderer skinnedReceiver)
-                {
-                    skinnedReceiver.vertexBufferTarget |= GraphicsBuffer.Target.Raw;
-                    skinnedReceiver.forceMatrixRecalculationPerRender = true;
-                }
-
+                RendererGeometry.Prepare(goRenderer);
                 _receiverRenderers.Add(goRenderer);
                 if (go.GetComponentInParent<LODGroup>() is { } lodGroup)
                     _lodGroups.Add(lodGroup);
@@ -404,15 +360,17 @@ namespace PLUME.Viewer.Analysis
             _sceneLodGroups.Clear();
             foreach (var component in ctx.GetAllComponents())
             {
+                // Drawn as in the frame replayed, not as Unity last drew it for a rendered frame: a generation replays
+                // many frames per rendered frame.
                 if (component is Renderer r)
+                {
+                    RendererGeometry.Prepare(r);
                     _sceneRenderers.Add(r);
+                }
                 else if (component is LODGroup lodGroup)
+                {
                     _sceneLodGroups.Add(lodGroup);
-
-                // Drawn skinned in the frame replayed, not as Unity last skinned it for a rendered frame: a generation
-                // replays many frames per rendered frame.
-                if (component is SkinnedMeshRenderer skinned)
-                    skinned.forceMatrixRecalculationPerRender = true;
+                }
             }
         }
 
@@ -430,32 +388,22 @@ namespace PLUME.Viewer.Analysis
             return true;
         }
 
-        /// <summary>
-        /// The current pose of a skinned receiver, as the draw of the frame skinned it on the GPU, to release. Returns
-        /// null, and skips the receiver for the rest of the projection, when the pose does not match the mesh of its
-        /// values, so that one receiver does not abort the whole heatmap.
-        /// </summary>
-        private GraphicsBuffer TryGetSkinnedPose(GameObject go, SkinnedMeshRenderer smr, MeshHeatmapValues meshValues)
-        {
-            var pose = smr.GetVertexBuffer();
-            if (pose != null && pose.count == meshValues.Sampler.VertexCount)
-                return pose;
-
-            pose?.Release();
-            _skippedSkinnedReceivers.Add(go.GetInstanceID());
-            Debug.LogWarning($"{LogTag} Skinned receiver '{go.name}' was skipped for the rest of the generation: " +
-                             "its pose does not match the mesh of its heatmap.");
-            return null;
-        }
-
-        private MeshHeatmapValues GetOrCreateMeshValues(PlayerContext ctx, Renderer r, Mesh mesh,
-            MeshHeatmapResult result)
+        // The values on the receiver's mesh, sampled at its first add; null, with the reason told, for a receiver that
+        // cannot get any.
+        private MeshHeatmapValues GetOrCreateMeshValues(PlayerContext ctx, Renderer r, MeshHeatmapResult result)
         {
             // Sampled at an earlier add, as most are: found without the checks below.
             if (result.ValuesOf(ctx, r) is { } values)
                 return values;
 
             var go = r.gameObject;
+            if (RendererGeometry.Unsupported(r) is { } reason)
+            {
+                _receiversWithoutHeat.TryAdd(go.GetInstanceID(), (go.name, reason));
+                return null;
+            }
+
+            var mesh = RendererGeometry.MeshOf(r);
             var identifiers = (GameObject: ctx.GetRecordIdentifier(go.GetInstanceID()),
                 Mesh: ctx.GetRecordIdentifier(mesh.GetInstanceID()));
 

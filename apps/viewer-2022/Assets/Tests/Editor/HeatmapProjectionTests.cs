@@ -28,9 +28,12 @@ namespace PLUME.Tests
         public bool skinned;
         public bool rootBone;
 
-        // A plane that gains a vertex at every frame after the first: a skinned one's pose then no longer matches the
-        // values made on it.
+        // A plane that gains a vertex at every frame after the first: its vertices then no longer match the values
+        // made on it.
         public bool growing;
+
+        // A line renderer in place of the plane, which Unity rebuilds at every frame.
+        public bool line;
 
         // A renderer disabled, as a recorded one can be: no camera draws it.
         public bool disabled;
@@ -55,7 +58,11 @@ namespace PLUME.Tests
                 return;
             }
 
-            if (skinned)
+            if (line)
+            {
+                parent.AddComponent<LineRenderer>();
+            }
+            else if (skinned)
             {
                 var bone = new GameObject("Bone").transform;
                 bone.SetParent(parent.transform, false);
@@ -318,13 +325,8 @@ namespace PLUME.Tests
             }));
         }
 
-        // A grid of 9 by 9 vertices 0.1 above the parent, scaled evenly by the record, or not: a pose or a draw that
-        // scales it twice puts it at another depth, which hides it.
-        [TestCase(false, 2, 2, 2)]
-        [TestCase(true, 2, 2, 2)]
-        [TestCase(false, 1, 0.5f, 0.5f)]
-        [TestCase(true, 1, 0.5f, 0.5f)]
-        public void AScaledSkinnedReceiver_GetsTheValuesOfThePlaneNotSkinned(bool rootBone, float x, float y, float z)
+        // Makes the plane a grid of 9 by 9 vertices 0.1 above the parent, under the point of view.
+        private void UseGrid()
         {
             var vertices = new List<Vector3>();
             var triangles = new List<int>();
@@ -341,6 +343,61 @@ namespace PLUME.Tests
 
             _plane.SetVertices(vertices);
             _plane.SetTriangles(triangles, 0);
+        }
+
+        // What a point of the world in view of the look down analysis gets for 1, as SurfaceSamples.cginc adds it: the
+        // falloff at its distance from the centre of the image, none at the edge of its 4 sigmas.
+        private static float ExpectedValue(Vector3 world)
+        {
+            var pointOfView = LookDownAnalysis.PointOfView;
+            var view = Matrix4x4.Scale(new Vector3(1, 1, -1)) *
+                       Matrix4x4.TRS(pointOfView.position, pointOfView.rotation, Vector3.one).inverse;
+            var clip = LookDownAnalysis.Lens * view * new Vector4(world.x, world.y, world.z, 1);
+            var image = new Vector2(clip.x, clip.y) / clip.w;
+            if (Mathf.Abs(image.x) > 1 || Mathf.Abs(image.y) > 1)
+                return 0;
+
+            var u = Mathf.Min(image.magnitude, 1) * 4;
+            var falloff = Mathf.Exp(-0.5f * u * u);
+            return falloff / Mathf.Sqrt(2 * Mathf.PI) <= 0.0009f ? 0 : falloff;
+        }
+
+        [Test]
+        public void AMeshReceiver_GetsAtEachVertexTheFalloffAtItsPlaceInTheImage()
+        {
+            UseGrid();
+
+            var values = FirstFrameVertexValues();
+
+            // The parent at the origin, scaled by 2.
+            Assert.That(values.Count(point => point.Value > 0), Is.GreaterThan(1));
+            Assert.That(values.Select(point => point.Value),
+                Is.EqualTo(values.Select(point => ExpectedValue(point.Position * 2))).Within(1e-4));
+        }
+
+        [Test]
+        public void ALineRendererReceiver_IsWarnedOf_AsUnityRebuildsItAtEveryFrame()
+        {
+            _planes.line = true;
+
+            var result = Position(Vector3.up);
+
+            Assert.That(result.Warnings, Is.EqualTo(new[]
+            {
+                "'Parent' got no heat: its LineRenderer is rebuilt at every frame, so values cannot stay on it.",
+                NoHeat
+            }));
+        }
+
+        // The grid's depth changes with the parent's scale: a pose or a draw that scales it twice puts it at another
+        // depth, which hides it.
+        [TestCase(false, 2, 2, 2)]
+        [TestCase(true, 2, 2, 2)]
+        [TestCase(false, 1, 0.5f, 0.5f)]
+        [TestCase(true, 1, 0.5f, 0.5f)]
+        public void AScaledSkinnedReceiver_GetsTheValuesOfThePlaneNotSkinned(bool rootBone, float x, float y, float z)
+        {
+            UseGrid();
             _planes.scale = new Vector3(x, y, z);
             _planes.rootBone = rootBone;
 
@@ -375,15 +432,16 @@ namespace PLUME.Tests
             Assert.That(result.MaxValue, Is.EqualTo(0.5).Within(1e-6));
         }
 
-        [Test]
-        public void ASkinnedReceiverWhosePoseNoLongerMatches_IsSkipped_AndWarnedOfOnce()
+        [TestCase(true)]
+        [TestCase(false)]
+        public void AReceiverWhoseVerticesNoLongerMatch_IsSkipped_AndWarnedOfOnce(bool skinned)
         {
-            _planes.skinned = true;
+            _planes.skinned = skinned;
             _planes.growing = true;
             var skipped = new List<string>();
             void Collect(string message, string stackTrace, LogType type)
             {
-                if (type == LogType.Warning && message.Contains("Skinned receiver"))
+                if (type == LogType.Warning && message.Contains("was skipped for the rest of the generation"))
                     skipped.Add(message);
             }
 
@@ -401,7 +459,7 @@ namespace PLUME.Tests
             }
 
             Assert.That(skipped, Has.Count.EqualTo(1));
-            StringAssert.Contains("'Parent' was skipped for the rest of the generation: its pose does not match",
+            StringAssert.Contains("'Parent' was skipped for the rest of the generation: its vertices no longer match",
                 skipped[0]);
             // Projected on at the first frame only, held 10 ns.
             Assert.That(result.MaxValue, Is.GreaterThan(0).And.LessThan(1e-6));

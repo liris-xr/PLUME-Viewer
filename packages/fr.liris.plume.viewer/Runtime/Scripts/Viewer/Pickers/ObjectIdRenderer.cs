@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using PLUME.Viewer.Analysis;
 using PLUME.Viewer.Player.Module.Unity;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -431,13 +432,13 @@ namespace PLUME.Viewer.Pickers
                 switch (drawn[i])
                 {
                     case Renderer r:
-                        cmd.SetGlobalMatrix(ObjectToWorldProperty, DrawMatrix(r));
+                        cmd.SetGlobalMatrix(ObjectToWorldProperty, RendererGeometry.LocalToWorldOf(r));
                         setUp?.Invoke(cmd, r);
 
                         // One submesh per material, as the renderer draws them.
                         r.GetSharedMaterials(Materials);
                         var subMeshCount = Mathf.Max(1, Materials.Count);
-                        var mesh = SharedMesh(r);
+                        var mesh = RendererGeometry.MeshOf(r);
                         for (var subMesh = 0; subMesh < subMeshCount; subMesh++)
                         {
                             // shortcut: assumes the submeshes before are triangles, as Unity's mesh importers make
@@ -541,28 +542,6 @@ namespace PLUME.Viewer.Pickers
             if (material.HasProperty("_CullMode"))
                 return (CullMode)material.GetFloat("_CullMode");
             return material.HasProperty("_Cull") ? (CullMode)material.GetFloat("_Cull") : CullMode.Back;
-        }
-
-        private static Mesh SharedMesh(Renderer r)
-        {
-            return r switch
-            {
-                SkinnedMeshRenderer skinned => skinned.sharedMesh,
-                MeshRenderer when r.TryGetComponent<MeshFilter>(out var filter) => filter.sharedMesh,
-                _ => null
-            };
-        }
-
-        /// <summary>The matrix Unity draws the renderer's vertices with. A mesh skinned by bones is skinned relative to
-        /// its root bone, or its own transform without one, and the skinning applies their scale.</summary>
-        internal static Matrix4x4 DrawMatrix(Renderer r)
-        {
-            if (r is not SkinnedMeshRenderer { sharedMesh: { } mesh } skinned ||
-                !mesh.HasVertexAttribute(VertexAttribute.BlendIndices))
-                return r.localToWorldMatrix;
-
-            var root = skinned.rootBone != null ? skinned.rootBone : skinned.transform;
-            return Matrix4x4.TRS(root.position, root.rotation, Vector3.one);
         }
 
         // Zooms the projection on the rectangle, so that it covers the whole target; an empty rectangle is the pixel
