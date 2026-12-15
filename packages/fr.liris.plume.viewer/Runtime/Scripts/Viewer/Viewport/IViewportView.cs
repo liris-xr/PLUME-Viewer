@@ -21,6 +21,14 @@ namespace PLUME.Viewer
         /// <see cref="ViewportViews.Analysis"/>.</summary>
         string Category { get; }
 
+        /// <summary>What it shows, in full, for the tooltip of a viewport's tab, e.g. "Position Heatmap 3 · Main → PB
+        /// Ground · 0:00–0:19.7"; its <see cref="Name"/> when that says it all, e.g. "Depth".</summary>
+        string Caption { get; }
+
+        /// <summary>What to know of what it shows, e.g. why a heatmap is empty, saved with its screenshots; empty for
+        /// none.</summary>
+        IReadOnlyList<string> Warnings { get; }
+
         /// <summary>Starts showing the view in one viewport, until the instance is disposed.</summary>
         /// <param name="slots">Where it shows: cleared by the viewport once it is hidden, even if it threw.</param>
         /// <param name="savedState">What <see cref="IViewportViewInstance.SaveState"/> returned, or null.</param>

@@ -20,6 +20,8 @@ namespace PLUME.Viewer.Visualizers
         public string Id => IdOf(Buffer);
         public string Name => BufferViewSettings.Name(Buffer);
         public string Category => ViewportViews.Buffers;
+        public string Caption => Name;
+        public IReadOnlyList<string> Warnings => Array.Empty<string>();
 
         /// <summary>A view of each buffer, in the order of <see cref="BufferView"/>.</summary>
         public static IEnumerable<IViewportView> All() => Enum.GetValues(typeof(BufferView)).Cast<BufferView>()
