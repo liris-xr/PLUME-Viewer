@@ -42,12 +42,13 @@ A **Result** the viewer already shows and exports, so that an analysis only adds
 (`ObjectValuesResult`) or **values per vertex** of meshes (`MeshValuesResult`).
 
 **Projection heatmap** (`HeatmapProjection`):
-Values per vertex projected frame after frame from a **Point of view** onto the meshes of receivers, as the Position
-and Eye Gaze heatmaps are.
+Values per vertex projected onto the meshes of receivers: its analysis replays the **Held frames** and adds each one
+it wants from a **Point of view**, for an amount (e.g. the time the frame is held), as the Position and Eye Gaze
+heatmaps do.
 
 **Point of view**:
-Where a **Projection heatmap** looks from at a **Held frame**, e.g. above the caster or at the eye gaze; none skips
-the frame.
+Where a **Projection heatmap** is added from at a **Held frame**, e.g. above the caster or at the eye gaze; none adds
+nothing.
 
 **Granularity** (`EyeGazeGranularity`):
 What the Eye Gaze heatmap counts gaze time on: each object as a whole, mesh vertices, or points over surfaces.

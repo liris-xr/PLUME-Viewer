@@ -1,5 +1,4 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -45,10 +44,12 @@ namespace PLUME.Viewer.Analysis
     }
 
     /// <summary>
-    /// Projects a heatmap from a point of view onto the meshes of the receivers it sees, frame after frame (see
-    /// <see cref="Project"/>): its analysis only tells where the point of view is at each frame, e.g. above a position
-    /// or at the eye gaze. It owns the rest: the camera rendering what the point of view sees and the kernels, the
-    /// sampling of the receivers' meshes and the baking of the skinned ones, and the warnings of what it left out.
+    /// Projects a heatmap onto the meshes of the receivers a point of view sees, one held frame at a time: its analysis
+    /// replays the frames itself (see <see cref="RecordQueries.HeldFrames"/>) and adds each one from where the point of
+    /// view is then, for an amount, e.g. above a position or at the eye gaze for the time the frame is held (see
+    /// <see cref="Add"/>), between <see cref="Begin"/> and <see cref="End"/>. It owns the rest: the receivers in each
+    /// frame, the camera rendering what the point of view sees and the kernels, the sampling of the receivers' meshes
+    /// and the baking of the skinned ones, and the warnings of what it left out.
     /// </summary>
     public sealed class HeatmapProjection : IDisposable
     {
@@ -98,6 +99,14 @@ namespace PLUME.Viewer.Analysis
         private readonly List<Renderer> _receiverRenderers = new();
         private readonly HashSet<LODGroup> _lodGroups = new();
 
+        // The projection begun, see Begin.
+        private MeshHeatmapResult _result;
+        private RecordQueries _queries;
+        private Guid[] _receivers;
+        private bool _includeChildren;
+        private int _projectionKernel;
+        private Stopwatch _stopwatch;
+
         /// <param name="host">The GameObject of its analysis, which gets its camera and mesh sampler.</param>
         public HeatmapProjection(GameObject host)
         {
@@ -140,13 +149,9 @@ namespace PLUME.Viewer.Analysis
         }
 
         /// <summary>
-        /// Projects, at every frame holding the time range of <paramref name="queries"/>, from where
-        /// <paramref name="pointOfView"/> places it onto the receivers it sees, into the values of
-        /// <paramref name="result"/> on their meshes: the standard normal density around the centre of its image, over
-        /// its value at the centre, for the time the frame is held. A point at the centre for one second gets 1: the
-        /// values are seconds of dwell at the centre. Then tells, in the result and the log, what it left out:
-        /// receivers absent from the time range, meshes too large to sample, and receivers projected on without heat.
-        /// Run as a coroutine, e.g. yielded by the analysis' <c>Fill</c>.
+        /// Begins projecting into the values of <paramref name="result"/> on the meshes of the receivers, over the
+        /// frames its analysis replays from <paramref name="queries"/>: then <see cref="Add"/> at each frame, and
+        /// <see cref="End"/> once they are all replayed.
         /// </summary>
         /// <param name="receivers">The record identifiers of the receivers.</param>
         /// <param name="includeChildren">Whether the children of the receivers with a renderer are receivers too.
@@ -154,11 +159,14 @@ namespace PLUME.Viewer.Analysis
         /// <param name="lens">How the point of view projects, looking along its forward: e.g.
         /// <see cref="Matrix4x4.Ortho"/> over a square, or <see cref="Matrix4x4.Perspective"/> of aspect 1. The edge of
         /// its image is <see cref="MeshHeatmapResult.NSigmas"/> from its centre.</param>
-        /// <param name="pointOfView">Where the point of view is at a frame, called at every frame held: its pose, or
-        /// null not to project the frame, e.g. while the gaze is lost.</param>
-        public IEnumerator Project(MeshHeatmapResult result, RecordQueries queries, Guid[] receivers,
-            bool includeChildren, Matrix4x4 lens, Func<HeldFrame, Pose?> pointOfView)
+        public void Begin(MeshHeatmapResult result, RecordQueries queries, Guid[] receivers, bool includeChildren,
+            Matrix4x4 lens)
         {
+            _result = result;
+            _queries = queries;
+            _receivers = receivers;
+            _includeChildren = includeChildren;
+
             _unsampleableMeshes.Clear();
             _skippedSkinnedReceivers.Clear();
             _receiversWithoutHeat.Clear();
@@ -171,35 +179,51 @@ namespace PLUME.Viewer.Analysis
             _segmentedObjectDepthMaterial.SetFloat(OrthographicProperty, orthographic ? 1 : 0);
 
             var (projectionShader, kernelName) = ProjectionOf(result.SamplePoints);
-            var projectionKernel = projectionShader.FindKernel(kernelName);
+            _projectionKernel = projectionShader.FindKernel(kernelName);
             projectionShader.SetFloat("n_sigmas", result.NSigmas);
-            projectionShader.SetTexture(projectionKernel, "segmented_object_depth_texture", _depthTexture);
+            projectionShader.SetTexture(_projectionKernel, "segmented_object_depth_texture", _depthTexture);
             projectionShader.SetMatrix("projection_mtx", lens);
             projectionShader.SetBool("is_projection_orthographic", orthographic);
             // The vertex kernel tracks no minimum, and ignores it.
-            result.BindRange(projectionShader, projectionKernel);
+            result.BindRange(projectionShader, _projectionKernel);
 
-            var stopwatch = Stopwatch.StartNew();
-
-            yield return queries.HeldFrames(frame =>
-            {
-                var receiverObjects = ResolveReceivers(frame, receivers, includeChildren, result);
-
-                if (pointOfView(frame) is { } pose && receiverObjects.Length > 0)
-                {
-                    _camera.transform.SetPositionAndRotation(pose.position, pose.rotation);
-                    ProjectFrame(frame, receiverObjects, result, projectionKernel);
-                }
-            });
-
-            DestroyBakedMeshes();
-            WarnOfSkipped(result, queries, receivers);
-
-            Debug.Log($"{LogTag} Generated {result.MeshValues.Count} mesh heatmap(s) " +
-                      $"in {stopwatch.ElapsedMilliseconds} ms.");
+            _stopwatch = Stopwatch.StartNew();
         }
 
-        // Tells what the projection left out, see Project.
+        /// <summary>
+        /// Adds a frame held from <paramref name="pointOfView"/> onto the receivers it sees: the standard normal
+        /// density around the centre of its image, over its value at the centre, times <paramref name="amount"/>. A
+        /// point at the centre gets <paramref name="amount"/>, e.g. the seconds the frame is held for seconds of dwell.
+        /// Several adds in a frame sum, e.g. one per controller.
+        /// </summary>
+        /// <param name="frame">The frame its analysis replays (see <see cref="RecordQueries.HeldFrames"/>).</param>
+        /// <param name="pointOfView">Where the point of view is, or null to add nothing, e.g. while the gaze is lost:
+        /// the frame's receivers then still count as in the time range (see <see cref="End"/>).</param>
+        public void Add(HeldFrame frame, Pose? pointOfView, float amount)
+        {
+            var receiverObjects = ResolveReceivers(frame, _receivers, _includeChildren, _result);
+
+            if (pointOfView is { } pose && receiverObjects.Length > 0)
+            {
+                _camera.transform.SetPositionAndRotation(pose.position, pose.rotation);
+                ProjectFrame(frame, receiverObjects, _result, _projectionKernel, amount);
+            }
+        }
+
+        /// <summary>
+        /// Ends the projection begun, and tells, in the result and the log, what it left out: receivers absent from the
+        /// frames added, meshes too large to sample, and receivers projected on without heat.
+        /// </summary>
+        public void End()
+        {
+            DestroyBakedMeshes();
+            WarnOfSkipped(_result, _queries, _receivers);
+
+            Debug.Log($"{LogTag} Generated {_result.MeshValues.Count} mesh heatmap(s) " +
+                      $"in {_stopwatch.ElapsedMilliseconds} ms.");
+        }
+
+        // Tells what the projection left out, see End.
         private void WarnOfSkipped(MeshHeatmapResult result, RecordQueries queries, Guid[] receivers)
         {
             if (queries.Missing("receiver", receivers) is { } missing)
@@ -263,14 +287,14 @@ namespace PLUME.Viewer.Analysis
             return receivers;
         }
 
-        // Projects the frame onto the receivers seen by the camera, placed beforehand, see Project.
+        // Projects the frame onto the receivers seen by the camera, placed beforehand, see Add.
         private void ProjectFrame(HeldFrame frame, GameObject[] projectionReceiversGameObjects,
-            MeshHeatmapResult result, int projectionKernel)
+            MeshHeatmapResult result, int projectionKernel, float amount)
         {
             var ctx = frame.Context;
             var projectionShader = ProjectionOf(result.SamplePoints).Shader;
-            // In seconds, kept well-conditioned in float; over phi(0) = 1 / sqrt(2 pi).
-            projectionShader.SetFloat(FrameWeightProperty, frame.Held / 1e9f * Mathf.Sqrt(2 * Mathf.PI));
+            // Over phi(0) = 1 / sqrt(2 pi).
+            projectionShader.SetFloat(FrameWeightProperty, amount * Mathf.Sqrt(2 * Mathf.PI));
 
             // The depth of the receivers seen, each with its instance id, and of the terrains, whatever the render
             // pipeline.
