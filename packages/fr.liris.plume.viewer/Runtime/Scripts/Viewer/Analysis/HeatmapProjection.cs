@@ -65,7 +65,7 @@ namespace PLUME.Viewer.Analysis
         // What to change when a receiver mesh is too large to be sampled, which only points uniform over surfaces are.
         private const string SamplingAdvice = "Lower the density (samples/m²) or use smaller receiver meshes.";
 
-        // Renders the receivers seen from the point of view, into the depth texture.
+        // Renders what the point of view sees, into the depth texture.
         private readonly GameObject _cameraObject;
         private readonly Camera _camera;
         private readonly RenderTexture _depthTexture;
@@ -86,9 +86,16 @@ namespace PLUME.Viewer.Analysis
         private readonly List<int> _receiverIds = new();
         private readonly HashSet<int> _receiverIdSet = new();
         private readonly List<Renderer> _renderers = new();
+        private readonly List<Renderer> _occluders = new();
         private readonly List<Component> _drawn = new();
-        private readonly List<Renderer> _receiverRenderers = new();
+        private readonly HashSet<Renderer> _receiverRenderers = new();
         private readonly HashSet<LODGroup> _lodGroups = new();
+
+        // The replay's renderers and LOD groups, listed again only when its components change.
+        private readonly List<Renderer> _sceneRenderers = new();
+        private readonly List<LODGroup> _sceneLodGroups = new();
+        private PlayerContext _listed;
+        private int _listedVersion;
 
         // The projection begun, see Begin.
         private MeshHeatmapResult _result;
@@ -258,8 +265,8 @@ namespace PLUME.Viewer.Analysis
         {
             var ctx = frame.Context;
 
-            // The depth of the receivers seen, each with its instance id, and of the terrains, whatever the render
-            // pipeline.
+            // The depth of the receivers seen, each with its instance id, and of the rest of the scene seen, which hides
+            // them: the replay's other renderers and the terrains. Whatever the render pipeline.
             _receiverRenderers.Clear();
             _lodGroups.Clear();
             foreach (var go in projectionReceiversGameObjects)
@@ -274,10 +281,17 @@ namespace PLUME.Viewer.Analysis
 
             ObjectIdRenderer.Cull(_receiverRenderers, _lodGroups, _camera.worldToCameraMatrix,
                 _camera.projectionMatrix, r => ObjectIdRenderer.IsDrawn(r, _camera), _renderers);
+            ListSceneRenderers(ctx);
+            // shortcut: culls every renderer of the replay at each frame, about 0.4 µs each; index them in space if
+            // generations over scenes of many thousand renderers get slow.
+            ObjectIdRenderer.Cull(_sceneRenderers, _sceneLodGroups, _camera.worldToCameraMatrix,
+                _camera.projectionMatrix, r => !_receiverRenderers.Contains(r) && ObjectIdRenderer.IsDrawn(r, _camera),
+                _occluders);
 
             _segmentedObjectDepthMaterial.SetMatrix(ViewProperty, _camera.worldToCameraMatrix);
             _drawn.Clear();
             _drawn.AddRange(_renderers);
+            _drawn.AddRange(_occluders);
             foreach (var terrain in Terrain.activeTerrains)
             {
                 if (ctx.ContainsScene(terrain.gameObject.scene) &&
@@ -285,7 +299,7 @@ namespace PLUME.Viewer.Analysis
                     _drawn.Add(terrain);
             }
 
-            // The id's bits, as the projection reads them back; 0, no receiver's, for the terrains, as occluders.
+            // The id's bits, as the projection reads them back; 0, no receiver's, for the occluders.
             ObjectIdRenderer.Draw(_depthTexture, _camera.worldToCameraMatrix, _camera.projectionMatrix, _drawn,
                 index => index < _renderers.Count
                     ? new Vector4(BitConverter.Int32BitsToSingle(_renderers[index].gameObject.GetInstanceID()), 0, 0, 0)
@@ -373,6 +387,29 @@ namespace PLUME.Viewer.Analysis
 
                     bakedVertexBuffer?.Release();
                 }
+            }
+        }
+
+        private void ListSceneRenderers(PlayerContext ctx)
+        {
+            if (ctx == _listed && ctx.ComponentsVersion == _listedVersion)
+                return;
+
+            _listed = ctx;
+            _listedVersion = ctx.ComponentsVersion;
+            _sceneRenderers.Clear();
+            _sceneLodGroups.Clear();
+            foreach (var component in ctx.GetAllComponents())
+            {
+                if (component is Renderer r)
+                    _sceneRenderers.Add(r);
+                else if (component is LODGroup lodGroup)
+                    _sceneLodGroups.Add(lodGroup);
+
+                // Drawn skinned in the frame replayed, not as Unity last skinned it for a rendered frame: a generation
+                // replays many frames per rendered frame.
+                if (component is SkinnedMeshRenderer skinned)
+                    skinned.forceMatrixRecalculationPerRender = true;
             }
         }
 

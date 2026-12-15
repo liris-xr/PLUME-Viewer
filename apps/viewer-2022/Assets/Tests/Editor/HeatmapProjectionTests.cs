@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using PLUME.Sample;
+using PLUME.Sample.Unity;
 using PLUME.Viewer.Analysis;
 using PLUME.Viewer.Analysis.Position;
 using PLUME.Viewer.Player;
@@ -220,6 +221,30 @@ namespace PLUME.Tests
 
             Assert.That(result.MaxValue, Is.EqualTo(0.5).Within(1e-6));
             Assert.That(result.Warnings, Is.Empty);
+        }
+
+        // The child, no receiver, gets a recorded plane as large as the parent's, half a metre above or below it.
+        [TestCase(0.5f, ExpectedResult = true)]
+        [TestCase(-0.5f, ExpectedResult = false)]
+        public bool AnObjectThatIsNoReceiver_HidesTheReceiverBehindIt(float height)
+        {
+            _record.Ids.Declare(new ComponentDeclaration
+                { Id = 10, Guid = Guid.NewGuid().ToString(), GameObject = new GameObjectIdentifier { Id = 2 } });
+            // In the child's space: at 2 along x in the parent, scaled by 2.
+            var wall = new Mesh
+            {
+                vertices = _plane.vertices.Select(v => v + new Vector3(-1, height / 2, 0)).ToArray(),
+                triangles = _plane.triangles
+            };
+            var walls = _modules.AddComponent<RecordedPlanesPlayerModule>();
+            walls.plane = wall;
+            walls.renderers = new uint[] { 10 };
+            var result = new LookResult();
+
+            AddFirstFrame(result, 0.5f);
+
+            Object.DestroyImmediate(wall);
+            return result.IsEmpty;
         }
 
         [Test]
