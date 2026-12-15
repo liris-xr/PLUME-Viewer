@@ -1,6 +1,6 @@
 using System;
-using System.Collections;
 using System.Linq;
+using System.Threading.Tasks;
 using NUnit.Framework;
 using PLUME.UI.Element;
 using PLUME.Viewer;
@@ -31,10 +31,10 @@ namespace PLUME.Tests
 
     // An analysis as an addon writes one, in an assembly of its own. Internal only to stay out of the viewer's Window
     // menu in the editor, which lists the public ones.
-    internal sealed class WordAnalysis : AnalysisModule<WordResult, WordParameters>
+    internal sealed class WordAnalysis : Analysis<WordParameters, WordResult>
     {
         // What only the analysis tells is missing, as the eye gaze heatmap tells its gaze frame; null for nothing.
-        public string MissingSetting;
+        public static string MissingSetting;
 
         public override string Title => "Word";
 
@@ -43,10 +43,7 @@ namespace PLUME.Tests
 
         protected override WordResult NewResult(WordParameters parameters) => new() { Word = parameters.Word };
 
-        protected override IEnumerator Fill(WordResult result, WordParameters parameters)
-        {
-            yield break;
-        }
+        protected override Task Fill(WordResult result, WordParameters parameters) => Task.CompletedTask;
 
         protected internal override ResultCard CardOf(WordResult result, Func<Guid, string> nameOf) =>
             new(result.Word, $"Letters: {result.Word.Length}", null, Array.Empty<ResultParameter>());
@@ -68,15 +65,12 @@ namespace PLUME.Tests
     }
 
     // An addon's analysis of a result on a brick, generated empty.
-    internal abstract class BrickAnalysis<TResult> : AnalysisModule<TResult, NoParameters>
+    internal abstract class BrickAnalysis<TResult> : Analysis<NoParameters, TResult>
         where TResult : AnalysisModuleResult, new()
     {
         protected override TResult NewResult(NoParameters parameters) => new();
 
-        protected override IEnumerator Fill(TResult result, NoParameters parameters)
-        {
-            yield break;
-        }
+        protected override Task Fill(TResult result, NoParameters parameters) => Task.CompletedTask;
 
         protected internal override ResultCard CardOf(TResult result, Func<Guid, string> nameOf) =>
             new("", "", null, Array.Empty<ResultParameter>());
@@ -144,6 +138,7 @@ namespace PLUME.Tests
         [TearDown]
         public void TearDown()
         {
+            WordAnalysis.MissingSetting = null;
             _panels.Dispose();
             _analyses.Dispose();
             Object.DestroyImmediate(_host);
@@ -209,18 +204,38 @@ namespace PLUME.Tests
         {
             _analyses.Open(10_000_000_000);
             var panel = _analyses.PanelOf("Word");
-            var analysis = _host.GetComponentInChildren<WordAnalysis>();
             panel.Root.Q<TextField>("Word").value = "plume";
             _analyses.Refresh();
             Assert.That(panel.Root.Q<Button>("generate-btn").enabledSelf, Is.True);
 
-            analysis.MissingSetting = "Choose the gaze frame to generate.";
+            WordAnalysis.MissingSetting = "Choose the gaze frame to generate.";
             panel.Generate();
+            // Back, so that the panel tells why the generation failed rather than what is missing.
+            WordAnalysis.MissingSetting = null;
+            _analyses.Refresh();
 
-            Assert.That(analysis.LastGenerationCompleted, Is.False);
-            Assert.That(analysis.GenerationMessage,
+            var message = panel.Root.Q<HelpBox>("generation-message");
+            Assert.That((message.text, message.messageType),
                 Is.EqualTo(("Choose the gaze frame to generate.", HelpBoxMessageType.Error)));
             Assert.That(panel.Root.Query(className: "result-entry").ToList(), Is.Empty);
+        }
+
+        [Test]
+        public void TheViewerClosingWhileAnAnalysisGenerates_CancelsIt()
+        {
+            var analyses = new Analyses(_player, new[] { typeof(FillingAnalysis) });
+            using var viewport = new TestViewport(_player.Views, ViewportViews.Analysis);
+            analyses.Open(10_000_000_000);
+            var generate = analyses.PanelOf("Filling").Root.Q<Button>("generate-btn");
+
+            analyses.PanelOf("Filling").Generate();
+            analyses.Refresh();
+            Assert.That(generate.style.display.value, Is.EqualTo(DisplayStyle.None), "generating");
+
+            analyses.Dispose();
+
+            Assert.That(_player.IsAnalysisGenerating, Is.False);
+            Assert.That(viewport.View, Is.Null, "the result discarded");
         }
 
         [Test]

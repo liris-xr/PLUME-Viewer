@@ -1,5 +1,5 @@
 using System;
-using System.Collections;
+using System.Threading.Tasks;
 using PLUME.Viewer.Analysis;
 using UnityEngine;
 
@@ -30,16 +30,16 @@ namespace PLUME.Viewer.Samples.ProximityPerObject
     }
 
     // Public, so the viewer finds it and gives it a panel and a Window > Analysis entry.
-    public class ProximityAnalysis : AnalysisModule<ProximityResult, ProximityParameters>
+    public class ProximityAnalysis : Analysis<ProximityParameters, ProximityResult>
     {
         public override string Title => "Proximity per Object";
 
         protected override ProximityResult NewResult(ProximityParameters parameters) => new(parameters);
 
-        protected override IEnumerator Fill(ProximityResult result, ProximityParameters parameters)
+        protected override async Task Fill(ProximityResult result, ProximityParameters parameters)
         {
             // Each frame counts for the time it is held in the range, in nanoseconds.
-            yield return Queries.HeldFrames(frame =>
+            await parameters.Queries.HeldFrames(frame =>
             {
                 if (frame.PoseOf(parameters.Head) is not { } head)
                     return;
@@ -52,7 +52,7 @@ namespace PLUME.Viewer.Samples.ProximityPerObject
                 }
             });
 
-            if (Queries.Missing("head", parameters.Head) is { } missing)
+            if (parameters.Queries.Missing("head", parameters.Head) is { } missing)
                 FailGeneration(missing);
         }
 

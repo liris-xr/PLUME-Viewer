@@ -129,7 +129,8 @@ namespace PLUME.Tests
             GazeHit? up = null;
 
             // At the frame at 0, 1 m above the parent's plane.
-            RecordQueriesTests.Run(Queries(0, 5).HeldFrames(frame =>
+            var queries = Queries(0, 5);
+            RecordQueriesTests.Run(queries, queries.HeldFrames(frame =>
             {
                 _hits.Draw(frame.Context, null, new Pose(Vector3.up, Down), Lens, hit => down = hit);
                 _hits.Draw(frame.Context, null, new Pose(Vector3.up, Quaternion.Euler(-90, 0, 0)), Lens,
@@ -155,7 +156,8 @@ namespace PLUME.Tests
             var result = new SpatialValues("Gaze duration", "s", "all gaze on objects");
 
             // Each frame its analysis replays, the hits read back once they are all drawn.
-            RecordQueriesTests.Run(Queries(10, 35).HeldFrames(frame =>
+            var queries = Queries(10, 35);
+            RecordQueriesTests.Run(queries, queries.HeldFrames(frame =>
                 _hits.AddTimeToObjectHit(frame, gaze, Lens, result)));
             AsyncGPUReadback.WaitAllRequests();
 

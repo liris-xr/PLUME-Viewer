@@ -1,8 +1,8 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using NUnit.Framework;
 using PLUME.Sample;
 using PLUME.Viewer.Analysis;
@@ -67,27 +67,24 @@ namespace PLUME.Tests
 
     // A projection heatmap as an addon writes one: it replays the frames and adds each from its point of view, here 1 m
     // above the origin looking down through a perspective lens, for the seconds the frame is held.
-    internal sealed class LookDownAnalysis : AnalysisModule<LookResult, NoParameters>
+    internal sealed class LookDownAnalysis : Analysis<NoParameters, LookResult>
     {
         internal static readonly Matrix4x4 Lens = Matrix4x4.Perspective(60, 1, 0.3f, 1000);
         internal static readonly Pose PointOfView = new(Vector3.up, Quaternion.Euler(90, 0, 0));
 
-        private HeatmapProjection _projection;
-
         public override string Title => "Look down";
 
-        private HeatmapProjection Projection => _projection ??= new HeatmapProjection(gameObject);
-
         protected internal override string MissingInput(NoParameters parameters) =>
-            base.MissingInput(parameters) ?? Projection.CheckSupport(HeatmapSamplePoints.UniformOverSurfaces);
+            base.MissingInput(parameters) ?? HeatmapProjection.CheckSupport(HeatmapSamplePoints.UniformOverSurfaces);
 
         protected override LookResult NewResult(NoParameters parameters) => new();
 
-        protected override IEnumerator Fill(LookResult result, NoParameters parameters)
+        protected override async Task Fill(LookResult result, NoParameters parameters)
         {
-            Projection.Begin(result, Queries, new[] { RecordQueriesTests.Parent }, false, Lens);
-            yield return Queries.HeldFrames(frame => Projection.Add(frame, PointOfView, frame.Held / 1e9f));
-            Projection.End();
+            using var projection = new HeatmapProjection();
+            projection.Begin(result, parameters.Queries, new[] { RecordQueriesTests.Parent }, false, Lens);
+            await parameters.Queries.HeldFrames(frame => projection.Add(frame, PointOfView, frame.Held / 1e9f));
+            projection.End();
         }
 
         protected internal override ResultCard CardOf(LookResult result, Func<Guid, string> nameOf) =>
@@ -106,7 +103,6 @@ namespace PLUME.Tests
         private GameObject _modules;
         private PlanePlayerModule _planes;
         private Mesh _plane;
-        private GameObject _host;
         private SpatialValues _result;
 
         [SetUp]
@@ -126,7 +122,6 @@ namespace PLUME.Tests
             };
             _planes = _modules.AddComponent<PlanePlayerModule>();
             _planes.plane = _plane;
-            _host = new GameObject("Analysis");
         }
 
         [TearDown]
@@ -141,34 +136,24 @@ namespace PLUME.Tests
                 _result.Dispose();
             }
 
-            // Released once the analysis is destroyed, which edit mode does not tell it.
-            if (_host.TryGetComponent<Camera>(out var camera))
-                camera.targetTexture.Release();
-
-            Object.DestroyImmediate(_host);
             Object.DestroyImmediate(_modules);
             Object.DestroyImmediate(_plane);
             _record.Dispose();
             File.Delete(_path);
         }
 
-        // The result generated over the record's first second, completed.
-        private TResult Generate<TResult, TParameters>(AnalysisModule<TResult, TParameters> analysis,
-            TParameters parameters) where TResult : SpatialValues where TParameters : AnalysisParameters, new()
+        // The result generated over the record's first second.
+        private TResult Generate<TParameters, TResult>(Analysis<TParameters, TResult> analysis,
+            TParameters parameters) where TParameters : AnalysisParameters, new() where TResult : SpatialValues
         {
-            TResult result = null;
-            analysis.GeneratingResultChanged += () => result ??= analysis.GeneratingResult;
-            RecordQueriesTests.Run(analysis.RunGeneration(analysis.GenerationOf(parameters,
-                new RecordQueries(_record, null, _modules.transform, 0, 1_000_000_000))));
-
-            Assert.That(analysis.LastGenerationCompleted, Is.True, analysis.GenerationMessage?.Text);
+            var result = RecordQueriesTests.Generate(analysis, parameters, _record, _modules, 0, 1_000_000_000);
             _result = result;
             return result;
         }
 
         // A position heatmap of the parent, its point of view offset from it.
         private PositionHeatmapAnalysisResult Position(Vector3 casterOffset) =>
-            Generate(_host.AddComponent<PositionHeatmapAnalysisModule>(), new PositionHeatmapAnalysisModuleParameters
+            Generate(new PositionHeatmapAnalysisModule(), new PositionHeatmapAnalysisModuleParameters
             {
                 Caster = RecordQueriesTests.Parent, CasterOffset = casterOffset,
                 Receivers = new[] { RecordQueriesTests.Parent }, IncludeChildren = false
@@ -186,7 +171,7 @@ namespace PLUME.Tests
         [Test]
         public void AnAddonsPointOfView_ProjectsHeat()
         {
-            var result = Generate(_host.AddComponent<LookDownAnalysis>(), new NoParameters());
+            var result = Generate(new LookDownAnalysis(), new NoParameters());
 
             Assert.That(result.MaxValue, Is.EqualTo(1).Within(0.05));
             Assert.That(result.Warnings, Is.Empty);
@@ -196,12 +181,12 @@ namespace PLUME.Tests
         private void AddFirstFrame(LookResult result, float amount)
         {
             _result = result;
-            var projection = new HeatmapProjection(_host);
-            var queries = new RecordQueries(_record, null, _modules.transform, 0, 1_000_000_000);
+            using var projection = new HeatmapProjection();
+            using var queries = new RecordQueries(_record, null, _modules.transform, 0, 1_000_000_000);
             var added = false;
 
             projection.Begin(result, queries, new[] { RecordQueriesTests.Parent }, false, LookDownAnalysis.Lens);
-            RecordQueriesTests.Run(queries.HeldFrames(frame =>
+            RecordQueriesTests.Run(queries, queries.HeldFrames(frame =>
             {
                 if (added)
                     return;
@@ -209,7 +194,6 @@ namespace PLUME.Tests
                 added = true;
             }));
             projection.End();
-            queries.Dispose();
         }
 
         [Test]

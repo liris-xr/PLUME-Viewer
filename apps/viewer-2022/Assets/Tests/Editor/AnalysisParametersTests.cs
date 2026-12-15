@@ -15,7 +15,6 @@ using PLUME.Viewer.Pickers;
 using PLUME.Viewer.Visualizers;
 using UnityEngine;
 using UnityEngine.UIElements;
-using Object = UnityEngine.Object;
 
 namespace PLUME.Tests
 {
@@ -106,20 +105,17 @@ namespace PLUME.Tests
         private const string GazeRotation = "XRI Head/Eye Gaze Rotation";
 
         private CultureInfo _culture;
-        private GameObject _host;
 
         [SetUp]
         public void SetUp()
         {
             _culture = Thread.CurrentThread.CurrentCulture;
             Thread.CurrentThread.CurrentCulture = CultureInfo.InvariantCulture;
-            _host = new GameObject("Analysis");
         }
 
         [TearDown]
         public void TearDown()
         {
-            Object.DestroyImmediate(_host);
             Thread.CurrentThread.CurrentCulture = _culture;
         }
 
@@ -339,7 +335,7 @@ namespace PLUME.Tests
         [Test]
         public void PositionHeatmap_DescribesItsCasterReceiversAndPeak_ItsRadiusAmongItsParameters()
         {
-            var analysis = _host.AddComponent<PositionHeatmapAnalysisModule>();
+            var analysis = new PositionHeatmapAnalysisModule();
             var result = new PositionHeatmapAnalysisResult(new PositionHeatmapAnalysisModuleParameters
             {
                 Caster = Main, CasterOffset = Vector3.up, Receivers = new[] { Ground, Wall }
@@ -371,7 +367,7 @@ namespace PLUME.Tests
         [Test]
         public void EyeGazeHeatmap_DescribesItsGazeSourceReceiversAndSettings_ThenTheFrameItsGazeWasReadIn()
         {
-            var analysis = _host.AddComponent<EyeGazeAnalysisModule>();
+            var analysis = new EyeGazeAnalysisModule();
             var result = new EyeGazeAnalysisResult(EyeGaze(EyeGazeGranularity.Surface))
             {
                 GazeFrame = new EyeGazeFrameReport(EyeGazeCoordinateSystem.World, EyeGazeFrameProvenance.ChosenByUser,
@@ -407,7 +403,7 @@ namespace PLUME.Tests
         [Test]
         public void EyeGazeHeatmapPerObject_LeavesOutWhatOnlyProjectingReads_InItsPanelAndOnItsCard()
         {
-            var analysis = _host.AddComponent<EyeGazeAnalysisModule>();
+            var analysis = new EyeGazeAnalysisModule();
             var parameters = EyeGaze(EyeGazeGranularity.Object);
             var form = new ParametersForm(parameters);
 
@@ -439,7 +435,7 @@ namespace PLUME.Tests
         [Test]
         public void InteractionHeatmap_WithoutInteractables_DescribesAllOfThem()
         {
-            var analysis = _host.AddComponent<InteractionHeatmapAnalysisModule>();
+            var analysis = new InteractionHeatmapAnalysisModule();
             var result = new InteractionHeatmapAnalysisResult(new InteractionAnalysisModuleParameters
             {
                 Interactors = new[] { Main }
@@ -456,7 +452,7 @@ namespace PLUME.Tests
         [Test]
         public void Trajectory_DescribesItsObjectMarkersAndTolerances()
         {
-            var analysis = _host.AddComponent<TrajectoryAnalysisModule>();
+            var analysis = new TrajectoryAnalysisModule();
             var result = new TrajectoryAnalysisModuleResult(new TrajectoryAnalysisModuleParameters
             {
                 Object = Main, IncludeRotations = true, TeleportSegments = false

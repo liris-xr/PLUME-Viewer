@@ -1,8 +1,9 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
 using System.Xml.Linq;
 using PLUME.Sample.LSL;
 using PLUME.Sample.Unity.XRITK;
@@ -19,11 +20,11 @@ namespace PLUME.Viewer.Analysis
     /// for were never there (see <see cref="Missing"/>); the interactions and the markers in it; the channels of the
     /// LSL streams. The replay, the waits for the frames to be decoded, the time slicing and the record's identifiers
     /// stay behind it. One time-range rule for every analysis: the range's start holds the state of the last frame
-    /// before it.
+    /// before it. The viewer makes one per generation (see <see cref="AnalysisParameters.Queries"/>), which it goes on
+    /// with at each frame and can cancel.
     /// </summary>
     public sealed class RecordQueries : IDisposable
     {
-        private readonly Record _record;
         private readonly RecordAssetBundle _assets;
         private readonly Transform _playerModulesRoot;
         private readonly Action<float> _progress;
@@ -33,6 +34,10 @@ namespace PLUME.Viewer.Analysis
 
         private Replay _replay;
 
+        // The generation waiting for the next frame, which Resume goes on with, and whether it was cancelled.
+        private Action _waitingForFrame;
+        private bool _cancelled;
+
         /// <param name="playerModulesRoot">The player modules, of which the replay of the frames held plays with
         /// copies (see <see cref="Replay"/>).</param>
         /// <param name="start">The start of the time range asked about, in nanoseconds of the record.</param>
@@ -41,13 +46,16 @@ namespace PLUME.Viewer.Analysis
         internal RecordQueries(Record record, RecordAssetBundle assets, Transform playerModulesRoot, ulong start,
             ulong end, Action<float> progress = null)
         {
-            _record = record;
+            Record = record;
             _assets = assets;
             _playerModulesRoot = playerModulesRoot;
             Start = start;
             End = end;
             _progress = progress;
         }
+
+        /// <summary>The record asked about.</summary>
+        public Record Record { get; }
 
         /// <summary>The time range asked about, in nanoseconds of the record.</summary>
         internal ulong Start { get; }
@@ -58,25 +66,48 @@ namespace PLUME.Viewer.Analysis
         /// Replays the frames holding the time range, the last frame before its start then the frames in it (see
         /// <see cref="Analysis.HeldFrames"/>), and calls <paramref name="held"/> with each one held for some time in
         /// the range, once replayed: their times held sum to the range's length, unless it starts before the record's
-        /// first frame. Run as a coroutine, e.g. yielded by a generation: it waits for the frames to be decoded, and
-        /// yields every 33 ms not to freeze the viewer.
+        /// first frame. It waits for the frames to be decoded, and for the next frame every 33 ms not to freeze the
+        /// viewer: cancelling the generation stops it there.
         /// </summary>
-        public IEnumerator HeldFrames(Action<HeldFrame> held)
+        public async Task HeldFrames(Action<HeldFrame> held)
         {
             // Opened once frames are asked for: the other queries replay nothing.
-            _replay ??= new Replay(_record, _assets, _playerModulesRoot, false);
+            _replay ??= new Replay(Record, _assets, _playerModulesRoot, false);
 
-            var timestamps = Analysis.HeldFrames.Timestamps(_record, Start, End);
+            var timestamps = Analysis.HeldFrames.Timestamps(Record, Start, End);
             var weights = Analysis.HeldFrames.Weights(timestamps, Start, End);
 
-            yield return _replay.PlayThrough(timestamps, i =>
+            var playing = _replay.PlayThrough(timestamps, i =>
             {
                 if (weights[i] > 0)
                     held(new HeldFrame(_replay.Context, _found, timestamps[i], weights[i]));
                 _progress?.Invoke((float)i / timestamps.Count);
             });
+            while (playing.MoveNext())
+                await NextFrame();
 
             _progress?.Invoke(1);
+        }
+
+        /// <summary>Waits for the viewer's next frame, on its main thread (see <see cref="Resume"/>); throws an
+        /// <see cref="OperationCanceledException"/> once the generation is cancelled (see <see cref="Cancel"/>).
+        /// </summary>
+        internal FrameAwaiter NextFrame() => new(this);
+
+        /// <summary>Goes on with the generation waiting for the next frame, if any: the viewer calls it once per frame.
+        /// </summary>
+        internal void Resume()
+        {
+            var waiting = _waitingForFrame;
+            _waitingForFrame = null;
+            waiting?.Invoke();
+        }
+
+        /// <summary>Cancels the generation: it stops where it waits for the next frame, at once.</summary>
+        internal void Cancel()
+        {
+            _cancelled = true;
+            Resume();
         }
 
         /// <summary>
@@ -104,10 +135,10 @@ namespace PLUME.Viewer.Analysis
         /// <summary>The interactions of XR interactors with interactables in the time range, in time order.</summary>
         public List<InteractionEvent> Interactions()
         {
-            var ids = _record.Ids;
+            var ids = Record.Ids;
             var interactions = new List<InteractionEvent>();
 
-            foreach (var sample in _record.ObjectSamples.GetInTimeRange(Start, End))
+            foreach (var sample in Record.ObjectSamples.GetInTimeRange(Start, End))
             {
                 if (sample.Payload is XRITKInteraction interaction)
                     interactions.Add(new InteractionEvent(sample.Timestamp, interaction.Type,
@@ -119,7 +150,7 @@ namespace PLUME.Viewer.Analysis
         }
 
         /// <summary>The markers in the time range, in time order.</summary>
-        public IReadOnlyList<RawSample<Marker>> Markers() => _record.Markers.GetInTimeRange(Start, End);
+        public IReadOnlyList<RawSample<Marker>> Markers() => Record.Markers.GetInTimeRange(Start, End);
 
         /// <summary>
         /// The channels of the record's numeric LSL streams, whatever the time range, stream after stream in the order
@@ -131,7 +162,7 @@ namespace PLUME.Viewer.Analysis
             var streams = new Dictionary<string, LslChannel[]>();
             var channels = new List<LslChannel>();
 
-            foreach (var s in _record.LslStreamOpenSamples)
+            foreach (var s in Record.LslStreamOpenSamples)
             {
                 var streamOpen = s.Payload;
                 var xmlInfo = XElement.Parse(streamOpen.XmlHeader);
@@ -152,7 +183,7 @@ namespace PLUME.Viewer.Analysis
                 channels.AddRange(streamChannels);
             }
 
-            foreach (var streamSamples in _record.LslStreamSamples.GroupBy(s => s.Payload.StreamId))
+            foreach (var streamSamples in Record.LslStreamSamples.GroupBy(s => s.Payload.StreamId))
             {
                 if (!streams.TryGetValue(streamSamples.Key, out var streamChannels))
                     continue;
@@ -222,6 +253,26 @@ namespace PLUME.Viewer.Analysis
         {
             _replay?.Dispose();
             _replay = null;
+        }
+
+        /// <summary>What awaits the next frame: see <see cref="NextFrame"/>.</summary>
+        internal readonly struct FrameAwaiter : INotifyCompletion
+        {
+            private readonly RecordQueries _queries;
+
+            public FrameAwaiter(RecordQueries queries) => _queries = queries;
+
+            public FrameAwaiter GetAwaiter() => this;
+
+            public bool IsCompleted => _queries._cancelled;
+
+            public void OnCompleted(Action continuation) => _queries._waitingForFrame = continuation;
+
+            public void GetResult()
+            {
+                if (_queries._cancelled)
+                    throw new OperationCanceledException("The generation was cancelled.");
+            }
         }
     }
 

@@ -47,7 +47,8 @@ namespace PLUME.Viewer.Analysis
     /// view is then, for an amount, e.g. above a position or at the eye gaze for the time the frame is held (see
     /// <see cref="Add"/>), between <see cref="Begin"/> and <see cref="End"/>. It owns the rest: the receivers in each
     /// frame, the camera rendering what the point of view sees, the baking of the skinned receivers, and the warnings of
-    /// what it left out. Each receiver's sampler (see <see cref="SurfaceSampler"/>) adds the frame to its samples.
+    /// what it left out. Each receiver's sampler (see <see cref="SurfaceSampler"/>) adds the frame to its samples. Made
+    /// for a generation, then disposed: its camera is on a hidden GameObject of its own.
     /// </summary>
     public sealed class HeatmapProjection : IDisposable
     {
@@ -65,6 +66,7 @@ namespace PLUME.Viewer.Analysis
         private const string SamplingAdvice = "Lower the density (samples/m²) or use smaller receiver meshes.";
 
         // Renders the receivers seen from the point of view, into the depth texture.
+        private readonly GameObject _cameraObject;
         private readonly Camera _camera;
         private readonly RenderTexture _depthTexture;
 
@@ -96,8 +98,7 @@ namespace PLUME.Viewer.Analysis
         private bool _orthographic;
         private Stopwatch _stopwatch;
 
-        /// <param name="host">The GameObject of its analysis, which gets its camera.</param>
-        public HeatmapProjection(GameObject host)
+        public HeatmapProjection()
         {
             // Encodes the depth and the instance id of the objects seen into a RenderTexture.
             _segmentedObjectDepthMaterial = new Material(Resources.Load<Shader>("Shaders/SegmentedObjectDepth"));
@@ -108,7 +109,8 @@ namespace PLUME.Viewer.Analysis
             _depthTexture.useMipMap = false;
             _depthTexture.Create();
 
-            _camera = host.AddComponent<Camera>();
+            _cameraObject = new GameObject(nameof(HeatmapProjection)) { hideFlags = HideFlags.HideAndDontSave };
+            _camera = _cameraObject.AddComponent<Camera>();
             _camera.enabled = false;
             _camera.aspect = 1;
             _camera.targetTexture = _depthTexture;
@@ -116,8 +118,9 @@ namespace PLUME.Viewer.Analysis
 
         /// <summary>Why this GPU cannot project a heatmap onto these sample points, for the user, or null: for its
         /// analysis to check once its parameters are complete (see
-        /// <see cref="AnalysisModule{TResult,TParameters}.MissingInput"/>).</summary>
-        public string CheckSupport(HeatmapSamplePoints samplePoints) => SurfaceSampler.CheckSupport(samplePoints);
+        /// <see cref="Analysis{TParameters,TResult}.MissingInput"/>).</summary>
+        public static string CheckSupport(HeatmapSamplePoints samplePoints) =>
+            SurfaceSampler.CheckSupport(samplePoints);
 
         /// <summary>
         /// Begins projecting into the values of <paramref name="result"/> on the meshes of the receivers, over the
@@ -463,12 +466,14 @@ namespace PLUME.Viewer.Analysis
             }
         }
 
-        /// <summary>Releases its render texture and the poses it baked, e.g. once its analysis is destroyed: its
-        /// camera goes with its GameObject.</summary>
+        /// <summary>Destroys its camera, its render texture and the poses it baked, once its generation ends.</summary>
         public void Dispose()
         {
             DestroyBakedMeshes();
             _depthTexture.Release();
+            CoreUtils.Destroy(_depthTexture);
+            CoreUtils.Destroy(_segmentedObjectDepthMaterial);
+            CoreUtils.Destroy(_cameraObject);
         }
     }
 }
