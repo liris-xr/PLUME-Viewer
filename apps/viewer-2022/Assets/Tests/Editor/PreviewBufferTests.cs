@@ -16,11 +16,15 @@ namespace PLUME.Tests
         private RenderPipelineAsset _defaultPipeline;
         private RenderPipelineAsset _qualityPipeline;
 
+        // A project setting URP and HDRP set when they render, saved with the project.
+        private uint _renderingLayerMask;
+
         [SetUp]
         public void SetUp()
         {
             _defaultPipeline = GraphicsSettings.defaultRenderPipeline;
             _qualityPipeline = QualitySettings.renderPipeline;
+            _renderingLayerMask = GraphicsSettings.defaultRenderingLayerMask;
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
         }
 
@@ -29,6 +33,7 @@ namespace PLUME.Tests
         {
             GraphicsSettings.defaultRenderPipeline = _defaultPipeline;
             QualitySettings.renderPipeline = _qualityPipeline;
+            GraphicsSettings.defaultRenderingLayerMask = _renderingLayerMask;
         }
 
         [TestCase(null, TestName = "BuiltIn")]
