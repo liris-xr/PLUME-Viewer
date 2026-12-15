@@ -97,8 +97,8 @@ namespace PLUME.Viewer.Analysis
         /// Adds to <paramref name="values"/> what the point of view bound to <see cref="ProjectionKernel"/> sees of the
         /// samples.
         /// </summary>
-        /// <param name="pose">The current vertices of the mesh, e.g. the baked pose of a skinned mesh, or null for its
-        /// rest pose.</param>
+        /// <param name="pose">The current vertices of the mesh, e.g. the pose a skinned mesh was skinned in on the GPU,
+        /// or null for its rest pose.</param>
         /// <param name="posePositionOffset">Where the position is in a vertex of <paramref name="pose"/>.</param>
         internal abstract void Project(ComputeBuffer values, GraphicsBuffer pose, int posePositionOffset);
 

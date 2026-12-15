@@ -8,7 +8,6 @@ using UnityEngine;
 using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
 using Debug = UnityEngine.Debug;
-using Object = UnityEngine.Object;
 
 namespace PLUME.Viewer.Analysis
 {
@@ -46,15 +45,24 @@ namespace PLUME.Viewer.Analysis
     /// replays the frames itself (see <see cref="RecordQueries.HeldFrames"/>) and adds each one from where the point of
     /// view is then, for an amount, e.g. above a position or at the eye gaze for the time the frame is held (see
     /// <see cref="Add"/>), between <see cref="Begin"/> and <see cref="End"/>. It owns the rest: the receivers in each
-    /// frame, the camera rendering what the point of view sees, the baking of the skinned receivers, and the warnings of
-    /// what it left out. Each receiver's sampler (see <see cref="SurfaceSampler"/>) adds the frame to its samples. Made
-    /// for a generation, then disposed: its camera is on a hidden GameObject of its own.
+    /// frame, the camera rendering what the point of view sees, the current pose of the skinned receivers, and the
+    /// warnings of what it left out. Each receiver's sampler (see <see cref="SurfaceSampler"/>) adds the frame to its
+    /// samples. Made for a generation, then disposed: its camera is on a hidden GameObject of its own.
     /// </summary>
     public sealed class HeatmapProjection : IDisposable
     {
         private static readonly int ViewProperty = Shader.PropertyToID("_PlumeView");
-        private static readonly int AmountProperty = Shader.PropertyToID("amount");
         private static readonly int OrthographicProperty = Shader.PropertyToID("_PlumeOrthographic");
+
+        // The projection kernels' inputs, as SurfaceSamples.cginc declares them.
+        private static readonly int NSigmasProperty = Shader.PropertyToID("n_sigmas");
+        private static readonly int AmountProperty = Shader.PropertyToID("amount");
+        private static readonly int DepthTextureProperty = Shader.PropertyToID("segmented_object_depth_texture");
+        private static readonly int ProjectionMatrixProperty = Shader.PropertyToID("projection_mtx");
+        private static readonly int IsOrthographicProperty = Shader.PropertyToID("is_projection_orthographic");
+        private static readonly int ViewMatrixProperty = Shader.PropertyToID("view_mtx");
+        private static readonly int ObjectInstanceIdProperty = Shader.PropertyToID("object_instance_id");
+        private static readonly int ModelMatrixProperty = Shader.PropertyToID("model_mtx");
 
         private const int DepthTextureResolution = 512;
         private const string LogTag = "[HeatmapProjection]";
@@ -80,11 +88,10 @@ namespace PLUME.Viewer.Analysis
         // The receivers projected on that cannot get heat during the current projection, by GameObject instance id.
         private readonly Dictionary<int, (string Name, string Reason)> _receiversWithoutHeat = new();
 
-        private readonly Dictionary<int, Mesh> _bakedMeshes = new();
-
         // Reused for every frame of a projection.
         private readonly List<int> _receiverIds = new();
         private readonly HashSet<int> _receiverIdSet = new();
+        private readonly List<GameObject> _receiverObjects = new();
         private readonly List<Renderer> _renderers = new();
         private readonly List<Renderer> _occluders = new();
         private readonly List<Component> _drawn = new();
@@ -153,8 +160,6 @@ namespace PLUME.Viewer.Analysis
             _unsampleableMeshes.Clear();
             _skippedSkinnedReceivers.Clear();
             _receiversWithoutHeat.Clear();
-            // The poses a cancelled projection baked.
-            DestroyBakedMeshes();
 
             // An orthographic lens keeps w at 1, a perspective one makes it the depth.
             _orthographic = lens.m32 == 0;
@@ -177,7 +182,7 @@ namespace PLUME.Viewer.Analysis
         {
             var receiverObjects = ResolveReceivers(frame, _receivers, _includeChildren, _result);
 
-            if (pointOfView is { } pose && receiverObjects.Length > 0)
+            if (pointOfView is { } pose && receiverObjects.Count > 0)
             {
                 _camera.transform.SetPositionAndRotation(pose.position, pose.rotation);
                 ProjectFrame(frame, receiverObjects, _result, amount);
@@ -190,7 +195,6 @@ namespace PLUME.Viewer.Analysis
         /// </summary>
         public void End()
         {
-            DestroyBakedMeshes();
             WarnOfSkipped(_result, _queries, _receivers);
 
             Debug.Log($"{LogTag} Generated {_result.MeshValues.Count} mesh heatmap(s) " +
@@ -223,7 +227,7 @@ namespace PLUME.Viewer.Analysis
         /// <summary>
         /// The receivers replayed at the frame, also their children with a renderer if asked, without duplicates.
         /// </summary>
-        private GameObject[] ResolveReceivers(HeldFrame frame, IEnumerable<Guid> receiversIdentifiers,
+        private List<GameObject> ResolveReceivers(HeldFrame frame, IEnumerable<Guid> receiversIdentifiers,
             bool includeChildren, MeshHeatmapResult result)
         {
             _receiverIds.Clear();
@@ -249,20 +253,21 @@ namespace PLUME.Viewer.Analysis
             }
 
             // Recorded GameObjects only, not those the player modules make under them.
-            var receivers = _receiverIds
-                .Select(replayId => frame.Context.FindGameObjectByInstanceId(replayId))
-                .Where(t => t != null)
-                .Select(t => t.gameObject)
-                .ToArray();
+            _receiverObjects.Clear();
+            foreach (var replayId in _receiverIds)
+            {
+                if (frame.Context.FindGameObjectByInstanceId(replayId) is not { } go)
+                    continue;
 
-            foreach (var go in receivers)
-                result.Receivers.Add(frame.Context.GetRecordIdentifier(go.GetInstanceID()));
+                _receiverObjects.Add(go);
+                result.Receivers.Add(frame.Context.GetRecordIdentifier(replayId));
+            }
 
-            return receivers;
+            return _receiverObjects;
         }
 
         // Projects the frame onto the receivers seen by the camera, placed beforehand, see Add.
-        private void ProjectFrame(HeldFrame frame, GameObject[] projectionReceiversGameObjects,
+        private void ProjectFrame(HeldFrame frame, List<GameObject> projectionReceiversGameObjects,
             MeshHeatmapResult result, float amount)
         {
             var ctx = frame.Context;
@@ -333,58 +338,62 @@ namespace PLUME.Viewer.Analysis
                 if (meshValues == null)
                     continue;
 
-                // Default (static MeshFilter): the rest pose, model_mtx carries T/R/S.
-                GraphicsBuffer bakedVertexBuffer = null;
-                var bakedPositionOffset = 0;
-
-                // Skinned: bake the current pose so projection uses deformed positions.
-                // useScale:false keeps vertices unscaled so localToWorldMatrix applies scale exactly once.
+                // The vertices as the draw above left them: a skinned receiver's skinned in its current pose, the
+                // others' at rest.
+                GraphicsBuffer pose = null;
                 if (smr != null)
                 {
                     if (_skippedSkinnedReceivers.Contains(go.GetInstanceID()))
                         continue;
 
-                    bakedVertexBuffer = TryBakeSkinnedMesh(go, smr, meshValues, out bakedPositionOffset);
+                    pose = TryGetSkinnedPose(go, smr, meshValues);
 
-                    if (bakedVertexBuffer == null)
+                    if (pose == null)
                         continue;
                 }
 
                 // The point of view and the receiver, on its sampler's kernel: the sampler binds its samples, the
                 // pose and the values.
                 var (shader, kernel) = meshValues.Sampler.ProjectionKernel;
-                shader.SetFloat("n_sigmas", result.NSigmas);
+                shader.SetFloat(NSigmasProperty, result.NSigmas);
                 shader.SetFloat(AmountProperty, amount);
-                shader.SetTexture(kernel, "segmented_object_depth_texture", _depthTexture);
-                shader.SetMatrix("projection_mtx", projection);
-                shader.SetBool("is_projection_orthographic", _orthographic);
-                shader.SetMatrix("view_mtx", view);
-                shader.SetInt("object_instance_id", go.GetInstanceID());
-                // The transform's matrix, not the renderer's: BakeMesh writes vertices in the transform's space,
-                // while a SkinnedMeshRenderer's localToWorldMatrix may follow its root bone.
-                shader.SetMatrix("model_mtx", go.transform.localToWorldMatrix);
+                shader.SetTexture(kernel, DepthTextureProperty, _depthTexture);
+                shader.SetMatrix(ProjectionMatrixProperty, projection);
+                shader.SetBool(IsOrthographicProperty, _orthographic);
+                shader.SetMatrix(ViewMatrixProperty, view);
+                shader.SetInt(ObjectInstanceIdProperty, go.GetInstanceID());
+                shader.SetMatrix(ModelMatrixProperty, ObjectIdRenderer.DrawMatrix(r));
                 // The vertex kernel tracks no minimum, and ignores it.
                 result.BindRange(shader, kernel);
-                meshValues.Sampler.Project(meshValues.ValuesBuffer, bakedVertexBuffer, bakedPositionOffset);
+                // The skinned pose holds the skinned attributes of the mesh's first stream, its position among them.
+                meshValues.Sampler.Project(meshValues.ValuesBuffer, pose,
+                    pose != null ? mesh.GetVertexAttributeOffset(VertexAttribute.Position) : 0);
 
-                bakedVertexBuffer?.Release();
+                pose?.Release();
             }
         }
 
-        private void ListRenderers(PlayerContext ctx, GameObject[] receivers)
+        private void ListRenderers(PlayerContext ctx, List<GameObject> receivers)
         {
-            if (ctx == _listed && ctx.ComponentsVersion == _listedVersion && receivers.SequenceEqual(_listedReceivers))
+            if (ctx == _listed && ctx.ComponentsVersion == _listedVersion && SameReceivers(receivers))
                 return;
 
             _listed = ctx;
             _listedVersion = ctx.ComponentsVersion;
-            _listedReceivers = receivers;
+            _listedReceivers = receivers.ToArray();
             _receiverRenderers.Clear();
             _lodGroups.Clear();
             foreach (var go in receivers)
             {
                 if (!go.TryGetComponent<Renderer>(out var goRenderer))
                     continue;
+
+                // Skinned on the GPU by the draw of each frame, where the kernels read it (see ProjectFrame).
+                if (goRenderer is SkinnedMeshRenderer skinnedReceiver)
+                {
+                    skinnedReceiver.vertexBufferTarget |= GraphicsBuffer.Target.Raw;
+                    skinnedReceiver.forceMatrixRecalculationPerRender = true;
+                }
 
                 _receiverRenderers.Add(goRenderer);
                 if (go.GetComponentInParent<LODGroup>() is { } lodGroup)
@@ -407,67 +416,45 @@ namespace PLUME.Viewer.Analysis
             }
         }
 
+        private bool SameReceivers(List<GameObject> receivers)
+        {
+            if (receivers.Count != _listedReceivers.Length)
+                return false;
+
+            for (var i = 0; i < receivers.Count; i++)
+            {
+                if (receivers[i] != _listedReceivers[i])
+                    return false;
+            }
+
+            return true;
+        }
+
         /// <summary>
-        /// Bakes the current pose of a skinned receiver. Returns null, and skips the receiver for the rest of the
-        /// projection, when the pose cannot be baked or does not match the mesh of its values, so that one receiver
-        /// does not abort the whole heatmap.
+        /// The current pose of a skinned receiver, as the draw of the frame skinned it on the GPU, to release. Returns
+        /// null, and skips the receiver for the rest of the projection, when the pose does not match the mesh of its
+        /// values, so that one receiver does not abort the whole heatmap.
         /// </summary>
-        private GraphicsBuffer TryBakeSkinnedMesh(GameObject go, SkinnedMeshRenderer smr, MeshHeatmapValues meshValues,
-            out int positionOffset)
+        private GraphicsBuffer TryGetSkinnedPose(GameObject go, SkinnedMeshRenderer smr, MeshHeatmapValues meshValues)
         {
-            positionOffset = 0;
-            GraphicsBuffer bakedVertexBuffer = null;
-            var reason = "its baked pose does not match the mesh of its heatmap.";
+            var pose = smr.GetVertexBuffer();
+            if (pose != null && pose.count == meshValues.Sampler.VertexCount)
+                return pose;
 
-            try
-            {
-                var baked = GetOrCreateBakedMesh(go.GetInstanceID());
-                smr.BakeMesh(baked, false);
-
-                if (baked.vertexCount == meshValues.Sampler.VertexCount)
-                {
-                    bakedVertexBuffer = baked.GetVertexBuffer(0);
-                    positionOffset = baked.GetVertexAttributeOffset(VertexAttribute.Position);
-                }
-            }
-            catch (Exception e)
-            {
-                bakedVertexBuffer?.Release();
-                bakedVertexBuffer = null;
-                reason = e.Message;
-            }
-
-            if (bakedVertexBuffer != null)
-                return bakedVertexBuffer;
-
+            pose?.Release();
             _skippedSkinnedReceivers.Add(go.GetInstanceID());
-            Debug.LogWarning($"{LogTag} Skinned receiver '{go.name}' was skipped for the rest of the " +
-                             $"generation: {reason}");
+            Debug.LogWarning($"{LogTag} Skinned receiver '{go.name}' was skipped for the rest of the generation: " +
+                             "its pose does not match the mesh of its heatmap.");
             return null;
-        }
-
-        private Mesh GetOrCreateBakedMesh(int instanceId)
-        {
-            if (_bakedMeshes.TryGetValue(instanceId, out var mesh))
-                return mesh;
-
-            var newMesh = new Mesh { name = $"{nameof(HeatmapProjection)}BakedMesh_{instanceId}" };
-            newMesh.MarkDynamic();
-            newMesh.vertexBufferTarget |= GraphicsBuffer.Target.Raw;
-            _bakedMeshes.Add(instanceId, newMesh);
-            return newMesh;
-        }
-
-        private void DestroyBakedMeshes()
-        {
-            foreach (var mesh in _bakedMeshes.Values)
-                if (mesh != null) Object.Destroy(mesh);
-            _bakedMeshes.Clear();
         }
 
         private MeshHeatmapValues GetOrCreateMeshValues(PlayerContext ctx, Renderer r, Mesh mesh,
             MeshHeatmapResult result)
         {
+            // Sampled at an earlier add, as most are: found without the checks below.
+            if (result.ValuesOf(ctx, r) is { } values)
+                return values;
+
             var go = r.gameObject;
             var identifiers = (GameObject: ctx.GetRecordIdentifier(go.GetInstanceID()),
                 Mesh: ctx.GetRecordIdentifier(mesh.GetInstanceID()));
@@ -497,10 +484,9 @@ namespace PLUME.Viewer.Analysis
             }
         }
 
-        /// <summary>Destroys its camera, its render texture and the poses it baked, once its generation ends.</summary>
+        /// <summary>Destroys its camera and its render texture, once its generation ends.</summary>
         public void Dispose()
         {
-            DestroyBakedMeshes();
             _depthTexture.Release();
             CoreUtils.Destroy(_depthTexture);
             CoreUtils.Destroy(_segmentedObjectDepthMaterial);
