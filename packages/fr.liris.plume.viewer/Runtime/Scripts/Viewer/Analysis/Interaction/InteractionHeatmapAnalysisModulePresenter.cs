@@ -1,4 +1,3 @@
-using System;
 using System.Linq;
 using PLUME.Viewer.Pickers;
 
@@ -20,8 +19,6 @@ namespace PLUME.Viewer.Analysis.Interaction
             ui.InteractorsField.Hint = ObjectHints.Guids(defaultInteractorsIds);
             ui.InteractablesField.Hint = ObjectHints.Guids(defaultInteractablesIds);
             ui.InteractionTypeEnumField.value = defaultInteractionType;
-
-            ui.clickedDeleteResult += OnClickDeleteResult;
         }
 
         protected override string MissingInput() =>
@@ -46,19 +43,7 @@ namespace PLUME.Viewer.Analysis.Interaction
                 EndTime = endTime
             };
 
-            var onFinishCallback = new Action<InteractionHeatmapAnalysisResult>(result =>
-            {
-                module.AddResult(result);
-                ui.RefreshResults();
-            });
-
-            module.Generate(module.GenerateHeatmap(player.Record, generationParameters, onFinishCallback));
-        }
-
-        private void OnClickDeleteResult(InteractionHeatmapAnalysisResult result)
-        {
-            module.RemoveResult(result);
-            ui.RefreshResults();
+            module.Generate(module.GenerateHeatmap(player.Record, generationParameters));
         }
     }
 }

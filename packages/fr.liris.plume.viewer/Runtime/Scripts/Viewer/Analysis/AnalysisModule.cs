@@ -27,8 +27,6 @@ namespace PLUME.Viewer.Analysis
     {
         public Player.Player player;
 
-        private readonly List<T> _results = new();
-
         private Coroutine _generation;
 
         // Why the generation running did not finish, or null.
@@ -58,7 +56,8 @@ namespace PLUME.Viewer.Analysis
         protected Replay GenerationReplay { get; private set; }
 
         /// <summary>Raised once a generation started filling <see cref="GeneratingResult"/>, and once it ended: the
-        /// result is then among the results if it completed, else discarded right after.</summary>
+        /// result is then added to its <see cref="AnalysisResults{T}"/> if it completed (see
+        /// <see cref="AnalysisModule.LastGenerationCompleted"/>), else discarded right after.</summary>
         public event Action GeneratingResultChanged;
 
         /// <summary>A time range for the user, e.g. "between 0:00:01.000 and 0:00:05.000".</summary>
@@ -94,7 +93,7 @@ namespace PLUME.Viewer.Analysis
 
         /// <summary>
         /// Shows <paramref name="result"/> while the generation running fills it, as <see cref="GeneratingResult"/>:
-        /// the generation hands it over with <see cref="AddResult"/> once complete, else it is discarded.
+        /// it is among the results once the generation completes, else it is discarded.
         /// </summary>
         protected void BeginResult(T result)
         {
@@ -237,32 +236,6 @@ namespace PLUME.Viewer.Analysis
         protected virtual void OnDestroy()
         {
             CancelGeneration();
-        }
-
-        public virtual void AddResult(T result)
-        {
-            if (result != null && !_results.Contains(result))
-                _results.Add(result);
-        }
-
-        public virtual void RemoveResult(T result)
-        {
-            _results.Remove(result);
-        }
-
-        public virtual int GetResultIndex(T result)
-        {
-            return _results.IndexOf(result);
-        }
-
-        public IEnumerable<T> GetResults()
-        {
-            return _results;
-        }
-
-        public int GetResultsCount()
-        {
-            return _results.Count;
         }
     }
 }

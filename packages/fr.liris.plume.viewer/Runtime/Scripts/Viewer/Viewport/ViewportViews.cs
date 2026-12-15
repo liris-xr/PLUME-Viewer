@@ -17,7 +17,7 @@ namespace PLUME.Viewer
         public const string Analysis = "Analysis";
 
         private readonly List<IViewportView> _views;
-        private readonly List<Viewport> _viewports = new();
+        private readonly List<IViewport> _viewports = new();
 
         public ViewportViews(IEnumerable<IViewportView> views)
         {
@@ -38,7 +38,7 @@ namespace PLUME.Viewer
         public IReadOnlyList<IViewportView> All => _views;
 
         /// <summary>The viewports open, in the order they were opened.</summary>
-        public IReadOnlyList<Viewport> Viewports => _viewports;
+        public IReadOnlyList<IViewport> Viewports => _viewports;
 
         public IEnumerable<IViewportView> InCategory(string category) => _views.Where(v => v.Category == category);
 
@@ -88,13 +88,13 @@ namespace PLUME.Viewer
         /// <summary>Raises <see cref="Changed"/>, e.g. once views were renamed.</summary>
         public void NotifyChanged() => Changed?.Invoke();
 
-        internal void Add(Viewport viewport)
+        internal void Add(IViewport viewport)
         {
             _viewports.Add(viewport);
             NotifyChanged();
         }
 
-        internal void Remove(Viewport viewport)
+        internal void Remove(IViewport viewport)
         {
             _viewports.Remove(viewport);
             NotifyChanged();

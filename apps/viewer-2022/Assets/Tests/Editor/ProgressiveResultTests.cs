@@ -1,14 +1,11 @@
 using System;
 using System.Collections;
-using System.Collections.Generic;
-using System.IO;
 using NUnit.Framework;
 using PLUME.Viewer;
 using PLUME.Viewer.Analysis;
 using PLUME.Viewer.Analysis.Interaction;
 using PLUME.Viewer.Analysis.Trajectory;
 using UnityEngine;
-using UnityEngine.UIElements;
 using Object = UnityEngine.Object;
 
 namespace PLUME.Tests
@@ -17,61 +14,12 @@ namespace PLUME.Tests
     // camera, so nothing is drawn.
     public class ProgressiveResultTests
     {
-        private sealed class FillingResult : AnalysisModuleResult, IHeatmapSource, IDisposable
-        {
-            // Whether the viewports still showed it when it was released, by host.
-            public readonly List<bool> ShownWhenDisposed = new();
-            public Func<bool> IsShown = () => false;
-            public int Disposals;
-
-            public string ValueName => "Test";
-            public string Unit => "s";
-            public (string Name, float Value) Total => ("the test", 1);
-            public int MaterialsVersion => 0;
-            public Vector2? Range => null;
-            public IReadOnlyList<float> SortedValues => null;
-            public float ValueOf(Component drawn) => 0;
-            public Material MaterialOf(Component drawn, int subMesh) => null;
-
-            public void Dispose()
-            {
-                Disposals++;
-                ShownWhenDisposed.Add(IsShown());
-            }
-
-            public override void Save(Stream outputStream)
-            {
-            }
-
-            public override void Load(Stream inputStream)
-            {
-            }
-        }
-
-        private sealed class FillingModule : AnalysisModuleWithResults<FillingResult>
-        {
-            // Begins the result, fills it over steps, then hands it over.
-            public IEnumerator Filling(FillingResult result, int steps)
-            {
-                BeginResult(result);
-                for (var i = 0; i < steps; i++)
-                {
-                    GenerationProgress = (float)i / steps;
-                    result.NotifyValuesAdded();
-                    yield return null;
-                }
-
-                GenerationProgress = 1;
-                AddResult(result);
-            }
-        }
-
         private GameObject _gameObject;
         private FillingModule _module;
         private FillingResult _result;
-        private AnalysisResultView _view;
         private ViewportViews _views;
-        private ViewportViewHost[] _hosts;
+        private AnalysisResults<FillingResult> _results;
+        private TestViewport[] _viewports;
 
         [SetUp]
         public void SetUp()
@@ -79,58 +27,54 @@ namespace PLUME.Tests
             _gameObject = new GameObject("Module");
             _module = _gameObject.AddComponent<FillingModule>();
             _result = new FillingResult();
-            _view = new AnalysisResultView(_result, new ResultDescription("Test", 1, "", 0, 0),
-                _module.CancelGeneration);
             _views = new ViewportViews(Array.Empty<IViewportView>());
-            _hosts = new[]
+            _viewports = new[]
             {
-                new ViewportViewHost(_views, new VisualElement(), null),
-                new ViewportViewHost(_views, new VisualElement(), null)
+                new TestViewport(_views, ViewportViews.Analysis),
+                new TestViewport(_views, ViewportViews.Analysis)
             };
-            _result.IsShown = () => Array.Exists(_hosts, host => host.View == _view);
-
-            // As the analysis' panel does: lists the result as it starts, removes it once discarded.
-            _module.GeneratingResultChanged += () =>
-            {
-                if (_module.GeneratingResult == _result)
-                {
-                    _views.Add(_view);
-                    foreach (var host in _hosts)
-                        host.Show(_view, null);
-                }
-                else if (_module.GetResultIndex(_result) < 0)
-                {
-                    _views.Remove(_view, _module.GenerationMessage?.Text);
-                }
-            };
+            _results = new AnalysisResults<FillingResult>(_module, _views,
+                (_, number) => new ResultDescription("Test", number, "", 0, 0));
+            _result.IsShown = () =>
+                Array.Exists(_viewports, viewport => (viewport.View as AnalysisResultView)?.Result == _result);
         }
 
         [TearDown]
         public void TearDown()
         {
-            foreach (var host in _hosts)
-                host.Dispose();
+            _results.Dispose();
+            foreach (var viewport in _viewports)
+                viewport.Dispose();
             Object.DestroyImmediate(_gameObject);
         }
 
-        private void UpdateHosts()
+        private void UpdateViewports()
         {
-            foreach (var host in _hosts)
-                host.Update(new ViewportFrame(null, 0, Vector2Int.zero, 0, null));
+            foreach (var viewport in _viewports)
+                viewport.Host.Update(new ViewportFrame(null, 0, Vector2Int.zero, 0, null));
+        }
+
+        // Starts filling the result, shown in the first viewport as a new result, then in the second as chosen there.
+        private IEnumerator BeginFilling(int steps)
+        {
+            var run = _module.RunGeneration(_module.Filling(_result, steps));
+            run.MoveNext();
+            _viewports[1].Show(_results.ViewOf(_result));
+            return run;
         }
 
         [Test]
         public void AResultFillingInTwoViewports_ShowsItsProgressAndStaysOnceComplete()
         {
-            var run = _module.RunGeneration(_module.Filling(_result, 4));
+            var run = BeginFilling(4);
             run.MoveNext();
-            run.MoveNext();
-            UpdateHosts();
+            UpdateViewports();
 
-            foreach (var host in _hosts)
+            var view = _results.ViewOf(_result);
+            foreach (var viewport in _viewports)
             {
-                Assert.That(host.View, Is.SameAs(_view));
-                Assert.That(host.Slots.Progress?.Value, Is.EqualTo(0.25f));
+                Assert.That(viewport.View, Is.SameAs(view));
+                Assert.That(viewport.Host.Slots.Progress?.Value, Is.EqualTo(0.25f));
             }
 
             Assert.That(_result.Version, Is.EqualTo(2));
@@ -139,35 +83,35 @@ namespace PLUME.Tests
             {
             }
 
-            UpdateHosts();
+            UpdateViewports();
             Assert.That(_module.GeneratingResult, Is.Null);
             Assert.That(_result.Progress, Is.Null);
             Assert.That(_result.Disposals, Is.Zero);
-            foreach (var host in _hosts)
+            CollectionAssert.AreEqual(new[] { _result }, _results.All);
+            foreach (var viewport in _viewports)
             {
-                Assert.That(host.View, Is.SameAs(_view), "the same view, complete");
-                Assert.That(host.Slots.Progress, Is.Null);
+                Assert.That(viewport.View, Is.SameAs(view), "the same view, complete");
+                Assert.That(viewport.Host.Slots.Progress, Is.Null);
             }
         }
 
         [Test]
         public void CancellingFromAViewport_HidesTheResultEverywhereBeforeReleasingItOnce()
         {
-            var run = _module.RunGeneration(_module.Filling(_result, 4));
-            run.MoveNext();
-            UpdateHosts();
+            BeginFilling(4);
+            UpdateViewports();
 
-            _hosts[1].Slots.Progress?.Cancel();
+            _viewports[1].Host.Slots.Progress?.Cancel();
 
             Assert.That(_module.IsGenerating, Is.False);
             Assert.That(_result.Disposals, Is.EqualTo(1));
             CollectionAssert.AreEqual(new[] { false }, _result.ShownWhenDisposed);
-            foreach (var host in _hosts)
+            foreach (var viewport in _viewports)
             {
-                Assert.That(host.View, Is.Null);
-                Assert.That(host.WasRemoved, Is.True);
-                Assert.That(host.RemovalReason, Does.StartWith("Generation cancelled."));
-                Assert.That(host.Slots.Progress, Is.Null);
+                Assert.That(viewport.View, Is.Null);
+                Assert.That(viewport.Host.WasRemoved, Is.True);
+                Assert.That(viewport.Host.RemovalReason, Is.EqualTo("Test 1 was cancelled."));
+                Assert.That(viewport.Host.Slots.Progress, Is.Null);
             }
         }
 
@@ -183,8 +127,8 @@ namespace PLUME.Tests
             }
 
             Assert.That(_result.Disposals, Is.EqualTo(1));
-            Assert.That(_hosts[0].RemovalReason, Is.EqualTo("Generation failed because of an internal error. " +
-                                                             "Details are in the log."));
+            Assert.That(_viewports[0].Host.RemovalReason, Is.EqualTo("Test 1 failed: Generation failed because of an " +
+                                                                     "internal error. Details are in the log."));
         }
 
         private IEnumerator FailingWhileFilling()
@@ -198,34 +142,36 @@ namespace PLUME.Tests
         [Test]
         public void TheModuleDestroyedWhileGenerating_DiscardsTheResult()
         {
-            var run = _module.RunGeneration(_module.Filling(_result, 4));
-            run.MoveNext();
+            BeginFilling(4);
+            var view = _results.ViewOf(_result);
 
             // As when the record is unloaded or play mode exits: the module's OnDestroy cancels.
             typeof(AnalysisModuleWithResults<FillingResult>).GetMethod("OnDestroy",
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(_module, null);
 
             Assert.That(_result.Disposals, Is.EqualTo(1));
-            Assert.That(_hosts[0].View, Is.Null);
-            CollectionAssert.DoesNotContain(_views.All, _view);
+            Assert.That(_viewports[0].View, Is.Null);
+            CollectionAssert.DoesNotContain(_views.All, view);
         }
 
         [Test]
-        public void AResultDeletedWhileShownInTwoViewports_LeavesBoth()
+        public void AResultDeletedWhileShownInTwoViewports_LeavesBoth_ThenIsReleased()
         {
-            var run = _module.RunGeneration(_module.Filling(_result, 1));
+            var run = BeginFilling(1);
             while (run.MoveNext())
             {
             }
 
-            _views.Remove(_view);
+            _results.Delete(_result);
 
-            foreach (var host in _hosts)
+            foreach (var viewport in _viewports)
             {
-                Assert.That(host.View, Is.Null);
-                Assert.That(host.WasRemoved, Is.True);
-                Assert.That(host.RemovalReason, Is.Null);
+                Assert.That(viewport.View, Is.Null);
+                Assert.That(viewport.Host.WasRemoved, Is.True);
+                Assert.That(viewport.Host.RemovalReason, Is.Null);
             }
+
+            CollectionAssert.AreEqual(new[] { false }, _result.ShownWhenDisposed);
         }
 
         [Test]

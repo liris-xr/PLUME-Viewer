@@ -1,5 +1,4 @@
-﻿using System;
-using System.Linq;
+﻿using System.Linq;
 using PLUME.Viewer.Pickers;
 using UnityEngine;
 
@@ -19,8 +18,6 @@ namespace PLUME.Viewer.Analysis.Position
             ui.CancelButton.clicked += OnClickCancel;
             ui.ProjectionCasterField.Hint = ObjectHints.FirstOf(ObjectHints.Guids(defaultProjectionCasterId), ObjectHints.Tagged("MainCamera"));
             ui.ProjectionReceiversField.Hint = ObjectHints.Guids(defaultProjectionReceiversIds);
-
-            ui.clickedDeleteResult += OnClickDeleteResult;
         }
 
         protected override string MissingInput() =>
@@ -41,25 +38,12 @@ namespace PLUME.Viewer.Analysis.Position
                 IncludeReceiversChildren = ui.IncludeReceiversChildrenToggle.value
             };
 
-            var onFinishCallback = new Action<PositionHeatmapAnalysisResult>(result =>
-            {
-                module.AddResult(result);
-                ui.RefreshResults();
-            });
-
-            module.Generate(module.GenerateHeatmap(player.Record, player.RecordAssetBundle, parameters,
-                onFinishCallback));
+            module.Generate(module.GenerateHeatmap(player.Record, player.RecordAssetBundle, parameters));
         }
 
         private void OnClickCancel()
         {
             module.CancelGeneration();
-        }
-
-        private void OnClickDeleteResult(PositionHeatmapAnalysisResult result)
-        {
-            module.RemoveResult(result);
-            ui.RefreshResults();
         }
     }
 }

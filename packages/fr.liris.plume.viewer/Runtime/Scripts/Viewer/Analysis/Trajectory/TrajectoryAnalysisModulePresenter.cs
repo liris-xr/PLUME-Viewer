@@ -1,5 +1,4 @@
-﻿using System;
-using System.Linq;
+﻿using System.Linq;
 using PLUME.Viewer.Pickers;
 
 namespace PLUME.Viewer.Analysis.Trajectory
@@ -27,8 +26,6 @@ namespace PLUME.Viewer.Analysis.Trajectory
             ui.TeleportationSegments.value = defaultTeleportationSegments;
             ui.DecimationToleranceField.value = defaultDecimationTolerance;
             ui.IncludeRotations.value = defaultIncludeRotations;
-
-            ui.clickedDeleteResult += OnClickDeleteResult;
         }
 
         protected override string MissingInput() =>
@@ -43,12 +40,6 @@ namespace PLUME.Viewer.Analysis.Trajectory
             var startTime = ui.TimeRange.StartTime;
             var endTime = ui.TimeRange.EndTime;
 
-            var onFinishCallback = new Action<TrajectoryAnalysisModuleResult>(result =>
-            {
-                module.AddResult(result);
-                ui.RefreshResults();
-            });
-
             var parameters = new TrajectoryAnalysisModuleParameters();
             parameters.ObjectIdentifier = objectId;
             parameters.VisibleMarkers = markers;
@@ -59,19 +50,12 @@ namespace PLUME.Viewer.Analysis.Trajectory
             parameters.StartTime = startTime;
             parameters.EndTime = endTime;
 
-            module.Generate(module.GenerateTrajectory(player.Record, player.RecordAssetBundle, parameters,
-                onFinishCallback));
+            module.Generate(module.GenerateTrajectory(player.Record, player.RecordAssetBundle, parameters));
         }
 
         private void OnClickCancel()
         {
             module.CancelGeneration();
-        }
-
-        private void OnClickDeleteResult(TrajectoryAnalysisModuleResult result)
-        {
-            module.RemoveResult(result);
-            ui.RefreshResults();
         }
     }
 }

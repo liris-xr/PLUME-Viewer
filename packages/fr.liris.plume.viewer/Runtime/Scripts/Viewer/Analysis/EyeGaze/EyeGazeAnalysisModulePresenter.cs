@@ -1,5 +1,4 @@
-﻿using System;
-using System.Linq;
+﻿using System.Linq;
 using PLUME.Sample.Unity;
 using PLUME.Viewer.Pickers;
 using UnityEngine;
@@ -28,8 +27,6 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             ui.FovealAngleField.value = defaultFovealVisionOpticalAxisAngle;
             ui.NSigmasField.value = defaultNSigmas;
             ui.SamplesPerSquareMeterField.value = defaultSamplesPerSquareMeter;
-            
-            ui.clickedDeleteResult += OnClickDeleteResult;
         }
 
         private Record _sourceRecord;
@@ -99,25 +96,12 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 GazeRotationAction = ui.GazeRotationActionField.ActionName
             };
 
-            var onFinishCallback = new Action<EyeGazeAnalysisResult>(result =>
-            {
-                module.AddResult(result);
-                ui.RefreshResults();
-            });
-
-            module.Generate(module.GenerateHeatmap(player.Record, player.RecordAssetBundle, generationParameters,
-                onFinishCallback));
+            module.Generate(module.GenerateHeatmap(player.Record, player.RecordAssetBundle, generationParameters));
         }
 
         private void OnClickCancel()
         {
             module.CancelGeneration();
-        }
-
-        private void OnClickDeleteResult(EyeGazeAnalysisResult result)
-        {
-            module.RemoveResult(result);
-            ui.RefreshResults();
         }
     }
 }
