@@ -21,8 +21,8 @@
 
             #include "UnityCG.cginc"
 
-            // Drawn by ObjectIdRenderer with explicit matrices, so that it works with any render pipeline.
-            float4x4 _PlumeObjectToWorld;
+            // Drawn by ObjectIdRenderer with Unity's object matrix and an explicit view, so that it works with any
+            // render pipeline.
             float4x4 _PlumeViewProjection;
             float4x4 _PlumeView;
             float _PlumeOrthographic;
@@ -38,7 +38,7 @@
             v2f vert(const float4 vertex : POSITION)
             {
                 v2f o;
-                const float4 world = mul(_PlumeObjectToWorld, float4(vertex.xyz, 1));
+                const float4 world = mul(unity_ObjectToWorld, float4(vertex.xyz, 1));
                 o.vertex = mul(_PlumeViewProjection, world);
 
                 const bool orthographic_projection = _PlumeOrthographic;

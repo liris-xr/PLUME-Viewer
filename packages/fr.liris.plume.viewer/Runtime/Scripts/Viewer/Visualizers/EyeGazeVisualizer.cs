@@ -22,7 +22,6 @@ namespace PLUME.Viewer.Visualizers
         private static readonly int GazeProjectionProperty = Shader.PropertyToID("_PlumeGazeProjection");
         private static readonly int NSigmasProperty = Shader.PropertyToID("_PlumeNSigmas");
         private static readonly int GazeDepthProperty = Shader.PropertyToID("_PlumeGazeDepth");
-        private static readonly int ObjectToWorldProperty = Shader.PropertyToID("_PlumeObjectToWorld");
         private static readonly int ObjectIdProperty = Shader.PropertyToID("_PlumeObjectId");
         private static readonly int FarProperty = Shader.PropertyToID("_PlumeFar");
 
@@ -143,9 +142,8 @@ namespace PLUME.Viewer.Visualizers
             // The shader ends the ray on the surface in the gaze depth, without reading it back.
             var cmd = new CommandBuffer { name = "PLUME eye gaze ray" };
             cmd.SetRenderTarget(target);
-            cmd.SetGlobalMatrix(ObjectToWorldProperty, Matrix4x4.TRS(gaze.position, gaze.rotation, Vector3.one));
             cmd.SetGlobalVector(ObjectIdProperty, color);
-            cmd.DrawMesh(_ray, Matrix4x4.identity, _material, 0, 2);
+            cmd.DrawMesh(_ray, Matrix4x4.TRS(gaze.position, gaze.rotation, Vector3.one), _material, 0, 2);
             Graphics.ExecuteCommandBuffer(cmd);
             cmd.Release();
         }

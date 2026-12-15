@@ -1,12 +1,11 @@
-// What the heatmap shaders share, drawn by a viewport's redraw (HeatmapViewInstance) with explicit matrices,
-// as ObjectId is, so that they draw the same in every render pipeline: the colors of the values, as HeatmapMapping
+// What the heatmap shaders share, drawn by a viewport's redraw (HeatmapViewInstance) with Unity's object matrix and an
+// explicit view, as ObjectId is, so that they draw the same in every render pipeline: the colors of the values, as HeatmapMapping
 // computes them, and the lighting. Every parameter is global, set by the redraw of each viewport before it draws.
 #ifndef PLUME_MESH_HEATMAP_CG_INCLUDED
 #define PLUME_MESH_HEATMAP_CG_INCLUDED
 
 #include "UnityCG.cginc"
 
-float4x4 _PlumeObjectToWorld;
 float4x4 _PlumeViewProjection;
 // The camera's position (w = 1), or its backward direction for an orthographic camera (w = 0).
 float4 _PlumeEye;
@@ -33,11 +32,11 @@ struct heatmap_vertex
 heatmap_vertex transform(appdata v)
 {
     heatmap_vertex o;
-    const float4 world = mul(_PlumeObjectToWorld, float4(v.vertex.xyz, 1));
+    const float4 world = mul(unity_ObjectToWorld, float4(v.vertex.xyz, 1));
     o.clip = mul(_PlumeViewProjection, world);
     o.pos_world = world.xyz;
     // The cofactors transform normals as the inverse transpose does, up to a scale and sign that shade() ignores.
-    const float3x3 m = (float3x3)_PlumeObjectToWorld;
+    const float3x3 m = (float3x3)unity_ObjectToWorld;
     const float3 c0 = m._m00_m10_m20, c1 = m._m01_m11_m21, c2 = m._m02_m12_m22;
     o.normal_world = cross(c1, c2) * v.normal.x + cross(c2, c0) * v.normal.y + cross(c0, c1) * v.normal.z;
     return o;
