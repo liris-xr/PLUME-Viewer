@@ -225,7 +225,7 @@ namespace PLUME.Tests
 
             Assert.That(result.IsEmpty, Is.True);
             Assert.That(trajectory.CardOf(result, _ => "").Outcome, Is.EqualTo("Segments: 0"));
-            Assert.That(result.Table.ToTsv(), Does.Contain("Segments\t0"));
+            Assert.That(result.TableOf(_ => "").ToTsv(), Does.Contain("Segments\t0"));
         }
     }
 }

@@ -157,7 +157,8 @@ namespace PLUME.Tests
             RecordQueriesTests.Run(_hits.AddTimePerObject(Queries(10, 35), gaze, Lens, result));
 
             // The frames at 10 and 20 hold 20 ns on the parent; the one at 30, 5 ns on the child.
-            var values = result.Table.Rows.Select(row => (Id: (string)row[1], Seconds: (float)row[2])).ToList();
+            var values = result.TableOf(_ => "").Rows
+                .Select(row => (Id: (string)row[1], Seconds: (float)row[2])).ToList();
             Assert.That(values.Select(value => value.Id),
                 Is.EqualTo(new[] { RecordQueriesTests.Parent.ToString("N"), RecordQueriesTests.Child.ToString("N") }));
             Assert.That(values[0].Seconds, Is.EqualTo(20e-9f).Within(0.1).Percent);

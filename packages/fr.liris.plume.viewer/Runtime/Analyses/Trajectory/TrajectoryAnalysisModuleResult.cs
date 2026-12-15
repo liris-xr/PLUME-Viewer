@@ -48,23 +48,20 @@ namespace PLUME.Viewer.Analysis.Trajectory
 
         /// <summary>How long the object was tracked, the length of its path within segments (teleportations between
         /// segments left out), its mean speed, and how many points and segments.</summary>
-        public override ValueTable Table
+        public override ValueTable TableOf(Func<Guid, string> nameOf)
         {
-            get
-            {
-                var points = Segments.SelectMany(segment => segment).ToList();
-                var duration = points.Count > 0
-                    ? (points.Max(point => point.Time) - points.Min(point => point.Time)) / 1e9
-                    : 0;
-                var length = Segments.Sum(segment => Enumerable.Range(1, Math.Max(0, segment.Count - 1))
-                    .Sum(i => (double)Vector3.Distance(segment[i - 1].Position, segment[i].Position)));
-                return ValueTable.Quantities(
-                    ("Duration", duration, "s"),
-                    ("Length", length, "m"),
-                    ("Mean speed", duration > 0 ? length / duration : 0, "m/s"),
-                    ("Points", points.Count, ""),
-                    ("Segments", Segments.Count(segment => segment.Count > 0), ""));
-            }
+            var points = Segments.SelectMany(segment => segment).ToList();
+            var duration = points.Count > 0
+                ? (points.Max(point => point.Time) - points.Min(point => point.Time)) / 1e9
+                : 0;
+            var length = Segments.Sum(segment => Enumerable.Range(1, Math.Max(0, segment.Count - 1))
+                .Sum(i => (double)Vector3.Distance(segment[i - 1].Position, segment[i].Position)));
+            return ValueTable.Quantities(
+                ("Duration", duration, "s"),
+                ("Length", length, "m"),
+                ("Mean speed", duration > 0 ? length / duration : 0, "m/s"),
+                ("Points", points.Count, ""),
+                ("Segments", Segments.Count(segment => segment.Count > 0), ""));
         }
     }
 }

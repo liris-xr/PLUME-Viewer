@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 
 namespace PLUME.Viewer.Analysis
 {
@@ -27,7 +28,8 @@ namespace PLUME.Viewer.Analysis
 
         /// <summary>The values computed, shown on the result's card with Copy and Export CSV; null for none. A result
         /// no viewport can show (see <see cref="AnalysisResultView.CanShow"/>) is its values only.</summary>
-        public virtual ValueTable Table => null;
+        /// <param name="nameOf">The name the hierarchy shows of an object, as the card names it.</param>
+        public virtual ValueTable TableOf(Func<Guid, string> nameOf) => null;
 
         /// <summary>Whether it was generated without any value, e.g. no heat anywhere: it is kept, with a warning of
         /// its analysis.</summary>

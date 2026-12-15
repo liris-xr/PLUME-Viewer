@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Threading;
@@ -64,8 +65,9 @@ namespace PLUME.Tests
                 new(5_000_000_000, new Vector3(101, 0, 0), null, null)
             });
 
-            Assert.That(result.Table.ToTsv(), Is.EqualTo("Quantity\tValue\tUnit\nDuration\t4\ts\nLength\t6\tm\n" +
-                                                          "Mean speed\t1.5\tm/s\nPoints\t4\t\nSegments\t2\t\n"));
+            Assert.That(result.TableOf(_ => "").ToTsv(), Is.EqualTo(
+                "Quantity\tValue\tUnit\nDuration\t4\ts\nLength\t6\tm\n" +
+                "Mean speed\t1.5\tm/s\nPoints\t4\t\nSegments\t2\t\n"));
         }
 
         [Test]
@@ -77,7 +79,7 @@ namespace PLUME.Tests
 
         private sealed class Summary : AnalysisModuleResult
         {
-            public override ValueTable Table => ValueTable.Quantities(("Total", 1, "s"));
+            public override ValueTable TableOf(Func<Guid, string> nameOf) => ValueTable.Quantities(("Total", 1, "s"));
         }
     }
 }

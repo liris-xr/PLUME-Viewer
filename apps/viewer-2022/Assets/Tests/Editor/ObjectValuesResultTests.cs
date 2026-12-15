@@ -39,10 +39,11 @@ namespace PLUME.Tests
             result.Add(Door, 1.5f);
             result.Add(Building, 3);
 
-            // Without a record, an object is named by its identifier.
-            Assert.That(result.Table.ToCsv(), Is.EqualTo("Object,ID,Dwell (s)\r\n" +
-                                                         $"{Building:N},{Building:N},3\r\n" +
-                                                         $"{Door:N},{Door:N},1.5\r\n"));
+            // Named as the card names them.
+            Assert.That(result.TableOf(id => id == Door ? "Door" : "Building").ToCsv(), Is.EqualTo(
+                "Object,ID,Dwell (s)\r\n" +
+                $"Building,{Building:N},3\r\n" +
+                $"Door,{Door:N},1.5\r\n"));
         }
     }
 }

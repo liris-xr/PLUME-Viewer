@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using PLUME.Viewer.Pickers;
 using UnityEngine;
 
 namespace PLUME.Viewer.Analysis
@@ -59,18 +58,12 @@ namespace PLUME.Viewer.Analysis
         /// <summary>The value of a GameObject, by its record identifier; 0 for one without.</summary>
         public float ValueOf(Guid gameObject) => _values.GetValueOrDefault(gameObject);
 
-        /// <summary>The value of each object, highest first, by the name the hierarchy shows and its record
-        /// identifier.</summary>
-        public override ValueTable Table => new(new[] { "Object", "ID", $"{ValueName} ({Unit})" },
-            _values.OrderByDescending(entry => entry.Value)
-                .Select(entry => (IReadOnlyList<object>)new object[]
-                    { NameOf(entry.Key), entry.Key.ToString("N"), entry.Value })
-                .ToList());
-
-        // The record's name of an object, or its identifier without a record.
-        private static string NameOf(Guid gameObject) =>
-            ReplayObjects.IsAvailable && ReplayObjects.Catalog.TryGetEntity(gameObject, out var entity)
-                ? entity.GameObject.Name
-                : gameObject.ToString("N");
+        /// <summary>The value of each object, highest first, by its name and its record identifier.</summary>
+        public override ValueTable TableOf(Func<Guid, string> nameOf) =>
+            new(new[] { "Object", "ID", $"{ValueName} ({Unit})" },
+                _values.OrderByDescending(entry => entry.Value)
+                    .Select(entry => (IReadOnlyList<object>)new object[]
+                        { nameOf(entry.Key), entry.Key.ToString("N"), entry.Value })
+                    .ToList());
     }
 }

@@ -46,7 +46,7 @@ Start from the sample: in the Package Manager, select PLUME Viewer, then Samples
 
 ### Fields you can use
 
-An analysis' options are a UXML file of fields, which `SetUpOptions` finds by name, e.g. `options.Q<ObjectPickerField>("camera")`. The panel already has the time range, Generate, its progress and Cancel. A result built on `ObjectValuesResult` gets its value table, Copy and Export CSV on its card; another one gets them by overriding `Table`.
+An analysis' options are a UXML file of fields, which `SetUpOptions` finds by name, e.g. `options.Q<ObjectPickerField>("camera")`. The panel already has the time range, Generate, its progress and Cancel. A result built on `ObjectValuesResult` gets its value table, Copy and Export CSV on its card; another one gets them by overriding `TableOf`.
 
 - `<PLUME.Viewer.Pickers.ObjectPickerField label="Camera:" required-components="Camera" reference="Component" name="camera"/>`: objects of the record, chosen in a searchable list, picked in the viewport or dropped from the hierarchy; `References` gives their GUIDs.
   - `required-components`: recorded component types, separated by commas, of which the objects offered have one. A type the record does not have, e.g. misspelt, shows "No Camra in this record".
