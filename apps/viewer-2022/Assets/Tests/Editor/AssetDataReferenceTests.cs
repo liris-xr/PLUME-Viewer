@@ -11,6 +11,7 @@ using PLUME.Sample.Unity.Settings;
 using PLUME.Viewer.Player;
 using PLUME.Viewer.Player.Module.Unity;
 using UnityEngine;
+using UnityEngine.TestTools;
 using Object = UnityEngine.Object;
 
 namespace PLUME.Tests
@@ -72,21 +73,21 @@ namespace PLUME.Tests
         public void ReplayFromAKeyframe_GetsTheDataItRefersTo()
         {
             using var record = LoadRecord();
-            var host = new GameObject("Modules");
-            var modules = new PlayerModule[] { host.AddComponent<MeshPlayerModule>() };
-            var ctx = PlayerContext.CreatePlayerContext(record, null);
+            var host = new GameObject("Modules", typeof(MeshPlayerModule));
+            var replay = new Replay(record, null, host.transform, true);
             Mesh mesh = null;
             try
             {
-                ctx.PlayFrame(modules, record.Keyframes[1]);
-                mesh = ctx.GetOrDefaultAssetByIdentifier<Mesh>(MeshId);
+                ReplayTests.Seek(replay, 30);
+                mesh = replay.Context.GetOrDefaultAssetByIdentifier<Mesh>(MeshId);
 
                 Assert.AreEqual(3, mesh.vertexCount);
             }
             finally
             {
-                // Reset destroys at the end of the frame, which edit mode does not allow.
-                PlayerContext.Destroy(ctx);
+                // Resets the module, which destroys the mesh.
+                LogAssert.Expect(LogType.Error, ReplayTests.EditModeDestroy);
+                replay.Dispose();
                 Object.DestroyImmediate(mesh);
                 Object.DestroyImmediate(host);
             }

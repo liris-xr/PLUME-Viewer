@@ -1,5 +1,4 @@
-﻿using System.Collections;
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 
 namespace PLUME.Sample
 {
@@ -37,21 +36,5 @@ namespace PLUME.Sample
 
         /// <summary>The frame's samples, decoded from the record file: waits for their decoding.</summary>
         public List<RawSample> Data => Segment.Decoder.GetData(this);
-
-        /// <summary>Whether <see cref="Data"/> is decoded, requesting its decoding if not: polled to wait for it.</summary>
-        public bool IsDecoded() => Segment.Decoder.AreDecoded(this, this);
-    }
-
-    public static class FrameSampleExtensions
-    {
-        /// <summary>Waits in a coroutine, without blocking, for the data of the frames to be decoded.</summary>
-        public static IEnumerator WaitUntilDecoded(this IEnumerable<FrameSample> frames)
-        {
-            foreach (var frame in frames)
-            {
-                while (!frame.IsDecoded())
-                    yield return null;
-            }
-        }
     }
 }

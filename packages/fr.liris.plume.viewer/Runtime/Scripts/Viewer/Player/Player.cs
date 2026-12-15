@@ -45,13 +45,8 @@ namespace PLUME.Viewer.Player
 
         private float _assetsLoadingProgress;
 
-        private PlayerContext _mainPlayerContext;
+        private Replay _mainReplay;
         private bool _isPlaying;
-
-        // Everything up to this time is played, unless nothing is played yet: the next playback window then starts
-        // at this time inclusive instead of exclusive, so that the samples at time 0 are played once.
-        private ulong _currentTimeNanoseconds;
-        private bool _nothingPlayed = true;
 
         // Requests in the same frame (e.g. dragging the timeline) are coalesced: only the latest one is applied.
         private ulong? _pendingSeekTime;
@@ -275,11 +270,11 @@ namespace PLUME.Viewer.Player
 
                 Record = record;
 
-                // Once both are loaded: the context resolves the record's ids to the bundle's assets.
-                _mainPlayerContext = PlayerContext.CreatePlayerContext(Record, RecordAssetBundle);
+                // Once both are loaded: the replay resolves the record's ids to the bundle's assets.
+                _mainReplay = new Replay(Record, RecordAssetBundle, playerModulesRoot, true);
                 // Forwarded rather than subscribed directly: subscribing would copy the delegate as it stands at
                 // load time, so later subscribers would never be called and unsubscribing would not take effect.
-                _mainPlayerContext.updatedHierarchy += evt => mainContextUpdatedHierarchy?.Invoke(evt);
+                _mainReplay.Context.updatedHierarchy += evt => mainContextUpdatedHierarchy?.Invoke(evt);
 
                 stage = "applying the record's graphics settings";
                 ApplyRecordGraphicsSettings();
@@ -515,7 +510,7 @@ namespace PLUME.Viewer.Player
 
             if (_isPlaying && _pendingSeekTime == null)
             {
-                if (_currentTimeNanoseconds >= Record.Duration && !_nothingPlayed)
+                if (_mainReplay.Time >= Record.Duration && _mainReplay.IsTimePlayed)
                 {
                     if (loop)
                         JumpToTime(0);
@@ -525,10 +520,8 @@ namespace PLUME.Viewer.Player
                 else
                 {
                     var duration = (ulong)(Time.fixedDeltaTime * _playSpeed * 1_000_000_000);
-                    var endTime = Math.Min(_currentTimeNanoseconds + duration, Record.Duration);
-                    _waitingForFrames = !Record.AreFramesDecoded(NextFrameTime, endTime);
-                    if (!_waitingForFrames)
-                        PlayUntil(endTime);
+                    var endTime = Math.Min(_mainReplay.Time + duration, Record.Duration);
+                    _waitingForFrames = !_mainReplay.TryPlayUntil(endTime);
                 }
             }
 
@@ -551,10 +544,9 @@ namespace PLUME.Viewer.Player
             foreach (var rig in _clonedRigs)
                 rig.Dispose();
 
-            // Forgotten with its scenes, e.g. when starting over to open another record: the next player's context
+            // Forgotten with its scenes, e.g. when starting over to open another record: the next player's replay
             // would otherwise deactivate them, unloaded by then.
-            if (_mainPlayerContext != null)
-                PlayerContext.Destroy(_mainPlayerContext);
+            _mainReplay?.Dispose();
 
             Record?.Dispose();
             _recordLoader?.Dispose();
@@ -616,63 +608,13 @@ namespace PLUME.Viewer.Player
         private void ApplyPendingSeek()
         {
             // Kept until the record and its bundle are loaded.
-            if (_pendingSeekTime is not { } time || _mainPlayerContext == null || Record == null)
+            if (_pendingSeekTime is not { } time || _mainReplay == null)
                 return;
-
-            // Replayed from the last keyframe at or before the time, which creates every object again, when the time
-            // is behind or past that keyframe: the frames in between are not played.
-            var keyframeTime = Record.KeyframeTimeAtOrBefore(time);
-            var replayFromKeyframe = time < _currentTimeNanoseconds || keyframeTime > _currentTimeNanoseconds;
 
             // Kept pending, the replay showing the current time, until the frames to play are decoded.
-            _waitingForFrames = !Record.AreFramesDecoded(replayFromKeyframe ? keyframeTime : NextFrameTime, time);
-            if (_waitingForFrames)
-                return;
-
-            _pendingSeekTime = null;
-            if (replayFromKeyframe)
-                ReplayFromKeyframe(keyframeTime);
-            PlayUntil(time);
-        }
-
-        // Over the objects replayed so far: those the keyframe does not hold are destroyed once it is played.
-        private void ReplayFromKeyframe(ulong keyframeTime)
-        {
-            foreach (var playerModule in PlayerModules) playerModule.ResetReplay();
-            _mainPlayerContext.ReplayFromKeyframe();
-
-            _currentTimeNanoseconds = keyframeTime;
-            _nothingPlayed = true;
-        }
-
-        // The first time not played yet: the current time itself while nothing is played.
-        private ulong NextFrameTime => _nothingPlayed ? _currentTimeNanoseconds : _currentTimeNanoseconds + 1;
-
-        private void PlayUntil(ulong endTime)
-        {
-            if (endTime < _currentTimeNanoseconds || endTime == _currentTimeNanoseconds && !_nothingPlayed)
-                return;
-
-            var frames = Record.Frames.GetInTimeRange(NextFrameTime, endTime);
-            var otherSamples = Record.OtherSamples.GetInTimeRange(NextFrameTime, endTime);
-
-            _mainPlayerContext.Play(PlayerModules, frames, otherSamples);
-
-            _currentTimeNanoseconds = endTime;
-            _nothingPlayed = false;
-        }
-
-        /// <summary>
-        /// Copies of the player modules for a replay of its own (e.g. an analysis): the modules keep state (created
-        /// materials, simulations...) that must not be shared with the main replay. The copies are inactive, so they
-        /// only play the samples they are given.
-        /// </summary>
-        public PlayerModule[] CreatePlayerModules()
-        {
-            var holder = new GameObject("Player modules copy");
-            holder.SetActive(false);
-            holder.transform.SetParent(transform, false);
-            return Instantiate(playerModulesRoot.gameObject, holder.transform).GetComponentsInChildren<PlayerModule>(true);
+            _waitingForFrames = !_mainReplay.TrySeek(time);
+            if (!_waitingForFrames)
+                _pendingSeekTime = null;
         }
 
         public float GetRecordLoadingProgress()
@@ -730,12 +672,12 @@ namespace PLUME.Viewer.Player
         /// <summary>The replayed time, or the time the replay is about to jump to.</summary>
         public ulong GetCurrentPlayTimeInNanoseconds()
         {
-            return _pendingSeekTime ?? _currentTimeNanoseconds;
+            return _pendingSeekTime ?? _mainReplay?.Time ?? 0;
         }
 
         public PlayerContext GetMainPlayerContext()
         {
-            return _mainPlayerContext;
+            return _mainReplay?.Context;
         }
 
         /// <summary>The replayed main camera of the record, e.g. for its recorded size.</summary>

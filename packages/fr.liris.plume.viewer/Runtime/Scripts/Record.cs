@@ -184,18 +184,6 @@ namespace PLUME
         public IReadOnlySamplesSortedList<FrameSample> FramesToReplayUntil(ulong time) =>
             Frames.GetInTimeRange(KeyframeTimeAtOrBefore(time), time);
 
-        /// <summary>
-        /// The frames to replay to get the state just before <paramref name="time"/>: from the last keyframe at or
-        /// before it.
-        /// </summary>
-        public IReadOnlySamplesSortedList<FrameSample> FramesToReplayBefore(ulong time)
-        {
-            var keyframeTime = KeyframeTimeAtOrBefore(time);
-            return keyframeTime < time
-                ? Frames.GetInTimeRange(keyframeTime, time - 1)
-                : new SamplesSortedListSlice<FrameSample>(_frames, 0, 0);
-        }
-
         public void Dispose()
         {
             _decoder.Dispose();

@@ -53,6 +53,10 @@ namespace PLUME.Viewer.Analysis
         /// <summary>The result being generated, shown as it fills; null while none is.</summary>
         public T GeneratingResult { get; private set; }
 
+        /// <summary>The replay the generation running opened with <see cref="OpenReplay"/>, null while none is.
+        /// </summary>
+        protected Replay GenerationReplay { get; private set; }
+
         /// <summary>Raised once a generation started filling <see cref="GeneratingResult"/>, and once it ended: the
         /// result is then among the results if it completed, else discarded right after.</summary>
         public event Action GeneratingResultChanged;
@@ -97,6 +101,15 @@ namespace PLUME.Viewer.Analysis
             GeneratingResult = result;
             result.Progress = GenerationProgress;
             GeneratingResultChanged?.Invoke();
+        }
+
+        /// <summary>
+        /// Opens <see cref="GenerationReplay"/>, a replay of the record of its own for the generation running: it is
+        /// disposed once the generation ends, however it ends, which hands the scene back to the main replay.
+        /// </summary>
+        protected void OpenReplay(Record record, RecordAssetBundle assets)
+        {
+            GenerationReplay = new Replay(record, assets, player.playerModulesRoot, false);
         }
 
         /// <summary>
@@ -172,6 +185,7 @@ namespace PLUME.Viewer.Analysis
 
             try
             {
+                GenerationReplay?.Dispose();
                 OnGenerationEnded(completed);
             }
             catch (Exception e)
@@ -179,19 +193,13 @@ namespace PLUME.Viewer.Analysis
                 Debug.LogWarning($"{GetType().Name}: releasing the generation failed (internal error).\n{e}");
             }
 
+            GenerationReplay = null;
             IsGenerating = false;
             LastGenerationCompleted = completed;
             GenerationMessage = completed ? null : _failure;
             EndResult(completed);
 
-            if (player == null)
-                return;
-
-            var mainContext = player.GetMainPlayerContext();
-            if (mainContext != null)
-                PlayerContext.Activate(mainContext);
-
-            if (player.GetModuleGenerating() == this)
+            if (player != null && player.GetModuleGenerating() == this)
                 player.SetModuleGenerating(null);
         }
 
@@ -218,8 +226,8 @@ namespace PLUME.Viewer.Analysis
         }
 
         /// <summary>
-        /// Releases what a generation holds (its replay, buffers, and the result it did not hand over), once it
-        /// ended: <paramref name="completed"/> is false when it was cancelled or failed.
+        /// Releases what a generation holds (its buffers, and the result it did not hand over), once it ended and its
+        /// replay is disposed: <paramref name="completed"/> is false when it was cancelled or failed.
         /// </summary>
         protected virtual void OnGenerationEnded(bool completed)
         {

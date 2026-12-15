@@ -7,7 +7,7 @@ namespace PLUME.Viewer.Player.Module.Unity
 {
     /// <summary>
     /// Replays audio sources' settings and playback. Only the main replay is heard: the analyses replay the record
-    /// too, in contexts of their own.
+    /// too, in replays of their own.
     /// </summary>
     public class AudioSourcePlayerModule : PlayerModule
     {
@@ -43,7 +43,7 @@ namespace PLUME.Viewer.Player.Module.Unity
                 case AudioSourceEvent audioSourceEvent:
                 {
                     var source = ctx.GetOrCreateComponentByIdentifier<AudioSource>(audioSourceEvent.Component);
-                    if (source != null && IsHeard(ctx))
+                    if (source != null && ctx.IsMain)
                         PlayEvent(ctx, source, audioSourceEvent);
                     break;
                 }
@@ -60,11 +60,6 @@ namespace PLUME.Viewer.Player.Module.Unity
             }
 
             _sources.Clear();
-        }
-
-        private static bool IsHeard(PlayerContext ctx)
-        {
-            return Player.Instance != null && Player.Instance.GetMainPlayerContext() == ctx;
         }
 
         private static void ApplyUpdate(PlayerContext ctx, AudioSource source, AudioSourceUpdate update)
@@ -112,7 +107,7 @@ namespace PLUME.Viewer.Player.Module.Unity
 
             // The polled state, e.g. of a keyframe replayed after a seek: the position is only set when starting, as
             // setting it while playing would make the sound stutter.
-            if (!update.HasIsPlaying || update.IsPlaying == source.isPlaying || !IsHeard(ctx))
+            if (!update.HasIsPlaying || update.IsPlaying == source.isPlaying || !ctx.IsMain)
                 return;
 
             if (!update.IsPlaying)

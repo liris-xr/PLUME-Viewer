@@ -92,3 +92,7 @@ Records
 docs/superpowers/
 .superpowers/
 .claude/
+
+# Unity crash-recovery scenes
+_Recovery/
+_Recovery.meta
