@@ -1,0 +1,325 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using NUnit.Framework;
+using PLUME.Viewer.Analysis;
+using PLUME.Viewer.Pickers;
+using PLUME.Viewer.Player;
+using PLUME.Viewer.Visualizers;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.TestTools;
+using Object = UnityEngine.Object;
+
+namespace PLUME.Tests
+{
+    /// <summary>
+    /// One smoke test per path the viewer draws on the GPU, with each render pipeline: Built-in, and the app's URP and
+    /// HDRP assets. Each test first checks that its pipeline is the one rendering, so that a run left on another fails
+    /// rather than passes. The GPU paths draw with command buffers of their own, placing each renderer by the matrix
+    /// Unity sets for its draw, which must be right whatever the pipeline.
+    /// </summary>
+    [TestFixture(PipelineSmokeTests.Pipeline.BuiltIn)]
+    [TestFixture(PipelineSmokeTests.Pipeline.URP)]
+    [TestFixture(PipelineSmokeTests.Pipeline.HDRP)]
+    public class PipelineSmokeTests
+    {
+        public enum Pipeline
+        {
+            BuiltIn,
+            URP,
+            HDRP
+        }
+
+        // Seen from above by an orthographic camera, 6 m wide in Size pixels, away from the origin: a draw relative to
+        // the camera misses it.
+        private static readonly Vector3 Centre = new(20, 0, 10);
+        private const int Size = 60;
+
+        private readonly Pipeline _pipeline;
+        private RenderPipelineAsset _defaultPipeline;
+        private RenderPipelineAsset _qualityPipeline;
+
+        // A project setting URP sets at each render, saved with the project.
+        private uint _renderingLayerMask;
+
+        // The pipeline that rendered a camera once this one was set, null for Built-in.
+        private string _rendered;
+
+        private readonly List<Object> _created = new();
+        private Camera _camera;
+        private RenderTexture _target;
+        private Texture2D _read;
+        private MeshRenderer _plane;
+        private SkinnedMeshRenderer _skinned;
+        private Terrain _terrain;
+        private SpriteRenderer _sprite;
+        private LineRenderer _line;
+
+        public PipelineSmokeTests(Pipeline pipeline)
+        {
+            _pipeline = pipeline;
+        }
+
+        [OneTimeSetUp]
+        public void UsePipeline()
+        {
+            _defaultPipeline = GraphicsSettings.defaultRenderPipeline;
+            _qualityPipeline = QualitySettings.renderPipeline;
+            _renderingLayerMask = GraphicsSettings.defaultRenderingLayerMask;
+            var asset = _pipeline == Pipeline.BuiltIn
+                ? null
+                : AssetDatabase.LoadAssetAtPath<RenderPipelineAsset>($"Assets/{_pipeline}.asset");
+            GraphicsSettings.defaultRenderPipeline = asset;
+            // The quality level's pipeline overrides the default one; set only when it has one, as setting it saves the
+            // quality settings again.
+            if (_qualityPipeline != null)
+                QualitySettings.renderPipeline = asset;
+
+            // Unity creates the pipeline at a render, as the viewer's cameras render every frame. Built-in renders
+            // without one: Unity keeps the last pipeline created as the current one, unused.
+            void Rendered(ScriptableRenderContext context, List<Camera> cameras) =>
+                _rendered = RenderPipelineManager.currentPipeline.GetType().Name;
+            var target = new RenderTexture(8, 8, 24);
+            var camera = new GameObject("Camera").AddComponent<Camera>();
+            camera.targetTexture = target;
+            RenderPipelineManager.beginContextRendering += Rendered;
+            camera.Render();
+            RenderPipelineManager.beginContextRendering -= Rendered;
+            Object.DestroyImmediate(camera.gameObject);
+            target.Release();
+            Object.DestroyImmediate(target);
+        }
+
+        [OneTimeTearDown]
+        public void RestorePipeline()
+        {
+            GraphicsSettings.defaultRenderPipeline = _defaultPipeline;
+            QualitySettings.renderPipeline = _qualityPipeline;
+            GraphicsSettings.defaultRenderingLayerMask = _renderingLayerMask;
+        }
+
+        [SetUp]
+        public void AssertPipelineRendering()
+        {
+            var (asset, rendering) = _pipeline switch
+            {
+                Pipeline.URP => ("UniversalRenderPipelineAsset", "UniversalRenderPipeline"),
+                Pipeline.HDRP => ("HDRenderPipelineAsset", "HDRenderPipeline"),
+                _ => (null, null)
+            };
+            Assert.That(GraphicsSettings.currentRenderPipeline?.GetType().Name, Is.EqualTo(asset), "pipeline asset");
+            Assert.That(_rendered, Is.EqualTo(rendering), "pipeline rendering");
+        }
+
+        [TearDown]
+        public void DestroyCreated()
+        {
+            // Last first: the camera before its target.
+            for (var i = _created.Count - 1; i >= 0; i--)
+                Object.DestroyImmediate(_created[i]);
+            _created.Clear();
+        }
+
+        private T Created<T>(T created) where T : Object
+        {
+            _created.Add(created);
+            return created;
+        }
+
+        private static Mesh PlaneMesh() => new()
+        {
+            vertices = new[]
+            {
+                new Vector3(-0.5f, 0, -0.5f), new Vector3(-0.5f, 0, 0.5f), new Vector3(0.5f, 0, 0.5f),
+                new Vector3(0.5f, 0, -0.5f)
+            },
+            triangles = new[] { 0, 1, 2, 0, 2, 3 }
+        };
+
+        // From the centre, facing up: at the right, a plane of 1 m by 1 m 1 m above a flat terrain of 2 m by 2 m, and a
+        // sprite of 1 m by 1 m 2 m up the view; at the left, the plane skinned to a bone, scaled by 2, from -2.5 to
+        // -0.5 along x, and a world space line from -2 to -1 along x, 2.2 m down the view; nothing at the centre.
+        private void CreateScene()
+        {
+            _target = Created(new RenderTexture(Size, Size, 24, RenderTextureFormat.ARGB32,
+                RenderTextureReadWrite.Linear));
+            _read = Created(new Texture2D(Size, Size, TextureFormat.RGBA32, false, true));
+            _camera = Created(new GameObject("Camera")).AddComponent<Camera>();
+            _camera.orthographic = true;
+            _camera.orthographicSize = 3;
+            _camera.targetTexture = _target;
+            _camera.transform.SetPositionAndRotation(Centre + 10 * Vector3.up, Quaternion.Euler(90, 0, 0));
+
+            var plane = Created(new GameObject("Plane", typeof(MeshFilter), typeof(MeshRenderer)));
+            plane.GetComponent<MeshFilter>().sharedMesh = Created(PlaneMesh());
+            plane.transform.position = Centre + new Vector3(1.5f, 1, 0);
+            _plane = plane.GetComponent<MeshRenderer>();
+
+            var skinnedPlane = Created(PlaneMesh());
+            skinnedPlane.boneWeights = Enumerable.Repeat(new BoneWeight { weight0 = 1 }, 4).ToArray();
+            skinnedPlane.bindposes = new[] { Matrix4x4.identity };
+            var skinned = Created(new GameObject("Skinned"));
+            skinned.transform.position = Centre + new Vector3(-1.5f, 0, 0);
+            skinned.transform.localScale = 2 * Vector3.one;
+            var bone = new GameObject("Bone").transform;
+            bone.SetParent(skinned.transform, false);
+            _skinned = skinned.AddComponent<SkinnedMeshRenderer>();
+            _skinned.bones = new[] { bone };
+            _skinned.rootBone = bone;
+            _skinned.sharedMesh = skinnedPlane;
+
+            _terrain = Created(new GameObject("Terrain")).AddComponent<Terrain>();
+            _terrain.terrainData = Created(new TerrainData { heightmapResolution = 33, size = new Vector3(2, 1, 2) });
+            _terrain.transform.position = Centre + new Vector3(0.5f, 0, -1);
+
+            _sprite = Created(new GameObject("Sprite")).AddComponent<SpriteRenderer>();
+            _sprite.sprite = Created(Sprite.Create(Created(new Texture2D(4, 4)), new Rect(0, 0, 4, 4),
+                new Vector2(0.5f, 0.5f), 4, 0, SpriteMeshType.FullRect));
+            _sprite.transform.SetPositionAndRotation(Centre + new Vector3(1.5f, 0, 2), Quaternion.Euler(90, 0, 0));
+
+            // Its transform elsewhere: Unity builds a world space line's geometry in the world.
+            _line = Created(new GameObject("Line")).AddComponent<LineRenderer>();
+            _line.transform.SetPositionAndRotation(Centre, Quaternion.Euler(90, 0, 0));
+            _line.alignment = LineAlignment.TransformZ;
+            _line.widthMultiplier = 0.4f;
+            _line.SetPositions(new[] { Centre + new Vector3(-2, 0, -2.2f), Centre + new Vector3(-1, 0, -2.2f) });
+        }
+
+        private void ReadBack()
+        {
+            RenderTexture.active = _target;
+            _read.ReadPixels(new Rect(0, 0, Size, Size), 0, 0);
+            RenderTexture.active = null;
+        }
+
+        // The color read back at that point from the centre.
+        private Color32 PixelAt(Vector3 point)
+        {
+            var viewport = _camera.WorldToViewportPoint(Centre + point);
+            return _read.GetPixel((int)(viewport.x * Size), (int)(viewport.y * Size));
+        }
+
+        // A test of another fixture, which covers a GPU path, between its set up and tear down.
+        private static void Run(Action setUp, Action test, Action tearDown)
+        {
+            setUp();
+            try
+            {
+                test();
+            }
+            finally
+            {
+                tearDown();
+            }
+        }
+
+        [Test]
+        public void IdDraw_ShowsTheNearestObjectAtEachPoint()
+        {
+            CreateScene();
+
+            ObjectIdRenderer.Draw(_target, _camera.worldToCameraMatrix, _camera.projectionMatrix,
+                new Component[] { _plane, _skinned, _terrain, _sprite, _line }, i => ObjectIdRenderer.EncodeId(i + 1),
+                ObjectIdRenderer.IdMaterial, 0);
+            ReadBack();
+            var ids = new[]
+            {
+                new Vector3(1.5f, 0, 0), new Vector3(2.2f, 0, 0.8f), new Vector3(-0.7f, 0, 0), Vector3.zero,
+                new Vector3(1.5f, 0, 2), new Vector3(-1.5f, 0, -2.2f)
+            }.Select(point => ObjectIdRenderer.DecodeId(PixelAt(point))).ToArray();
+
+            // The plane in front of the terrain drawn after it; the skinned plane scaled once.
+            Assert.That(ids, Is.EqualTo(new[] { 1, 3, 2, 0, 4, 5 }));
+        }
+
+        [Test]
+        public void Picking_ReturnsTheObjectClicked()
+        {
+            CreateScene();
+            var renderers = new Renderer[] { _plane, _skinned };
+            Renderer PickAt(Vector3 point) =>
+                ObjectIdRenderer.Pick(_camera, _camera.WorldToViewportPoint(Centre + point), renderers);
+
+            Assert.That(PickAt(new Vector3(1.5f, 0, 0)), Is.SameAs(_plane));
+            Assert.That(PickAt(new Vector3(-1.5f, 0, 0)), Is.SameAs(_skinned));
+            Assert.That(PickAt(Vector3.zero), Is.Null);
+        }
+
+        [Test]
+        public void HeatmapProjection_LandsValuesOnAMeshReceiver()
+        {
+            var tests = new HeatmapProjectionTests();
+            Run(tests.SetUp, tests.OneFrameAdded_GetsItsAmountAtTheCentre, tests.TearDown);
+        }
+
+        [Test]
+        public void HeatmapProjection_LandsTheSameValuesOnAScaledSkinnedReceiver()
+        {
+            var tests = new HeatmapProjectionTests();
+            Run(tests.SetUp, () => tests.AScaledSkinnedReceiver_GetsTheValuesOfThePlaneNotSkinned(true, 1, 0.5f, 0.5f),
+                tests.TearDown);
+        }
+
+        [Test]
+        public void HeatmapProjection_LandsNothingBehindAnOccluder()
+        {
+            var tests = new HeatmapProjectionTests();
+            Run(tests.SetUp, () => Assert.That(tests.AnObjectThatIsNoReceiver_HidesTheReceiverBehindIt(0.5f), Is.True),
+                tests.TearDown);
+        }
+
+        [Test]
+        public void GazeHits_HitTheObjectAtTheGazeCentre()
+        {
+            var tests = new GazeHitsTests();
+            Run(tests.SetUp, tests.TheGaze_HitsTheObjectAtItsCentre_OrNothing, tests.TearDown);
+        }
+
+        // Drawn as a heatmap view records it; its redraw culls the main replay's objects, which needs a player.
+        [Test]
+        public void HeatmapDisplay_DrawsTheValuesOfAReceiver()
+        {
+            CreateScene();
+            var replay = PlayerContext.CreatePlayerContext(new Record(null), null, false);
+            var values = new SpatialValues("Wear", "mm", "all wear", HeatmapSamplePoints.MeshVertices);
+            var drawing = new HeatmapDrawing(values);
+            var objectValues = Created(new Material(HeatmapViewInstance.Shader));
+            var cmd = new CommandBuffer();
+            try
+            {
+                replay.TryAddIdentifierCorrespondence(Guid.NewGuid(), _plane.gameObject.GetInstanceID());
+                replay.TryAddIdentifierCorrespondence(Guid.NewGuid(),
+                    _plane.GetComponent<MeshFilter>().sharedMesh.GetInstanceID());
+                values.SetVertexValues(replay, _plane, new[] { 1f, 1, 1, 1 });
+
+                // The colors, looking down; the receiver in them; the no surface style around it.
+                cmd.SetGlobalVector("_PlumeEye", Vector3.up);
+                cmd.SetGlobalVector("_PlumeHeatmapMapping", new Vector4(0, 1, 0, 0));
+                cmd.SetGlobalFloat("_PlumeHeatmapOpacity", 1);
+                cmd.SetGlobalTexture("_PlumeHeatmapColormap", ColormapField.Texture(Colormap.Turbo));
+                ObjectIdRenderer.Record(cmd, _target, _camera.worldToCameraMatrix, _camera.projectionMatrix,
+                    new Component[] { _plane }, _ => Vector4.zero, objectValues, 0,
+                    materialOf: (component, subMesh) => drawing.MaterialOf(replay, component, subMesh));
+                cmd.DrawProcedural(Matrix4x4.identity, objectValues, 1, MeshTopology.Triangles, 3);
+                Graphics.ExecuteCommandBuffer(cmd);
+                ReadBack();
+
+                var heat = PixelAt(new Vector3(1.5f, 0, 0));
+                Assert.That(heat.a, Is.EqualTo(255), $"opaque heat: {heat}");
+                Assert.That(heat, Is.Not.EqualTo(PixelAt(Vector3.zero)), "the no surface style around it");
+            }
+            finally
+            {
+                cmd.Release();
+                drawing.Dispose();
+                // The values' readable copy of the mesh is destroyed at the end of the frame, which edit mode does not
+                // allow.
+                LogAssert.Expect(LogType.Error, ReplayTests.EditModeDestroy);
+                values.Dispose();
+                PlayerContext.Destroy(replay);
+            }
+        }
+    }
+}
