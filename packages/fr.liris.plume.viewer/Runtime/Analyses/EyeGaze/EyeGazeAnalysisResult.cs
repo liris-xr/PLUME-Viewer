@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using PLUME.Sample.Unity;
 using PLUME.Viewer.Gaze;
+using UnityEngine;
 
 namespace PLUME.Viewer.Analysis.EyeGaze
 {
@@ -22,28 +23,71 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         Surface
     }
 
-    public struct EyeGazeAnalysisModuleParameters : IAnalysisParameters
+    [ParametersLayout("eye_gaze_heatmap_options")]
+    public class EyeGazeAnalysisModuleParameters : AnalysisParameters
     {
-        public Guid XrCameraIdentifier;
-        public Guid[] ReceiversIdentifiers;
-        public bool IncludeReceiversChildren;
-        /// <summary>The frame the user chose for the gaze, null to read the one the record guarantees.</summary>
-        public EyeGazeCoordinateSystem? ChosenFrame;
+        // The objects the viewer suggested by default, those of the record it was set up for: other records do not
+        // have them, the hints falling back to the main camera, or to nothing.
+        private const string DefaultXRCameraId = "33b60d91957b471caf8b05fbcfd37d5d";
+        private const string DefaultReceiversIds =
+            "eff8c3343341490e902a0c4a24ea12c0,b507c89f32e34f53a8467bda16b67400,c9515f9fa25549bcbe001fd97a3627b7," +
+            "9cba7a46d6b145d79c53dc9a802c0e3f,0b85fe0febdd4abe9f5600ad30902015,222c32f08ecb4bd2a350caf86392a9af," +
+            "724845965db1492a8546b3ee69f9acce,3d0ffc7f53c94a25bd32f90c295d9022,e802dd7ca0fb412eb28a4509cebf8bf4," +
+            "6ae3ea8c98a14585b5070799a7a57da3,d431ae4868ee41aaa29a6addff6a7a77,4b1765337c844d619a4e23d0a5cacf62," +
+            "2425bf36288a4265879cda31cad50e1d,ac6c22c54c624599b2ef9a527d79c0b9,7a5e7664a16f4914819e946b97404d7b," +
+            "6b5cb1fb4c414623a751015d281fb0d4,a424c73c158b40a0a559fa30656bf047,d1c19d282f47433ca0edcd56b7062616," +
+            "eb852e276a8f4de5844efb64c8eed496,fa7fab7c9195438083b63222bc19195d,207e8dcd1e754079b269c4451dd8d854," +
+            "9721437ede2d4716b78110475638f34e,0982134598f84dc09929cf81170a76d8,40298d078b87450085ad6a589b04e005";
 
-        /// <summary>Whether to read the head pose as the gaze when there is no eye tracker.</summary>
-        public bool UseHeadPose;
-        public float FovealVisionOpticalAxisAngle;
-        public float NSigmas;
-        public EyeGazeGranularity Granularity;
-
-        /// <summary>The density of the sample points uniform over surfaces.</summary>
-        public float SamplesPerSquareMeter;
+        [Hint(DefaultXRCameraId, Tag = "MainCamera")]
+        [RequiredComponents("Camera")]
+        public Guid XRCamera;
 
         /// <summary>Name of the input action of the gaze position, e.g. "XRI Head/Eye Gaze Position".</summary>
-        public string GazePositionAction;
+        [Hint("<EyeGaze>/pose/position")]
+        public string PositionAction;
 
         /// <summary>Name of the input action of the gaze rotation, e.g. "XRI Head/Eye Gaze Rotation".</summary>
-        public string GazeRotationAction;
+        [Hint("<EyeGaze>/pose/rotation")]
+        public string RotationAction;
+
+        [Header("Targets")]
+        [Tooltip("Object: the time the centre of the gaze hits each object, as a whole, of every object the XR " +
+                 "camera draws.\nVertex: the receivers' mesh vertices: lighter and exports per vertex, but only as " +
+                 "fine as the mesh. Coarse on large low-poly faces.\nSurface: evenly spaced points over every " +
+                 "triangle of the receivers: same resolution everywhere, independent of the mesh.")]
+        public EyeGazeGranularity Granularity = EyeGazeGranularity.Surface;
+
+        // Per object, every object hit counts: no receivers.
+        [Hint(DefaultReceiversIds)]
+        [RelevantIf(nameof(IsProjected))]
+        public Guid[] Receivers = { };
+
+        [RelevantIf(nameof(IsProjected))]
+        public bool IncludeChildren = true;
+
+        /// <summary>
+        /// Angle in degrees between the optical axis of the eye and the fovea boundary (5° in total when considering
+        /// both sides). The fovea is a small region in the retina where visual acuity is the highest. 2.5° is made to
+        /// correspond to <see cref="Spread"/> standard deviations of the projected normal distribution.
+        /// </summary>
+        [Unit("°")]
+        [RelevantIf(nameof(IsProjected))]
+        public float FovealAngle = 2.5f;
+
+        [Unit("σ")]
+        [Tooltip("Gaussian footprint width, in standard deviations")]
+        [RelevantIf(nameof(IsProjected))]
+        public float Spread = 4;
+
+        /// <summary>The density of the sample points uniform over surfaces.</summary>
+        [Unit("samples/m²")]
+        [RelevantIf(nameof(IsPerSurface))]
+        public float Density = 1000;
+
+        // The frame chosen in the panel's gaze frame field, which only the analysis reads (see EyeGazeFrameField).
+        internal EyeGazeCoordinateSystem? ChosenFrame;
+        internal bool UseHeadPose;
 
         /// <summary>The sample points of the granularity.</summary>
         public HeatmapSamplePoints SamplePoints => Granularity switch
@@ -53,53 +97,10 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             _ => HeatmapSamplePoints.UniformOverSurfaces
         };
 
-        // Per object, every object hit counts: no receivers.
-        public string MissingInput(Record record) =>
-            (XrCameraIdentifier == Guid.Empty ? "Choose the XR camera to generate." : null)
-            ?? EyeGazeDiagnostics.MissingSamples(record.InputActions, GazePositionAction, GazeRotationAction)
-            ?? (Granularity == EyeGazeGranularity.Object
-                ? null
-                : AnalysisParameters.MissingReceivers(ReceiversIdentifiers));
+        // Per vertex or per surface, projected through a lens around the gaze.
+        private bool IsProjected => Granularity != EyeGazeGranularity.Object;
 
-        /// <summary>The card of the result generated with these parameters.</summary>
-        /// <param name="peak">Its peak gaze duration, in seconds.</param>
-        /// <param name="gazeFrame">The frame its gaze was read in, null for none.</param>
-        /// <param name="nameOf">The name the hierarchy shows of an object.</param>
-        public ResultCard Describe(float peak, EyeGazeFrameReport gazeFrame, Func<Guid, string> nameOf)
-        {
-            var gazeSource = new[]
-            {
-                new ResultParameter("XR camera", new[] { XrCameraIdentifier }),
-                new ResultParameter("Position action", GazePositionAction),
-                new ResultParameter("Rotation action", GazeRotationAction),
-                new ResultParameter("Gaze relative to", gazeFrame?.ToString() ?? "")
-            };
-            var camera = ResultCard.Brief(new[] { XrCameraIdentifier }, "cameras", nameOf);
-
-            if (Granularity == EyeGazeGranularity.Object)
-                return new ResultCard($"{camera} → all objects (per object)",
-                    $"Peak gaze duration: {peak:0.###} s",
-                    "Total gaze duration on the most-viewed object: the time the centre of the gaze hits it " +
-                    "(computed from raw gaze rather than fixations).",
-                    gazeSource.Append(new ResultParameter("Granularity", "Object")).ToArray());
-
-            return new ResultCard(
-                $"{camera} → {ResultCard.Brief(ReceiversIdentifiers, "receivers", nameOf)} " +
-                $"(per {Granularity.ToString().ToLowerInvariant()})",
-                $"Peak gaze duration: {peak:0.###} s",
-                "Accumulated gaze duration at the most-viewed point, Gaussian-weighted (like an absolute-duration " +
-                "heatmap, computed from raw gaze rather than fixations).",
-                gazeSource.Concat(new[]
-                {
-                    new ResultParameter("Receivers", ReceiversIdentifiers),
-                    new ResultParameter("Include children", IncludeReceiversChildren),
-                    new ResultParameter("Foveal angle (°)", $"{FovealVisionOpticalAxisAngle:0.##}°"),
-                    new ResultParameter("Spread (σ)", $"{NSigmas:0.##}"),
-                    new ResultParameter("Granularity", Granularity == EyeGazeGranularity.Surface
-                        ? $"Surface ({SamplesPerSquareMeter:0.##}/m²)"
-                        : "Vertex")
-                }).ToArray());
-        }
+        private bool IsPerSurface => Granularity == EyeGazeGranularity.Surface;
     }
 
     public static class EyeGazeDiagnostics
@@ -186,7 +187,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         public EyeGazeFrameReport GazeFrame { get; set; }
 
         public EyeGazeAnalysisResult(EyeGazeAnalysisModuleParameters parameters)
-            : base("Gaze duration", parameters.SamplePoints, parameters.NSigmas, parameters.SamplesPerSquareMeter)
+            : base("Gaze duration", parameters.SamplePoints, parameters.Spread, parameters.Density)
         {
             Parameters = parameters;
         }

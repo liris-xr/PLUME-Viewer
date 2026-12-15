@@ -11,38 +11,294 @@ using PLUME.Viewer.Analysis.Interaction;
 using PLUME.Viewer.Analysis.Position;
 using PLUME.Viewer.Analysis.Trajectory;
 using PLUME.Viewer.Gaze;
+using PLUME.Viewer.Pickers;
+using PLUME.Viewer.Visualizers;
+using UnityEngine;
+using UnityEngine.UIElements;
+using Object = UnityEngine.Object;
 
 namespace PLUME.Tests
 {
-    // What each analysis' parameters tell is missing to generate, and how they describe the card of their result.
+    internal enum Footprint
+    {
+        Disc,
+        Square
+    }
+
+    // A parameter of each type the panel has a field for, as an addon declares them.
+    internal sealed class KitParameters : AnalysisParameters
+    {
+        [Header("Source")]
+        [Hint(Tag = "MainCamera")]
+        public Guid Head;
+
+        [RequiredComponents("Camera", Reference = ObjectReference.Component)]
+        [AllowEmpty("All")]
+        public Guid[] Cameras = { };
+
+        [Header("Settings")]
+        [Unit("m")]
+        [Tooltip("How far from the head.")]
+        public float Reach = 1;
+
+        [UnityEngine.Range(0, 1)]
+        public float Opacity = 0.5f;
+
+        public int Count = 3;
+        public double Weight = 2.5;
+        public bool Smooth;
+
+        [RelevantIf(nameof(Smooth))]
+        [Unit("s")]
+        public float Smoothing = 0.2f;
+
+        public Footprint Footprint = Footprint.Square;
+        public Vector3 Offset = Vector3.up;
+        public Colormap Colors = Colormap.Turbo;
+
+        [AllowEmpty]
+        public string[] Markers = { };
+    }
+
+    // A rule between two parameters, and a value rejected.
+    internal sealed class SpanParameters : AnalysisParameters
+    {
+        public float Min;
+        public float Max = 1;
+
+        protected override void OnValidate()
+        {
+            if (Min < 0)
+                throw new ParameterException(nameof(Min), "The minimum can't be negative.");
+            Max = Mathf.Max(Max, Min);
+        }
+    }
+
+    // Laid out by a UXML of the tests' Resources.
+    [ParametersLayout("parameters_layout_test")]
+    internal sealed class LaidOutParameters : AnalysisParameters
+    {
+        public bool ShowDetail;
+        public bool Second = true;
+
+        [RelevantIf(nameof(Second))]
+        public float First = 1;
+
+        [AllowEmpty]
+        public string Note = "hello";
+
+        public float Last = 3;
+    }
+
+    // The parameters of an analysis as its panel's fields and its results' cards show them, made from their fields.
     public class AnalysisParametersTests
     {
         private static readonly Guid Main = new("00000000000000000000000000000001");
         private static readonly Guid Ground = new("00000000000000000000000000000002");
         private static readonly Guid Wall = new("00000000000000000000000000000003");
-        private static readonly Guid Roof = new("00000000000000000000000000000004");
 
         private static readonly Dictionary<Guid, string> Names = new()
         {
-            [Main] = "Main", [Ground] = "Ground", [Wall] = "Wall", [Roof] = "Roof"
+            [Main] = "Main", [Ground] = "Ground", [Wall] = "Wall"
         };
 
         private const string GazePosition = "XRI Head/Eye Gaze Position";
         private const string GazeRotation = "XRI Head/Eye Gaze Rotation";
 
         private CultureInfo _culture;
+        private GameObject _host;
 
         [SetUp]
         public void SetUp()
         {
             _culture = Thread.CurrentThread.CurrentCulture;
             Thread.CurrentThread.CurrentCulture = CultureInfo.InvariantCulture;
+            _host = new GameObject("Analysis");
         }
 
         [TearDown]
-        public void TearDown() => Thread.CurrentThread.CurrentCulture = _culture;
+        public void TearDown()
+        {
+            Object.DestroyImmediate(_host);
+            Thread.CurrentThread.CurrentCulture = _culture;
+        }
 
         private static string NameOf(Guid guid) => Names[guid];
+
+        // "Label: value", objects by their names in brackets, a placeholder between underscores.
+        private static string[] Rows(IEnumerable<ResultParameter> rows) => rows.Select(parameter =>
+            $"{parameter.Label}: " + (parameter.Objects != null
+                ? $"[{string.Join(", ", parameter.Objects.Select(NameOf))}]"
+                : parameter.IsPlaceholder ? $"_{parameter.Text}_" : parameter.Text)).ToArray();
+
+        private static DisplayStyle Display(ParametersForm form, string parameter) =>
+            form.Root.Q<ParameterField>(parameter).style.display.value;
+
+        [TestCase("XRCamera", "XR camera")]
+        [TestCase("IncludeChildren", "Include children")]
+        [TestCase("Reach", "Reach")]
+        [TestCase("UseXR", "Use XR")]
+        [TestCase("AValue", "A value")]
+        public void ALabel_IsTheFieldsName_AcronymsKept(string name, string label) =>
+            Assert.That(AnalysisParameter.LabelOf(name), Is.EqualTo(label));
+
+        [Test]
+        public void EachParameter_GetsTheFieldOfItsType_LabelledAndStartingAtItsInitializer()
+        {
+            var root = new ParametersForm(new KitParameters()).Root;
+
+            var head = root.Q<ObjectPickerField>("Head");
+            Assert.That((head.label, head.Multiple, head.EmptyText), Is.EqualTo(("Head:", false, "required")));
+            Assert.That(root.Q<ParameterField>("Head").Q<Label>(className: "module-section__title").text,
+                Is.EqualTo("Source"));
+            var cameras = root.Q<ObjectPickerField>("Cameras");
+            Assert.That((cameras.Multiple, cameras.EmptyText, cameras.Reference),
+                Is.EqualTo((true, "All", ObjectReference.Component)));
+            Assert.That(cameras.RequiredComponents, Is.EqualTo(new[] { "Camera" }));
+
+            var reach = root.Q<FloatField>("Reach");
+            Assert.That((reach.label, reach.value, reach.tooltip), Is.EqualTo(("Reach (m):", 1f, "How far from the head.")));
+            var opacity = root.Q<Slider>("Opacity");
+            Assert.That((opacity.lowValue, opacity.highValue, opacity.value), Is.EqualTo((0f, 1f, 0.5f)));
+            Assert.That(root.Q<IntegerField>("Count").value, Is.EqualTo(3));
+            Assert.That(root.Q<DoubleField>("Weight").value, Is.EqualTo(2.5));
+            Assert.That(root.Q<Toggle>("Smooth").value, Is.False);
+            Assert.That(root.Q<EnumField>("Footprint").value, Is.EqualTo(Footprint.Square));
+            Assert.That(root.Q<Vector3Field>("Offset").value, Is.EqualTo(Vector3.up));
+            Assert.That(root.Q<ColormapField>("Colors").value, Is.EqualTo(Colormap.Turbo));
+            Assert.That(root.Q<MarkerPickerField>("Markers").label, Is.EqualTo("Markers:"));
+        }
+
+        [Test]
+        public void ARequiredValueLeftEmpty_WaitsWithChooseThe_UnlessItMayBeEmpty()
+        {
+            var kit = new KitParameters();
+            Assert.That(kit.MissingInput(), Is.EqualTo("Choose the head to generate."));
+            kit.Head = Main;
+            Assert.That(kit.MissingInput(), Is.Null, "Cameras and markers may be empty.");
+
+            var gaze = new EyeGazeAnalysisModuleParameters();
+            Assert.That(gaze.MissingInput(), Is.EqualTo("Choose the XR camera to generate."));
+            gaze.XRCamera = Main;
+            gaze.PositionAction = GazePosition;
+            gaze.RotationAction = GazeRotation;
+            Assert.That(gaze.MissingInput(), Is.EqualTo("Choose the receivers to generate."));
+            gaze.Granularity = EyeGazeGranularity.Object;
+            Assert.That(gaze.MissingInput(), Is.Null, "Per object, every object hit counts: no receivers.");
+        }
+
+        [Test]
+        public void AnEdit_IsReadIntoTheParameters_ThenOnValidateFixesTheValuesThatDependOnIt()
+        {
+            var parameters = new SpanParameters();
+            var form = new ParametersForm(parameters);
+
+            form.Root.Q<FloatField>("Min").value = 2;
+            form.Refresh();
+
+            Assert.That((parameters.Min, parameters.Max), Is.EqualTo((2f, 2f)));
+            Assert.That(form.Root.Q<FloatField>("Max").value, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void AValueOnValidateRejects_IsToldUnderItsField_AndWaitedFor()
+        {
+            var parameters = new SpanParameters();
+            var form = new ParametersForm(parameters);
+            var rejection = form.Root.Q<ParameterField>("Min").Q<HelpBox>();
+
+            form.Root.Q<FloatField>("Min").value = -1;
+            form.Refresh();
+
+            Assert.That((rejection.text, rejection.style.display.value),
+                Is.EqualTo(("The minimum can't be negative.", DisplayStyle.Flex)));
+            Assert.That(parameters.MissingInput(), Is.EqualTo("The minimum can't be negative."));
+
+            form.Root.Q<FloatField>("Min").value = 0;
+            form.Refresh();
+
+            Assert.That(rejection.style.display.value, Is.EqualTo(DisplayStyle.None));
+            Assert.That(parameters.MissingInput(), Is.Null);
+        }
+
+        [Test]
+        public void AParameterThatDoesNotCount_IsHidden_AndLeftOutOfTheCard()
+        {
+            var parameters = new KitParameters { Head = Main };
+            var form = new ParametersForm(parameters);
+
+            Assert.That(Display(form, "Smoothing"), Is.EqualTo(DisplayStyle.None));
+            Assert.That(Rows(ResultCard.RowsOf(parameters)), Has.None.StartsWith("Smoothing"));
+
+            form.Root.Q<Toggle>("Smooth").value = true;
+            form.Refresh();
+
+            Assert.That(Display(form, "Smoothing"), Is.EqualTo(DisplayStyle.Flex));
+            Assert.That(Rows(ResultCard.RowsOf(parameters)), Has.Member("Smoothing (s): 0.2"));
+        }
+
+        [Test]
+        public void TheCard_HasARowPerParameter_ItsUnitAfterItsLabel_EmptyOnesAsPlaceholders()
+        {
+            var rows = Rows(ResultCard.RowsOf(new KitParameters { Head = Main, Markers = new[] { "Start", "End" } }));
+
+            Assert.That(rows, Is.EqualTo(new[]
+            {
+                "Head: [Main]",
+                "Cameras: _All_",
+                "Reach (m): 1",
+                "Opacity: 0.5",
+                "Count: 3",
+                "Weight: 2.5",
+                "Smooth: No",
+                "Footprint: Square",
+                $"Offset: {Vector3.up}",
+                "Colors: Turbo",
+                "Markers: Start, End"
+            }));
+        }
+
+        [Test]
+        public void ALayout_PlacesTheFields_ThoseNotPlacedAfter_AndTellsANameOfNoParameter()
+        {
+            var parameters = new LaidOutParameters();
+            var form = new ParametersForm(parameters);
+
+            Assert.That(form.Root.Query<ParameterField>().ToList().Select(field => field.name), Is.EqualTo(new[]
+            {
+                "Second", "Note", "First", "Missing", "ShowDetail", "Last"
+            }));
+            Assert.That(form.Root.Q<ParameterField>("Missing").Q<HelpBox>().text,
+                Is.EqualTo("Unknown parameter 'Missing' in ParametersLayout."));
+
+            // The layout's own field of a parameter is bound to it.
+            var note = form.Root.Q<TextField>("Note");
+            Assert.That((note.label, note.value), Is.EqualTo(("Own:", "hello")));
+            note.value = "bye";
+            form.Refresh();
+            Assert.That(parameters.Note, Is.EqualTo("bye"));
+        }
+
+        [Test]
+        public void ALayoutsGroup_DisplaysWhileItsBoolIsTrue_ItsParametersWhileTheyCountToo()
+        {
+            var form = new ParametersForm(new LaidOutParameters());
+            var group = form.Root.Q<ParameterGroup>();
+
+            Assert.That(group.style.display.value, Is.EqualTo(DisplayStyle.None));
+
+            form.Root.Q<Toggle>("ShowDetail").value = true;
+            form.Refresh();
+
+            Assert.That(group.style.display.value, Is.EqualTo(DisplayStyle.Flex));
+            Assert.That(Display(form, "First"), Is.EqualTo(DisplayStyle.Flex));
+
+            form.Root.Q<Toggle>("Second").value = false;
+            form.Refresh();
+
+            Assert.That(group.style.display.value, Is.EqualTo(DisplayStyle.Flex));
+            Assert.That(Display(form, "First"), Is.EqualTo(DisplayStyle.None));
+        }
 
         // A record of nothing but a gaze position and rotation.
         private static Record GazeRecord()
@@ -59,210 +315,165 @@ namespace PLUME.Tests
             return record;
         }
 
-        private static PositionHeatmapAnalysisModuleParameters Position(Guid caster, Guid[] receivers) => new()
+        [Test]
+        public void EyeGaze_TellsAnActionNotRecorded_AndOneOfTheWrongType()
         {
-            CasterIdentifier = caster, ReceiversIdentifiers = receivers, NSigmas = 4, SamplesPerSquareMeter = 1000
-        };
+            var actions = GazeRecord().InputActions;
 
-        private static EyeGazeAnalysisModuleParameters EyeGaze(Guid camera, Guid[] receivers,
-            string positionAction = GazePosition, string rotationAction = GazeRotation) => new()
-        {
-            XrCameraIdentifier = camera, ReceiversIdentifiers = receivers, GazePositionAction = positionAction,
-            GazeRotationAction = rotationAction, FovealVisionOpticalAxisAngle = 2.5f, NSigmas = 4,
-            Granularity = EyeGazeGranularity.Surface, SamplesPerSquareMeter = 1000
-        };
-
-        private static InteractionAnalysisModuleParameters Interaction(Guid[] interactors, Guid[] interactables) =>
-            new()
-            {
-                InteractorsIds = interactors, InteractablesIds = interactables, InteractionType = InteractionType.Select
-            };
-
-        private static TrajectoryAnalysisModuleParameters Trajectory(Guid target, string[] markers) => new()
-        {
-            ObjectIdentifier = target, VisibleMarkers = markers, IncludeRotations = true,
-            TeleportationTolerance = 0.1f, TeleportationSegments = false, DecimationTolerance = 0.01f
-        };
-
-        private static IEnumerable<TestCaseData> MissingInputs()
-        {
-            var record = GazeRecord();
-            var receivers = new[] { Ground };
-
-            TestCaseData Case(string name, IAnalysisParameters parameters, Record from, string missing) =>
-                new TestCaseData(parameters, from).Returns(missing).SetName($"MissingInput_{name}");
-
-            yield return Case("Position_NoCaster", Position(Guid.Empty, receivers), record,
-                "Choose a caster to generate.");
-            yield return Case("Position_NoReceivers", Position(Main, new Guid[0]), record,
-                "Add at least one receiver to generate.");
-            yield return Case("Position_Complete", Position(Main, receivers), record, null);
-
-            yield return Case("EyeGaze_NoCamera", EyeGaze(Guid.Empty, receivers), record,
-                "Choose the XR camera to generate.");
-            yield return Case("EyeGaze_PositionActionNotRecorded", EyeGaze(Main, receivers, "Missing"), record,
+            Assert.That(EyeGazeDiagnostics.MissingSamples(actions, "Missing", GazeRotation), Is.EqualTo(
                 "No gaze position samples for this action. \"Missing\" isn't in this record. Vector3 actions in " +
-                $"this record: {GazePosition}.");
-            yield return Case("EyeGaze_RotationActionOfPositions",
-                EyeGaze(Main, receivers, rotationAction: GazePosition), record,
+                $"this record: {GazePosition}."));
+            Assert.That(EyeGazeDiagnostics.MissingSamples(actions, GazePosition, GazePosition), Is.EqualTo(
                 $"No gaze rotation samples for this action. \"{GazePosition}\" records Vector3 values, and this " +
                 "needs Quaternion. Are position and rotation swapped? Quaternion actions in this record: " +
-                $"{GazeRotation}.");
-            yield return Case("EyeGaze_NoReceivers", EyeGaze(Main, new Guid[0]), record,
-                "Add at least one receiver to generate.");
-            var perObject = EyeGaze(Main, new Guid[0]);
-            perObject.Granularity = EyeGazeGranularity.Object;
-            yield return Case("EyeGaze_PerObjectWithoutReceivers", perObject, record, null);
-            yield return Case("EyeGaze_Complete", EyeGaze(Main, receivers), record, null);
-
-            yield return Case("Interaction_NoInteractors", Interaction(new Guid[0], receivers), record,
-                "Add at least one interactor to generate.");
-            yield return Case("Interaction_CompleteWithoutInteractables", Interaction(new[] { Main }, new Guid[0]),
-                record, null);
-
-            yield return Case("Trajectory_NoObject", Trajectory(Guid.Empty, new string[0]), record,
-                "Choose an object to generate.");
-            yield return Case("Trajectory_Complete", Trajectory(Main, new string[0]), record, null);
+                $"{GazeRotation}."));
+            Assert.That(EyeGazeDiagnostics.MissingSamples(actions, GazePosition, GazeRotation), Is.Null);
         }
 
-        [TestCaseSource(nameof(MissingInputs))]
-        public string ParametersTellTheFirstInputMissing(IAnalysisParameters parameters, Record record) =>
-            parameters.MissingInput(record);
-
-        // "Label: value", objects by their names in brackets, a placeholder between underscores.
-        private static string[] Rows(ResultCard card) => card.Parameters.Select(parameter =>
-            $"{parameter.Label}: " + (parameter.Objects != null
-                ? $"[{string.Join(", ", parameter.Objects.Select(NameOf))}]"
-                : parameter.IsPlaceholder ? $"_{parameter.Text}_" : parameter.Text)).ToArray();
+        private static EyeGazeAnalysisModuleParameters EyeGaze(EyeGazeGranularity granularity) => new()
+        {
+            XRCamera = Main, PositionAction = GazePosition, RotationAction = GazeRotation,
+            Receivers = new[] { Ground, Wall, Main }, Granularity = granularity
+        };
 
         [Test]
-        public void PositionHeatmap_DescribesItsCasterOffsetReceiversSettingsAndPeak()
+        public void PositionHeatmap_DescribesItsCasterReceiversAndPeak_ItsRadiusAmongItsParameters()
         {
-            var parameters = Position(Main, new[] { Ground, Wall });
-            parameters.CasterOffset = new UnityEngine.Vector3(0, 1, 0);
-            parameters.IncludeReceiversChildren = true;
-
-            var card = parameters.Describe(19.25f, NameOf);
-
-            Assert.That(card.Source, Is.EqualTo("Main → Ground, Wall"));
-            Assert.That(card.Outcome, Is.EqualTo("Peak presence time: 19.25 s"));
-            Assert.That(card.OutcomeTooltip, Does.StartWith("Accumulated presence time"));
-            CollectionAssert.AreEqual(new[]
+            var analysis = _host.AddComponent<PositionHeatmapAnalysisModule>();
+            var result = new PositionHeatmapAnalysisResult(new PositionHeatmapAnalysisModuleParameters
             {
-                "Caster: [Main]",
-                $"Caster offset: {new UnityEngine.Vector3(0, 1, 0)}",
-                "Receivers: [Ground, Wall]",
-                "Include children: Yes",
-                "Spread (σ): 4",
-                "Sample points: Uniform over surfaces (1000/m²)"
-            }, Rows(card));
-        }
+                Caster = Main, CasterOffset = Vector3.up, Receivers = new[] { Ground, Wall }
+            });
 
-        [Test]
-        public void EyeGazeHeatmap_DescribesItsGazeSourceReceiversAndSettings_ManyReceiversByTheirCount()
-        {
-            var parameters = EyeGaze(Main, new[] { Ground, Wall, Roof });
-
-            var card = parameters.Describe(3.5f, null, NameOf);
-
-            Assert.That(card.Source, Is.EqualTo("Main → 3 receivers (per surface)"));
-            Assert.That(card.Outcome, Is.EqualTo("Peak gaze duration: 3.5 s"));
-            Assert.That(card.OutcomeTooltip, Does.StartWith("Accumulated gaze duration"));
-            CollectionAssert.AreEqual(new[]
+            try
             {
-                "XR camera: [Main]",
-                $"Position action: {GazePosition}",
-                $"Rotation action: {GazeRotation}",
-                "Gaze relative to: ",
-                "Receivers: [Ground, Wall, Roof]",
-                "Include children: No",
-                "Foveal angle (°): 2.5°",
-                "Spread (σ): 4",
-                "Granularity: Surface (1000/m²)"
-            }, Rows(card));
+                var card = analysis.CardOf(result, NameOf);
+
+                Assert.That(card.Source, Is.EqualTo("Main → Ground, Wall"));
+                Assert.That(card.OutcomeTooltip, Does.StartWith("Accumulated presence time"));
+                Assert.That(Rows(card.Parameters), Is.EqualTo(new[]
+                {
+                    "Caster: [Main]",
+                    $"Caster offset (m): {Vector3.up}",
+                    "Receivers: [Ground, Wall]",
+                    "Include children: Yes",
+                    "Radius (m): 0.5",
+                    "Spread (σ): 4",
+                    "Density (samples/m²): 1000"
+                }));
+            }
+            finally
+            {
+                result.Dispose();
+            }
         }
 
         [Test]
-        public void EyeGazeHeatmap_DescribesTheFrameItsGazeWasReadIn_AndItsVertexGranularity()
+        public void EyeGazeHeatmap_DescribesItsGazeSourceReceiversAndSettings_ThenTheFrameItsGazeWasReadIn()
         {
-            var parameters = EyeGaze(Main, new[] { Ground });
-            parameters.Granularity = EyeGazeGranularity.Vertex;
-            var frame = new EyeGazeFrameReport(EyeGazeCoordinateSystem.World, EyeGazeFrameProvenance.ChosenByUser,
-                null);
+            var analysis = _host.AddComponent<EyeGazeAnalysisModule>();
+            var result = new EyeGazeAnalysisResult(EyeGaze(EyeGazeGranularity.Surface))
+            {
+                GazeFrame = new EyeGazeFrameReport(EyeGazeCoordinateSystem.World, EyeGazeFrameProvenance.ChosenByUser,
+                    null)
+            };
 
-            var card = parameters.Describe(1, frame, NameOf);
+            try
+            {
+                var card = analysis.CardOf(result, NameOf);
 
-            Assert.That(card.Source, Is.EqualTo("Main → Ground (per vertex)"));
-            Assert.That(Rows(card), Has.Member("Gaze relative to: World, chosen by the user"));
-            Assert.That(Rows(card), Has.Member("Granularity: Vertex"));
+                Assert.That(card.Source, Is.EqualTo("Main → 3 receivers (per surface)"));
+                Assert.That(card.OutcomeTooltip, Does.StartWith("Accumulated gaze duration"));
+                Assert.That(Rows(card.Parameters), Is.EqualTo(new[]
+                {
+                    "XR camera: [Main]",
+                    $"Position action: {GazePosition}",
+                    $"Rotation action: {GazeRotation}",
+                    "Granularity: Surface",
+                    "Receivers: [Ground, Wall, Main]",
+                    "Include children: Yes",
+                    "Foveal angle (°): 2.5",
+                    "Spread (σ): 4",
+                    "Density (samples/m²): 1000",
+                    "Gaze relative to: World, chosen by the user"
+                }));
+            }
+            finally
+            {
+                result.Dispose();
+            }
         }
 
         [Test]
-        public void EyeGazeHeatmapPerObject_DescribesItsGazeSourceOnly_ForAllObjects()
+        public void EyeGazeHeatmapPerObject_LeavesOutWhatOnlyProjectingReads_InItsPanelAndOnItsCard()
         {
-            var parameters = EyeGaze(Main, new[] { Ground });
-            parameters.Granularity = EyeGazeGranularity.Object;
+            var analysis = _host.AddComponent<EyeGazeAnalysisModule>();
+            var parameters = EyeGaze(EyeGazeGranularity.Object);
+            var form = new ParametersForm(parameters);
 
-            var card = parameters.Describe(3.5f, null, NameOf);
+            var card = analysis.CardOf(new EyeGazeAnalysisResult(parameters), NameOf);
 
             Assert.That(card.Source, Is.EqualTo("Main → all objects (per object)"));
-            Assert.That(card.Outcome, Is.EqualTo("Peak gaze duration: 3.5 s"));
-            Assert.That(card.OutcomeTooltip, Does.StartWith("Total gaze duration on the most-viewed object"));
-            CollectionAssert.AreEqual(new[]
+            Assert.That(Rows(card.Parameters), Is.EqualTo(new[]
             {
                 "XR camera: [Main]",
                 $"Position action: {GazePosition}",
                 $"Rotation action: {GazeRotation}",
-                "Gaze relative to: ",
-                "Granularity: Object"
-            }, Rows(card));
+                "Granularity: Object",
+                "Gaze relative to: "
+            }));
+            foreach (var hidden in new[] { "Receivers", "IncludeChildren", "FovealAngle", "Spread", "Density" })
+                Assert.That(Display(form, hidden), Is.EqualTo(DisplayStyle.None), hidden);
+            Assert.That(form.Root.Q<ParameterGroup>().style.display.value, Is.EqualTo(DisplayStyle.None));
+        }
+
+        [Test]
+        public void EyeGazeHeatmapPerVertex_HidesTheDensity_OfPointsOverSurfaces()
+        {
+            var form = new ParametersForm(EyeGaze(EyeGazeGranularity.Vertex));
+
+            Assert.That(Display(form, "Density"), Is.EqualTo(DisplayStyle.None));
+            Assert.That(Display(form, "Spread"), Is.EqualTo(DisplayStyle.Flex));
         }
 
         [Test]
         public void InteractionHeatmap_WithoutInteractables_DescribesAllOfThem()
         {
-            var card = Interaction(new[] { Main }, new Guid[0]).Describe(7, NameOf);
+            var analysis = _host.AddComponent<InteractionHeatmapAnalysisModule>();
+            var result = new InteractionHeatmapAnalysisResult(new InteractionAnalysisModuleParameters
+            {
+                Interactors = new[] { Main }
+            });
+
+            var card = analysis.CardOf(result, NameOf);
 
             Assert.That(card.Source, Is.EqualTo("Main → all interactables"));
-            Assert.That(card.Outcome, Is.EqualTo("Max interactions: 7"));
-            Assert.That(card.OutcomeTooltip, Is.Null);
-            CollectionAssert.AreEqual(new[] { "Interactors: [Main]", "Interactables: All", "Interaction: Select" },
-                Rows(card));
-        }
-
-        [Test]
-        public void InteractionHeatmap_DescribesItsInteractables()
-        {
-            var card = Interaction(new[] { Main }, new[] { Ground }).Describe(7, NameOf);
-
-            Assert.That(card.Source, Is.EqualTo("Main → Ground"));
-            Assert.That(Rows(card), Has.Member("Interactables: [Ground]"));
+            Assert.That(card.Outcome, Is.EqualTo("Max interactions: 0"));
+            Assert.That(Rows(card.Parameters),
+                Is.EqualTo(new[] { "Interactors: [Main]", "Interactables: _All_", "Interaction: Select" }));
         }
 
         [Test]
         public void Trajectory_DescribesItsObjectMarkersAndTolerances()
         {
-            var card = Trajectory(Main, new[] { "Start", "End" }).Describe(2, NameOf);
+            var analysis = _host.AddComponent<TrajectoryAnalysisModule>();
+            var result = new TrajectoryAnalysisModuleResult(new TrajectoryAnalysisModuleParameters
+            {
+                Object = Main, IncludeRotations = true, TeleportSegments = false
+            });
+
+            var card = analysis.CardOf(result, NameOf);
 
             Assert.That(card.Source, Is.EqualTo("Main"));
-            Assert.That(card.Outcome, Is.EqualTo("Segments: 2"));
-            CollectionAssert.AreEqual(new[]
+            Assert.That(Rows(card.Parameters), Is.EqualTo(new[]
             {
                 "Object: [Main]",
-                "Markers: Start, End",
                 "Include rotations: Yes",
+                "Markers: _None_",
                 "Teleport tolerance (m): 0.1",
                 "Teleport segments: No",
-                "Decimation tolerance (m): 0.01"
-            }, Rows(card));
-        }
-
-        [Test]
-        public void Trajectory_WithoutMarkers_SaysNoneAsAPlaceholder()
-        {
-            var rows = Rows(Trajectory(Main, new string[0]).Describe(1, NameOf));
-
-            Assert.That(rows, Has.Member("Markers: _None_"));
+                "Decimation (m): 0.01"
+            }));
         }
     }
 }

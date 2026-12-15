@@ -171,7 +171,7 @@ namespace PLUME.Tests
         // The result generated over [start, end], complete or not.
         private TResult Generate<TResult, TParameters>(AnalysisModule<TResult, TParameters> analysis,
             TParameters parameters, ulong start, ulong end)
-            where TResult : AnalysisModuleResult where TParameters : IAnalysisParameters
+            where TResult : AnalysisModuleResult where TParameters : AnalysisParameters, new()
         {
             TResult result = null;
             analysis.GeneratingResultChanged += () => result ??= analysis.GeneratingResult;
@@ -188,8 +188,7 @@ namespace PLUME.Tests
             // The child is at 4, 6 then 8 along x from 10, 20 and 30: one segment, of no teleportation.
             var result = Generate(trajectory, new TrajectoryAnalysisModuleParameters
             {
-                ObjectIdentifier = RecordQueriesTests.Child, VisibleMarkers = new string[0],
-                TeleportationTolerance = 10, DecimationTolerance = 0.01f
+                Object = RecordQueriesTests.Child, TeleportTolerance = 10
             }, 15, 35);
 
             Assert.That(trajectory.LastGenerationCompleted, Is.True);
@@ -206,8 +205,7 @@ namespace PLUME.Tests
             // The only interaction is at 20.
             var result = Generate(interactions, new InteractionAnalysisModuleParameters
             {
-                InteractorsIds = new[] { RecordQueriesTests.Parent }, InteractablesIds = new Guid[0],
-                InteractionType = InteractionType.Select
+                Interactors = new[] { RecordQueriesTests.Parent }
             }, 0, 15);
 
             Assert.That(interactions.LastGenerationCompleted, Is.True);
@@ -220,8 +218,7 @@ namespace PLUME.Tests
         public void AnEmptyTrajectory_ClaimsNoSegment()
         {
             var trajectory = _host.AddComponent<TrajectoryAnalysisModule>();
-            var result = new TrajectoryAnalysisModuleResult(new TrajectoryAnalysisModuleParameters
-                { VisibleMarkers = new string[0] });
+            var result = new TrajectoryAnalysisModuleResult(new TrajectoryAnalysisModuleParameters());
 
             Assert.That(result.IsEmpty, Is.True);
             Assert.That(trajectory.CardOf(result, _ => "").Outcome, Is.EqualTo("Segments: 0"));

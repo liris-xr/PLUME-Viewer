@@ -1,19 +1,20 @@
 using System;
 using System.Collections;
-using System.Linq;
 using PLUME.Viewer.Analysis;
-using PLUME.Viewer.Pickers;
 using UnityEngine;
-using UnityEngine.UIElements;
 
 namespace PLUME.Viewer.Samples.ProximityPerObject
 {
-    public struct ProximityParameters : IAnalysisParameters
+    // Its public fields are the analysis' options: the viewer makes the panel's fields and the card's rows from them.
+    public class ProximityParameters : AnalysisParameters
     {
+        [Header("Source")]
+        [Hint(Tag = "MainCamera")]
         public Guid Head;
-        public float Reach;
 
-        public string MissingInput(Record record) => Head == Guid.Empty ? "Choose the head to generate." : null;
+        [Header("Settings")]
+        [Unit("m")]
+        public float Reach = 1;
     }
 
     // A value per object: the viewer shows it as a heatmap, and on its card as a table exported as CSV.
@@ -31,23 +32,7 @@ namespace PLUME.Viewer.Samples.ProximityPerObject
     // Public, so the viewer finds it and gives it a panel and a Window > Analysis entry.
     public class ProximityAnalysis : AnalysisModule<ProximityResult, ProximityParameters>
     {
-        private ObjectPickerField _head;
-        private FloatField _reach;
-
         public override string Title => "Proximity per Object";
-
-        // Unity merges every Resources folder: the name must be unique.
-        protected override string OptionsPath => "proximity_options";
-
-        protected override void SetUpOptions(VisualElement options)
-        {
-            _head = options.Q<ObjectPickerField>("head");
-            _reach = options.Q<FloatField>("reach");
-            _head.Hint = ObjectHints.Tagged("MainCamera");
-        }
-
-        protected override ProximityParameters ReadParameters() =>
-            new() { Head = _head.References.FirstOrDefault(), Reach = _reach.value };
 
         protected override ProximityResult NewResult(ProximityParameters parameters) => new(parameters);
 
@@ -73,10 +58,6 @@ namespace PLUME.Viewer.Samples.ProximityPerObject
 
         protected override ResultCard CardOf(ProximityResult result, Func<Guid, string> nameOf) => new(
             nameOf(result.Parameters.Head), $"Longest within reach: {result.MaxValue:0.##} s", null,
-            new[]
-            {
-                new ResultParameter("Head", new[] { result.Parameters.Head }),
-                new ResultParameter("Reach", $"{result.Parameters.Reach} m")
-            });
+            result.Parameters);
     }
 }

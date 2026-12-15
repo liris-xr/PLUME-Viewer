@@ -2,27 +2,13 @@ using System;
 using System.Collections;
 using System.Linq;
 using PLUME.Sample.Unity.XRITK;
-using PLUME.Viewer.Pickers;
-using UnityEngine.UIElements;
 
 namespace PLUME.Viewer.Analysis.Interaction
 {
     public class InteractionHeatmapAnalysisModule : AnalysisModule<InteractionHeatmapAnalysisResult,
         InteractionAnalysisModuleParameters>
     {
-        // The interactors the viewer's scenes suggested by default, those of the record they were set up for: other
-        // records do not have them, the field then left empty.
-        private const string DefaultInteractorsIds = "d2b9aa1ad6df4749beda14904c7ff4b3,dc709be51b374502b87ecda1dffe4785";
-        private const string DefaultInteractablesIds = "";
-        private const InteractionType DefaultInteractionType = InteractionType.Select;
-
-        private ObjectPickerField _interactorsField;
-        private ObjectPickerField _interactablesField;
-        private EnumField _interactionTypeEnumField;
-
         public override string Title => "Interaction Heatmap";
-
-        protected override string OptionsPath => "interaction_heatmap_options";
 
         protected override int Order => 2;
 
@@ -34,20 +20,20 @@ namespace PLUME.Viewer.Analysis.Interaction
         {
             foreach (var interaction in Queries.Interactions())
             {
-                if (parameters.InteractionType == InteractionType.Hover &&
+                if (parameters.Interaction == InteractionType.Hover &&
                     interaction.Type != XRITKInteractionType.HoverEnter)
                     continue;
-                if (parameters.InteractionType == InteractionType.Select &&
+                if (parameters.Interaction == InteractionType.Select &&
                     interaction.Type != XRITKInteractionType.SelectEnter)
                     continue;
-                if (parameters.InteractionType == InteractionType.Activate &&
+                if (parameters.Interaction == InteractionType.Activate &&
                     interaction.Type != XRITKInteractionType.ActivateEnter)
                     continue;
 
-                if (!parameters.InteractorsIds.Contains(interaction.Interactor)) continue;
+                if (!parameters.Interactors.Contains(interaction.Interactor)) continue;
 
-                if (parameters.InteractablesIds.Length > 0 &&
-                    !parameters.InteractablesIds.Contains(interaction.Interactable)) continue;
+                if (parameters.Interactables.Length > 0 &&
+                    !parameters.Interactables.Contains(interaction.Interactable)) continue;
 
                 result.Add(interaction.Interactable, 1);
             }
@@ -55,29 +41,20 @@ namespace PLUME.Viewer.Analysis.Interaction
             yield break;
         }
 
-        protected override void SetUpOptions(VisualElement options)
-        {
-            _interactorsField = options.Q<ObjectPickerField>("interactors");
-            _interactablesField = options.Q<ObjectPickerField>("interactables");
-            _interactionTypeEnumField = options.Q<EnumField>("interaction-type");
-
-            _interactorsField.Hint = ObjectHints.Guids(DefaultInteractorsIds);
-            _interactablesField.Hint = ObjectHints.Guids(DefaultInteractablesIds);
-            _interactionTypeEnumField.value = DefaultInteractionType;
-        }
-
-        protected override InteractionAnalysisModuleParameters ReadParameters() => new()
-        {
-            InteractorsIds = _interactorsField.References.ToArray(),
-            InteractablesIds = _interactablesField.References.ToArray(),
-            InteractionType = (InteractionType)_interactionTypeEnumField.value
-        };
-
         protected override string EmptyWarning(InteractionAnalysisModuleParameters parameters) =>
-            $"No {parameters.InteractionType.ToString().ToLowerInvariant()} interaction of these interactors in this " +
+            $"No {parameters.Interaction.ToString().ToLowerInvariant()} interaction of these interactors in this " +
             "time range.";
 
-        protected override ResultCard CardOf(InteractionHeatmapAnalysisResult result,
-            Func<Guid, string> nameOf) => result.GenerationParameters.Describe((int)result.MaxValue, nameOf);
+        // No interactables chosen: all of them count.
+        protected override ResultCard CardOf(InteractionHeatmapAnalysisResult result, Func<Guid, string> nameOf)
+        {
+            var parameters = result.GenerationParameters;
+            return new ResultCard(
+                $"{ResultCard.Brief(parameters.Interactors, "interactors", nameOf)} → " +
+                (parameters.Interactables.Length == 0
+                    ? "all interactables"
+                    : ResultCard.Brief(parameters.Interactables, "interactables", nameOf)),
+                $"Max interactions: {(int)result.MaxValue}", null, parameters);
+        }
     }
 }

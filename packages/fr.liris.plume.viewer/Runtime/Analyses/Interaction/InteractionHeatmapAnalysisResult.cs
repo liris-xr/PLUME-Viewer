@@ -1,4 +1,5 @@
 using System;
+using UnityEngine;
 
 namespace PLUME.Viewer.Analysis.Interaction
 {
@@ -9,35 +10,25 @@ namespace PLUME.Viewer.Analysis.Interaction
         Activate
     }
 
-    public struct InteractionAnalysisModuleParameters : IAnalysisParameters
+    public class InteractionAnalysisModuleParameters : AnalysisParameters
     {
-        public Guid[] InteractorsIds;
-        public Guid[] InteractablesIds;
-        public InteractionType InteractionType;
+        // The interactors the viewer's scenes suggested by default, those of the record they were set up for: other
+        // records do not have them, the field then left empty.
+        private const string DefaultInteractorsIds = "d2b9aa1ad6df4749beda14904c7ff4b3,dc709be51b374502b87ecda1dffe4785";
 
-        public string MissingInput(Record record) =>
-            InteractorsIds == null || InteractorsIds.Length == 0 ? "Add at least one interactor to generate." : null;
+        [Header("Source")]
+        [Hint(DefaultInteractorsIds)]
+        [RequiredComponents("XRBaseInteractor")]
+        public Guid[] Interactors = { };
 
-        /// <summary>The card of the result generated with these parameters.</summary>
-        /// <param name="maxInteractions">The most interactions with one interactable.</param>
-        /// <param name="nameOf">The name the hierarchy shows of an object.</param>
-        public ResultCard Describe(int maxInteractions, Func<Guid, string> nameOf)
-        {
-            // No interactables chosen: all of them count.
-            var allInteractables = InteractablesIds.Length == 0;
-            return new ResultCard(
-                $"{ResultCard.Brief(InteractorsIds, "interactors", nameOf)} → " +
-                (allInteractables ? "all interactables" : ResultCard.Brief(InteractablesIds, "interactables", nameOf)),
-                $"Max interactions: {maxInteractions}", null,
-                new[]
-                {
-                    new ResultParameter("Interactors", InteractorsIds),
-                    allInteractables
-                        ? new ResultParameter("Interactables", "All")
-                        : new ResultParameter("Interactables", InteractablesIds),
-                    new ResultParameter("Interaction", InteractionType.ToString())
-                });
-        }
+        // No interactables chosen: all of them count.
+        [Header("Targets")]
+        [RequiredComponents("XRBaseInteractable")]
+        [AllowEmpty("All")]
+        public Guid[] Interactables = { };
+
+        [Header("Settings")]
+        public InteractionType Interaction = InteractionType.Select;
     }
 
     /// <summary>How many times each interactable was interacted with: a heatmap of one value per object.</summary>
@@ -45,7 +36,7 @@ namespace PLUME.Viewer.Analysis.Interaction
     {
         public InteractionAnalysisModuleParameters GenerationParameters { get; }
 
-        public InteractionHeatmapAnalysisResult() : this(default)
+        public InteractionHeatmapAnalysisResult() : this(new InteractionAnalysisModuleParameters())
         {
         }
 

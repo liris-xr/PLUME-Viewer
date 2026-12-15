@@ -19,29 +19,24 @@ namespace PLUME.Tests
         public string Word;
     }
 
-    internal struct WordParameters : IAnalysisParameters
+    internal sealed class WordParameters : AnalysisParameters
     {
         public string Word;
-
-        public string MissingInput(Record record) => string.IsNullOrEmpty(Word) ? "Type a word to generate." : null;
     }
 
-    // An analysis as an addon writes one, in an assembly of its own, its options in its Resources folder. Internal
-    // only to stay out of the viewer's Window menu in the editor, which lists the public ones.
+    // Parameters of nothing, which never wait for an input.
+    internal sealed class NoParameters : AnalysisParameters
+    {
+    }
+
+    // An analysis as an addon writes one, in an assembly of its own. Internal only to stay out of the viewer's Window
+    // menu in the editor, which lists the public ones.
     internal sealed class WordAnalysis : AnalysisModule<WordResult, WordParameters>
     {
-        private TextField _word;
-
         // What only the analysis tells is missing, as the eye gaze heatmap tells its gaze frame; null for nothing.
         public string MissingSetting;
 
         public override string Title => "Word";
-
-        protected internal override string OptionsPath => "word_options";
-
-        protected internal override void SetUpOptions(VisualElement options) => _word = options.Q<TextField>("word");
-
-        protected internal override WordParameters ReadParameters() => new() { Word = _word.value };
 
         protected internal override string MissingInput(WordParameters parameters) =>
             base.MissingInput(parameters) ?? MissingSetting;
@@ -73,20 +68,12 @@ namespace PLUME.Tests
     }
 
     // An addon's analysis of a result on a brick, generated empty.
-    internal abstract class BrickAnalysis<TResult> : AnalysisModule<TResult, WordParameters>
+    internal abstract class BrickAnalysis<TResult> : AnalysisModule<TResult, NoParameters>
         where TResult : AnalysisModuleResult, new()
     {
-        protected internal override string OptionsPath => "word_options";
+        protected override TResult NewResult(NoParameters parameters) => new();
 
-        protected internal override void SetUpOptions(VisualElement options)
-        {
-        }
-
-        protected internal override WordParameters ReadParameters() => new() { Word = Title };
-
-        protected override TResult NewResult(WordParameters parameters) => new();
-
-        protected override IEnumerator Fill(TResult result, WordParameters parameters)
+        protected override IEnumerator Fill(TResult result, NoParameters parameters)
         {
             yield break;
         }
@@ -184,11 +171,11 @@ namespace PLUME.Tests
             {
                 "Position Heatmap", "Eye Gaze Heatmap", "Interaction Heatmap", "Trajectory", "Proximity per Object"
             }));
-            // Each in an assembly of its own, its options' enum fields typed from it.
-            Assert.That(found.PanelOf("Eye Gaze Heatmap").Root.Q<EnumField>("granularity").value,
+            // Each in an assembly of its own, its parameters' enum fields typed from it.
+            Assert.That(found.PanelOf("Eye Gaze Heatmap").Root.Q<EnumField>("Granularity").value,
                 Is.EqualTo(EyeGazeGranularity.Surface));
-            Assert.That(found.PanelOf("Interaction Heatmap").Root.Q<EnumField>("interaction-type").value,
-                Is.InstanceOf<InteractionType>());
+            Assert.That(found.PanelOf("Interaction Heatmap").Root.Q<EnumField>("Interaction").value,
+                Is.EqualTo(InteractionType.Select));
         }
 
         [Test]
@@ -202,9 +189,9 @@ namespace PLUME.Tests
             _analyses.Refresh();
 
             Assert.That(generate.enabledSelf, Is.False);
-            Assert.That(message.text, Is.EqualTo("Type a word to generate."));
+            Assert.That(message.text, Is.EqualTo("Choose the word to generate."));
 
-            panel.Root.Q<TextField>("word").value = "plume";
+            panel.Root.Q<TextField>("Word").value = "plume";
             _analyses.Refresh();
 
             Assert.That(generate.enabledSelf, Is.True);
@@ -223,7 +210,7 @@ namespace PLUME.Tests
             _analyses.Open(10_000_000_000);
             var panel = _analyses.PanelOf("Word");
             var analysis = _host.GetComponentInChildren<WordAnalysis>();
-            panel.Root.Q<TextField>("word").value = "plume";
+            panel.Root.Q<TextField>("Word").value = "plume";
             _analyses.Refresh();
             Assert.That(panel.Root.Q<Button>("generate-btn").enabledSelf, Is.True);
 
@@ -244,7 +231,7 @@ namespace PLUME.Tests
             var timeRange = panel.Root.Q<TimeRangeElement>("time-range");
             timeRange.StartTime = 2_000_000_000;
             timeRange.EndTime = 7_500_000_000;
-            panel.Root.Q<TextField>("word").value = "plume";
+            panel.Root.Q<TextField>("Word").value = "plume";
 
             panel.Generate();
 

@@ -1,41 +1,36 @@
 ﻿using System;
-using System.Globalization;
+using PLUME.Viewer.Pickers;
+using UnityEngine;
 
 namespace PLUME.Viewer.Analysis.Trajectory
 {
-    public struct TrajectoryAnalysisModuleParameters : IAnalysisParameters
+    [ParametersLayout("trajectory_options")]
+    public class TrajectoryAnalysisModuleParameters : AnalysisParameters
     {
-        public Guid ObjectIdentifier;
+        // The object the viewer's scenes suggested by default, that of the record they were set up for: other
+        // records do not have it, the hint falling back to the main camera.
+        private const string DefaultObjectId = "33b60d91957b471caf8b05fbcfd37d5d";
+
+        [Header("Source")]
+        [Hint(DefaultObjectId, Tag = "MainCamera")]
+        [RequiredComponents("Transform", Reference = ObjectReference.Component)]
+        public Guid Object;
+
+        [Header("Settings")]
         public bool IncludeRotations;
-        public float TeleportationTolerance;
-        public bool TeleportationSegments;
-        public float DecimationTolerance;
-        public string[] VisibleMarkers;
 
-        public string MissingInput(Record record) =>
-            ObjectIdentifier == Guid.Empty ? "Choose an object to generate." : null;
+        [AllowEmpty]
+        public string[] Markers = { };
 
-        /// <summary>The card of the result generated with these parameters.</summary>
-        /// <param name="segments">How many segments it has.</param>
-        /// <param name="nameOf">The name the hierarchy shows of an object.</param>
-        public ResultCard Describe(int segments, Func<Guid, string> nameOf)
-        {
-            var markers = string.Join(", ", VisibleMarkers);
-            return new ResultCard(ResultCard.Brief(new[] { ObjectIdentifier }, "objects", nameOf),
-                $"Segments: {segments}", null,
-                new[]
-                {
-                    new ResultParameter("Object", new[] { ObjectIdentifier }),
-                    markers.Length > 0
-                        ? new ResultParameter("Markers", markers)
-                        : new ResultParameter("Markers", "None", true),
-                    new ResultParameter("Include rotations", IncludeRotations),
-                    new ResultParameter("Teleport tolerance (m)",
-                        TeleportationTolerance.ToString(CultureInfo.InvariantCulture)),
-                    new ResultParameter("Teleport segments", TeleportationSegments),
-                    new ResultParameter("Decimation tolerance (m)",
-                        DecimationTolerance.ToString(CultureInfo.InvariantCulture))
-                });
-        }
+        [Unit("m")]
+        [Tooltip("A move longer than this between two frames is a teleport.")]
+        public float TeleportTolerance = 0.1f;
+
+        [Tooltip("Splits the trajectory at teleports rather than drawing them.")]
+        public bool TeleportSegments = true;
+
+        [Unit("m")]
+        [Tooltip("Decimation tolerance: points closer than this to the simplified line are dropped.")]
+        public float Decimation = 0.01f;
     }
 }

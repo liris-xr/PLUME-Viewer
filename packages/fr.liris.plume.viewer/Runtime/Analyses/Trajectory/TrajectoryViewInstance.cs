@@ -109,7 +109,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
                 _lines.Add((segment.Select(point => point.Position).ToArray(),
                     segment.Select(point => ColorAt(point.Time)).ToArray(), width, false));
 
-                if (parameters.TeleportationSegments && i < _result.Segments.Count - 1 &&
+                if (parameters.TeleportSegments && i < _result.Segments.Count - 1 &&
                     _result.Segments[i + 1].Count > 0)
                 {
                     var from = segment[^1];
