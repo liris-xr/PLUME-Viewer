@@ -1,5 +1,4 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using PLUME.Viewer.Analysis;
 using PLUME.Viewer.Pickers;
@@ -31,9 +30,9 @@ namespace PLUME.Viewer.Gaze
     /// <summary>
     /// What the gaze hits: the surfaces it sees, each renderer the XR camera draws with its id and its distance from
     /// the eye, at the eye gaze heatmap's resolution (see <see cref="Depth"/>), and the object at its centre, read back
-    /// from the GPU (see <see cref="Draw"/>); and the time it hits each object over a time range (see
-    /// <see cref="AddTimePerObject"/>), the eye gaze heatmap per object. The gaze visualizer names the object it hits,
-    /// and draws its footprint and its ray from <see cref="Depth"/>.
+    /// from the GPU (see <see cref="Draw"/>), to which the eye gaze heatmap per object adds the time of each frame (see
+    /// <see cref="AddTimeToObjectHit"/>). The gaze visualizer names the object it hits, and draws its footprint and its
+    /// ray from <see cref="Depth"/>.
     /// </summary>
     public sealed class GazeHits : IDisposable
     {
@@ -123,30 +122,23 @@ namespace PLUME.Viewer.Gaze
         }
 
         /// <summary>
-        /// Adds to each object of <paramref name="result"/> the time the gaze hits it over the frames holding the time
-        /// range of <paramref name="queries"/> (see <see cref="RecordQueries.HeldFrames"/>), in seconds: each frame
-        /// with a gaze (see <see cref="GazeOverTime.At(HeldFrame)"/>) adds the time it is held to the object at the
-        /// centre of the gaze. Run as a coroutine, e.g. yielded by an analysis' <c>Fill</c>.
+        /// Adds the time a frame its analysis replays is held (see <see cref="RecordQueries.HeldFrames"/>), in seconds,
+        /// to the object at the centre of the gaze then, in <paramref name="values"/> per object: nothing for a frame
+        /// without a gaze (see <see cref="GazeOverTime.At(HeldFrame)"/>), or hitting nothing. Added once read back (see
+        /// <see cref="Draw"/>).
         /// </summary>
         /// <param name="lens">The gaze's frustum (see <see cref="GazeOverTime.Lens"/>).</param>
-        public IEnumerator AddTimePerObject(RecordQueries queries, GazeOverTime gaze, Matrix4x4 lens,
-            ObjectValuesResult result)
+        public void AddTimeToObjectHit(HeldFrame frame, GazeOverTime gaze, Matrix4x4 lens, SpatialValues values)
         {
-            yield return queries.HeldFrames(frame =>
+            if (gaze.At(frame).Pose is not { } pose)
+                return;
+
+            var seconds = frame.Held / 1e9f;
+            Draw(frame.Context, frame.ObjectOf(gaze.Camera).GetComponent<Camera>(), pose, lens, hit =>
             {
-                if (gaze.At(frame).Pose is not { } pose)
-                    return;
-
-                var seconds = frame.Held / 1e9f;
-                Draw(frame.Context, frame.ObjectOf(gaze.Camera).GetComponent<Camera>(), pose, lens, hit =>
-                {
-                    if (hit.GameObject != Guid.Empty)
-                        result.Add(hit.GameObject, seconds);
-                });
+                if (hit.GameObject != Guid.Empty)
+                    values.Add(hit.GameObject, seconds);
             });
-
-            // The hits not read back yet.
-            AsyncGPUReadback.WaitAllRequests();
         }
 
         private void ListRenderers(PlayerContext replay)

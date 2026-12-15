@@ -57,17 +57,17 @@ namespace PLUME.Tests
             new(result.Word, $"Letters: {result.Word.Length}", null, Array.Empty<ResultParameter>());
     }
 
-    // Results an addon builds on the viewer's plot bricks: one value per object, and values per vertex.
-    internal sealed class DwellResult : ObjectValuesResult
+    // Results an addon builds on the viewer's spatial values: one value per object, and values per vertex.
+    internal sealed class DwellResult : SpatialValues
     {
         public DwellResult() : base("Dwell", "s", "all dwell")
         {
         }
     }
 
-    internal sealed class WearResult : MeshValuesResult
+    internal sealed class WearResult : SpatialValues
     {
-        public WearResult() : base("Wear", "mm", ("the most wear", 1))
+        public WearResult() : base("Wear", "mm", "all wear", HeatmapSamplePoints.MeshVertices)
         {
         }
     }

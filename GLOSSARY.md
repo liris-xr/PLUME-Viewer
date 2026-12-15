@@ -38,9 +38,12 @@ What a **Generation** produced, with its time range and warnings. An empty one i
 What the analysis panel shows of a **Result**: what it was generated from, its outcome and its parameters.
 
 **Plot brick**:
-A **Result** the viewer already shows and exports, so that an analysis only adds values: **values per object**
-(`ObjectValuesResult`) or **values over meshes** (`MeshValuesResult`), at the samples of a **Sampler**. It holds its
-values only: a **Heatmap drawing** shows them.
+A **Result** the viewer already shows and exports, so that an analysis only adds values: **Spatial values**.
+
+**Spatial values** (`SpatialValues`):
+A **Plot brick** of values at places, at its sample points (`HeatmapSamplePoints`): one value per object, the object
+as a whole, or values over meshes at the samples of a **Sampler**. It holds its values only: a **Heatmap drawing**
+shows them.
 
 **Projection heatmap** (`HeatmapProjection`):
 Values projected onto the samples of receivers' meshes (see **Sampler**): its analysis replays the **Held frames** and
@@ -54,11 +57,12 @@ nothing.
 **Sampler** (`SurfaceSampler`):
 Where a heatmap keeps its values on the mesh of one receiver, and what is done to values there: adding a **Point of
 view**, drawing and exporting them. A grid over each triangle for a density (`TriangleGridSampler`), or the mesh's
-vertices (`VertexSampler`). It holds no values: each **Result** keeps its own, one per sample.
+vertices (`VertexSampler`). It holds no values: each **Result** keeps its own, one per sample. A whole object needs
+none: it is its one sample.
 
 **Granularity** (`EyeGazeGranularity`):
-What the Eye Gaze heatmap counts gaze time on: each object as a whole, or the samples of a **Sampler**, mesh vertices
-or points over surfaces.
+The sample points of the Eye Gaze heatmap's **Spatial values**: each object as a whole, or the samples of a
+**Sampler**, mesh vertices or points over surfaces.
 
 ## Gaze
 
@@ -79,7 +83,7 @@ A pane of the main window showing the **Replay**, with a camera of its own.
 What a **Viewport** shows instead of its plain render: a buffer, or a **Result**.
 
 **Heatmap drawing** (`HeatmapDrawing`):
-How a heatmap **View** draws the values of a **Plot brick** on the objects of the **Replay** its **Viewport** shows:
+How a heatmap **View** draws **Spatial values** on the objects of the **Replay** its **Viewport** shows:
 a whole object in the value of the nearest object up from it, a receiver's submeshes with materials of their own.
 
 **Layer stack** (`ViewportLayers`):

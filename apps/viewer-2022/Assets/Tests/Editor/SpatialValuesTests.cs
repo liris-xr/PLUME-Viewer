@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using NUnit.Framework;
 using PLUME.Viewer.Analysis;
+using PLUME.Viewer.Analysis.Interaction;
 using PLUME.Viewer.Player;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -13,10 +14,16 @@ using Object = UnityEngine.Object;
 
 namespace PLUME.Tests
 {
-    // Values over a mesh, as an analysis sets them per vertex from the CPU: found again by the renderer, their range
-    // and percentiles read back from the GPU, and exported as a point cloud.
-    public class MeshValuesResultTests
+    // Values per object, as an analysis adds them by the record identifiers of the GameObjects: the range viewports
+    // color the objects over, and the table of its card. Values over a mesh, as an analysis sets them per vertex from
+    // the CPU: found again by the renderer, their range and percentiles read back from the GPU, and exported as a point
+    // cloud.
+    public class SpatialValuesTests
     {
+        private static readonly Guid Building = new("0000000000000000000000000000000b");
+        private static readonly Guid Door = new("0000000000000000000000000000000d");
+        private static readonly Guid Handle = new("00000000000000000000000000000001");
+
         private static readonly Vector3[] Vertices =
             { Vector3.zero, Vector3.up, Vector3.right, new(1, 1, 0) };
 
@@ -25,7 +32,7 @@ namespace PLUME.Tests
         private PlayerContext _replay;
         private Mesh _mesh;
         private MeshRenderer _wall;
-        private MeshValuesResult _result;
+        private SpatialValues _result;
         private string _folder;
         private readonly List<GameObject> _replayed = new();
 
@@ -36,7 +43,7 @@ namespace PLUME.Tests
             _mesh = new Mesh { vertices = Vertices, triangles = new[] { 0, 1, 2, 2, 1, 3 } };
             _wall = Replayed("Wall", Guid.NewGuid());
             _replay.TryAddIdentifierCorrespondence(Guid.NewGuid(), _mesh.GetInstanceID());
-            _result = new MeshValuesResult("Wear", "mm", ("the most wear", 2));
+            _result = new SpatialValues("Wear", "mm", "all wear", HeatmapSamplePoints.MeshVertices);
             _folder = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
             Directory.CreateDirectory(_folder);
 
@@ -69,6 +76,50 @@ namespace PLUME.Tests
         }
 
         [Test]
+        public void TheInteractionHeatmap_RangesFromZeroToTheHighestValue_ItsPercentilesOfTheValuesAboveZero()
+        {
+            var result = new InteractionHeatmapAnalysisResult(new InteractionAnalysisModuleParameters());
+            IHeatmapSource source = result;
+            result.Add(Building, 1);
+            result.Add(Door, 4);
+            result.Add(Handle, 0);
+            result.Add(Building, 1);
+
+            Assert.That(source.Range, Is.EqualTo(new Vector2(0, 4)));
+            Assert.That(result.MaxValue, Is.EqualTo(4));
+            Assert.That(source.Unit, Is.EqualTo("interactions"));
+            Assert.That(source.Total, Is.EqualTo(("all interactions", 6f)));
+            CollectionAssert.AreEqual(new[] { 2f, 4f }, source.SortedValues);
+            Assert.That(HeatmapMapping.Percentiles(source.SortedValues, 0, 100), Is.EqualTo(new Vector2(2, 4)));
+        }
+
+        [Test]
+        public void TheTableListsTheValuesPerObjectHighestFirst_NoneOverMeshes()
+        {
+            var result = new SpatialValues("Dwell", "s", "all dwell");
+            Assert.That(result.TableOf(_ => "").ToCsv(), Is.EqualTo("Object,ID,Dwell (s)\r\n"), "an empty one");
+            result.Add(Door, 1.5f);
+            result.Add(Building, 3);
+
+            // Named as the card names them.
+            Assert.That(result.TableOf(id => id == Door ? "Door" : "Building").ToCsv(), Is.EqualTo(
+                "Object,ID,Dwell (s)\r\n" +
+                $"Building,{Building:N},3\r\n" +
+                $"Door,{Door:N},1.5\r\n"));
+            Assert.That(_result.TableOf(_ => ""), Is.Null);
+        }
+
+        [Test]
+        public void ValuesAreAddedPerObject_OrOverMeshes_NotBoth()
+        {
+            var perObject = new SpatialValues("Dwell", "s", "all dwell");
+
+            Assert.Throws<InvalidOperationException>(() => _result.Add(Door, 1));
+            Assert.Throws<InvalidOperationException>(() => perObject.SetVertexValues(_replay, _wall, Values));
+            Assert.That(perObject.ValuesOf(_replay, _wall), Is.Null, "looked up only");
+        }
+
+        [Test]
         public void ValuesSetPerVertex_AreThoseOfTheRendererOnly()
         {
             Assert.That(_result.ValuesOf(_replay, _wall)?.Sampler.SampleCount, Is.EqualTo(Vertices.Length));
@@ -89,7 +140,7 @@ namespace PLUME.Tests
 
             Assert.That(_result.Range, Is.EqualTo(new Vector2(0, 2)));
             CollectionAssert.AreEqual(new[] { 0.5f, 1, 2 }, _result.SortedValues);
-            Assert.That((_result.Unit, _result.Total), Is.EqualTo(("mm", ("the most wear", 2f))));
+            Assert.That((_result.Unit, _result.Total), Is.EqualTo(("mm", ("all wear", 0f))), "no sum over meshes");
         }
 
         [Test]

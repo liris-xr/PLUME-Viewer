@@ -9,22 +9,31 @@ using UnityEngine.Rendering;
 namespace PLUME.Viewer.Analysis
 {
     /// <summary>
-    /// A result of values over the meshes of objects, e.g. how long each point of a receiver was looked at: viewports
-    /// draw them on those meshes as a heatmap (see <see cref="HeatmapDrawing"/>), and its card exports them as point
-    /// clouds (see <see cref="MeshHeatmapExport"/>). An analysis sets them per vertex (<see cref="SetVertexValues"/>),
-    /// or adds to them with a compute shader (<see cref="ValuesOf"/> and <see cref="BindRange"/>).
+    /// A result of values at places, at its sample points (see <see cref="SamplePoints"/>): one value per object, the
+    /// object as a whole, e.g. how many times each was interacted with (see <see cref="Add"/>), or values over the
+    /// meshes of objects, e.g. how long each point of a receiver was looked at (see <see cref="ValuesOf"/>). Viewports
+    /// draw them as a heatmap (see <see cref="HeatmapDrawing"/>); its card shows the values per object as a table,
+    /// exported as CSV, and exports those over meshes as point clouds (see <see cref="MeshHeatmapExport"/>).
     /// </summary>
-    public class MeshValuesResult : AnalysisModuleResult, IHeatmapSource, IDisposable
+    public class SpatialValues : AnalysisModuleResult, IHeatmapSource, IDisposable
     {
         private static readonly int MinValueProperty = Shader.PropertyToID("samples_min_value");
         private static readonly int MaxValueProperty = Shader.PropertyToID("samples_max_value");
 
+        private readonly string _totalName;
+
+        // The value of each object, by its record identifier, and their highest; their values above 0 in increasing
+        // order once asked for.
+        private readonly Dictionary<Guid, float> _objectValues = new();
+        private float _objectsMaxValue;
+        private List<float> _sortedObjectValues;
+
         // The values on the mesh of each object, by the record identifiers of both (see ValuesOf).
         private readonly Dictionary<int, MeshHeatmapValues> _meshValues = new();
 
-        // The lowest and highest values, the bits of floats in uints for the kernels' atomics.
-        private readonly ComputeBuffer _minValueBuffer = new(1, Marshal.SizeOf(typeof(uint)));
-        private readonly ComputeBuffer _maxValueBuffer = new(1, Marshal.SizeOf(typeof(uint)));
+        // The lowest and highest values on the meshes, the bits of floats in uints for the kernels' atomics.
+        private readonly ComputeBuffer _minValueBuffer;
+        private readonly ComputeBuffer _maxValueBuffer;
 
         // The range last read, and the one being read, of the version last asked for.
         private Vector2? _range;
@@ -41,22 +50,58 @@ namespace PLUME.Viewer.Analysis
         private List<float> _valuesRead;
         private int _valuesReadsPending;
 
-        /// <param name="valueName">What the values measure, e.g. "Presence time".</param>
-        /// <param name="unit">Of the values, e.g. "s".</param>
-        /// <param name="total">What a relative value is a share of, e.g. "the duration analysed", and its total in
-        /// <paramref name="unit"/>; a total of 0 when the values have none.</param>
-        public MeshValuesResult(string valueName, string unit, (string Name, float Value) total)
+        /// <param name="valueName">What the values measure, e.g. "Interactions".</param>
+        /// <param name="unit">Of the values, e.g. "interactions".</param>
+        /// <param name="totalName">What the values per object add up to, a relative value being a share of it, e.g.
+        /// "all interactions".</param>
+        /// <param name="samplePoints">Where the values are: on each object as a whole, or at points of the meshes.
+        /// </param>
+        public SpatialValues(string valueName, string unit, string totalName,
+            HeatmapSamplePoints samplePoints = HeatmapSamplePoints.Objects)
         {
             ValueName = valueName;
             Unit = unit;
-            Total = total;
+            _totalName = totalName;
+            SamplePoints = samplePoints;
+            if (samplePoints == HeatmapSamplePoints.Objects)
+                return;
+
+            _minValueBuffer = new ComputeBuffer(1, Marshal.SizeOf(typeof(uint)));
+            _maxValueBuffer = new ComputeBuffer(1, Marshal.SizeOf(typeof(uint)));
             _minValueBuffer.SetData(new[] { uint.MaxValue });
             _maxValueBuffer.SetData(new[] { uint.MinValue });
         }
 
         public string ValueName { get; }
         public string Unit { get; }
-        public virtual (string Name, float Value) Total { get; }
+        public HeatmapSamplePoints SamplePoints { get; }
+
+        private bool PerObject => SamplePoints == HeatmapSamplePoints.Objects;
+
+        /// <summary>What a relative value is a share of, and its total in <see cref="Unit"/>: the sum of the values per
+        /// object; 0, none, over meshes, unless a result tells it, e.g. the duration analysed.</summary>
+        public virtual (string Name, float Value) Total => (_totalName, ObjectValuesSum);
+
+        /// <summary>The sum of the values per object.</summary>
+        protected float ObjectValuesSum { get; private set; }
+
+        /// <summary>Adds to the value of a GameObject, by its record identifier, e.g. 1 for one more interaction.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">The values are over meshes, not per object.</exception>
+        public void Add(Guid gameObject, float value)
+        {
+            if (!PerObject)
+                throw new InvalidOperationException("These values are over meshes, not per object.");
+
+            var sum = _objectValues[gameObject] = _objectValues.GetValueOrDefault(gameObject) + value;
+            _objectsMaxValue = Mathf.Max(_objectsMaxValue, sum);
+            ObjectValuesSum += value;
+            _sortedObjectValues = null;
+            NotifyValuesAdded();
+        }
+
+        /// <summary>The value of a GameObject, by its record identifier; 0 for one without.</summary>
+        public float ValueOf(Guid gameObject) => _objectValues.GetValueOrDefault(gameObject);
 
         /// <summary>The values on each mesh, by the hash of the record identifiers of its object and itself.</summary>
         internal IReadOnlyDictionary<int, MeshHeatmapValues> MeshValues => _meshValues;
@@ -68,9 +113,13 @@ namespace PLUME.Viewer.Analysis
         /// </summary>
         /// <param name="create">Samples the mesh when it has no values yet, e.g. at its vertices with
         /// <see cref="VertexSampler.Of"/>, for a kernel to add to; null to only look them up.</param>
+        /// <exception cref="InvalidOperationException">Sampling a mesh for values per object.</exception>
         public MeshHeatmapValues ValuesOf(PlayerContext replay, Renderer renderer,
             Func<Mesh, SurfaceSampler> create = null)
         {
+            if (create != null && PerObject)
+                throw new InvalidOperationException("These values are per object, not over meshes.");
+
             var mesh = renderer switch
             {
                 SkinnedMeshRenderer smr => smr.sharedMesh,
@@ -103,6 +152,7 @@ namespace PLUME.Viewer.Analysis
         /// </summary>
         /// <param name="values">One per vertex of the mesh.</param>
         /// <exception cref="ArgumentException">Not one value per vertex.</exception>
+        /// <exception cref="InvalidOperationException">The values are per object.</exception>
         public void SetVertexValues(PlayerContext replay, Renderer renderer, float[] values)
         {
             if (ValuesOf(replay, renderer, VertexSampler.Of) is not { } meshValues)
@@ -120,7 +170,7 @@ namespace PLUME.Viewer.Analysis
         }
 
         /// <summary>
-        /// Binds the range of the values to a kernel adding to them, which keeps it with InterlockedMin and
+        /// Binds the range of the values over meshes to a kernel adding to them, which keeps it with InterlockedMin and
         /// InterlockedMax of their bits into <c>samples_min_value</c> and <c>samples_max_value</c> (see
         /// <c>TriangleGridSampler.compute</c>); a kernel tracking no minimum leaves it at 0.
         /// </summary>
@@ -131,13 +181,17 @@ namespace PLUME.Viewer.Analysis
         }
 
         /// <summary>
-        /// The highest value, e.g. for the result's card: that of <see cref="Range"/> once read for these values, else
-        /// read at once (stalling the frame), once for each <see cref="AnalysisModuleResult.Version"/>.
+        /// The highest value, e.g. for the result's card, 0 while there are none. Over meshes, that of
+        /// <see cref="Range"/> once read for these values, else read at once (stalling the frame), once for each
+        /// <see cref="AnalysisModuleResult.Version"/>.
         /// </summary>
         public float MaxValue
         {
             get
             {
+                if (PerObject)
+                    return _objectsMaxValue;
+
                 if (_rangeReadsPending == 0 && _rangeReadVersion == Version && _range is { } range)
                     return range.y;
 
@@ -157,13 +211,17 @@ namespace PLUME.Viewer.Analysis
         }
 
         /// <summary>
-        /// The range of the values, read a few frames late once asked for (a synchronous read stalls the frame): null
-        /// until then. Read again once values were added, one read at a time, the last range read meanwhile.
+        /// The range of the values. Per object, from 0, the value of the objects without. Over meshes, read a few
+        /// frames late once asked for (a synchronous read stalls the frame): null until then. Read again once values
+        /// were added, one read at a time, the last range read meanwhile.
         /// </summary>
         public Vector2? Range
         {
             get
             {
+                if (PerObject)
+                    return new Vector2(0, _objectsMaxValue);
+
                 if (_rangeReadsPending == 0 && _rangeReadVersion != Version)
                 {
                     _rangeReadVersion = Version;
@@ -190,14 +248,18 @@ namespace PLUME.Viewer.Analysis
         }
 
         /// <summary>
-        /// The values above 0 in increasing order, e.g. for percentiles, read a few frames late (a synchronous read
-        /// stalls the frame) once asked for: null until then, and while the result is generated, as reading every
-        /// value would slow the generation down.
+        /// The values above 0 in increasing order, e.g. for percentiles. Over meshes, read a few frames late (a
+        /// synchronous read stalls the frame) once asked for: null until then, and while the result is generated, as
+        /// reading every value would slow the generation down.
         /// </summary>
         public IReadOnlyList<float> SortedValues
         {
             get
             {
+                if (PerObject)
+                    return _sortedObjectValues ??=
+                        _objectValues.Values.Where(value => value > 0).OrderBy(value => value).ToList();
+
                 if (Progress != null || _sortedValues != null || _valuesRead != null)
                     return _sortedValues;
 
@@ -229,13 +291,23 @@ namespace PLUME.Viewer.Analysis
             _sortedValues = _valuesRead;
         }
 
+        /// <summary>The value of each object, highest first, by its name and its record identifier; none over meshes,
+        /// exported as point clouds instead.</summary>
+        public override ValueTable TableOf(Func<Guid, string> nameOf) => !PerObject
+            ? null
+            : new ValueTable(new[] { "Object", "ID", $"{ValueName} ({Unit})" },
+                _objectValues.OrderByDescending(entry => entry.Value)
+                    .Select(entry => (IReadOnlyList<object>)new object[]
+                        { nameOf(entry.Key), entry.Key.ToString("N"), entry.Value })
+                    .ToList());
+
         public void Dispose()
         {
             foreach (var meshValues in _meshValues.Values)
                 meshValues.Dispose();
 
-            _minValueBuffer.Release();
-            _maxValueBuffer.Release();
+            _minValueBuffer?.Release();
+            _maxValueBuffer?.Release();
         }
     }
 }

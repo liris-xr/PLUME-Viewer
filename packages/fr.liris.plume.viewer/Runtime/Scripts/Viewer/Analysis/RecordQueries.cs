@@ -250,7 +250,7 @@ namespace PLUME.Viewer.Analysis
         public ulong Held { get; }
 
         /// <summary>The objects replayed, with their record identifiers, e.g. for a plot brick (see
-        /// <see cref="MeshValuesResult"/>).</summary>
+        /// <see cref="SpatialValues.ValuesOf"/>).</summary>
         public PlayerContext Context { get; }
 
         /// <summary>
@@ -282,7 +282,7 @@ namespace PLUME.Viewer.Analysis
         }
 
         /// <summary>The GameObjects the frame has, active or not, with their record identifiers, e.g. to measure every
-        /// object for a value per object (see <see cref="ObjectValuesResult.Add"/>).</summary>
+        /// object for a value per object (see <see cref="SpatialValues.Add"/>).</summary>
         public IEnumerable<(Guid Id, GameObject GameObject)> Objects
         {
             get

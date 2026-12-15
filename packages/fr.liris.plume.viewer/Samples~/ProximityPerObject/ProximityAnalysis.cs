@@ -17,7 +17,7 @@ namespace PLUME.Viewer.Samples.ProximityPerObject
     }
 
     // A value per object: the viewer shows it as a heatmap, and on its card as a table exported as CSV.
-    public class ProximityResult : ObjectValuesResult
+    public class ProximityResult : SpatialValues
     {
         public ProximityResult(ProximityParameters parameters)
             : base("Time within reach", "s", "all time within reach")

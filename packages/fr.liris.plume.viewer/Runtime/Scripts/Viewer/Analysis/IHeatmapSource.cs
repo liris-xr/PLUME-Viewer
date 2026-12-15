@@ -5,8 +5,8 @@ namespace PLUME.Viewer.Analysis
 {
     /// <summary>
     /// The values a heatmap view colors the replayed objects by (see <see cref="HeatmapViewInstance"/>), data only: one
-    /// per object (<see cref="ObjectValuesResult"/>), or over the meshes of objects (<see cref="MeshValuesResult"/>), as
-    /// <see cref="HeatmapDrawing"/> draws them.
+    /// per object, or over the meshes of objects (see <see cref="SpatialValues"/>), as <see cref="HeatmapDrawing"/>
+    /// draws them.
     /// </summary>
     public interface IHeatmapSource
     {

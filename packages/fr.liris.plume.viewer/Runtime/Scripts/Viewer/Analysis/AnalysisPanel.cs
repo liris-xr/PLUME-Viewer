@@ -214,7 +214,7 @@ namespace PLUME.Viewer.Analysis
                     AddShowIn(resultEntry, view);
 
                 // Values on meshes export as point clouds, the button hidden for the other results.
-                if (result is MeshValuesResult meshValues)
+                if (result is SpatialValues { SamplePoints: not HeatmapSamplePoints.Objects } meshValues)
                 {
                     var exportButton = resultEntry.Q<Button>("export-btn");
                     exportButton.style.display = DisplayStyle.Flex;
