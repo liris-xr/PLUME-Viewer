@@ -278,7 +278,9 @@ namespace PLUME.Viewer.Pickers
             seen.Clear();
             foreach (var r in renderers)
             {
-                if (isDrawn(r) && !LodHidden.Contains(r) && GeometryUtility.TestPlanesAABB(Frustum, r.bounds))
+                // The frustum first: a narrow viewpoint rejects most renderers there, in fewer native calls.
+                if (r != null && GeometryUtility.TestPlanesAABB(Frustum, r.bounds) && isDrawn(r) &&
+                    !LodHidden.Contains(r))
                     seen.Add(r);
             }
         }

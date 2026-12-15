@@ -28,6 +28,9 @@ namespace PLUME.Tests
         // values made on it.
         public bool skinned;
 
+        // A renderer disabled, as a recorded one can be: no camera draws it.
+        public bool disabled;
+
         public override void PlaySample(PlayerContext ctx, RawSample rawSample)
         {
         }
@@ -50,7 +53,7 @@ namespace PLUME.Tests
             else
             {
                 parent.AddComponent<MeshFilter>().sharedMesh = plane;
-                parent.AddComponent<MeshRenderer>();
+                parent.AddComponent<MeshRenderer>().enabled = !disabled;
             }
 
             if (identified)
@@ -221,6 +224,17 @@ namespace PLUME.Tests
 
             Assert.That(result.MaxValue, Is.EqualTo(0.5).Within(1e-6));
             Assert.That(result.Warnings, Is.Empty);
+        }
+
+        [Test]
+        public void AReceiverTheCameraDoesNotDraw_IsNotProjectedOn()
+        {
+            _planes.disabled = true;
+            var result = new LookResult();
+
+            AddFirstFrame(result, 0.5f);
+
+            Assert.That(result.MeshValues, Is.Empty);
         }
 
         // The child, no receiver, gets a recorded plane as large as the parent's, half a metre above or below it.
