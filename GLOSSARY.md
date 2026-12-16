@@ -133,6 +133,13 @@ per object.
 **Fixation** (`Fixation`):
 Gaze samples in a row that hold still, by velocity threshold (I-VT): slower than 30°/s, lasting at least 100 ms.
 
+**Gaze fixation** (`GazeFixation`):
+Gaze samples in a row that stay on one spot of what they hit, the spot kept in the frame of its object (object-anchored
+I-DT): within 1° of the gaze from the eye, lasting at least 100 ms. Following a spot of a moving object, or holding a
+spot while the head turns, is one gaze fixation. Found by the Gaze Fixations analysis, which keeps each on its
+object's surface: its heatmap of fixation time, and its Scanpath visualizer, drawn where the objects are at the
+replayed time.
+
 ## Viewports
 
 **Viewport** (`Viewport`):
