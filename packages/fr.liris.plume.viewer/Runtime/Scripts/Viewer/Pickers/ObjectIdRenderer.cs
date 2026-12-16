@@ -31,6 +31,7 @@ namespace PLUME.Viewer.Pickers
         private static readonly CommandBuffer CommandBuffer = new() { name = "PLUME object ids" };
         private static readonly List<Renderer> Drawn = new();
         private static readonly List<Material> Materials = new();
+        private static readonly List<Material> DrawnMaterials = new();
         private static readonly HashSet<Renderer> LodHidden = new();
         private static readonly Plane[] Frustum = new Plane[6];
 
@@ -79,7 +80,8 @@ namespace PLUME.Viewer.Pickers
             int max)
         {
             var ray = camera.ViewportPointToRay(viewportPoint);
-            var candidates = renderers.Where(r => IsDrawn(r, camera) && r.bounds.IntersectRay(ray)).ToList();
+            var candidates = renderers.Where(r => IsDrawn(r, camera.cullingMask) && r.bounds.IntersectRay(ray))
+                .ToList();
             var hits = new List<Renderer>();
             var matrix = ViewportRectMatrix(new Rect(viewportPoint, Vector2.zero), camera.pixelWidth,
                 camera.pixelHeight);
@@ -104,7 +106,7 @@ namespace PLUME.Viewer.Pickers
         /// <returns>The renderers seen in the rectangle, in no particular order.</returns>
         public static List<Renderer> PickRect(Camera camera, Rect viewportRect, IEnumerable<Renderer> renderers)
         {
-            var candidates = renderers.Where(r => IsDrawn(r, camera)).ToList();
+            var candidates = renderers.Where(r => IsDrawn(r, camera.cullingMask)).ToList();
             var width = Mathf.Max(1, Mathf.RoundToInt(viewportRect.width * camera.pixelWidth));
             var height = Mathf.Max(1, Mathf.RoundToInt(viewportRect.height * camera.pixelHeight));
             var ids = ReadIds(camera, ViewportRectMatrix(viewportRect, camera.pixelWidth, camera.pixelHeight),
@@ -182,7 +184,7 @@ namespace PLUME.Viewer.Pickers
 
             foreach (var r in renderers)
             {
-                if (IsDrawn(r, camera))
+                if (IsDrawn(r, camera.cullingMask))
                     Drawn.Add(r);
             }
 
@@ -207,9 +209,16 @@ namespace PLUME.Viewer.Pickers
         public static bool IsDrawn(Terrain terrain, int cullingMask, Predicate<GameObject> isActive = null)
         {
             return terrain != null && terrain.enabled && terrain.drawHeightmap && terrain.terrainData != null &&
+                   terrain.shadowCastingMode != ShadowCastingMode.ShadowsOnly &&
+                   IsOnADrawnRenderingLayer(terrain.renderingLayerMask) &&
                    (cullingMask & (1 << terrain.gameObject.layer)) != 0 &&
                    (isActive?.Invoke(terrain.gameObject) ?? terrain.gameObject.activeInHierarchy);
         }
+
+        // A render pipeline draws only what is on a rendering layer, any by default: nothing on none. Built-in ignores
+        // them.
+        private static bool IsOnADrawnRenderingLayer(uint renderingLayerMask) =>
+            renderingLayerMask != 0 || GraphicsSettings.currentRenderPipeline == null;
 
         /// <summary>Whether the camera draws the UI graphic: visible, on a world space canvas or a screen space one of
         /// that camera. Overlay canvases are drawn over the cameras', by none.</summary>
@@ -219,7 +228,8 @@ namespace PLUME.Viewer.Pickers
             if (graphic == null || !graphic.enabled ||
                 !(isActive?.Invoke(graphic.gameObject) ?? graphic.gameObject.activeInHierarchy) ||
                 graphic.canvasRenderer.cull || (camera.cullingMask & (1 << graphic.gameObject.layer)) == 0 ||
-                graphic.canvasRenderer.GetInheritedAlpha() * graphic.color.a <= 0)
+                graphic.canvasRenderer.GetInheritedAlpha() * graphic.color.a <= 0 ||
+                graphic.TryGetComponent<Mask>(out var mask) && mask.enabled && !mask.showMaskGraphic)
                 return false;
 
             var canvas = RootCanvas(graphic);
@@ -250,11 +260,20 @@ namespace PLUME.Viewer.Pickers
             return Array.IndexOf(graphics, graphic);
         }
 
-        /// <summary>Whether the camera can render it: an object it does not show must not be picked.</summary>
-        public static bool IsDrawn(Renderer r, Camera camera)
+        /// <summary>Whether a camera of that culling mask draws the renderer, as Unity decides: an object it does not
+        /// show must not be picked, nor hide another.</summary>
+        /// <param name="isActive">Whether a GameObject is active, as the hierarchy says when null.</param>
+        public static bool IsDrawn(Renderer r, int cullingMask, Predicate<GameObject> isActive = null)
         {
-            return r != null && r.enabled && r.gameObject.activeInHierarchy &&
-                   (camera.cullingMask & (1 << r.gameObject.layer)) != 0;
+            if (r == null || !r.enabled || r.forceRenderingOff ||
+                r.shadowCastingMode == ShadowCastingMode.ShadowsOnly ||
+                !IsOnADrawnRenderingLayer(r.renderingLayerMask) || (cullingMask & (1 << r.gameObject.layer)) == 0 ||
+                !(isActive?.Invoke(r.gameObject) ?? r.gameObject.activeInHierarchy))
+                return false;
+
+            // Unity draws a submesh per material: none without any, but a missing one in the error shader's magenta.
+            r.GetSharedMaterials(DrawnMaterials);
+            return DrawnMaterials.Count > 0;
         }
 
         /// <summary>

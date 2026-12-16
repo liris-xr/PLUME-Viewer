@@ -128,7 +128,7 @@ namespace PLUME.Viewer.Visualizers
 
             // Every renderer the camera sees hides the gaze behind it, and gets its footprint if the gaze sees it.
             ObjectIdRenderer.Cull(_renderers, ReplayObjects.LodGroups, camera.worldToCameraMatrix,
-                camera.projectionMatrix, r => ObjectIdRenderer.IsDrawn(r, camera), _drawn);
+                camera.projectionMatrix, r => ObjectIdRenderer.IsDrawn(r, camera.cullingMask), _drawn);
             _drawnIds.Clear();
             foreach (var r in _drawn)
                 _drawnIds.Add(_hits.IdOf(r));

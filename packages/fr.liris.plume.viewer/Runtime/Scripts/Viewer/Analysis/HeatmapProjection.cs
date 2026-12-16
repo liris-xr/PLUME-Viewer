@@ -277,11 +277,11 @@ namespace PLUME.Viewer.Analysis
             // them: the replay's other renderers and the terrains. Whatever the render pipeline.
             ListRenderers(ctx, projectionReceiversGameObjects);
             ObjectIdRenderer.Cull(_receiverRenderers, _lodGroups, view, projection,
-                r => ObjectIdRenderer.IsDrawn(r, _camera), _renderers);
+                r => ObjectIdRenderer.IsDrawn(r, _camera.cullingMask), _renderers);
             // shortcut: culls every renderer of the replay at each frame, about 0.4 µs each; index them in space if
             // generations over scenes of many thousand renderers get slow.
             ObjectIdRenderer.Cull(_sceneRenderers, _sceneLodGroups, view, projection,
-                r => !_receiverRenderers.Contains(r) && ObjectIdRenderer.IsDrawn(r, _camera), _occluders);
+                r => !_receiverRenderers.Contains(r) && ObjectIdRenderer.IsDrawn(r, _camera.cullingMask), _occluders);
 
             _segmentedObjectDepthMaterial.SetMatrix(ViewProperty, view);
             _drawn.Clear();

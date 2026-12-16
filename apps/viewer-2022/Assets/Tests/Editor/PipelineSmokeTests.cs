@@ -32,6 +32,18 @@ namespace PLUME.Tests
             HDRP
         }
 
+        // How a renderer, enabled, active and on a layer the camera draws, is set up; Unity may then not draw it.
+        public enum Hiding
+        {
+            None,
+            ShadowsOnly,
+            ForceRenderingOff,
+            NoRenderingLayer,
+            LastRenderingLayerOnly,
+            NoMaterial,
+            NullMaterial
+        }
+
         // Seen from above by an orthographic camera, 6 m wide in Size pixels, away from the origin: a draw relative to
         // the camera misses it.
         private static readonly Vector3 Centre = new(20, 0, 10);
@@ -137,6 +149,36 @@ namespace PLUME.Tests
             },
             triangles = new[] { 0, 1, 2, 0, 2, 3 }
         };
+
+        /// <summary>The material the render pipeline gives a new object.</summary>
+        private static Material DefaultMaterial() => GraphicsSettings.currentRenderPipeline != null
+            ? GraphicsSettings.currentRenderPipeline.defaultMaterial
+            : AssetDatabase.GetBuiltinExtraResource<Material>("Default-Material.mat");
+
+        internal static void Hide(Renderer r, Hiding hiding)
+        {
+            switch (hiding)
+            {
+                case Hiding.ShadowsOnly:
+                    r.shadowCastingMode = ShadowCastingMode.ShadowsOnly;
+                    break;
+                case Hiding.ForceRenderingOff:
+                    r.forceRenderingOff = true;
+                    break;
+                case Hiding.NoRenderingLayer:
+                    r.renderingLayerMask = 0;
+                    break;
+                case Hiding.LastRenderingLayerOnly:
+                    r.renderingLayerMask = 1u << 31;
+                    break;
+                case Hiding.NoMaterial:
+                    r.sharedMaterials = Array.Empty<Material>();
+                    break;
+                case Hiding.NullMaterial:
+                    r.sharedMaterials = new Material[] { null };
+                    break;
+            }
+        }
 
         // From the centre, facing up: at the right, a plane of 1 m by 1 m 1 m above a flat terrain of 2 m by 2 m, and a
         // sprite of 1 m by 1 m 2 m up the view; at the left, the plane skinned to a bone, scaled by 2, from -2.5 to
@@ -247,6 +289,48 @@ namespace PLUME.Tests
             Assert.That(PickAt(Vector3.zero), Is.Null);
         }
 
+        // Whether the pipeline's camera draws something at that point from the centre: its color there differs from
+        // the centre's, where nothing is, by more than the noise of HDRP's sky.
+        private bool CameraDrawsAt(Vector3 point)
+        {
+            _camera.Render();
+            ReadBack();
+            Color at = PixelAt(point), nothing = PixelAt(Vector3.zero);
+            return Mathf.Abs(at.r - nothing.r) + Mathf.Abs(at.g - nothing.g) + Mathf.Abs(at.b - nothing.b) > 0.1f;
+        }
+
+        // The plane where nothing else is, in the pipeline's material. Unity's rules differ by pipeline: Built-in draws
+        // a renderer on no rendering layer, URP and HDRP do not.
+        [Test]
+        public void Picking_PicksWhatTheCameraDraws_AndOnlyThat([Values] Hiding hiding)
+        {
+            CreateScene();
+            var point = new Vector3(0, 0, 2);
+            _plane.transform.position = Centre + point + Vector3.up;
+            _plane.sharedMaterial = DefaultMaterial();
+            Hide(_plane, hiding);
+
+            var drawn = CameraDrawsAt(point);
+
+            Assert.That(ObjectIdRenderer.IsDrawn(_plane, _camera.cullingMask), Is.EqualTo(drawn), "drawn");
+            Assert.That(ObjectIdRenderer.Pick(_camera, _camera.WorldToViewportPoint(Centre + point),
+                new Renderer[] { _plane }), Is.EqualTo(drawn ? _plane : null), "picked");
+        }
+
+        [Test]
+        public void TerrainIsDrawn_AsTheCameraDrawsIt(
+            [Values(Hiding.None, Hiding.ShadowsOnly, Hiding.NoRenderingLayer)] Hiding hiding)
+        {
+            CreateScene();
+            if (hiding == Hiding.ShadowsOnly)
+                _terrain.shadowCastingMode = ShadowCastingMode.ShadowsOnly;
+            else if (hiding == Hiding.NoRenderingLayer)
+                _terrain.renderingLayerMask = 0;
+
+            Assert.That(ObjectIdRenderer.IsDrawn(_terrain, _camera.cullingMask),
+                Is.EqualTo(CameraDrawsAt(new Vector3(2.2f, 0, 0.8f))));
+        }
+
         [Test]
         public void HeatmapProjection_LandsValuesOnAMeshReceiver()
         {
@@ -266,7 +350,18 @@ namespace PLUME.Tests
         public void HeatmapProjection_LandsNothingBehindAnOccluder()
         {
             var tests = new HeatmapProjectionTests();
-            Run(tests.SetUp, () => Assert.That(tests.AnObjectThatIsNoReceiver_HidesTheReceiverBehindIt(0.5f), Is.True),
+            Run(tests.SetUp,
+                () => Assert.That(tests.AnObjectThatIsNoReceiver_HidesTheReceiverBehindIt(0.5f, Hiding.None), Is.True),
+                tests.TearDown);
+        }
+
+        [Test]
+        public void HeatmapProjection_LandsValuesBehindAnObjectTheCameraDoesNotDraw(
+            [Values(Hiding.ShadowsOnly, Hiding.ForceRenderingOff)] Hiding hiding)
+        {
+            var tests = new HeatmapProjectionTests();
+            Run(tests.SetUp,
+                () => Assert.That(tests.AnObjectThatIsNoReceiver_HidesTheReceiverBehindIt(0.5f, hiding), Is.False),
                 tests.TearDown);
         }
 
