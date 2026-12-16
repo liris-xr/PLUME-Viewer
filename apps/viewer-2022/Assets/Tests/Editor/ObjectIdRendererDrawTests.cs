@@ -30,6 +30,34 @@ namespace PLUME.Tests
             return ids;
         }
 
+        // Whether the renderer's id is at the point of the world, drawn as by Ids from in front of the origin.
+        private static bool IdAt(Renderer r, Vector3 point)
+        {
+            var pixel = Vector2Int.FloorToInt(((Vector2)point + new Vector2(3, 3)) / 6 * Size);
+            return Ids(r, Vector3.zero)[pixel.y * Size + pixel.x];
+        }
+
+        [Test]
+        public void AWorldSpaceLine_IsDrawnAtItsPositions()
+        {
+            // Unity builds a line's geometry in the world, wherever its transform is.
+            var line = new GameObject("Line").AddComponent<LineRenderer>();
+            line.transform.position = Vector3.right;
+            line.alignment = LineAlignment.TransformZ;
+            line.widthMultiplier = 0.2f;
+            line.SetPositions(new[] { new Vector3(-1, -1, 0), new Vector3(-1, 1, 0) });
+
+            try
+            {
+                Assert.That(IdAt(line, Vector3.left), Is.True);
+                Assert.That(IdAt(line, Vector3.zero), Is.False);
+            }
+            finally
+            {
+                Object.DestroyImmediate(line.gameObject);
+            }
+        }
+
         [TestCase(true)]
         [TestCase(false)]
         public void AScaledSkinnedMesh_IsDrawnWhereUnitySkinsIt(bool rootBone)

@@ -85,7 +85,7 @@ namespace PLUME.Viewer.Analysis
             {
                 // The skinned attributes of the mesh's stream, its position among them.
                 var pose = skinned.GetVertexBuffer();
-                return pose == null ? null : new RendererGeometry(pose, positionOffset, LocalToWorldOf(r));
+                return pose == null ? null : new RendererGeometry(pose, positionOffset, SkinnedSpace(skinned, mesh));
             }
 
             // Kept with the mesh's data once set, also by a mesh that is not readable.
@@ -95,13 +95,13 @@ namespace PLUME.Viewer.Analysis
                 positionOffset, r.localToWorldMatrix);
         }
 
-        /// <summary>The matrix Unity draws the renderer's vertices with. A mesh skinned by bones is skinned relative to
-        /// its root bone, or its own transform without one, and the skinning applies their scale.</summary>
-        public static Matrix4x4 LocalToWorldOf(Renderer r)
+        // The space Unity skins the vertices in, and draws them with (unity_ObjectToWorld): a mesh skinned by bones
+        // relative to its root bone, or its own transform without one, the skinning applying their scale; else its
+        // transform's.
+        private static Matrix4x4 SkinnedSpace(SkinnedMeshRenderer skinned, Mesh mesh)
         {
-            if (r is not SkinnedMeshRenderer { sharedMesh: { } mesh } skinned ||
-                !mesh.HasVertexAttribute(VertexAttribute.BlendIndices))
-                return r.localToWorldMatrix;
+            if (!mesh.HasVertexAttribute(VertexAttribute.BlendIndices))
+                return skinned.localToWorldMatrix;
 
             var root = skinned.rootBone != null ? skinned.rootBone : skinned.transform;
             return Matrix4x4.TRS(root.position, root.rotation, Vector3.one);

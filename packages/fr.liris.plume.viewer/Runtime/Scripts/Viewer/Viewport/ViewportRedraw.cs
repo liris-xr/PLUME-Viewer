@@ -10,7 +10,7 @@ namespace PLUME.Viewer
     /// <summary>
     /// Draws the replay a viewport's camera sees again, into a render texture of the viewport's own, with materials
     /// of the viewer: for views whose colors are data, never shading. Works with any render pipeline and changes
-    /// nothing of the scene: the renderers are drawn by explicit matrices (see <see cref="ObjectIdRenderer.Record"/>)
+    /// nothing of the scene: the renderers are drawn with an explicit view (see <see cref="ObjectIdRenderer.Record"/>)
     /// after culling them to the camera's frustum and the levels of detail it shows; terrains and world space UI
     /// graphics are drawn too. Drawn again only when what it shows may have changed: the target kept the last image.
     /// </summary>

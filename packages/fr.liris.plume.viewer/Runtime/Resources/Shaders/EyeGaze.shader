@@ -8,7 +8,6 @@ Shader "Hidden/PLUME/EyeGaze"
     #pragma target 4.5
     #include "UnityCG.cginc"
 
-    float4x4 _PlumeObjectToWorld;
     float4x4 _PlumeViewProjection;
     // (index + 1 of the renderer, 0, 0, 0) for the depth and footprint, the color of the ray.
     float4 _PlumeObjectId;
@@ -28,7 +27,7 @@ Shader "Hidden/PLUME/EyeGaze"
     v2f vert(float4 vertex : POSITION)
     {
         v2f o;
-        float4 world = mul(_PlumeObjectToWorld, float4(vertex.xyz, 1));
+        float4 world = mul(unity_ObjectToWorld, float4(vertex.xyz, 1));
         o.vertex = mul(_PlumeViewProjection, world);
         o.world = world.xyz;
         return o;
@@ -143,7 +142,7 @@ Shader "Hidden/PLUME/EyeGaze"
                 float3 local = float3(0, 0, vertex.z * (hit ? center.r : _PlumeFar));
 
                 v2fRay o;
-                o.vertex = mul(_PlumeViewProjection, mul(_PlumeObjectToWorld, float4(local, 1)));
+                o.vertex = mul(_PlumeViewProjection, mul(unity_ObjectToWorld, float4(local, 1)));
                 o.color = float4(_PlumeObjectId.rgb, hit ? 1 : 0.5);
                 return o;
             }

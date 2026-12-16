@@ -18,7 +18,6 @@ namespace PLUME.Viewer.Pickers
     public static class ObjectIdRenderer
     {
         private static readonly int ObjectIdProperty = Shader.PropertyToID("_PlumeObjectId");
-        private static readonly int ObjectToWorldProperty = Shader.PropertyToID("_PlumeObjectToWorld");
         private static readonly int ViewProjectionProperty = Shader.PropertyToID("_PlumeViewProjection");
         private static readonly int FirstTriangleProperty = Shader.PropertyToID("_PlumeFirstTriangle");
         private static readonly int CullProperty = Shader.PropertyToID("_PlumeCull");
@@ -392,9 +391,9 @@ namespace PLUME.Viewer.Pickers
 
         /// <summary>
         /// Clears the target and draws renderers, terrains and UI graphics with a pass of <paramref name="material"/>,
-        /// whose shader reads the matrices, color and cull mode as ObjectId's does, and the index of the first triangle of the
-        /// submesh drawn in its mesh as SurfaceIds's does. A terrain is drawn as its heightmap, downsampled; a graphic
-        /// as its rectangle, clipped by the masks above it that are rectangles too.
+        /// whose shader reads Unity's object matrix, and the view, color and cull mode as ObjectId's does, and the
+        /// index of the first triangle of the submesh drawn in its mesh as SurfaceIds's does. A terrain is drawn as its
+        /// heightmap, downsampled; a graphic as its rectangle, clipped by the masks above it that are rectangles too.
         /// </summary>
         /// <param name="view">World to view matrix, looking along -Z.</param>
         /// <param name="projection">Projection matrix, in OpenGL convention.</param>
@@ -432,7 +431,6 @@ namespace PLUME.Viewer.Pickers
                 switch (drawn[i])
                 {
                     case Renderer r:
-                        cmd.SetGlobalMatrix(ObjectToWorldProperty, RendererGeometry.LocalToWorldOf(r));
                         setUp?.Invoke(cmd, r);
 
                         // One submesh per material, as the renderer draws them.
@@ -453,10 +451,9 @@ namespace PLUME.Viewer.Pickers
 
                         break;
                     case Terrain terrain:
-                        cmd.SetGlobalMatrix(ObjectToWorldProperty, Matrix4x4.Translate(terrain.GetPosition()));
                         cmd.SetGlobalFloat(CullProperty, (float)CullMode.Back);
                         setUp?.Invoke(cmd, terrain);
-                        cmd.DrawMesh(TerrainMesh(terrain.terrainData), Matrix4x4.identity,
+                        cmd.DrawMesh(TerrainMesh(terrain.terrainData), Matrix4x4.Translate(terrain.GetPosition()),
                             materialOf?.Invoke(terrain, 0) ?? material, 0, pass);
                         break;
                     case Graphic graphic when ClippedRect(graphic) is { } rect:
@@ -465,12 +462,11 @@ namespace PLUME.Viewer.Pickers
                         var t = graphic.transform;
                         var nearer = Mathf.Max(DrawOrder(graphic), 0) * GraphicSpacing /
                                      Mathf.Max(Mathf.Abs(t.lossyScale.z), 1e-6f);
-                        cmd.SetGlobalMatrix(ObjectToWorldProperty,
-                            t.localToWorldMatrix * Matrix4x4.Translate(new Vector3(0, 0, -nearer)));
                         // UI shaders draw both sides.
                         cmd.SetGlobalFloat(CullProperty, (float)CullMode.Off);
                         setUp?.Invoke(cmd, graphic);
-                        cmd.DrawMesh(Quad(quads++, rect), Matrix4x4.identity,
+                        cmd.DrawMesh(Quad(quads++, rect),
+                            t.localToWorldMatrix * Matrix4x4.Translate(new Vector3(0, 0, -nearer)),
                             materialOf?.Invoke(graphic, 0) ?? material, 0, pass);
                         break;
                 }
