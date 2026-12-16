@@ -68,21 +68,22 @@ namespace PLUME.Viewer.Pickers
 
         /// <param name="viewportPoint">Point in the viewport of <paramref name="camera"/>, (0, 0) at bottom
         /// left.</param>
-        /// <returns>The frontmost renderer at that point, or null.</returns>
-        public static Renderer Pick(Camera camera, Vector2 viewportPoint, IEnumerable<Renderer> renderers)
+        /// <param name="drawn">What the camera draws, e.g. of a replay (see
+        /// <see cref="VisibilityBuffer.Collect"/>).</param>
+        /// <returns>The frontmost component at that point, or null.</returns>
+        public static Component Pick(Camera camera, Vector2 viewportPoint, IEnumerable<Component> drawn)
         {
-            return PickAll(camera, viewportPoint, renderers, 1).FirstOrDefault();
+            return PickAll(camera, viewportPoint, drawn, 1).FirstOrDefault();
         }
 
-        /// <returns>The renderers at that point, front to back, at most <paramref name="max"/>: each is found by
+        /// <returns>The components at that point, front to back, at most <paramref name="max"/>: each is found by
         /// drawing those not found yet.</returns>
-        public static List<Renderer> PickAll(Camera camera, Vector2 viewportPoint, IEnumerable<Renderer> renderers,
+        public static List<Component> PickAll(Camera camera, Vector2 viewportPoint, IEnumerable<Component> drawn,
             int max)
         {
             var ray = camera.ViewportPointToRay(viewportPoint);
-            var candidates = renderers.Where(r => IsDrawn(r, camera.cullingMask) && r.bounds.IntersectRay(ray))
-                .ToList();
-            var hits = new List<Renderer>();
+            var candidates = drawn.Where(c => c is not Renderer r || r.bounds.IntersectRay(ray)).ToList();
+            var hits = new List<Component>();
             var matrix = ViewportRectMatrix(new Rect(viewportPoint, Vector2.zero), camera.pixelWidth,
                 camera.pixelHeight);
 
@@ -103,10 +104,10 @@ namespace PLUME.Viewer.Pickers
 
         /// <param name="viewportRect">Rectangle of the viewport of <paramref name="camera"/>, (0, 0) at bottom
         /// left.</param>
-        /// <returns>The renderers seen in the rectangle, in no particular order.</returns>
-        public static List<Renderer> PickRect(Camera camera, Rect viewportRect, IEnumerable<Renderer> renderers)
+        /// <returns>The components seen in the rectangle, in no particular order.</returns>
+        public static List<Component> PickRect(Camera camera, Rect viewportRect, IEnumerable<Component> drawn)
         {
-            var candidates = renderers.Where(r => IsDrawn(r, camera.cullingMask)).ToList();
+            var candidates = drawn.ToList();
             var width = Mathf.Max(1, Mathf.RoundToInt(viewportRect.width * camera.pixelWidth));
             var height = Mathf.Max(1, Mathf.RoundToInt(viewportRect.height * camera.pixelHeight));
             var ids = ReadIds(camera, ViewportRectMatrix(viewportRect, camera.pixelWidth, camera.pixelHeight),
@@ -115,7 +116,7 @@ namespace PLUME.Viewer.Pickers
         }
 
         // Draws each candidate in a color identifying it, then reads back the indices of those drawn.
-        private static HashSet<int> ReadIds(Camera camera, Matrix4x4 projectionOffset, List<Renderer> candidates,
+        private static HashSet<int> ReadIds(Camera camera, Matrix4x4 projectionOffset, List<Component> candidates,
             int width, int height)
         {
             var ids = new HashSet<int>();
@@ -412,7 +413,7 @@ namespace PLUME.Viewer.Pickers
         }
 
         private static void Draw(RenderTexture target, Camera camera, Matrix4x4 projectionOffset,
-            IReadOnlyList<Renderer> renderers, Func<int, Vector4> color)
+            IReadOnlyList<Component> renderers, Func<int, Vector4> color)
         {
             Draw(target, camera.worldToCameraMatrix, projectionOffset * camera.projectionMatrix, renderers, color,
                 IdMaterial, 0);

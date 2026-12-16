@@ -296,9 +296,9 @@ namespace PLUME.Tests
         public void Picking_ReturnsTheObjectClicked()
         {
             CreateScene();
-            var renderers = new Renderer[] { _plane, _skinned };
-            Renderer PickAt(Vector3 point) =>
-                ObjectIdRenderer.Pick(_camera, _camera.WorldToViewportPoint(Centre + point), renderers);
+            var drawn = new Component[] { _plane, _skinned };
+            Component PickAt(Vector3 point) =>
+                ObjectIdRenderer.Pick(_camera, _camera.WorldToViewportPoint(Centre + point), drawn);
 
             Assert.That(PickAt(new Vector3(1.5f, 0, 0)), Is.SameAs(_plane));
             Assert.That(PickAt(new Vector3(-1.5f, 0, 0)), Is.SameAs(_skinned));
@@ -316,9 +316,10 @@ namespace PLUME.Tests
         }
 
         // The plane where nothing else is, in the pipeline's material. Unity's rules differ by pipeline: Built-in draws
-        // a renderer on no rendering layer, URP and HDRP do not.
+        // a renderer on no rendering layer, URP and HDRP do not. Picking and every view of VisibilityBuffer draw only
+        // what IsDrawn accepts.
         [Test]
-        public void Picking_PicksWhatTheCameraDraws_AndOnlyThat([Values] Hiding hiding)
+        public void RendererIsDrawn_AsTheCameraDrawsIt([Values] Hiding hiding)
         {
             CreateScene();
             var point = new Vector3(0, 0, 2);
@@ -328,9 +329,7 @@ namespace PLUME.Tests
 
             var drawn = CameraDrawsAt(point);
 
-            Assert.That(ObjectIdRenderer.IsDrawn(_plane, _camera.cullingMask), Is.EqualTo(drawn), "drawn");
-            Assert.That(ObjectIdRenderer.Pick(_camera, _camera.WorldToViewportPoint(Centre + point),
-                new Renderer[] { _plane }), Is.EqualTo(drawn ? _plane : null), "picked");
+            Assert.That(ObjectIdRenderer.IsDrawn(_plane, _camera.cullingMask), Is.EqualTo(drawn));
         }
 
         [Test]

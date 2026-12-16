@@ -77,8 +77,9 @@ namespace PLUME.Viewer.Pickers
 
             var size = _preview.contentRect.size;
             var viewportPoint = new Vector2(localPosition.x / size.x, 1 - localPosition.y / size.y);
-            var renderer = ObjectIdRenderer.Pick(ReplayObjects.PreviewCamera, viewportPoint, ReplayObjects.Renderers);
-            return renderer != null ? ReplayObjects.Resolve(renderer.gameObject, _constraint) : null;
+            var camera = ReplayObjects.PreviewCamera;
+            var picked = ObjectIdRenderer.Pick(camera, viewportPoint, ReplayObjects.DrawnBy(camera));
+            return picked != null ? ReplayObjects.Resolve(picked.gameObject, _constraint) : null;
         }
 
         private void OnPointerDown(PointerDownEvent evt)

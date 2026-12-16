@@ -10,9 +10,9 @@ namespace PLUME.Viewer
     /// <summary>
     /// Draws the replay a viewport's camera sees again, into a render texture of the viewport's own, with materials
     /// of the viewer: for views whose colors are data, never shading. Works with any render pipeline and changes
-    /// nothing of the scene: the renderers are drawn with an explicit view (see <see cref="ObjectIdRenderer.Record"/>)
-    /// after culling them to the camera's frustum and the levels of detail it shows; terrains and world space UI
-    /// graphics are drawn too. Drawn again only when what it shows may have changed: the target kept the last image.
+    /// nothing of the scene: what the camera sees (see <see cref="ReplayObjects.Collect"/>) is drawn with an explicit
+    /// view (see <see cref="ObjectIdRenderer.Record"/>). Drawn again only when what it shows may have changed: the
+    /// target kept the last image.
     /// </summary>
     public sealed class ViewportRedraw : IDisposable
     {
@@ -22,7 +22,6 @@ namespace PLUME.Viewer
 
         private readonly CommandBuffer _cmd = new() { name = "PLUME viewport redraw" };
         private readonly CommandBuffer _parameters = new() { name = "PLUME viewport redraw parameters" };
-        private readonly List<Renderer> _seen = new();
         private readonly List<Component> _drawn = new();
 
         private readonly RedrawCache _cache = new();
@@ -81,7 +80,7 @@ namespace PLUME.Viewer
         private void RecordAndExecute(Camera camera, Action<CommandBuffer, IReadOnlyList<Component>> record)
         {
             using var _ = RecordMarker.Auto();
-            Collect(camera);
+            ReplayObjects.Collect(camera, _drawn);
             _cmd.Clear();
             record(_cmd, _drawn);
             Graphics.ExecuteCommandBuffer(_cmd);
@@ -91,30 +90,6 @@ namespace PLUME.Viewer
         {
             _cmd.Release();
             _parameters.Release();
-        }
-
-        // The renderers, terrains and graphics the camera sees, in _drawn, as the main replay shows them, also while a
-        // generation replays in its place and the main replay's roots are deactivated: drawing them by explicit
-        // matrices needs them neither enabled nor active.
-        private void Collect(Camera camera)
-        {
-            ObjectIdRenderer.Cull(ReplayObjects.Renderers, ReplayObjects.LodGroups, camera.worldToCameraMatrix,
-                camera.projectionMatrix,
-                r => ObjectIdRenderer.IsDrawn(r, camera.cullingMask, ReplayObjects.IsActiveInReplay), _seen,
-                ReplayObjects.IsActiveInReplay);
-            _drawn.Clear();
-            _drawn.AddRange(_seen);
-            foreach (var terrain in ReplayObjects.Terrains)
-            {
-                if (ObjectIdRenderer.IsDrawn(terrain, camera.cullingMask, ReplayObjects.IsActiveInReplay))
-                    _drawn.Add(terrain);
-            }
-
-            foreach (var graphic in ReplayObjects.Graphics)
-            {
-                if (ObjectIdRenderer.IsDrawn(graphic, camera, ReplayObjects.IsActiveInReplay))
-                    _drawn.Add(graphic);
-            }
         }
     }
 }

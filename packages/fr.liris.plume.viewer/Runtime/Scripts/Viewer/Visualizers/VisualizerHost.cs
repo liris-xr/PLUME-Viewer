@@ -32,9 +32,6 @@ namespace PLUME.Viewer.Visualizers
         private readonly List<Layer> _layers;
         private readonly Material _composite;
 
-        // What casts the rays of the visualizers' frames, made at the first.
-        private SceneHits _rays;
-
         // The viewports' cameras, as they ask for the layers: only their renders leave out what visualizers hid.
         private readonly HashSet<Camera> _viewportCameras = new();
 
@@ -172,7 +169,6 @@ namespace PLUME.Viewer.Visualizers
             foreach (var layer in _layers.Where(layer => layer.Started))
                 Stop(layer);
             Object.Destroy(_composite);
-            _rays?.Dispose();
         }
 
         /// <summary>
@@ -284,17 +280,17 @@ namespace PLUME.Viewer.Visualizers
             cmd.Release();
         }
 
-        // The main replay at the play time, held until its next recorded frame. Exact: its rays wait for the GPU.
+        // The main replay at the play time, held until its next recorded frame. Exact: its picks wait for the GPU.
         private Frame CurrentFrame(ulong time)
         {
             var record = _player.Record;
             var next = Math.Max(record.Frames.TimeAfter(time) ?? record.Duration, time);
-            return new Frame(_player.GetMainPlayerContext(), time, next - time, true,
-                () => _rays ??= new SceneHits(1));
+            return new Frame(_player.GetMainPlayerContext(), time, next - time, true);
         }
 
         // The replayed renderers the visualizer hid in its frame, left out of the viewports' renders until its next
-        // update; the objects stay as they are.
+        // update; the objects stay as they are. Turned off around the viewports' shaded renders, which are Unity's own,
+        // not a VisibilityBuffer's: what VisibilityBuffer draws between them still sees them.
         // shortcut: renderers only, not terrains; and the viewports' object picking still finds them.
         private static void Hide(Layer layer, Frame frame) =>
             layer.Hidden.AddRange(ReplayObjects.Renderers.Where(r => r != null && frame.IsHidden(r)));
