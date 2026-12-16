@@ -380,7 +380,7 @@ namespace PLUME.Tests
         [Test]
         public void GazeHits_HitTheObjectAtTheGazeCentre()
         {
-            var tests = new GazeHitsTests();
+            var tests = new SceneHitsTests();
             Run(tests.SetUp, tests.TheGaze_HitsTheObjectAtItsCentre_OrNothing, tests.TearDown);
         }
 

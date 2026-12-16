@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using PLUME.Viewer.Analysis;
 using PLUME.Viewer.Gaze;
 using PLUME.Viewer.Pickers;
 using PLUME.Viewer.Player;
@@ -12,7 +13,7 @@ namespace PLUME.Viewer.Visualizers
     /// The eye gaze at the current time, drawn in every viewport as its <see cref="Annotations"/>, over the view: its
     /// footprint on the surfaces, weighted as the eye gaze heatmap weights the sample with the foveal angle and spread
     /// they share (see <see cref="EyeGazeSourceSettings"/>), a ray to the surface it lands on and, looking through the
-    /// XR camera, a circle of the foveal angle. Its status names the object it looks at (see <see cref="GazeHits"/>).
+    /// XR camera, a circle of the foveal angle. Its status names the object it looks at (see <see cref="SceneHits"/>).
     /// </summary>
     public class EyeGazeVisualizer : Visualizer
     {
@@ -38,7 +39,7 @@ namespace PLUME.Viewer.Visualizers
 
         /// <summary>Distance to the surface at the center of the gaze, null when there is none within
         /// <see cref="GazeOverTime.Far"/>; read back from the GPU a few frames late.</summary>
-        public float? HitDistance => _hit.Distance;
+        public float? HitDistance => _hit?.Distance;
 
         /// <summary>Why no gaze is shown, else what it looks at (see <see cref="StatusOf"/>); null while there is no
         /// record.</summary>
@@ -47,10 +48,10 @@ namespace PLUME.Viewer.Visualizers
         private string _hiddenReason;
 
         // What the gaze hit at the last read.
-        private GazeHit _hit;
+        private SceneHit? _hit;
 
         private Material _material;
-        private GazeHits _hits;
+        private SceneHits _hits;
         private bool _hitReadPending;
         private Mesh _ray;
         private Matrix4x4 _projection;
@@ -161,7 +162,7 @@ namespace PLUME.Viewer.Visualizers
             {
                 _material = new Material(Resources.Load<Shader>("Shaders/EyeGaze"))
                     { hideFlags = HideFlags.HideAndDontSave };
-                _hits = new GazeHits();
+                _hits = new SceneHits(GazeOverTime.Resolution);
                 _material.SetFloat(FarProperty, GazeOverTime.Far);
                 _material.SetTexture(GazeDepthProperty, _hits.Depth);
                 _ray = new Mesh { name = "EyeGazeRay", hideFlags = HideFlags.HideAndDontSave };
@@ -181,7 +182,7 @@ namespace PLUME.Viewer.Visualizers
             _renderers.AddRange(ReplayObjects.Renderers);
         }
 
-        private void OnHit(GazeHit hit)
+        private void OnHit(SceneHit? hit)
         {
             _hitReadPending = false;
             if (this != null)
@@ -193,9 +194,9 @@ namespace PLUME.Viewer.Visualizers
         /// on no surface.
         /// </summary>
         /// <param name="nameOf">The name of an object, by its record identifier.</param>
-        public static string StatusOf(GazeHit hit, Func<Guid, string> nameOf) => hit.Distance == null
-            ? $"The gaze hits no surface within {GazeOverTime.Far:0} m."
-            : $"Looking at: {nameOf(hit.GameObject)}";
+        public static string StatusOf(SceneHit? hit, Func<Guid, string> nameOf) => hit is { } h
+            ? $"Looking at: {nameOf(h.Object.Guid)}"
+            : $"The gaze hits no surface within {GazeOverTime.Far:0} m.";
 
         // As the per-object heatmap's table names it.
         private static string NameOf(Guid gameObject) =>

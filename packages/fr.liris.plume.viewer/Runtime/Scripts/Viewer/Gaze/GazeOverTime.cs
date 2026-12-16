@@ -62,6 +62,10 @@ namespace PLUME.Viewer.Gaze
         /// <summary>Its far plane: no surface is seen further.</summary>
         public const float Far = 1000f;
 
+        /// <summary>The resolution of what the gaze sees (see <see cref="SceneHits"/>): the eye gaze heatmap's depth
+        /// resolution, for the same occlusion.</summary>
+        public const int Resolution = 512;
+
         private readonly Record _record;
         private readonly EyeGazeSourceResolver _resolver;
         private readonly IReadOnlySamplesSortedList<RawSample<InputAction>> _positions;
@@ -169,6 +173,28 @@ namespace PLUME.Viewer.Gaze
         /// <summary>The gaze in the world at a frame held, with its XR camera then (see
         /// <see cref="RecordQueries.HeldFrames"/>), or why there is none.</summary>
         public WorldGaze At(HeldFrame frame) => At(frame.Timestamp, frame.ObjectOf(Camera)?.transform);
+
+        /// <summary>
+        /// Adds the time a frame its analysis replays is held (see <see cref="RecordQueries.HeldFrames"/>), in seconds,
+        /// to the object at the centre of the gaze then, in <paramref name="values"/> per object: nothing for a frame
+        /// without a gaze (see <see cref="At(HeldFrame)"/>), or hitting nothing. Added once read back (see
+        /// <see cref="SceneHits.Draw"/>). The gaze sees what its XR camera draws, through the objects hidden in the
+        /// frame so far (see <see cref="HeldFrame.Hide{T}(RecordedObject{T})"/>).
+        /// </summary>
+        /// <param name="hits">Draws what the gaze sees, at <see cref="Resolution"/>.</param>
+        /// <param name="lens">The gaze's frustum (see <see cref="Lens"/>).</param>
+        public void AddTimeToObjectHit(SceneHits hits, HeldFrame frame, Matrix4x4 lens, SpatialValues values)
+        {
+            if (At(frame).Pose is not { } pose)
+                return;
+
+            var seconds = frame.Duration;
+            hits.Draw(frame.Context, frame.ObjectOf(Camera).GetComponent<Camera>(), pose, lens, hit =>
+            {
+                if (hit is { } h && h.Object.Guid != Guid.Empty)
+                    values.Add(h.Object.Guid, seconds);
+            }, frame.IsHidden);
+        }
 
         /// <summary>
         /// How much of <paramref name="timeRange"/> has gaze used, and why the rest is left out:

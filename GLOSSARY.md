@@ -81,6 +81,10 @@ Eye Gaze heatmaps do.
 Where a **Projection heatmap** is added from at a **Held frame**, e.g. above the caster or at the eye gaze; none adds
 nothing.
 
+**Scene hit** (`SceneHit`, `SceneHits`):
+The surface a **Point of view** sees at its centre in a **Replay**, as drawn, without colliders: the object, its
+renderer, the point, the face's normal and the distance.
+
 **Sampler** (`SurfaceSampler`, `ObjectSampler`):
 Where a heatmap keeps its values on the mesh of one receiver, and what is done to values there: adding a **Point of
 view**, drawing and exporting them. A grid over each triangle for a density (`TriangleGridSampler`), or the mesh's
@@ -101,11 +105,8 @@ The sample points of the Eye Gaze heatmap's **Spatial values**: each object as a
 
 **Gaze over time** (`GazeOverTime`):
 The eye gaze of a **Record** from one source, an XR camera and its gaze input actions: where it is at a time, or why
-there is none.
-
-**Gaze hits** (`GazeHits`):
-What the centre of the gaze lands on at each frame: the object the gaze visualizer names, the Eye Gaze heatmap per
-object.
+there is none. What the centre of the gaze lands on at each frame is a **Scene hit**: the object the gaze visualizer
+names, the Eye Gaze heatmap per object.
 
 ## Viewports
 

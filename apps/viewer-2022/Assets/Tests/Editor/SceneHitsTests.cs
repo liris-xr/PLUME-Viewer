@@ -42,9 +42,10 @@ namespace PLUME.Tests
         }
     }
 
-    // What the gaze hits, read back from the GPU, on RecordQueriesTests' record: its parent, at the origin and scaled
-    // by 2, and its child, moving 1 along x in the parent every frame, each get a plane of 1 m by 1 m facing up.
-    public class GazeHitsTests
+    // What a point of view, e.g. the gaze, hits, read back from the GPU, on RecordQueriesTests' record: its parent, at
+    // the origin and scaled by 2, and its child, moving 1 along x in the parent every frame, each get a plane of 1 m by
+    // 1 m facing up.
+    public class SceneHitsTests
     {
         private const string GazePosition = "Gaze position";
         private const string GazeRotation = "Gaze rotation";
@@ -56,7 +57,7 @@ namespace PLUME.Tests
         private Record _record;
         private GameObject _modules;
         private Mesh _plane;
-        private GazeHits _hits;
+        private SceneHits _hits;
         private readonly List<RecordQueries> _queries = new();
 
         [SetUp]
@@ -83,7 +84,7 @@ namespace PLUME.Tests
             var planes = _modules.AddComponent<RecordedPlanesPlayerModule>();
             planes.plane = _plane;
             planes.renderers = new uint[] { 10, 11 };
-            _hits = new GazeHits();
+            _hits = new SceneHits(GazeOverTime.Resolution);
         }
 
         [TearDown]
@@ -129,23 +130,25 @@ namespace PLUME.Tests
         [Test]
         public void TheGaze_HitsTheObjectAtItsCentre_OrNothing()
         {
-            GazeHit? down = null;
-            GazeHit? up = null;
+            var hits = new List<SceneHit?>();
 
             // At the frame at 0, 1 m above the parent's plane.
             var queries = Queries(0, 5);
             RecordQueriesTests.Run(queries, queries.HeldFrames(frame =>
             {
-                _hits.Draw(frame.Context, null, new Pose(Vector3.up, Down), Lens, hit => down = hit);
-                _hits.Draw(frame.Context, null, new Pose(Vector3.up, Quaternion.Euler(-90, 0, 0)), Lens,
-                    hit => up = hit);
+                _hits.Draw(frame.Context, null, new Pose(Vector3.up, Down), Lens, hits.Add);
+                _hits.Draw(frame.Context, null, new Pose(Vector3.up, Quaternion.Euler(-90, 0, 0)), Lens, hits.Add);
             }));
             AsyncGPUReadback.WaitAllRequests();
 
-            Assert.That(down?.GameObject, Is.EqualTo(RecordQueriesTests.Parent));
-            Assert.That(down?.Distance, Is.EqualTo(1).Within(1e-3));
-            Assert.That(up?.GameObject, Is.EqualTo(Guid.Empty));
-            Assert.That(up?.Distance, Is.Null);
+            Assert.That(hits.Count, Is.EqualTo(2));
+            var down = hits[0].Value;
+            Assert.That(down.Object.Guid, Is.EqualTo(RecordQueriesTests.Parent));
+            Assert.That(down.Renderer.name, Is.EqualTo("Parent"));
+            Assert.That(down.Distance, Is.EqualTo(1).Within(1e-3));
+            Assert.That(Vector3.Distance(down.Point, Vector3.zero), Is.LessThan(1e-3));
+            Assert.That(Vector3.Distance(down.Normal, Vector3.up), Is.LessThan(1e-3));
+            Assert.That(hits[1], Is.Null);
         }
 
         [Test]
@@ -162,7 +165,7 @@ namespace PLUME.Tests
             // Each frame its analysis replays, the hits read back once they are all drawn.
             var queries = Queries(10, 35);
             RecordQueriesTests.Run(queries, queries.HeldFrames(frame =>
-                _hits.AddTimeToObjectHit(frame, gaze, Lens, result)));
+                gaze.AddTimeToObjectHit(_hits, frame, Lens, result)));
             AsyncGPUReadback.WaitAllRequests();
 
             // The frames at 10 and 20 hold 20 ns on the parent; the one at 30, 5 ns on the child.
@@ -187,7 +190,7 @@ namespace PLUME.Tests
             RecordQueriesTests.Run(queries, queries.HeldFrames(frame =>
             {
                 frame.Hide(RecordQueriesTests.ParentObject);
-                _hits.AddTimeToObjectHit(frame, gaze, Lens, result);
+                gaze.AddTimeToObjectHit(_hits, frame, Lens, result);
             }));
             AsyncGPUReadback.WaitAllRequests();
 
@@ -197,11 +200,11 @@ namespace PLUME.Tests
         [Test]
         public void TheVisualizersStatus_NamesTheObjectTheGazeHits()
         {
-            var table = new GazeHit(RecordQueriesTests.Parent, 1.5f);
+            var table = new SceneHit(RecordQueriesTests.ParentObject, null, Vector3.zero, Vector3.up, 1.5f);
             string NameOf(Guid gameObject) => gameObject == RecordQueriesTests.Parent ? "Table" : "?";
 
             Assert.That(EyeGazeVisualizer.StatusOf(table, NameOf), Is.EqualTo("Looking at: Table"));
-            Assert.That(EyeGazeVisualizer.StatusOf(default, NameOf),
+            Assert.That(EyeGazeVisualizer.StatusOf(null, NameOf),
                 Is.EqualTo("The gaze hits no surface within 1000 m."));
         }
     }

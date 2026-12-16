@@ -47,7 +47,8 @@ Shader "Hidden/PLUME/EyeGaze"
 
     SubShader
     {
-        // 0: linear eye depth from the gaze and the renderer's id, as SegmentedObjectDepth writes them.
+        // 0: linear eye depth from the gaze and the renderer's id, as SegmentedObjectDepth writes them, then the x and
+        // y of the face's normal in the gaze's view, towards the eye, whose z then follows.
         Pass
         {
             Cull Back
@@ -60,7 +61,11 @@ Shader "Hidden/PLUME/EyeGaze"
 
             float4 frag(v2f i) : SV_Target
             {
-                return float4(-mul(_PlumeGazeView, float4(i.world, 1)).z, _PlumeObjectId.x, 0, 1);
+                float3 view = mul(_PlumeGazeView, float4(i.world, 1)).xyz;
+                // The face's plane, whose derivatives are taken from the same triangle, even at its edges.
+                float3 normal = normalize(cross(ddx(view), ddy(view)));
+                normal = normal.z < 0 ? -normal : normal;
+                return float4(-view.z, _PlumeObjectId.x, normal.xy);
             }
             ENDCG
         }

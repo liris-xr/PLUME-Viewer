@@ -9,8 +9,9 @@ namespace PLUME.Viewer.Analysis.EyeGaze
     /// <summary>What the eye gaze heatmap tells the gaze duration of.</summary>
     public enum EyeGazeGranularity
     {
-        /// <summary>Each object as a whole: the time the centre of the gaze hits it (see <see cref="GazeHits"/>), of
-        /// every object the XR camera draws (see <see cref="HeatmapSamplePoints.Objects"/>).</summary>
+        /// <summary>Each object as a whole: the time the centre of the gaze hits it (see
+        /// <see cref="GazeOverTime.AddTimeToObjectHit"/>), of every object the XR camera draws (see
+        /// <see cref="HeatmapSamplePoints.Objects"/>).</summary>
         Object,
 
         /// <summary>The vertices of the receivers' meshes (see <see cref="HeatmapSamplePoints.MeshVertices"/>).

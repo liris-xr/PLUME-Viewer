@@ -13,7 +13,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
     /// per surface, each frame, the sample points of the receivers seen in a square frustum around the gaze, twice the
     /// foveal angle wide, get φ(min(r, 1)·nSigmas): the standard normal density at r, their distance to the gaze on the
     /// frustum's image as a fraction of its half width (see <see cref="HeatmapProjection"/>). Per object, the object the
-    /// centre of the gaze hits gets the time the frame is held (see <see cref="GazeHits"/>).
+    /// centre of the gaze hits gets the time the frame is held (see <see cref="GazeOverTime.AddTimeToObjectHit"/>).
     /// </summary>
     public class EyeGazeAnalysisModule : Analysis<EyeGazeAnalysisModuleParameters, EyeGazeAnalysisResult>
     {
@@ -44,10 +44,10 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             // No gaze to project or to hit anything before the first sample, while tracking is lost, or when left out.
             if (parameters.Granularity == EyeGazeGranularity.Object)
             {
-                using var hits = new GazeHits();
+                using var hits = new SceneHits(GazeOverTime.Resolution);
                 try
                 {
-                    await queries.HeldFrames(frame => hits.AddTimeToObjectHit(frame, gaze, lens, result));
+                    await queries.HeldFrames(frame => gaze.AddTimeToObjectHit(hits, frame, lens, result));
                 }
                 finally
                 {
