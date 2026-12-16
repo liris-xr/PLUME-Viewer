@@ -29,11 +29,9 @@ namespace PLUME.Tests
     {
         [Header("Source")]
         [Hint(Tag = "MainCamera")]
-        public Guid Head;
+        public RecordedObject<Transform> Head;
 
-        [RequiredComponents("Camera", Reference = ObjectReference.Component)]
-        [AllowEmpty("All")]
-        public Guid[] Cameras = { };
+        public RecordedObjectSet<Camera> Cameras = RecordedObjectSet<Camera>.All;
 
         [Header("Settings")]
         [Unit("m")]
@@ -101,6 +99,9 @@ namespace PLUME.Tests
             [Main] = "Main", [Ground] = "Ground", [Wall] = "Wall"
         };
 
+        private static RecordedObject<GameObject>[] Objects(params Guid[] guids) =>
+            guids.Select(guid => new RecordedObject<GameObject>(guid)).ToArray();
+
         private const string GazePosition = "XRI Head/Eye Gaze Position";
         private const string GazeRotation = "XRI Head/Eye Gaze Rotation";
 
@@ -145,12 +146,14 @@ namespace PLUME.Tests
 
             var head = root.Q<ObjectPickerField>("Head");
             Assert.That((head.label, head.Multiple, head.EmptyText), Is.EqualTo(("Head:", false, "required")));
+            Assert.That(head.RequiredComponents, Is.EqualTo(new[] { "Transform" }));
             Assert.That(root.Q<ParameterField>("Head").Q<Label>(className: "module-section__title").text,
                 Is.EqualTo("Source"));
-            var cameras = root.Q<ObjectPickerField>("Cameras");
-            Assert.That((cameras.Multiple, cameras.EmptyText, cameras.Reference),
-                Is.EqualTo((true, "All", ObjectReference.Component)));
-            Assert.That(cameras.RequiredComponents, Is.EqualTo(new[] { "Camera" }));
+            var cameras = root.Q<ParameterField>("Cameras");
+            Assert.That(cameras.Q<EnumField>().value, Is.EqualTo(RecordedObjectScope.All));
+            var cameraPicker = cameras.Q<ObjectPickerField>();
+            Assert.That((cameraPicker.Multiple, cameraPicker.style.display.value), Is.EqualTo((true, DisplayStyle.None)));
+            Assert.That(cameraPicker.RequiredComponents, Is.EqualTo(new[] { "Camera" }));
 
             var reach = root.Q<FloatField>("Reach");
             Assert.That((reach.label, reach.value, reach.tooltip), Is.EqualTo(("Reach (m):", 1f, "How far from the head.")));
@@ -170,12 +173,16 @@ namespace PLUME.Tests
         {
             var kit = new KitParameters();
             Assert.That(kit.MissingInput(), Is.EqualTo("Choose the head to generate."));
-            kit.Head = Main;
-            Assert.That(kit.MissingInput(), Is.Null, "Cameras and markers may be empty.");
+            kit.Head = new RecordedObject<Transform>(Main);
+            Assert.That(kit.MissingInput(), Is.Null, "All cameras, and markers may be empty.");
+            kit.Cameras = RecordedObjectSet.Only<Camera>();
+            Assert.That(kit.MissingInput(), Is.EqualTo("Choose the cameras to generate."));
+            kit.Cameras = RecordedObjectSet.AllExcept<Camera>();
+            Assert.That(kit.MissingInput(), Is.Null);
 
             var gaze = new EyeGazeAnalysisModuleParameters();
             Assert.That(gaze.MissingInput(), Is.EqualTo("Choose the XR camera to generate."));
-            gaze.XRCamera = Main;
+            gaze.XRCamera = new RecordedObject<Camera>(Main);
             gaze.PositionAction = GazePosition;
             gaze.RotationAction = GazeRotation;
             Assert.That(gaze.MissingInput(), Is.EqualTo("Choose the receivers to generate."));
@@ -220,7 +227,7 @@ namespace PLUME.Tests
         [Test]
         public void AParameterThatDoesNotCount_IsHidden_AndLeftOutOfTheCard()
         {
-            var parameters = new KitParameters { Head = Main };
+            var parameters = new KitParameters { Head = new RecordedObject<Transform>(Main) };
             var form = new ParametersForm(parameters);
 
             Assert.That(Display(form, "Smoothing"), Is.EqualTo(DisplayStyle.None));
@@ -236,7 +243,7 @@ namespace PLUME.Tests
         [Test]
         public void TheCard_HasARowPerParameter_ItsUnitAfterItsLabel_EmptyOnesAsPlaceholders()
         {
-            var rows = Rows(ResultCard.RowsOf(new KitParameters { Head = Main, Markers = new[] { "Start", "End" } }));
+            var rows = Rows(ResultCard.RowsOf(new KitParameters { Head = new RecordedObject<Transform>(Main), Markers = new[] { "Start", "End" } }));
 
             Assert.That(rows, Is.EqualTo(new[]
             {
@@ -328,8 +335,8 @@ namespace PLUME.Tests
 
         private static EyeGazeAnalysisModuleParameters EyeGaze(EyeGazeGranularity granularity) => new()
         {
-            XRCamera = Main, PositionAction = GazePosition, RotationAction = GazeRotation,
-            Receivers = new[] { Ground, Wall, Main }, Granularity = granularity
+            XRCamera = new RecordedObject<Camera>(Main), PositionAction = GazePosition, RotationAction = GazeRotation,
+            Receivers = Objects(Ground, Wall, Main), Granularity = granularity
         };
 
         [Test]
@@ -338,7 +345,7 @@ namespace PLUME.Tests
             var analysis = new PositionHeatmapAnalysisModule();
             var result = new PositionHeatmapAnalysisResult(new PositionHeatmapAnalysisModuleParameters
             {
-                Caster = Main, CasterOffset = Vector3.up, Receivers = new[] { Ground, Wall }
+                Caster = new RecordedObject<Transform>(Main), CasterOffset = Vector3.up, Receivers = Objects(Ground, Wall)
             });
 
             try
@@ -438,7 +445,7 @@ namespace PLUME.Tests
             var analysis = new InteractionHeatmapAnalysisModule();
             var result = new InteractionHeatmapAnalysisResult(new InteractionAnalysisModuleParameters
             {
-                Interactors = new[] { Main }
+                Interactors = Objects(Main)
             });
 
             var card = analysis.CardOf(result, NameOf);
@@ -450,12 +457,48 @@ namespace PLUME.Tests
         }
 
         [Test]
+        public void InteractionHeatmap_WithSomeInteractablesOrAllExceptSome_DescribesThem()
+        {
+            var analysis = new InteractionHeatmapAnalysisModule();
+            var parameters = new InteractionAnalysisModuleParameters
+            {
+                Interactors = Objects(Main), Interactables = RecordedObjectSet.AllExcept(Objects(Wall))
+            };
+
+            var card = analysis.CardOf(new InteractionHeatmapAnalysisResult(parameters), NameOf);
+
+            Assert.That(card.Source, Is.EqualTo("Main → all interactables except Wall"));
+            Assert.That(Rows(card.Parameters), Has.Member("Interactables (all except): [Wall]"));
+            Assert.That(parameters.Interactables.Contains(Objects(Ground)[0]), Is.True);
+            Assert.That(parameters.Interactables.Contains(Objects(Wall)[0]), Is.False);
+
+            parameters.Interactables = RecordedObjectSet.Only(Objects(Wall));
+            Assert.That(analysis.CardOf(new InteractionHeatmapAnalysisResult(parameters), NameOf).Source,
+                Is.EqualTo("Main → Wall"));
+            Assert.That(parameters.Interactables.Contains(Objects(Ground)[0]), Is.False);
+        }
+
+        [Test]
+        public void ASetsScope_ShowsItsObjectsPicker_UnlessAllAreChosen()
+        {
+            var parameters = new KitParameters();
+            var form = new ParametersForm(parameters);
+            var cameras = form.Root.Q<ParameterField>("Cameras");
+
+            cameras.Q<EnumField>().value = RecordedObjectScope.Only;
+            form.Refresh();
+
+            Assert.That(parameters.Cameras.Scope, Is.EqualTo(RecordedObjectScope.Only));
+            Assert.That(cameras.Q<ObjectPickerField>().style.display.value, Is.EqualTo(DisplayStyle.Flex));
+        }
+
+        [Test]
         public void Trajectory_DescribesItsObjectMarkersAndTolerances()
         {
             var analysis = new TrajectoryAnalysisModule();
             var result = new TrajectoryAnalysisModuleResult(new TrajectoryAnalysisModuleParameters
             {
-                Object = Main, IncludeRotations = true, TeleportSegments = false
+                Object = new RecordedObject<Transform>(Main), IncludeRotations = true, TeleportSegments = false
             });
 
             var card = analysis.CardOf(result, NameOf);

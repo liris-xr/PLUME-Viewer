@@ -1,4 +1,3 @@
-using System;
 using UnityEngine;
 
 namespace PLUME.Viewer.Analysis.Interaction
@@ -19,13 +18,11 @@ namespace PLUME.Viewer.Analysis.Interaction
         [Header("Source")]
         [Hint(DefaultInteractorsIds)]
         [RequiredComponents("XRBaseInteractor")]
-        public Guid[] Interactors = { };
+        public RecordedObject<GameObject>[] Interactors = { };
 
-        // No interactables chosen: all of them count.
         [Header("Targets")]
         [RequiredComponents("XRBaseInteractable")]
-        [AllowEmpty("All")]
-        public Guid[] Interactables = { };
+        public RecordedObjectSet<GameObject> Interactables = RecordedObjectSet<GameObject>.All;
 
         [Header("Settings")]
         public InteractionType Interaction = InteractionType.Select;

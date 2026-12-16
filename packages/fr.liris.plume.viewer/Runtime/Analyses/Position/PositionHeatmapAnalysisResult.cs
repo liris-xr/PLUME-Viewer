@@ -1,6 +1,4 @@
-﻿using System;
-using PLUME.Viewer.Pickers;
-using UnityEngine;
+﻿using UnityEngine;
 
 namespace PLUME.Viewer.Analysis.Position
 {
@@ -14,8 +12,7 @@ namespace PLUME.Viewer.Analysis.Position
 
         [Header("Source")]
         [Hint(DefaultCasterId, Tag = "MainCamera")]
-        [RequiredComponents("Transform", Reference = ObjectReference.Component)]
-        public Guid Caster;
+        public RecordedObject<Transform> Caster;
 
         [Unit("m")]
         [Tooltip("Added to the caster's position, in world space. Y = 1 projects from 1 m above it.")]
@@ -23,7 +20,7 @@ namespace PLUME.Viewer.Analysis.Position
 
         [Header("Targets")]
         [Hint(DefaultReceiversIds)]
-        public Guid[] Receivers = { };
+        public RecordedObject<GameObject>[] Receivers = { };
 
         public bool IncludeChildren = true;
 

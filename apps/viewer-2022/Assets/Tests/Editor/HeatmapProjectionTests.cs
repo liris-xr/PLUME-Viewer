@@ -109,7 +109,7 @@ namespace PLUME.Tests
         protected override async Task Fill(LookResult result, NoParameters parameters)
         {
             using var projection = new HeatmapProjection();
-            projection.Begin(result, parameters.Queries, new[] { RecordQueriesTests.Parent }, false, Lens);
+            projection.Begin(result, parameters.Queries, new[] { RecordQueriesTests.ParentObject }, false, Lens);
             await parameters.Queries.HeldFrames(frame => projection.Add(frame, PointOfView, frame.Duration));
             projection.End();
         }
@@ -182,8 +182,8 @@ namespace PLUME.Tests
         private PositionHeatmapAnalysisResult Position(Vector3 casterOffset) =>
             Generate(new PositionHeatmapAnalysisModule(), new PositionHeatmapAnalysisModuleParameters
             {
-                Caster = RecordQueriesTests.Parent, CasterOffset = casterOffset,
-                Receivers = new[] { RecordQueriesTests.Parent }, IncludeChildren = false
+                Caster = new RecordedObject<Transform>(RecordQueriesTests.Parent), CasterOffset = casterOffset,
+                Receivers = new[] { RecordQueriesTests.ParentObject }, IncludeChildren = false
             });
 
         [Test]
@@ -216,7 +216,7 @@ namespace PLUME.Tests
             using var queries = new RecordQueries(_record, null, _modules.transform, new TimeRange(0, 1));
             var added = false;
 
-            projection.Begin(result, queries, new[] { RecordQueriesTests.Parent }, false, LookDownAnalysis.Lens);
+            projection.Begin(result, queries, new[] { RecordQueriesTests.ParentObject }, false, LookDownAnalysis.Lens);
             RecordQueriesTests.Run(queries, queries.HeldFrames(frame =>
             {
                 if (added)

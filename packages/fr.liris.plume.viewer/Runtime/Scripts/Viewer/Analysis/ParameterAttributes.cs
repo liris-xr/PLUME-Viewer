@@ -1,5 +1,4 @@
 using System;
-using PLUME.Viewer.Pickers;
 
 namespace PLUME.Viewer.Analysis
 {
@@ -36,8 +35,10 @@ namespace PLUME.Viewer.Analysis
     }
 
     /// <summary>
-    /// The recorded component types, e.g. "Camera", of which the objects a <see cref="Guid"/> parameter offers have
-    /// one: a type the record does not have, e.g. misspelt, shows "No Camra in this record".
+    /// The recorded component types, e.g. "XRBaseInteractor", of which the objects a <see cref="RecordedObject{T}"/>
+    /// parameter, an array of them or a <see cref="RecordedObjectSet{T}"/> offers have one, rather than its T: for a
+    /// type the viewer has no C# type of. A type the record does not have, e.g. misspelt, shows "No XRBaseInteractr in
+    /// this record".
     /// </summary>
     [AttributeUsage(AttributeTargets.Field)]
     public sealed class RequiredComponentsAttribute : Attribute
@@ -48,9 +49,6 @@ namespace PLUME.Viewer.Analysis
         }
 
         public string[] Types { get; }
-
-        /// <summary>Whether it references that component rather than its GameObject.</summary>
-        public ObjectReference Reference { get; set; }
     }
 
     /// <summary>A parameter left empty is a choice: generating does not wait for it, and the panel and the card show

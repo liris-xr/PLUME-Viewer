@@ -11,6 +11,7 @@ using PLUME.UI.Element;
 using PLUME.Viewer.Player;
 using UnityEngine;
 using Marker = PLUME.Sample.Common.Marker;
+using Object = UnityEngine.Object;
 
 namespace PLUME.Viewer.Analysis
 {
@@ -108,23 +109,23 @@ namespace PLUME.Viewer.Analysis
         }
 
         /// <summary>
-        /// What to tell the user of the objects of <paramref name="ids"/> that no frame held so far had (see
-        /// <see cref="HeldFrame.ObjectOf"/>), logged with their identifiers, or null when every one was there: the
+        /// What to tell the user of the <paramref name="objects"/> that no frame held so far had (see
+        /// <see cref="HeldFrame.ObjectOf{T}"/>), logged with their identifiers, or null when every one was there: the
         /// analyses' one message for missing objects, e.g. "The caster isn't in the scene between 0:00:01.000 and
         /// 0:00:05.000. Choose another object or widen the time range." for one, "2 of 5 receivers aren't in the scene
         /// between 0:00:01.000 and 0:00:05.000." for several.
         /// </summary>
         /// <param name="what">What an object is to the analysis, e.g. "caster".</param>
-        public string Missing(string what, params Guid[] ids)
+        public string Missing<T>(string what, params RecordedObject<T>[] objects) where T : Object
         {
-            var missing = ids.Where(id => !_found.Contains(id)).ToList();
+            var missing = objects.Select(recorded => recorded.Guid).Where(id => !_found.Contains(id)).ToList();
             if (missing.Count == 0)
                 return null;
 
             var between = Between(TimeRange);
-            var message = ids.Length == 1
+            var message = objects.Length == 1
                 ? $"The {what} isn't in the scene {between}. Choose another object or widen the time range."
-                : $"{missing.Count} of {ids.Length} {what}s aren't in the scene {between}.";
+                : $"{missing.Count} of {objects.Length} {what}s aren't in the scene {between}.";
             Debug.LogWarning($"{message} Not found: {string.Join(", ", missing)}");
             return message;
         }
@@ -140,8 +141,8 @@ namespace PLUME.Viewer.Analysis
             {
                 if (sample.Payload is XRITKInteraction interaction)
                     interactions.Add(new InteractionEvent(sample.Timestamp, interaction.Type,
-                        ids.GetGuid(ids.GetGameObject(interaction.Interactor)),
-                        ids.GetGuid(ids.GetGameObject(interaction.Interactable))));
+                        new RecordedObject<GameObject>(ids.GetGuid(ids.GetGameObject(interaction.Interactor))),
+                        new RecordedObject<GameObject>(ids.GetGuid(ids.GetGameObject(interaction.Interactable)))));
             }
 
             return interactions;
@@ -309,12 +310,13 @@ namespace PLUME.Viewer.Analysis
         /// <see cref="SpatialValues.ValuesOf"/>).</summary>
         public PlayerContext Context { get; }
 
-        /// <summary>
-        /// The replayed GameObject of a record identifier, that of a GameObject or of its Transform, or null while the
-        /// frame has none: one the record has not created yet or destroyed, or not an object (e.g. another component
-        /// or an asset).
-        /// </summary>
-        public GameObject ObjectOf(Guid id)
+        /// <summary>The replayed GameObject of a recorded object, or null while the frame has none: one the record has
+        /// not created yet or destroyed.</summary>
+        public GameObject ObjectOf<T>(RecordedObject<T> recordedObject) where T : Object => ObjectOf(recordedObject.Guid);
+
+        // The replayed GameObject of a record identifier, that of a GameObject or of its Transform, or null while the
+        // frame has none, or for no object (e.g. another component or an asset).
+        internal GameObject ObjectOf(Guid id)
         {
             var instanceId = Context.GetReplayInstanceId(id);
             // Identifiers of transforms, components and assets share the same map.
@@ -327,11 +329,11 @@ namespace PLUME.Viewer.Analysis
             return transform.gameObject;
         }
 
-        /// <summary>The pose of the object of a record identifier (see <see cref="ObjectOf"/>), or null while the
-        /// frame has none.</summary>
-        public ObjectPose? PoseOf(Guid id)
+        /// <summary>The pose of a recorded object (see <see cref="ObjectOf{T}"/>), or null while the frame has none.
+        /// </summary>
+        public ObjectPose? PoseOf<T>(RecordedObject<T> recordedObject) where T : Object
         {
-            var go = ObjectOf(id);
+            var go = ObjectOf(recordedObject);
             if (go == null)
                 return null;
             return new ObjectPose(go.transform);
@@ -373,7 +375,8 @@ namespace PLUME.Viewer.Analysis
     /// GameObjects.</summary>
     public readonly struct InteractionEvent
     {
-        internal InteractionEvent(ulong time, XRITKInteractionType type, Guid interactor, Guid interactable)
+        internal InteractionEvent(ulong time, XRITKInteractionType type, RecordedObject<GameObject> interactor,
+            RecordedObject<GameObject> interactable)
         {
             Time = TimeRange.ToSeconds(time);
             Type = type;
@@ -385,8 +388,8 @@ namespace PLUME.Viewer.Analysis
         public double Time { get; }
 
         public XRITKInteractionType Type { get; }
-        public Guid Interactor { get; }
-        public Guid Interactable { get; }
+        public RecordedObject<GameObject> Interactor { get; }
+        public RecordedObject<GameObject> Interactable { get; }
     }
 
     /// <summary>

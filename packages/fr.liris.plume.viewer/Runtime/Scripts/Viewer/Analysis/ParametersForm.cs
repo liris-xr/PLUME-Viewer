@@ -216,11 +216,11 @@ namespace PLUME.Viewer.Analysis
                 : type == typeof(Vector3) ? new Vector3Field(label)
                 : type == typeof(Colormap) ? new ColormapField(label)
                 : type.IsEnum ? EnumFieldOf(label, (Enum)value)
-                : type == typeof(Guid) || type == typeof(Guid[]) ? new ObjectPickerField(label)
+                : typeof(IRecordedObjectSet).IsAssignableFrom(type) ? RecordedObjectSetFieldOf(label, parameter)
+                : parameter.RecordedType != null ? new ObjectPickerField(label)
                 {
                     Multiple = type.IsArray,
-                    RequiredComponents = parameter.RequiredComponents?.Types,
-                    Reference = parameter.RequiredComponents?.Reference ?? ObjectReference.GameObject,
+                    RequiredComponents = parameter.RequiredComponents,
                     EmptyText = parameter.EmptyText
                 }
                 : type == typeof(string[]) ? new MarkerPickerField(label)
@@ -236,6 +236,15 @@ namespace PLUME.Viewer.Analysis
             var field = new FittedEnumField { label = label };
             field.Init(value);
             return field;
+        }
+
+        // The choice of a set's scope, then a picker of its objects (see BindSet).
+        private static VisualElement RecordedObjectSetFieldOf(string label, AnalysisParameter parameter)
+        {
+            var set = new VisualElement();
+            set.Add(EnumFieldOf(label, RecordedObjectScope.All));
+            set.Add(new ObjectPickerField(label) { Multiple = true, RequiredComponents = parameter.RequiredComponents });
+            return set;
         }
 
         // A hint of objects, or of an input action.
@@ -264,12 +273,16 @@ namespace PLUME.Viewer.Analysis
         // How a field reads and shows a value of the parameter's type, or null when it can't.
         private static Binding BindingOf(VisualElement control, Type type) => control switch
         {
-            ObjectPickerField picker when type == typeof(Guid) => Bind(picker,
-                value => GuidList.Parse(value).FirstOrDefault(),
-                value => (Guid)value == Guid.Empty ? "" : GuidList.Format(new[] { (Guid)value })),
-            ObjectPickerField picker when type == typeof(Guid[]) => Bind(picker,
-                value => GuidList.Parse(value).ToArray(),
-                value => GuidList.Format((Guid[])value ?? Array.Empty<Guid>())),
+            ObjectPickerField picker when typeof(IRecordedObject).IsAssignableFrom(type) => Bind(picker,
+                value => Activator.CreateInstance(type, GuidList.Parse(value).FirstOrDefault()),
+                value => ((IRecordedObject)value).Guid == Guid.Empty
+                    ? ""
+                    : GuidList.Format(new[] { ((IRecordedObject)value).Guid })),
+            ObjectPickerField picker when type.IsArray && typeof(IRecordedObject).IsAssignableFrom(type.GetElementType()) =>
+                Bind(picker, value => RecordedObjectsOf(type.GetElementType(), GuidList.Parse(value)),
+                    value => GuidList.Format(((IEnumerable)value ?? Array.Empty<object>()).Cast<IRecordedObject>()
+                        .Select(recorded => recorded.Guid))),
+            _ when typeof(IRecordedObjectSet).IsAssignableFrom(type) => BindSet(control, type),
             MarkerPickerField markers when type == typeof(string[]) => Bind(markers,
                 value => (value ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries),
                 value => string.Join("\n", (string[])value ?? Array.Empty<string>())),
@@ -286,6 +299,30 @@ namespace PLUME.Viewer.Analysis
         };
 
         private static Binding Bind<T>(BaseField<T> control) => Bind(control, value => value, value => (T)value);
+
+        // An array of RecordedObject<T>, of this element type, of these GUIDs.
+        private static Array RecordedObjectsOf(Type elementType, IReadOnlyList<Guid> guids)
+        {
+            var recordedObjects = Array.CreateInstance(elementType, guids.Count);
+            for (var i = 0; i < guids.Count; i++)
+                recordedObjects.SetValue(Activator.CreateInstance(elementType, guids[i]), i);
+            return recordedObjects;
+        }
+
+        // A set's scope and objects, the objects hidden while all are chosen.
+        private static Binding BindSet(VisualElement set, Type type)
+        {
+            var scope = set.Q<EnumField>();
+            var objects = set.Q<ObjectPickerField>();
+            var all = (IRecordedObjectSet)type.GetProperty(nameof(RecordedObjectSet<GameObject>.All))!.GetValue(null);
+            return new Binding(() => all.With((RecordedObjectScope)scope.value, GuidList.Parse(objects.value)), value =>
+            {
+                var shown = (IRecordedObjectSet)value ?? all;
+                scope.SetValueWithoutNotify(shown.Scope);
+                objects.SetValueWithoutNotify(GuidList.Format(shown.Guids));
+                objects.style.display = Display(shown.Scope != RecordedObjectScope.All);
+            });
+        }
 
         private static Binding Bind<T>(BaseField<T> control, Func<T, object> toParameter, Func<object, T> toControl) =>
             new(() => toParameter(control.value), value =>

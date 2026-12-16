@@ -1,5 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Linq;
 using PLUME.Sample.Unity;
 using PLUME.Viewer.Gaze;
@@ -40,8 +39,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             "9721437ede2d4716b78110475638f34e,0982134598f84dc09929cf81170a76d8,40298d078b87450085ad6a589b04e005";
 
         [Hint(DefaultXRCameraId, Tag = "MainCamera")]
-        [RequiredComponents("Camera")]
-        public Guid XRCamera;
+        public RecordedObject<Camera> XRCamera;
 
         /// <summary>Name of the input action of the gaze position, e.g. "XRI Head/Eye Gaze Position".</summary>
         [Hint("<EyeGaze>/pose/position")]
@@ -61,7 +59,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         // Per object, every object hit counts: no receivers.
         [Hint(DefaultReceiversIds)]
         [RelevantIf(nameof(IsProjected))]
-        public Guid[] Receivers = { };
+        public RecordedObject<GameObject>[] Receivers = { };
 
         [RelevantIf(nameof(IsProjected))]
         public bool IncludeChildren = true;

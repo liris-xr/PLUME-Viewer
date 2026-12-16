@@ -47,8 +47,11 @@ namespace PLUME.Viewer.Analysis
         /// count, e.g. "22 receivers"; their details are in the parameters.
         /// </summary>
         /// <param name="nameOf">The name the hierarchy shows of an object.</param>
-        public static string Brief(IReadOnlyCollection<Guid> objects, string plural, Func<Guid, string> nameOf) =>
-            objects.Count > 2 ? $"{objects.Count} {plural}" : string.Join(", ", objects.Select(nameOf));
+        public static string Brief<T>(IReadOnlyCollection<RecordedObject<T>> objects, string plural,
+            Func<Guid, string> nameOf) where T : UnityEngine.Object =>
+            objects.Count > 2
+                ? $"{objects.Count} {plural}"
+                : string.Join(", ", objects.Select(recordedObject => nameOf(recordedObject.Guid)));
     }
 
     /// <summary>A parameter of a result, as its card shows it: a label, and a value as text or as the objects it names.

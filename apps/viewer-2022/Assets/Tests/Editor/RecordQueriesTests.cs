@@ -32,6 +32,11 @@ namespace PLUME.Tests
         internal static readonly Guid Child = Guid.NewGuid();
         internal static readonly Guid Late = Guid.NewGuid();
 
+        // As analyses' parameters reference them.
+        internal static readonly RecordedObject<GameObject> ParentObject = new(Parent);
+        internal static readonly RecordedObject<GameObject> ChildObject = new(Child);
+        internal static readonly RecordedObject<GameObject> LateObject = new(Late);
+
         private string _path;
         private Record _record;
         private GameObject _modules;
@@ -162,7 +167,7 @@ namespace PLUME.Tests
 
             var queries = Queries(15, 35);
             Run(queries, queries.HeldFrames(
-                frame => held.Add((frame.Time, frame.Duration, frame.PoseOf(Child).Value.Position))));
+                frame => held.Add((frame.Time, frame.Duration, frame.PoseOf(ChildObject).Value.Position))));
 
             // The frame at 10 holds [15, 20), the child then at 2 in its parent scaled by 2.
             Assert.That(held.Select(frame => (TimeRange.ToNanoseconds(frame.Time),
@@ -179,7 +184,7 @@ namespace PLUME.Tests
             var poses = new List<ObjectPose>();
 
             var queries = Queries(0, 5);
-            Run(queries, queries.HeldFrames(frame => poses.Add(frame.PoseOf(Child).Value)));
+            Run(queries, queries.HeldFrames(frame => poses.Add(frame.PoseOf(ChildObject).Value)));
 
             var pose = poses.Single();
             Assert.That(pose.Position, Is.EqualTo(new Vector3(2, 0, 0)));
@@ -205,16 +210,16 @@ namespace PLUME.Tests
                 Run(queries, queries.HeldFrames(frame =>
                 {
                     Assert.IsNull(frame.ObjectOf(Late));
-                    Assert.IsNull(frame.PoseOf(Late));
+                    Assert.IsNull(frame.PoseOf(LateObject));
                     Assert.IsNotNull(frame.ObjectOf(Parent));
                 }));
 
-                Assert.That(queries.Missing("object", Late), Is.EqualTo(
+                Assert.That(queries.Missing("object", LateObject), Is.EqualTo(
                     $"The object isn't in the scene {RecordQueries.Between(TimeRange.FromNanoseconds(0, 15))}. Choose another object or " +
                     "widen the time range."));
                 Assert.That(warnings, Is.EqualTo(1));
-                Assert.That(queries.Missing("object", Parent), Is.Null);
-                Assert.That(queries.Missing("receiver", Parent, Late),
+                Assert.That(queries.Missing("object", ParentObject), Is.Null);
+                Assert.That(queries.Missing("receiver", ParentObject, LateObject),
                     Is.EqualTo($"1 of 2 receivers aren't in the scene {RecordQueries.Between(TimeRange.FromNanoseconds(0, 15))}."));
             }
             finally
@@ -229,14 +234,14 @@ namespace PLUME.Tests
             var queries = Queries(15, 35);
             Run(queries, queries.HeldFrames(frame => frame.ObjectOf(Late)));
 
-            Assert.That(queries.Missing("object", Late), Is.Null);
+            Assert.That(queries.Missing("object", LateObject), Is.Null);
         }
 
         [Test]
         public void Interactions_AreByTheirGameObjects()
         {
             Assert.That(Queries(0, 30).Interactions().Select(interaction => (interaction.Time, interaction.Type,
-                    interaction.Interactor, interaction.Interactable)),
+                    interaction.Interactor.Guid, interaction.Interactable.Guid)),
                 Is.EqualTo(new[] { (TimeRange.ToSeconds(20), XRITKInteractionType.SelectEnter, Parent, Child) }));
             Assert.That(Queries(0, 15).Interactions(), Is.Empty);
         }

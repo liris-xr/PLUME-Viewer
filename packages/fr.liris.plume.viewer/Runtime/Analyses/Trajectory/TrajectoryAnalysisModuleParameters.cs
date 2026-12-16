@@ -1,6 +1,4 @@
-﻿using System;
-using PLUME.Viewer.Pickers;
-using UnityEngine;
+﻿using UnityEngine;
 
 namespace PLUME.Viewer.Analysis.Trajectory
 {
@@ -13,8 +11,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
 
         [Header("Source")]
         [Hint(DefaultObjectId, Tag = "MainCamera")]
-        [RequiredComponents("Transform", Reference = ObjectReference.Component)]
-        public Guid Object;
+        public RecordedObject<Transform> Object;
 
         [Header("Settings")]
         public bool IncludeRotations;

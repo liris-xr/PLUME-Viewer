@@ -131,7 +131,7 @@ namespace PLUME.Tests
         {
             // The child is at 4, 6 then 8 along x from 10, 20 and 30: one segment, of no teleportation.
             var result = RecordQueriesTests.Generate(new TrajectoryAnalysisModule(),
-                new TrajectoryAnalysisModuleParameters { Object = RecordQueriesTests.Child, TeleportTolerance = 10 },
+                new TrajectoryAnalysisModuleParameters { Object = new RecordedObject<Transform>(RecordQueriesTests.Child), TeleportTolerance = 10 },
                 _record, _modules, 15, 35);
 
             var points = result.Segments.Single();
@@ -145,7 +145,7 @@ namespace PLUME.Tests
         {
             // The only interaction is at 20.
             var result = RecordQueriesTests.Generate(new InteractionHeatmapAnalysisModule(),
-                new InteractionAnalysisModuleParameters { Interactors = new[] { RecordQueriesTests.Parent } },
+                new InteractionAnalysisModuleParameters { Interactors = new[] { RecordQueriesTests.ParentObject } },
                 _record, _modules, 0, 15);
 
             Assert.That(result.IsEmpty, Is.True);

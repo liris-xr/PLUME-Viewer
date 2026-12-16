@@ -32,10 +32,9 @@ namespace PLUME.Viewer.Analysis.Interaction
 
                 if (!parameters.Interactors.Contains(interaction.Interactor)) continue;
 
-                if (parameters.Interactables.Length > 0 &&
-                    !parameters.Interactables.Contains(interaction.Interactable)) continue;
+                if (!parameters.Interactables.Contains(interaction.Interactable)) continue;
 
-                result.Add(interaction.Interactable, 1);
+                result.Add(interaction.Interactable.Guid, 1);
             }
 
             return Task.CompletedTask;
@@ -45,15 +44,17 @@ namespace PLUME.Viewer.Analysis.Interaction
             $"No {parameters.Interaction.ToString().ToLowerInvariant()} interaction of these interactors in this " +
             "time range.";
 
-        // No interactables chosen: all of them count.
         protected override ResultCard CardOf(InteractionHeatmapAnalysisResult result, Func<Guid, string> nameOf)
         {
             var parameters = result.GenerationParameters;
-            return new ResultCard(
-                $"{ResultCard.Brief(parameters.Interactors, "interactors", nameOf)} → " +
-                (parameters.Interactables.Length == 0
-                    ? "all interactables"
-                    : ResultCard.Brief(parameters.Interactables, "interactables", nameOf)),
+            var chosen = ResultCard.Brief(parameters.Interactables.Objects, "interactables", nameOf);
+            var interactables = parameters.Interactables.Scope switch
+            {
+                RecordedObjectScope.Only => chosen,
+                RecordedObjectScope.AllExcept when chosen.Length > 0 => $"all interactables except {chosen}",
+                _ => "all interactables"
+            };
+            return new ResultCard($"{ResultCard.Brief(parameters.Interactors, "interactors", nameOf)} → {interactables}",
                 $"Max interactions: {(int)result.MaxValue}", null, parameters);
         }
     }

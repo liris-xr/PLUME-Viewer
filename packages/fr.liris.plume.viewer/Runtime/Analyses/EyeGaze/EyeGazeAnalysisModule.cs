@@ -37,7 +37,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         protected override async Task Fill(EyeGazeAnalysisResult result, EyeGazeAnalysisModuleParameters parameters)
         {
             var queries = parameters.Queries;
-            var gaze = new GazeOverTime(queries.Record, parameters.XRCamera, parameters.PositionAction,
+            var gaze = new GazeOverTime(queries.Record, parameters.XRCamera.Guid, parameters.PositionAction,
                 parameters.RotationAction, parameters.ChosenFrame, parameters.UseHeadPose);
             var lens = GazeOverTime.Lens(parameters.FovealAngle);
 
@@ -98,8 +98,8 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                     _gazeFrameField, _fovealAngleField, _spreadField);
             }
 
-            _gazeFrameField.Refresh(Record, parameters.XRCamera, parameters.PositionAction, parameters.RotationAction,
-                timeRange);
+            _gazeFrameField.Refresh(Record, parameters.XRCamera.Guid, parameters.PositionAction,
+                parameters.RotationAction, timeRange);
             parameters.ChosenFrame = _gazeFrameField.ChosenFrame;
             parameters.UseHeadPose = _gazeFrameField.UseHeadPose;
         }

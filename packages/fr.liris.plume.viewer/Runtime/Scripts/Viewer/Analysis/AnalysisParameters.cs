@@ -11,8 +11,9 @@ namespace PLUME.Viewer.Analysis
     /// <summary>
     /// The parameters of an analysis: every value a generation depends on, as public fields, in the order declared.
     /// The panel shows a field for each, labelled from its name (<c>XRCamera</c> → "XR camera"), starting at its
-    /// initializer, the only default; the card of each result lists them. A <see cref="Guid"/>, a string or an array
-    /// left empty disables Generate with "Choose the …", unless <see cref="AllowEmptyAttribute"/>. Attributes only
+    /// initializer, the only default; the card of each result lists them. A <see cref="RecordedObject{T}"/>, a string
+    /// or an array left empty, or a <see cref="RecordedObjectSet{T}"/> of only no object, disables Generate with
+    /// "Choose the …", unless <see cref="AllowEmptyAttribute"/>. Attributes only
     /// describe them: Unity's <see cref="HeaderAttribute"/>, <see cref="TooltipAttribute"/> and
     /// <see cref="RangeAttribute"/>, <see cref="UnitAttribute"/>, <see cref="HintAttribute"/>,
     /// <see cref="RequiredComponentsAttribute"/>, <see cref="AllowEmptyAttribute"/> and
@@ -93,10 +94,22 @@ namespace PLUME.Viewer.Analysis
             Tooltip = field.GetCustomAttribute<TooltipAttribute>()?.tooltip;
             Range = field.GetCustomAttribute<RangeAttribute>();
             Hint = field.GetCustomAttribute<HintAttribute>();
-            RequiredComponents = field.GetCustomAttribute<RequiredComponentsAttribute>();
+
+            var reference = Type.IsArray ? Type.GetElementType() : Type;
+            RecordedType = reference.IsGenericType &&
+                           (reference.GetGenericTypeDefinition() == typeof(RecordedObject<>) ||
+                            reference.GetGenericTypeDefinition() == typeof(RecordedObjectSet<>))
+                ? reference.GetGenericArguments()[0]
+                : null;
+            // shortcut: T is matched by its name, so a base type (e.g. Renderer) offers none of its recorded subtypes;
+            // map recorded types to Unity's once a parameter needs one.
+            RequiredComponents = field.GetCustomAttribute<RequiredComponentsAttribute>()?.Types ??
+                                 (RecordedType == null || RecordedType == typeof(GameObject)
+                                     ? Array.Empty<string>()
+                                     : new[] { RecordedType.Name });
 
             var allowEmpty = field.GetCustomAttribute<AllowEmptyAttribute>();
-            IsRequired = allowEmpty == null && (Type == typeof(Guid) || Type == typeof(string) || Type.IsArray);
+            IsRequired = allowEmpty == null && (RecordedType != null || Type == typeof(string) || Type.IsArray);
             EmptyText = allowEmpty?.Text ?? (IsRequired ? "required" : "None");
             // "XR camera" stays as it is, "Caster" becomes "caster".
             var noun = label.Length > 1 && char.IsUpper(label[1]) ? label : char.ToLowerInvariant(label[0]) + label[1..];
@@ -124,9 +137,15 @@ namespace PLUME.Viewer.Analysis
 
         public HintAttribute Hint { get; }
 
-        public RequiredComponentsAttribute RequiredComponents { get; }
+        /// <summary>The T of a <see cref="RecordedObject{T}"/>, of an array of them or of a
+        /// <see cref="RecordedObjectSet{T}"/>; null for another type.</summary>
+        public Type RecordedType { get; }
 
-        /// <summary>Whether generating waits for a value: a <see cref="Guid"/>, a string or an array, unless
+        /// <summary>The recorded component types of which the objects offered have one, e.g. "Camera"; none for any
+        /// object.</summary>
+        public string[] RequiredComponents { get; }
+
+        /// <summary>Whether generating waits for a value: a recorded object or set, a string or an array, unless
         /// <see cref="AllowEmptyAttribute"/>.</summary>
         public bool IsRequired { get; }
 
@@ -156,7 +175,8 @@ namespace PLUME.Viewer.Analysis
             IsRequired && IsRelevant(parameters) && Field.GetValue(parameters) switch
             {
                 null => true,
-                Guid guid => guid == Guid.Empty,
+                IRecordedObject recorded => recorded.Guid == Guid.Empty,
+                IRecordedObjectSet set => set.Scope == RecordedObjectScope.Only && !set.Guids.Any(),
                 string text => text.Length == 0,
                 Array array => array.Length == 0,
                 _ => false
@@ -165,13 +185,18 @@ namespace PLUME.Viewer.Analysis
         /// <summary>Its row on the card of a result generated with these parameters.</summary>
         public ResultParameter RowOf(AnalysisParameters parameters) => Field.GetValue(parameters) switch
         {
-            Guid guid when guid != Guid.Empty => new ResultParameter(Label, new[] { guid }),
-            Guid[] { Length: > 0 } guids => new ResultParameter(Label, guids),
+            IRecordedObject recorded when recorded.Guid != Guid.Empty => new ResultParameter(Label, new[] { recorded.Guid }),
+            IRecordedObjectSet { Scope: RecordedObjectScope.Only } set => new ResultParameter(Label, set.Guids.ToList()),
+            IRecordedObjectSet { Scope: RecordedObjectScope.AllExcept } set when set.Guids.Any() =>
+                new ResultParameter($"{Label} (all except)", set.Guids.ToList()),
+            IRecordedObjectSet => new ResultParameter(Label, "All", true),
+            Array { Length: > 0 } array when RecordedType != null =>
+                new ResultParameter(Label, array.Cast<IRecordedObject>().Select(recorded => recorded.Guid).ToList()),
             string[] { Length: > 0 } texts => new ResultParameter(Label, string.Join(", ", texts)),
             string { Length: > 0 } text => new ResultParameter(Label, text),
             bool value => new ResultParameter(Label, value),
             IFormattable value => new ResultParameter(Label, value.ToString(null, CultureInfo.InvariantCulture)),
-            null or Guid or Array or string => new ResultParameter(Label, EmptyText, true),
+            null or IRecordedObject or Array or string => new ResultParameter(Label, EmptyText, true),
             var value => new ResultParameter(Label, value.ToString())
         };
 

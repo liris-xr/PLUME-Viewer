@@ -107,7 +107,7 @@ namespace PLUME.Viewer.Analysis
         // The projection begun, see Begin.
         private MeshHeatmapResult _result;
         private RecordQueries _queries;
-        private Guid[] _receivers;
+        private RecordedObject<GameObject>[] _receivers;
         private bool _includeChildren;
         private bool _orthographic;
         private Stopwatch _stopwatch;
@@ -141,14 +141,14 @@ namespace PLUME.Viewer.Analysis
         /// frames its analysis replays from <paramref name="queries"/>: then <see cref="Add"/> at each frame, and
         /// <see cref="End"/> once they are all replayed.
         /// </summary>
-        /// <param name="receivers">The record identifiers of the receivers.</param>
+        /// <param name="receivers">The receivers' GameObjects.</param>
         /// <param name="includeChildren">Whether the children of the receivers with a renderer are receivers too.
         /// </param>
         /// <param name="lens">How the point of view projects, looking along its forward: e.g.
         /// <see cref="Matrix4x4.Ortho"/> over a square, or <see cref="Matrix4x4.Perspective"/> of aspect 1. The edge of
         /// its image is <see cref="MeshHeatmapResult.NSigmas"/> from its centre.</param>
-        public void Begin(MeshHeatmapResult result, RecordQueries queries, Guid[] receivers, bool includeChildren,
-            Matrix4x4 lens)
+        public void Begin(MeshHeatmapResult result, RecordQueries queries, RecordedObject<GameObject>[] receivers,
+            bool includeChildren, Matrix4x4 lens)
         {
             _result = result;
             _queries = queries;
@@ -200,7 +200,7 @@ namespace PLUME.Viewer.Analysis
         }
 
         // Tells what the projection left out, see End.
-        private void WarnOfSkipped(MeshHeatmapResult result, RecordQueries queries, Guid[] receivers)
+        private void WarnOfSkipped(MeshHeatmapResult result, RecordQueries queries, RecordedObject<GameObject>[] receivers)
         {
             if (queries.Missing("receiver", receivers) is { } missing)
                 result.AddWarning(missing);
@@ -225,7 +225,7 @@ namespace PLUME.Viewer.Analysis
         /// <summary>
         /// The receivers replayed at the frame, also their children with a renderer if asked, without duplicates.
         /// </summary>
-        private List<GameObject> ResolveReceivers(HeldFrame frame, IEnumerable<Guid> receiversIdentifiers,
+        private List<GameObject> ResolveReceivers(HeldFrame frame, IEnumerable<RecordedObject<GameObject>> receiversIdentifiers,
             bool includeChildren, MeshHeatmapResult result)
         {
             _receiverIds.Clear();

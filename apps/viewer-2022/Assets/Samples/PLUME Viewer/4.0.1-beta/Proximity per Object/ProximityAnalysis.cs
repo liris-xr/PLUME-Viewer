@@ -10,7 +10,7 @@ namespace PLUME.Viewer.Samples.ProximityPerObject
     {
         [Header("Source")]
         [Hint(Tag = "MainCamera")]
-        public Guid Head;
+        public RecordedObject<GameObject> Head;
 
         [Header("Settings")]
         [Unit("m")]
@@ -47,7 +47,7 @@ namespace PLUME.Viewer.Samples.ProximityPerObject
                 foreach (var (id, go) in frame.Objects)
                 {
                     var distance = Vector3.Distance(go.transform.position, head.Position);
-                    if (id != parameters.Head && distance <= parameters.Reach)
+                    if (id != parameters.Head.Guid && distance <= parameters.Reach)
                         result.Add(id, frame.Duration);
                 }
             });
@@ -57,7 +57,7 @@ namespace PLUME.Viewer.Samples.ProximityPerObject
         }
 
         protected override ResultCard CardOf(ProximityResult result, Func<Guid, string> nameOf) => new(
-            nameOf(result.Parameters.Head), $"Longest within reach: {result.MaxValue:0.##} s", null,
+            nameOf(result.Parameters.Head.Guid), $"Longest within reach: {result.MaxValue:0.##} s", null,
             result.Parameters);
     }
 }
