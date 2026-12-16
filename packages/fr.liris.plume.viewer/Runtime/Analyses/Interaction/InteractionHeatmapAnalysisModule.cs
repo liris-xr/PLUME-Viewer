@@ -41,6 +41,6 @@ namespace PLUME.Viewer.Analysis.Interaction
             "time range.";
 
         protected override void Describe(InteractionHeatmapAnalysisResult result, ResultCard card) =>
-            card.AddRow("Max interactions", $"{(int)result.Interactions.MaxValue}");
+            card.AddRow("Max interactions", $"{(int)result.Interactions.Max()}");
     }
 }

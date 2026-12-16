@@ -78,8 +78,9 @@ A data set the viewer already shows and exports, so that an analysis only adds v
 
 **Spatial values** (`SpatialValues`):
 A **Plot brick** of values at places, kept by a **Sampler** on each receiver: one value per object, the object as a
-whole, or values over meshes, plain numbers in the unit of what is added. Filled through **Projections** and
-**Regions** in a **Frame**, by an **Amount formula**. It holds its values only: a **Heatmap drawing** shows them.
+whole, or values over meshes, plain numbers in the unit of what is added, possibly negative. Both kinds take the same
+operations and reductions (max, sum, mean, percentile, count above). Filled through **Projections** and **Regions** in
+a **Frame**, by an **Amount formula**. It holds its values only: a **Heatmap drawing** shows them.
 
 **Projection** (`Projection`):
 Where **Spatial values** are added from in a **Frame**, geometry only: an origin, a direction, an up and a perspective
@@ -152,7 +153,8 @@ The one order a **Viewport** draws over its render, on screen and in screenshots
 Lines, rings, images and labels a **Viewport** draws at points of the world, e.g. a trajectory or the eye gaze.
 
 **Color scale** (`ColorScale`):
-How a **View** turns values into colors: its color map, opacity and legend, saved with the layout.
+How a **View** turns values into colors: its color map, opacity and legend, saved with the layout. Heatmaps with the
+same link share one auto range, to compare results in the same colors; a diverging color map centres it on 0.
 
 ## Extending
 

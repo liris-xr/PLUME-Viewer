@@ -121,10 +121,10 @@ namespace PLUME.Viewer
                 amount.Bind(shader, kernel, AmountName);
             }
 
-            if (values.PerObject)
-                AddStrongestWeights(ctx, values, Bind);
+            if (values.Store is ObjectValues objects)
+                AddStrongestWeights(ctx, values, objects, Bind);
             else
-                AddAtSamples(ctx, values, Bind);
+                AddAtSamples(ctx, values, (SampleValues)values.Store, Bind);
             values.NotifyValuesAdded();
         }
 
@@ -171,14 +171,14 @@ namespace PLUME.Viewer
         }
 
         // Adds the amount at each sample of the receivers in _renderers, on their samplers' kernels.
-        private void AddAtSamples(PlayerContext ctx, SpatialValues values,
+        private void AddAtSamples(PlayerContext ctx, SpatialValues values, SampleValues samples,
             Action<ComputeShader, int, Renderer> bind)
         {
             foreach (var r in _renderers)
             {
                 var go = r.gameObject;
                 if (_mismatchedReceivers.Contains(go.GetInstanceID()) ||
-                    GetOrCreateMeshValues(ctx, r, values) is not { } meshValues)
+                    GetOrCreateMeshValues(ctx, r, values, samples) is not { } meshValues)
                     continue;
 
                 // As the draw above left them: a skinned receiver in the pose of the frame.
@@ -193,7 +193,7 @@ namespace PLUME.Viewer
         }
 
         // Adds to each receiver in _renderers the strongest weight among its vertices reached, read back at once.
-        private void AddStrongestWeights(PlayerContext ctx, SpatialValues values,
+        private void AddStrongestWeights(PlayerContext ctx, SpatialValues values, ObjectValues objects,
             Action<ComputeShader, int, Renderer> bind)
         {
             if (_renderers.Count == 0)
@@ -208,7 +208,7 @@ namespace PLUME.Viewer
 
             // 0: nothing reached.
             _objectWeights.SetData(new uint[_renderers.Count], 0, 0, _renderers.Count);
-            var shader = Resources.Load<ComputeShader>(VertexSampler.ShaderPath);
+            var shader = Resources.Load<ComputeShader>(VertexSampler.Kernels);
             var kernel = shader.FindKernel("strongest_weight");
             shader.GetKernelThreadGroupSizes(kernel, out var groupSize, out _, out _);
             for (var i = 0; i < _renderers.Count; i++)
@@ -242,7 +242,7 @@ namespace PLUME.Viewer
 
                 var id = ctx.GetRecordIdentifier(_renderers[i].gameObject.GetInstanceID());
                 if (id != Guid.Empty)
-                    values.AddToObject(id, SpatialValues.FromOrderedBits(weights[i]));
+                    objects.Add(id, FromOrderedBits(weights[i]));
             }
         }
 
@@ -297,10 +297,11 @@ namespace PLUME.Viewer
 
         // The values on the receiver's mesh, sampled at its first add; null, with the reason told, for a receiver that
         // cannot get any.
-        private MeshHeatmapValues GetOrCreateMeshValues(PlayerContext ctx, Renderer r, SpatialValues values)
+        private MeshHeatmapValues GetOrCreateMeshValues(PlayerContext ctx, Renderer r, SpatialValues values,
+            SampleValues samples)
         {
             // Sampled at an earlier add, as most are: found without the checks below.
-            if (values.ValuesOf(ctx, r) is { } found)
+            if (samples.ValuesOf(ctx, r) is { } found)
                 return found;
 
             var go = r.gameObject;
@@ -326,7 +327,7 @@ namespace PLUME.Viewer
 
             try
             {
-                return values.ValuesOf(ctx, r, values.Sampler);
+                return samples.ValuesOf(ctx, r, samples.Sampler);
             }
             catch (MeshSamplingException e)
             {
@@ -348,6 +349,13 @@ namespace PLUME.Viewer
                 values.Warn($"'{go.name}' got no values: {reason}.");
             }
         }
+
+        /// <summary>
+        /// The float whose bits <c>ordered_bits</c> made (VertexSampler.compute): the bits of a float as a uint that
+        /// keeps the floats' order, so that atomic maximums of uints work on them; NaN for 0 and 0xFFFFFFFF.
+        /// </summary>
+        internal static float FromOrderedBits(uint bits) =>
+            BitConverter.Int32BitsToSingle(unchecked((int)((bits & 0x80000000) != 0 ? bits & 0x7FFFFFFF : ~bits)));
 
         /// <summary>Releases its buffers, once its generation ends.</summary>
         public void Dispose()

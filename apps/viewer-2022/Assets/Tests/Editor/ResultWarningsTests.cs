@@ -12,7 +12,7 @@ namespace PLUME.Tests
         private static PositionHeatmapAnalysisResult Result(params string[] warnings)
         {
             var result = new PositionHeatmapAnalysisResult(
-                new SpatialValues(Array.Empty<RecordedObject<Renderer>>(), new TriangleGridSampler()));
+                new SpatialValues(new TriangleGridSampler()));
             foreach (var warning in warnings)
                 result.Warn(warning);
             return result;

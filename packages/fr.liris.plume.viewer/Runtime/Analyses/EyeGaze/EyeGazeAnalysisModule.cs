@@ -24,10 +24,10 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             var perObject = parameters.Granularity == EyeGazeGranularity.Object;
             var gazeDuration = perObject
                 ? new SpatialValues(new ObjectSampler())
-                : new SpatialValues(record.Resolve(parameters.Receivers),
-                    parameters.Granularity == EyeGazeGranularity.Vertex
+                : new SpatialValues(parameters.Granularity == EyeGazeGranularity.Vertex
                         ? new VertexSampler()
-                        : new TriangleGridSampler { Density = parameters.Density });
+                        : new TriangleGridSampler { Density = parameters.Density },
+                    record.Resolve(parameters.Receivers));
             var gaze = parameters.Gaze;
             var spread = parameters.Spread;
 
@@ -67,8 +67,8 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
         protected override void Describe(EyeGazeAnalysisResult result, ResultCard card)
         {
-            card.AddRow("Peak gaze duration", $"{result.GazeDuration.MaxValue:0.###} s",
-                result.GazeDuration.SamplePoints == HeatmapSamplePoints.Objects
+            card.AddRow("Peak gaze duration", $"{result.GazeDuration.Max():0.###} s",
+                result.GazeDuration.Sampler is ObjectSampler
                     ? "Total gaze duration on the most-viewed object: the time the centre of the gaze hits it " +
                       "(computed from raw gaze rather than fixations)."
                     : "Accumulated gaze duration at the most-viewed point, Gaussian-weighted (like an " +

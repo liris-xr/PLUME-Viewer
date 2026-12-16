@@ -7,20 +7,19 @@ using Object = UnityEngine.Object;
 
 namespace PLUME.Viewer
 {
-    /// <summary>Where a heatmap holds its values: at points of the receivers' meshes, or on each object as a whole.
+    /// <summary>
+    /// Where a <see cref="SpatialValues"/> keeps its values: one per object (see <see cref="ObjectSampler"/>), or one
+    /// per sample of the receivers' meshes (see <see cref="SurfaceSampler"/>). Both kinds take the same operations.
     /// </summary>
-    public enum HeatmapSamplePoints
+    public abstract class Sampler
     {
-        /// <summary>Evenly spaced over every triangle: the same resolution everywhere, independent of the mesh.
-        /// </summary>
-        [InspectorName("Uniform over surfaces")] UniformOverSurfaces,
+        private protected Sampler()
+        {
+        }
 
-        /// <summary>The mesh's own vertices: lighter, but only as fine as the mesh.</summary>
-        [InspectorName("Mesh vertices")] MeshVertices,
-
-        /// <summary>One per object, the object as a whole (see <see cref="ObjectSampler"/>): drawn on everything under
-        /// the object without a value of its own.</summary>
-        [InspectorName("Whole objects")] Objects
+        /// <summary>New values, none added yet, kept as this sampler places them.</summary>
+        /// <exception cref="AddonException">This GPU cannot add values at these sample points.</exception>
+        internal abstract ValueStore CreateStore();
     }
 
     /// <summary>
@@ -33,7 +32,7 @@ namespace PLUME.Viewer
     /// <see cref="MeshHeatmapValues"/>). Its kernels and the display find the samples with
     /// <c>SurfaceSamples.cginc</c>.
     /// </summary>
-    public abstract class SurfaceSampler : IDisposable
+    public abstract class SurfaceSampler : Sampler, IDisposable
     {
         private const string ProjectionKernelName = "project";
 
@@ -77,29 +76,17 @@ namespace PLUME.Viewer
         /// </summary>
         internal (ComputeShader Shader, int Kernel) ProjectionKernel { get; private set; }
 
-        /// <summary>The samples of <paramref name="mesh"/>, which need not be readable, at these sample points.
-        /// </summary>
-        /// <param name="samplesPerSquareMeter">The density of the points uniform over surfaces.</param>
-        /// <param name="worldScale">The lossy scale of the receiver in the world, where that density is kept.</param>
-        /// <exception cref="MeshSamplingException">The mesh cannot be sampled uniformly over its surfaces.
-        /// </exception>
-        internal static SurfaceSampler Of(HeatmapSamplePoints samplePoints, Mesh mesh, float samplesPerSquareMeter,
-            Vector3 worldScale) =>
-            samplePoints == HeatmapSamplePoints.MeshVertices
-                ? VertexSampler.Of(mesh)
-                : TriangleGridSampler.Sample(mesh, samplesPerSquareMeter, worldScale);
+        /// <summary>The compute shader of the sampler's kernels, in Resources.</summary>
+        private protected abstract string ShaderPath { get; }
 
-        /// <summary>Why this GPU cannot add a projection to these sample points, for the user, or null.</summary>
-        internal static string CheckSupport(HeatmapSamplePoints samplePoints)
+        internal override ValueStore CreateStore()
         {
-            var shader = Resources.Load<ComputeShader>(samplePoints == HeatmapSamplePoints.MeshVertices
-                ? VertexSampler.ShaderPath
-                : TriangleGridSampler.ShaderPath);
-
+            var shader = Resources.Load<ComputeShader>(ShaderPath);
             if (!SystemInfo.supportsComputeShaders || shader == null || !shader.HasKernel(ProjectionKernelName) ||
                 !shader.IsSupported(shader.FindKernel(ProjectionKernelName)))
-                return "This GPU can't run the heatmap projection (compute shader missing or unsupported).";
-            return null;
+                throw new AddonException(
+                    "This GPU can't run the heatmap projection (compute shader missing or unsupported).");
+            return new SampleValues(this);
         }
 
         /// <summary>

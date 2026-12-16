@@ -1,0 +1,189 @@
+using System;
+using System.Collections.Generic;
+using Liris.SymbolicFormulas;
+using PLUME.Viewer.Player;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace PLUME.Viewer
+{
+    /// <summary>
+    /// The values of a <see cref="SpatialValues"/> at the samples of its receivers' meshes, on the GPU: one buffer per
+    /// mesh, made at the first value reaching it (see <see cref="ValuesOf"/>), every sample starting at 0.
+    /// </summary>
+    internal sealed class SampleValues : ValueStore
+    {
+        private const string OperationsShaderPath = "Shaders/SpatialValues";
+        private const int GroupSize = 256;
+        private const int MaxGroups = 65535;
+
+        private static readonly int ValuesProperty = Shader.PropertyToID("values");
+        private static readonly int OthersProperty = Shader.PropertyToID("others");
+        private static readonly int StartProperty = Shader.PropertyToID("start");
+        private static readonly int CountProperty = Shader.PropertyToID("count");
+
+        private static ComputeShader operations;
+
+        // The values on the mesh of each object, by the record identifiers of both (see ValuesOf).
+        private readonly Dictionary<int, MeshHeatmapValues> _meshValues = new();
+
+        internal SampleValues(SurfaceSampler sampler) => Sampler = sampler;
+
+        /// <summary>The template the values are kept with on each receiver.</summary>
+        internal SurfaceSampler Sampler { get; }
+
+        /// <summary>The values on each mesh, by the hash of the record identifiers of its object and itself.</summary>
+        internal IReadOnlyDictionary<int, MeshHeatmapValues> MeshValues => _meshValues;
+
+        // A mesh gets its values once first set or added to: the draws read them from its buffer.
+        internal override int DrawVersion => _meshValues.Count;
+
+        /// <summary>Whether every value is 0, as every sample starts.</summary>
+        internal override bool IsEmpty(IReadOnlyList<float> numbers) =>
+            numbers.Count == 0 || (numbers[0] == 0 && numbers[numbers.Count - 1] == 0);
+
+        /// <summary>
+        /// The values on the mesh of a renderer of <paramref name="replay"/> (e.g. the generation's or the one a
+        /// viewport shows), those of its object and mesh in the record, whichever replays them: null for a renderer
+        /// without a mesh, or one the record does not identify.
+        /// </summary>
+        /// <param name="create">Samples the mesh with this sampler when it has no values yet, for a kernel to add to;
+        /// null to only look them up.</param>
+        /// <exception cref="MeshSamplingException">The mesh cannot be sampled.</exception>
+        internal override MeshHeatmapValues ValuesOf(PlayerContext replay, Renderer renderer,
+            SurfaceSampler create = null)
+        {
+            var mesh = RendererGeometry.MeshOf(renderer);
+            if (mesh == null)
+                return null;
+
+            var gameObjectIdentifier = replay.GetRecordIdentifier(renderer.gameObject.GetInstanceID());
+            var meshIdentifier = replay.GetRecordIdentifier(mesh.GetInstanceID());
+
+            if (gameObjectIdentifier == Guid.Empty || meshIdentifier == Guid.Empty)
+                return null;
+
+            // Two GameObjects might have the same sharedMesh. We add the gameObjectIdentifier as a discriminator.
+            var key = HashCode.Combine(gameObjectIdentifier, meshIdentifier);
+            if (_meshValues.TryGetValue(key, out var values) || create == null)
+                return values;
+
+            values = new MeshHeatmapValues(create.SampleFor(key, mesh, renderer.transform.lossyScale));
+            values.Name = renderer.gameObject.name + "_" + (uint)key;
+            _meshValues.Add(key, values);
+            return values;
+        }
+
+        internal override void Apply(SymbolicFormula formula)
+        {
+            var (shader, kernel) = Kernel("apply");
+            formula.Bind(shader, kernel, "formula");
+            foreach (var values in _meshValues.Values)
+                Dispatch(shader, kernel, values.ValuesBuffer, null);
+        }
+
+        internal override void Apply(ValueStore other, SymbolicFormula formula)
+        {
+            if (other is not SampleValues samples || samples.Sampler != Sampler)
+                throw new ArgumentException("Only values of the same sampler combine: make both sets with the " +
+                                            "same sampler instance.", nameof(other));
+
+            // A receiver only the other has gets values, from 0.
+            foreach (var (key, otherValues) in samples._meshValues)
+            {
+                if (!_meshValues.ContainsKey(key))
+                    _meshValues.Add(key, new MeshHeatmapValues(otherValues.Sampler.Retain())
+                        { Name = otherValues.Name });
+            }
+
+            var (shader, kernel) = Kernel("apply_other");
+            formula.Bind(shader, kernel, "formula");
+            foreach (var (key, values) in _meshValues)
+            {
+                if (samples._meshValues.TryGetValue(key, out var otherValues))
+                {
+                    Dispatch(shader, kernel, values.ValuesBuffer, otherValues.ValuesBuffer);
+                    continue;
+                }
+
+                using var zeros = values.Sampler.NewValues();
+                Dispatch(shader, kernel, values.ValuesBuffer, zeros);
+            }
+        }
+
+        // One read of every buffer, the frame waiting for the GPU.
+        internal override List<float> Read()
+        {
+            var read = new List<float>();
+            foreach (var values in _meshValues.Values)
+            {
+                var buffer = new float[values.ValuesBuffer.count];
+                values.ValuesBuffer.GetData(buffer);
+                read.AddRange(buffer);
+            }
+
+            return read;
+        }
+
+        internal override void ReadAsync(Action<List<float>> read)
+        {
+            var values = new List<float>();
+            var pending = _meshValues.Count;
+            var failed = false;
+            if (pending == 0)
+            {
+                read(values);
+                return;
+            }
+
+            foreach (var meshValues in _meshValues.Values)
+            {
+                AsyncGPUReadback.Request(meshValues.ValuesBuffer, request =>
+                {
+                    failed |= request.hasError;
+                    if (!request.hasError)
+                        values.AddRange(request.GetData<float>());
+                    if (--pending == 0)
+                        read(failed ? null : values);
+                });
+            }
+        }
+
+        /// <summary>None: the values over meshes are exported as point clouds.</summary>
+        internal override ValueTable TableOf(Func<Guid, string> nameOf, string valueColumn) => null;
+
+        internal override IEnumerable<(string Suffix, Action<string> Write)> ExportFiles(Func<ValueTable> table)
+        {
+            foreach (var (key, values) in _meshValues)
+                yield return ($"_{Pickers.FileDialog.SafeName(values.Name, ((uint)key).ToString())}.ply",
+                    path => ResultExport.WritePointCloud(values, path));
+        }
+
+        private static (ComputeShader Shader, int Kernel) Kernel(string name)
+        {
+            if (operations == null)
+                operations = Resources.Load<ComputeShader>(OperationsShaderPath);
+            return (operations, operations.FindKernel(name));
+        }
+
+        // Runs a kernel of SpatialValues.compute over each value of a receiver.
+        private static void Dispatch(ComputeShader shader, int kernel, GraphicsBuffer values, GraphicsBuffer others)
+        {
+            shader.SetBuffer(kernel, ValuesProperty, values);
+            if (others != null)
+                shader.SetBuffer(kernel, OthersProperty, others);
+            shader.SetInt(CountProperty, values.count);
+            for (var start = 0; start < values.count; start += MaxGroups * GroupSize)
+            {
+                shader.SetInt(StartProperty, start);
+                shader.Dispatch(kernel, Math.Min(MaxGroups, (values.count - start + GroupSize - 1) / GroupSize), 1, 1);
+            }
+        }
+
+        public override void Dispose()
+        {
+            foreach (var meshValues in _meshValues.Values)
+                meshValues.Dispose();
+        }
+    }
+}

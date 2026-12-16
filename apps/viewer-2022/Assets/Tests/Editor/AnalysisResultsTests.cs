@@ -13,7 +13,7 @@ namespace PLUME.Tests
     // A heatmap filled over steps, drawing nothing without a GPU.
     internal sealed class FillingResult : AnalysisResult, IDisposable
     {
-        public readonly SpatialValues Test = new("Test", "s", "the test");
+        public readonly SpatialValues Test = new(new ObjectSampler()) { Name = "Test", Unit = "s" };
 
         // Whether the viewports still showed it when it was released, once per release.
         public readonly List<bool> ShownWhenDisposed = new();

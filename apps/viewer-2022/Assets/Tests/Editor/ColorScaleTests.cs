@@ -98,10 +98,28 @@ namespace PLUME.Tests
             Assert.That(mapping.Position(3), Is.Zero);
         }
 
+        // The mapping of the settings for values from 0 to their highest.
+        private static HeatmapMapping Of(HeatmapDisplaySettings settings, float highest, Vector2? percentiles) =>
+            HeatmapMapping.Of(settings, HeatmapMapping.AutoRange(settings, new Vector2(0, highest), percentiles),
+                highest);
+
+        [Test]
+        public void TheAutoRangeOfSignedValues_IncludesZero_CentredOnZeroForADivergingColormap()
+        {
+            var settings = new HeatmapDisplaySettings();
+            Assert.That(HeatmapMapping.AutoRange(settings, new Vector2(-2, 5), null), Is.EqualTo(new Vector2(-2, 5)));
+            Assert.That(HeatmapMapping.AutoRange(settings, new Vector2(1, 5), null), Is.EqualTo(new Vector2(0, 5)));
+            Assert.That(HeatmapMapping.AutoRange(settings, new Vector2(-4, -1), null), Is.EqualTo(new Vector2(-4, 0)));
+
+            settings.colormap = Colormap.RdBu;
+            Assert.That(HeatmapMapping.AutoRange(settings, new Vector2(-2, 5), null), Is.EqualTo(new Vector2(-5, 5)));
+            Assert.That(ColormapField.Texture(Colormap.BrBG), Is.Not.Null);
+        }
+
         [Test]
         public void TheAutoRangeGoesFromZeroToTheHighestValue()
         {
-            var mapping = HeatmapMapping.Of(new HeatmapDisplaySettings(), 19.2f, null);
+            var mapping = Of(new HeatmapDisplaySettings(), 19.2f, null);
             Assert.That((mapping.Min, mapping.Max), Is.EqualTo((0f, 19.2f)));
             Assert.That(mapping.ClipsAbove, Is.False);
             Assert.That(mapping.Transparent, Is.False);
@@ -111,8 +129,8 @@ namespace PLUME.Tests
         public void AManualRangeBelowTheHighestValueClipsAbove()
         {
             var settings = new HeatmapDisplaySettings { manualRange = true, min = -1, max = 5 };
-            var mapping = HeatmapMapping.Of(settings, 19.2f, null);
-            Assert.That((mapping.Min, mapping.Max), Is.EqualTo((0f, 5f)));
+            var mapping = Of(settings, 19.2f, null);
+            Assert.That((mapping.Min, mapping.Max), Is.EqualTo((-1f, 5f)), "a negative min kept");
             Assert.That(mapping.ClipsAbove, Is.True);
         }
 
@@ -120,21 +138,21 @@ namespace PLUME.Tests
         public void ThePercentileRangeIsAutoOnly_AndTheWholeRangeUntilTheValuesAreRead()
         {
             var settings = new HeatmapDisplaySettings { percentileRange = true };
-            Assert.That(HeatmapMapping.Of(settings, 10, null).Max, Is.EqualTo(10));
+            Assert.That(Of(settings, 10, null).Max, Is.EqualTo(10));
 
-            var mapping = HeatmapMapping.Of(settings, 10, new Vector2(1, 8));
+            var mapping = Of(settings, 10, new Vector2(1, 8));
             Assert.That((mapping.Min, mapping.Max, mapping.ClipsAbove), Is.EqualTo((1f, 8f, true)));
 
             settings.manualRange = true;
             settings.max = 4;
-            Assert.That(HeatmapMapping.Of(settings, 10, new Vector2(1, 8)).Max, Is.EqualTo(4));
+            Assert.That(Of(settings, 10, new Vector2(1, 8)).Max, Is.EqualTo(4));
         }
 
         [Test]
         public void BelowMinTransparentIsPassedToTheShader()
         {
             var settings = new HeatmapDisplaySettings { belowMin = HeatmapBelowMin.Transparent, scale = HeatmapScale.Log };
-            Assert.That(HeatmapMapping.Of(settings, 2, null).ShaderParameters, Is.EqualTo(new Vector4(0, 2, 1, 1)));
+            Assert.That(Of(settings, 2, null).ShaderParameters, Is.EqualTo(new Vector4(0, 2, 1, 1)));
         }
 
         [Test]
@@ -250,7 +268,7 @@ namespace PLUME.Tests
             Remember<HeatmapDisplaySettings>("HeatmapDisplay." + nameof(PositionHeatmapAnalysisResult));
             Remember<PathDisplaySettings>("TrajectoryDisplay");
             Remember<BufferViewSettings>("BufferView.Depth");
-            var heatmap = new PositionHeatmapAnalysisResult(new SpatialValues(Array.Empty<RecordedObject<Renderer>>(), new TriangleGridSampler()));
+            var heatmap = new PositionHeatmapAnalysisResult(new SpatialValues(new TriangleGridSampler()));
 
             try
             {
@@ -315,7 +333,7 @@ namespace PLUME.Tests
         [Test]
         public void AHeatmapInTwoViewports_KeepsSettingsPerViewport_AndClosesInBothWhenDeleted()
         {
-            var result = new PositionHeatmapAnalysisResult(new SpatialValues(Array.Empty<RecordedObject<Renderer>>(), new TriangleGridSampler()))
+            var result = new PositionHeatmapAnalysisResult(new SpatialValues(new TriangleGridSampler()))
                 { TimeRange = new TimeRange(0, 10) };
             result.PresenceDuration.TimeRange = result.TimeRange;
             var view = new AnalysisResultView(result,

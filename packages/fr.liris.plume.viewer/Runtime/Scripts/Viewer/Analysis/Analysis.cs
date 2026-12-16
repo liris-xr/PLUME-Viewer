@@ -78,7 +78,7 @@ namespace PLUME.Viewer
         protected virtual string EmptyWarning(TParameters parameters) => "Nothing found in this time range.";
 
         /// <summary>Adds rows to the card of a result besides the automatic ones (its source, parameters, time range
-        /// and warnings), e.g. <c>card.AddRow("Peak", $"{result.MaxValue:0.##} s")</c>.</summary>
+        /// and warnings), e.g. <c>card.AddRow("Peak", $"{result.Duration.Max():0.##} s")</c>.</summary>
         protected internal virtual void Describe(TResult result, ResultCard card)
         {
         }

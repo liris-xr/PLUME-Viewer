@@ -1,26 +1,25 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using Liris.SymbolicFormulas;
 using PLUME.Viewer.Player;
 using UnityEngine;
-using UnityEngine.Rendering;
 
 namespace PLUME.Viewer
 {
     /// <summary>
-    /// One quantity over space: a number per sample of its receivers, where its sampler keeps them (see
-    /// <see cref="SurfaceSampler"/>), e.g. the seconds each point of the scene was pointed at. Values are plain numbers,
+    /// One quantity over space: a number per object, or per sample of its receivers, where its sampler keeps them (see
+    /// <see cref="Sampler"/>), e.g. the seconds each point of the scene was pointed at. Values are plain numbers,
     /// in the unit of what is added, never normalised. Filled while generating: through a projection or a region in the
     /// frame replayed (see <see cref="Add(Frame, Projection, double)"/>), then transformed point by point (see
     /// <see cref="Apply(Func{SymbolicFloat, SymbolicFloat})"/>); a sample without a value, e.g. divided by 0 or given
-    /// a NaN, has no value, not 0. A data set of a result (see <see cref="DataSet"/>): viewports draw it as a heatmap
+    /// a NaN, has no value, not 0. Values may be negative, e.g. differences. Reduced to a number (see <see cref="Max"/>,
+    /// <see cref="Sum"/>, <see cref="Mean"/>, <see cref="Percentile"/>, <see cref="CountAbove"/>). A data set of a result (see <see cref="DataSet"/>): viewports draw it as a heatmap
     /// (see <see cref="HeatmapDrawing"/>); its card shows the values per object as a table, exported as CSV, and those
     /// over meshes are exported as point clouds (see <see cref="ResultExport"/>).
     /// </summary>
     /// <example>
     /// <code>
-    /// var pointingDuration = new SpatialValues(receivers, new TriangleGridSampler { Density = 1000 });
+    /// var pointingDuration = new SpatialValues(new TriangleGridSampler { Density = 1000 }, receivers);
     /// await foreach (var frame in parameters.Record.ReplayFramesAsync(parameters.Range))
     /// {
     ///     var controller = frame.Find(parameters.Controller);
@@ -31,117 +30,53 @@ namespace PLUME.Viewer
     /// }
     /// </code>
     /// </example>
-    public class SpatialValues : DataSet, IHeatmapSource, IDisposable
+    public sealed class SpatialValues : DataSet, IDisposable
     {
-        private const string OperationsShaderPath = "Shaders/SpatialValues";
-        private const int GroupSize = 256;
-        private const int MaxGroups = 65535;
-
-        private static readonly int ValuesProperty = Shader.PropertyToID("values");
-        private static readonly int OthersProperty = Shader.PropertyToID("others");
-        private static readonly int StartProperty = Shader.PropertyToID("start");
-        private static readonly int CountProperty = Shader.PropertyToID("count");
-        private static readonly int RangeProperty = Shader.PropertyToID("value_range");
-
-        private static ComputeShader operations;
-
-        private readonly string _totalName;
-
         // The receivers of a set made for them; null for one an analysis adds to itself.
         private readonly IReadOnlyList<RecordedObject<Renderer>> _receivers;
 
-        // The values per object, null over meshes.
-        private ObjectSampler _objects;
-
-        // The values on the mesh of each object, by the record identifiers of both (see ValuesOf).
-        private readonly Dictionary<int, MeshHeatmapValues> _meshValues = new();
-
-        // The lowest and highest values over the meshes, as ordered bits (see FromOrderedBits), computed for a version.
-        private GraphicsBuffer _rangeBuffer;
-        private int _rangeComputedVersion = -1;
-
-        // The range last read, and the one being read, of the version last asked for.
-        private Vector2? _range;
-        private int _rangeReadVersion = -1;
-        private bool _rangeReadPending;
-
-        // The values above 0 in increasing order, once read back; the values read so far meanwhile.
-        private List<float> _sortedValues;
-        private List<float> _valuesRead;
-        private int _valuesReadsPending;
+        // The values that are numbers in increasing order, and their sum, as last read, and the version read; the
+        // version being read without waiting, -1 for none.
+        private float[] _numbers;
+        private double _sum;
+        private int _numbersVersion = -1;
+        private int _readingVersion = -1;
 
         private bool _complete;
 
         /// <summary>
-        /// Values on <paramref name="receivers"/>, all 0, kept where <paramref name="sampler"/> places them. Receivers
-        /// only decide where values are kept: everything replayed still blocks projections.
+        /// Values kept where <paramref name="sampler"/> places them: per object (see <see cref="ObjectSampler"/>), or
+        /// at samples of the meshes of <paramref name="receivers"/> (see <see cref="SurfaceSampler"/>), all 0. Both
+        /// take the same operations. Receivers only decide where values are kept: everything replayed still blocks
+        /// projections.
         /// </summary>
-        /// <param name="sampler">Where the values are kept on each receiver, e.g.
-        /// <c>new TriangleGridSampler { Density = 1000 }</c>; the sets made with the same instance share their samples,
-        /// and only they combine.</param>
+        /// <param name="sampler">Where the values are kept, e.g. <c>new TriangleGridSampler { Density = 1000 }</c>;
+        /// the sets made with the same surface sampler instance share their samples, and only they combine.</param>
+        /// <param name="receivers">What a projection or a region adds to; null for values an analysis adds to an
+        /// object at a time.</param>
         /// <exception cref="AddonException">This GPU cannot add values at the sampler's points.</exception>
-        public SpatialValues(IReadOnlyList<RecordedObject<Renderer>> receivers, SurfaceSampler sampler)
+        public SpatialValues(Sampler sampler, IReadOnlyList<RecordedObject<Renderer>> receivers = null)
         {
-            _receivers = receivers ?? throw new ArgumentNullException(nameof(receivers));
             Sampler = sampler ?? throw new ArgumentNullException(nameof(sampler));
-            SamplePoints = sampler switch
-            {
-                ObjectSampler => HeatmapSamplePoints.Objects,
-                VertexSampler => HeatmapSamplePoints.MeshVertices,
-                _ => HeatmapSamplePoints.UniformOverSurfaces
-            };
-            if (sampler is ObjectSampler)
-                _objects = new ObjectSampler();
-            else if (SurfaceSampler.CheckSupport(SamplePoints) is { } unsupported)
-                throw new AddonException(unsupported);
-        }
-
-        /// <summary>Values per object, without receivers: added to an object at a time (see
-        /// <see cref="Add{T}(RecordedObject{T}, double)"/>), e.g. the time each object was within reach.</summary>
-        public SpatialValues(ObjectSampler sampler) : this(Array.Empty<RecordedObject<Renderer>>(), sampler)
-        {
-        }
-
-        /// <param name="valueName">What the values measure, e.g. "Interactions".</param>
-        /// <param name="unit">Of the values, e.g. "interactions".</param>
-        /// <param name="totalName">What the values per object add up to, a relative value being a share of it, e.g.
-        /// "all interactions".</param>
-        /// <param name="samplePoints">Where the values are: on each object as a whole, or at points of the meshes.
-        /// </param>
-        public SpatialValues(string valueName, string unit, string totalName,
-            HeatmapSamplePoints samplePoints = HeatmapSamplePoints.Objects)
-        {
-            Name = valueName;
-            Unit = unit;
-            _totalName = totalName;
-            SamplePoints = samplePoints;
-            Sampler = samplePoints switch
-            {
-                HeatmapSamplePoints.Objects => _objects = new ObjectSampler(),
-                HeatmapSamplePoints.MeshVertices => new VertexSampler(),
-                _ => new TriangleGridSampler()
-            };
+            _receivers = receivers;
+            Store = sampler.CreateStore();
         }
 
         /// <summary>What the values measure, e.g. "Gaze duration": its <see cref="DataSet.Name"/>.</summary>
         public string ValueName => Name;
-        public HeatmapSamplePoints SamplePoints { get; }
 
-        /// <summary>The template the values are kept with on each receiver.</summary>
-        internal SurfaceSampler Sampler { get; }
+        /// <summary>Where the values are kept, as given.</summary>
+        public Sampler Sampler { get; }
 
-        /// <summary>Whether the values are one per object (see <see cref="ObjectSampler"/>).</summary>
-        internal bool PerObject => _objects != null;
+        /// <summary>The values, per object or at samples.</summary>
+        internal ValueStore Store { get; }
 
         /// <summary>What a relative value is a share of, and its total in <see cref="Unit"/>: the sum of the values per
         /// object; over meshes, the duration analysed for seconds, else 0, none.</summary>
-        public virtual (string Name, float Value) Total =>
-            _objects != null ? (_totalName ?? $"all {ValueName?.ToLowerInvariant()}", ObjectValuesSum)
+        public (string Name, float Value) Total =>
+            Store is ObjectValues ? ($"all {ValueName?.ToLowerInvariant()}", Sum())
             : Unit == "s" ? ("the duration analysed", (float)TimeRange.Duration)
-            : (_totalName, 0);
-
-        /// <summary>The sum of the values per object.</summary>
-        protected float ObjectValuesSum => _objects?.Sum ?? 0;
+            : (null, 0);
 
         /// <summary>Adds to the value of a recorded object, e.g. 1 for one more interaction.</summary>
         /// <exception cref="InvalidOperationException">The values are over meshes, not per object, or the result is
@@ -153,10 +88,12 @@ namespace PLUME.Viewer
         internal void Add(Guid gameObject, double value)
         {
             CheckOpen();
-            if (_objects == null)
-                throw new InvalidOperationException("These values are over meshes, not per object.");
+            if (Store is not ObjectValues objects)
+                throw new InvalidOperationException("These values are over meshes: add to them through a projection " +
+                                                    "or a region.");
 
-            AddToObject(gameObject, (float)value);
+            objects.Add(gameObject, (float)value);
+            NotifyValuesAdded();
         }
 
         /// <summary>
@@ -235,140 +172,145 @@ namespace PLUME.Viewer
         {
             CheckOpen();
             using var compiled = SymbolicFormula.Compile(formula);
-
-            if (_objects != null)
-            {
-                ReplaceObjects(_objects.Values.Keys, id => compiled.Evaluate(_objects.ValueOf(id)));
-                return;
-            }
-
-            var (shader, kernel) = Kernel("apply");
-            compiled.Bind(shader, kernel, "formula");
-            foreach (var values in _meshValues.Values)
-                Dispatch(shader, kernel, values.ValuesBuffer, null);
+            Store.Apply(compiled);
             NotifyValuesAdded();
         }
 
         /// <summary>
-        /// Replaces each value by a formula of it and of <paramref name="other"/>'s value at the same sample, in one
-        /// parallel pass; a receiver either lacks reads as 0.
+        /// Replaces each value by a formula of it and of <paramref name="other"/>'s value at the same object or
+        /// sample, in one parallel pass; an object or a receiver either lacks reads as 0.
         /// </summary>
-        /// <exception cref="ArgumentException">The other set has another sampler, or the formula is too long or
-        /// failed while being read.</exception>
+        /// <exception cref="ArgumentException">The other set is of another kind or sampler, or the formula is too long
+        /// or failed while being read.</exception>
         /// <exception cref="InvalidOperationException">This result is complete.</exception>
         public void Apply(SpatialValues other, Func<SymbolicFloat, SymbolicFloat, SymbolicFloat> formula)
         {
             CheckOpen();
             if (other == null)
                 throw new ArgumentNullException(nameof(other));
-            if (other.Sampler != Sampler)
-                throw new ArgumentException("Only values of the same sampler combine: make both sets with the " +
-                                            "same sampler instance.", nameof(other));
             using var compiled = SymbolicFormula.Compile(formula);
-
-            if (_objects != null)
-            {
-                ReplaceObjects(_objects.Values.Keys.Union(other._objects.Values.Keys),
-                    id => compiled.Evaluate(_objects.ValueOf(id), other._objects.ValueOf(id)));
-                return;
-            }
-
-            // A receiver only the other has gets values, from 0.
-            foreach (var (key, otherValues) in other._meshValues)
-            {
-                if (!_meshValues.ContainsKey(key))
-                    _meshValues.Add(key, new MeshHeatmapValues(otherValues.Sampler.Retain())
-                        { Name = otherValues.Name });
-            }
-
-            var (shader, kernel) = Kernel("apply_other");
-            compiled.Bind(shader, kernel, "formula");
-            foreach (var (key, values) in _meshValues)
-            {
-                if (other._meshValues.TryGetValue(key, out var otherValues))
-                {
-                    Dispatch(shader, kernel, values.ValuesBuffer, otherValues.ValuesBuffer);
-                    continue;
-                }
-
-                using var zeros = values.Sampler.NewValues();
-                Dispatch(shader, kernel, values.ValuesBuffer, zeros);
-            }
-
+            Store.Apply(other.Store, compiled);
             NotifyValuesAdded();
         }
 
-        /// <summary>The highest value, among those that are numbers; 0 while there are none. Waits for the GPU.
-        /// </summary>
-        public float Max()
-        {
-            if (_objects != null)
-                return _objects.Values.Values.Where(value => !float.IsNaN(value)).DefaultIfEmpty(0).Max();
-
-            var range = new uint[2];
-            ComputeRange().GetData(range);
-            var max = FromOrderedBits(range[1]);
-            return float.IsNaN(max) ? 0 : max;
-        }
-
-        /// <summary>Ends the generation of the values: any later change throws.</summary>
-        internal override void Complete() => _complete = true;
-
-        /// <summary>The value of a recorded object; 0 for one without.</summary>
+        /// <summary>The value of a recorded object; 0 for one without, or over meshes.</summary>
         public float ValueOf<T>(RecordedObject<T> recordedObject) where T : UnityEngine.Object =>
             ValueOf(recordedObject.Guid);
 
         // The value of a GameObject, by its record identifier; 0 for one without.
-        internal float ValueOf(Guid gameObject) => _objects?.ValueOf(gameObject) ?? 0;
+        internal float ValueOf(Guid gameObject) => Store.ValueOf(gameObject) ?? 0;
 
-        /// <summary>The values on each mesh, by the hash of the record identifiers of its object and itself.</summary>
-        internal IReadOnlyDictionary<int, MeshHeatmapValues> MeshValues => _meshValues;
+        // The reductions below are of the values that are numbers: per object, those of the objects added to; over
+        // meshes, every sample of the receivers reached, 0 where nothing was added. They read the values back once
+        // per change, the frame waiting for the GPU over meshes; a result's values are read once, as it completes.
+
+        /// <summary>The highest value; 0 while there are none.</summary>
+        public float Max()
+        {
+            var numbers = Numbers();
+            return numbers.Length > 0 ? numbers[^1] : 0;
+        }
+
+        /// <summary>The sum of the values.</summary>
+        public float Sum()
+        {
+            Numbers();
+            return (float)_sum;
+        }
+
+        /// <summary>The mean of the values; 0 while there are none.</summary>
+        public float Mean()
+        {
+            var numbers = Numbers();
+            return numbers.Length > 0 ? (float)(_sum / numbers.Length) : 0;
+        }
+
+        /// <summary>The value at <paramref name="percent"/>, from 0 the lowest to 100 the highest, the nearest rank; 0
+        /// while there are none.</summary>
+        public float Percentile(double percent)
+        {
+            var numbers = Numbers();
+            return numbers.Length > 0 ? numbers[NearestRank(percent, numbers.Length)] : 0;
+        }
+
+        /// <summary>How many values are above <paramref name="threshold"/>, e.g. the points looked at more than 1 s.
+        /// </summary>
+        public int CountAbove(double threshold)
+        {
+            var numbers = Numbers();
+            return numbers.Length - FirstIndex(numbers, value => value > threshold);
+        }
+
+        /// <summary>The index of the first of <paramref name="sorted"/>, in increasing order, that is
+        /// <paramref name="past"/> a bound, by bisection; their count for none.</summary>
+        internal static int FirstIndex(IReadOnlyList<float> sorted, Func<float, bool> past)
+        {
+            int low = 0, high = sorted.Count;
+            while (low < high)
+            {
+                var middle = (low + high) / 2;
+                if (past(sorted[middle]))
+                    high = middle;
+                else
+                    low = middle + 1;
+            }
+
+            return low;
+        }
+
+        /// <summary>The index of the value at <paramref name="percent"/> among <paramref name="count"/> in increasing
+        /// order, the nearest rank.</summary>
+        internal static int NearestRank(double percent, int count) =>
+            Math.Clamp((int)Math.Ceiling(Math.Clamp(percent, 0, 100) / 100 * count) - 1, 0, count - 1);
+
+        /// <summary>Ends the generation of the values: any later change throws. Reads them back once, for the card and
+        /// the views.</summary>
+        internal override void Complete()
+        {
+            _complete = true;
+            Numbers();
+        }
+
+        /// <summary>Per object, whether no object got a value; over meshes, where every sample starts at 0, whether
+        /// every value is 0. Negative values are values.</summary>
+        public override bool IsEmpty => Store.IsEmpty(Numbers());
 
         /// <summary>
-        /// The values on the mesh of a renderer of <paramref name="replay"/> (e.g. the generation's or the one a
-        /// viewport shows), those of its object and mesh in the record, whichever replays them: null for a renderer
-        /// without a mesh, or one the record does not identify.
+        /// The values that are numbers in increasing order, as last read, e.g. for a view's range and percentiles,
+        /// never waiting: read again a few frames late once values were added, one read at a time; null until first
+        /// read.
         /// </summary>
-        /// <param name="create">Samples the mesh with this sampler when it has no values yet, for a kernel to add to;
-        /// null to only look them up.</param>
-        /// <exception cref="InvalidOperationException">Sampling a mesh for values per object.</exception>
-        /// <exception cref="MeshSamplingException">The mesh cannot be sampled.</exception>
-        internal MeshHeatmapValues ValuesOf(PlayerContext replay, Renderer renderer, SurfaceSampler create = null)
+        internal IReadOnlyList<float> SortedValues
         {
-            if (create != null && _objects != null)
-                throw new InvalidOperationException("These values are per object, not over meshes.");
+            get
+            {
+                if (_numbersVersion != Version && _readingVersion < 0)
+                {
+                    var version = _readingVersion = Version;
+                    Store.ReadAsync(values =>
+                    {
+                        _readingVersion = -1;
+                        if (values != null && version > _numbersVersion)
+                            SetNumbers(version, values);
+                    });
+                }
 
-            var mesh = RendererGeometry.MeshOf(renderer);
-            if (mesh == null)
-                return null;
-
-            var gameObjectIdentifier = replay.GetRecordIdentifier(renderer.gameObject.GetInstanceID());
-            var meshIdentifier = replay.GetRecordIdentifier(mesh.GetInstanceID());
-
-            if (gameObjectIdentifier == Guid.Empty || meshIdentifier == Guid.Empty)
-                return null;
-
-            // Two GameObjects might have the same sharedMesh. We add the gameObjectIdentifier as a discriminator.
-            var key = HashCode.Combine(gameObjectIdentifier, meshIdentifier);
-            if (_meshValues.TryGetValue(key, out var values) || create == null)
-                return values;
-
-            values = new MeshHeatmapValues(create.SampleFor(key, mesh, renderer.transform.lossyScale));
-            values.Name = renderer.gameObject.name + "_" + (uint)key;
-            _meshValues.Add(key, values);
-            return values;
+                return _numbers;
+            }
         }
 
         /// <summary>
         /// Sets the values at the vertices of the mesh of a renderer of <paramref name="replay"/>, once per renderer:
-        /// a renderer without a mesh, or one the record does not identify, gets none (see <see cref="ValuesOf"/>).
+        /// a renderer without a mesh, or one the record does not identify, gets none.
         /// </summary>
         /// <param name="values">One per vertex of the mesh.</param>
         /// <exception cref="ArgumentException">Not one value per vertex.</exception>
         /// <exception cref="InvalidOperationException">The values are per object.</exception>
-        public void SetVertexValues(PlayerContext replay, Renderer renderer, float[] values)
+        internal void SetVertexValues(PlayerContext replay, Renderer renderer, float[] values)
         {
-            if (ValuesOf(replay, renderer, new VertexSampler()) is not { } meshValues)
+            if (Store is not SampleValues samples)
+                throw new InvalidOperationException("These values are per object, not over meshes.");
+            if (samples.ValuesOf(replay, renderer, new VertexSampler()) is not { } meshValues)
                 return;
 
             if (values.Length != meshValues.Sampler.VertexCount)
@@ -379,132 +321,10 @@ namespace PLUME.Viewer
             NotifyValuesAdded();
         }
 
-        /// <summary>
-        /// The highest value, e.g. for the result's card, 0 while there are none. Over meshes, that of
-        /// <see cref="Range"/> once read for these values, else read at once (stalling the frame).
-        /// </summary>
-        public float MaxValue => _objects == null && !_rangeReadPending && _rangeReadVersion == Version &&
-                                 _range is { } range
-            ? range.y
-            : Max();
-
-        /// <summary>Per object, whether no object got a value; over meshes, where every sample starts at 0, whether
-        /// every value is 0 (waits for the GPU). Negative values are values.</summary>
-        public override bool IsEmpty
-        {
-            get
-            {
-                if (_objects != null)
-                    return _objects.Values.Count == 0;
-
-                var range = new uint[2];
-                ComputeRange().GetData(range);
-                return !(FromOrderedBits(range[0]) < 0) && !(FromOrderedBits(range[1]) > 0);
-            }
-        }
-
-        /// <summary>
-        /// The range of the values that are numbers. Per object, from 0, the value of the objects without. Over
-        /// meshes, read a few frames late once asked for (a synchronous read stalls the frame): null until then. Read
-        /// again once values were added, one read at a time, the last range read meanwhile.
-        /// </summary>
-        public Vector2? Range
-        {
-            get
-            {
-                if (_objects != null)
-                    return new Vector2(0, Max());
-
-                if (!_rangeReadPending && _rangeReadVersion != Version)
-                {
-                    _rangeReadVersion = Version;
-                    _rangeReadPending = true;
-                    AsyncGPUReadback.Request(ComputeRange(), OnRangeRead);
-                }
-
-                return _range;
-            }
-        }
-
-        private void OnRangeRead(AsyncGPUReadbackRequest request)
-        {
-            _rangeReadPending = false;
-            if (request.hasError)
-                return;
-
-            var range = request.GetData<uint>();
-            // NaN, the cleared bits, while there are no values.
-            var (min, max) = (FromOrderedBits(range[0]), FromOrderedBits(range[1]));
-            _range = new Vector2(float.IsNaN(min) ? 0 : min, float.IsNaN(max) ? 0 : max);
-        }
-
-        /// <summary>
-        /// The values above 0 in increasing order, e.g. for percentiles. Over meshes, read a few frames late (a
-        /// synchronous read stalls the frame) once asked for: null until then, and while the result is generated, as
-        /// reading every value would slow the generation down.
-        /// </summary>
-        public IReadOnlyList<float> SortedValues
-        {
-            get
-            {
-                if (_objects != null)
-                    return _objects.SortedValues;
-
-                if (_sortedValues != null || _valuesRead != null)
-                    return _sortedValues;
-
-                _valuesRead = new List<float>();
-                _valuesReadsPending = _meshValues.Count;
-                if (_valuesReadsPending == 0)
-                    _sortedValues = _valuesRead;
-                foreach (var values in _meshValues.Values)
-                    AsyncGPUReadback.Request(values.ValuesBuffer, OnValuesRead);
-                return _sortedValues;
-            }
-        }
-
-        private void OnValuesRead(AsyncGPUReadbackRequest request)
-        {
-            if (!request.hasError)
-            {
-                foreach (var value in request.GetData<float>())
-                {
-                    if (value > 0)
-                        _valuesRead.Add(value);
-                }
-            }
-
-            if (--_valuesReadsPending > 0)
-                return;
-
-            _valuesRead.Sort();
-            _sortedValues = _valuesRead;
-        }
-
         /// <summary>The value of each object, highest first, by its name and its record identifier; none over meshes,
         /// exported as point clouds instead.</summary>
-        internal override ValueTable TableOf(Func<Guid, string> nameOf) => _objects == null
-            ? null
-            : new ValueTable(new[] { "Object", "ID", $"{ValueName} ({Unit})" },
-                _objects.Values.OrderByDescending(entry => entry.Value)
-                    .Select(entry => (IReadOnlyList<object>)new object[]
-                        { nameOf(entry.Key), entry.Key.ToString("N"), entry.Value })
-                    .ToList());
-
-        /// <summary>Adds to the value of a GameObject, by its record identifier.</summary>
-        internal void AddToObject(Guid gameObject, float value)
-        {
-            _objects.Add(gameObject, value);
-            NotifyValuesAdded();
-        }
-
-        /// <summary>
-        /// The float whose bits <c>ordered_bits</c> made (SpatialValues.compute, VertexSampler.compute): the bits of a
-        /// float as a uint that keeps the floats' order, so that atomic minimums and maximums of uints work on them;
-        /// NaN for 0 and 0xFFFFFFFF, the cleared bits.
-        /// </summary>
-        internal static float FromOrderedBits(uint bits) =>
-            BitConverter.Int32BitsToSingle(unchecked((int)((bits & 0x80000000) != 0 ? bits & 0x7FFFFFFF : ~bits)));
+        internal override ValueTable TableOf(Func<Guid, string> nameOf) =>
+            Store.TableOf(nameOf, $"{ValueName} ({Unit})");
 
         // Adds through a projection or a region in a frame an analysis replays.
         private void AddThrough(Frame frame, Projection projection, Region region, SymbolicFormula amount)
@@ -555,13 +375,23 @@ namespace PLUME.Viewer
                 : message;
         }
 
-        private void ReplaceObjects(IEnumerable<Guid> ids, Func<Guid, float> valueOf)
+        // The values that are numbers in increasing order, read for this version.
+        private float[] Numbers()
         {
-            var replaced = new ObjectSampler();
-            foreach (var id in ids.ToList())
-                replaced.Add(id, valueOf(id));
-            _objects = replaced;
-            NotifyValuesAdded();
+            if (_numbersVersion != Version)
+                SetNumbers(Version, Store.Read());
+            return _numbers;
+        }
+
+        private void SetNumbers(int version, List<float> values)
+        {
+            values.RemoveAll(float.IsNaN);
+            values.Sort();
+            _numbers = values.ToArray();
+            _sum = 0;
+            foreach (var value in _numbers)
+                _sum += value;
+            _numbersVersion = version;
         }
 
         private void CheckOpen()
@@ -570,69 +400,62 @@ namespace PLUME.Viewer
                 throw new InvalidOperationException("This result is complete: its values can no longer change.");
         }
 
-        private static (ComputeShader Shader, int Kernel) Kernel(string name)
-        {
-            if (operations == null)
-                operations = Resources.Load<ComputeShader>(OperationsShaderPath);
-            return (operations, operations.FindKernel(name));
-        }
-
-        // Runs a kernel of SpatialValues.compute over each value of a receiver.
-        private static void Dispatch(ComputeShader shader, int kernel, GraphicsBuffer values, GraphicsBuffer others)
-        {
-            shader.SetBuffer(kernel, ValuesProperty, values);
-            if (others != null)
-                shader.SetBuffer(kernel, OthersProperty, others);
-            shader.SetInt(CountProperty, values.count);
-            for (var start = 0; start < values.count; start += MaxGroups * GroupSize)
-            {
-                shader.SetInt(StartProperty, start);
-                shader.Dispatch(kernel, Math.Min(MaxGroups, (values.count - start + GroupSize - 1) / GroupSize), 1, 1);
-            }
-        }
-
-        // The range over the meshes, as ordered bits, computed once per version.
-        private GraphicsBuffer ComputeRange()
-        {
-            _rangeBuffer ??= new GraphicsBuffer(GraphicsBuffer.Target.Structured, 2, sizeof(uint));
-            if (_rangeComputedVersion == Version)
-                return _rangeBuffer;
-
-            _rangeComputedVersion = Version;
-            _rangeBuffer.SetData(new[] { uint.MaxValue, 0u });
-            var (shader, kernel) = Kernel("range");
-            shader.SetBuffer(kernel, RangeProperty, _rangeBuffer);
-            foreach (var values in _meshValues.Values)
-                Dispatch(shader, kernel, values.ValuesBuffer, null);
-            return _rangeBuffer;
-        }
-
         /// <summary>Per object, its table as CSV; over meshes, a point cloud per mesh (see <see cref="ResultExport"/>).
         /// </summary>
-        internal override IEnumerable<(string Suffix, Action<string> Write)> ExportFiles(Func<Guid, string> nameOf)
-        {
-            if (_objects != null)
-            {
-                yield return (".csv", path => System.IO.File.WriteAllText(path, TableOf(nameOf).ToCsv()));
-                yield break;
-            }
-
-            foreach (var (key, values) in _meshValues)
-                yield return ($"_{Pickers.FileDialog.SafeName(values.Name, ((uint)key).ToString())}.ply",
-                    path => ResultExport.WritePointCloud(values, path));
-        }
+        internal override IEnumerable<(string Suffix, Action<string> Write)> ExportFiles(Func<Guid, string> nameOf) =>
+            Store.ExportFiles(() => TableOf(nameOf));
 
         internal override IViewportViewInstance Show(AnalysisResult result, ViewportSlots slots, string savedState,
             string kind) => new HeatmapViewInstance(this, slots, savedState, kind, result);
 
         internal override void Release() => Dispose();
 
-        public void Dispose()
-        {
-            foreach (var meshValues in _meshValues.Values)
-                meshValues.Dispose();
+        public void Dispose() => Store.Dispose();
+    }
 
-            _rangeBuffer?.Release();
-        }
+    /// <summary>
+    /// The values of a <see cref="SpatialValues"/>, of one kind: per object (see <see cref="ObjectValues"/>) or at
+    /// samples of meshes (see <see cref="SampleValues"/>), behind the same operations.
+    /// </summary>
+    internal abstract class ValueStore : IDisposable
+    {
+        /// <summary>Changes whenever the draws of the values must be recorded again.</summary>
+        internal abstract int DrawVersion { get; }
+
+        /// <summary>Whether it holds no value, from <paramref name="numbers"/>, its values that are numbers in
+        /// increasing order.</summary>
+        internal abstract bool IsEmpty(IReadOnlyList<float> numbers);
+
+        /// <summary>The value of a whole GameObject, by its record identifier; null for none.</summary>
+        internal virtual float? ValueOf(Guid gameObject) => null;
+
+        /// <summary>The values on the mesh of a renderer; null for none.</summary>
+        /// <param name="create">Samples the mesh with this sampler when it has no values yet; null to only look them
+        /// up.</param>
+        internal virtual MeshHeatmapValues ValuesOf(PlayerContext replay, Renderer renderer,
+            SurfaceSampler create = null) => null;
+
+        /// <summary>Replaces each value by a formula of it.</summary>
+        internal abstract void Apply(SymbolicFormula formula);
+
+        /// <summary>Replaces each value by a formula of it and of <paramref name="other"/>'s at the same place.
+        /// </summary>
+        /// <exception cref="ArgumentException">The other values are of another kind or sampler.</exception>
+        internal abstract void Apply(ValueStore other, SymbolicFormula formula);
+
+        /// <summary>Every value, NaN included, the frame waiting for the GPU.</summary>
+        internal abstract List<float> Read();
+
+        /// <summary>Every value, NaN included, given to <paramref name="read"/> once read without waiting; null when
+        /// the read failed.</summary>
+        internal abstract void ReadAsync(Action<List<float>> read);
+
+        /// <summary>The values as a table, the values in <paramref name="valueColumn"/>; null for none.</summary>
+        internal abstract ValueTable TableOf(Func<Guid, string> nameOf, string valueColumn);
+
+        /// <summary>The files of its export, see <see cref="DataSet.ExportFiles"/>.</summary>
+        internal abstract IEnumerable<(string Suffix, Action<string> Write)> ExportFiles(Func<ValueTable> table);
+
+        public abstract void Dispose();
     }
 }

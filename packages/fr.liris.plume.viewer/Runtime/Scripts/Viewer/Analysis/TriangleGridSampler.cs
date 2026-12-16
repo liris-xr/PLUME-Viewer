@@ -18,7 +18,9 @@ namespace PLUME.Viewer
         /// first receiver is sampled.</summary>
         [Unit("samples/m²")] public float Density = 1000;
 
-        internal const string ShaderPath = "Shaders/TriangleGridSampler";
+        internal const string Kernels = "Shaders/TriangleGridSampler";
+
+        private protected override string ShaderPath => Kernels;
 
         private static readonly int TrianglesResolutionProperty = Shader.PropertyToID("triangles_resolution_buffer");
         private static readonly int TrianglesSamplesIndexOffsetProperty =
@@ -60,7 +62,7 @@ namespace PLUME.Viewer
 
             try
             {
-                var shader = Resources.Load<ComputeShader>(ShaderPath);
+                var shader = Resources.Load<ComputeShader>(Kernels);
                 using var trianglesMaxResolutionBuffer = new ComputeBuffer(1, Marshal.SizeOf(typeof(uint)));
 
                 readableMeshCopy = MakeReadableMeshCopy(mesh, out var subMeshFirstTriangle);

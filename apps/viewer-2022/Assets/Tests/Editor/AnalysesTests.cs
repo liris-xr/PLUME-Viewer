@@ -54,12 +54,12 @@ namespace PLUME.Tests
     // Results an addon builds on the viewer's spatial values: one value per object, and values per vertex.
     internal sealed class DwellResult : AnalysisResult
     {
-        public readonly SpatialValues Dwell = new("Dwell", "s", "all dwell");
+        public readonly SpatialValues Dwell = new(new ObjectSampler()) { Name = "Dwell", Unit = "s" };
     }
 
     internal sealed class WearResult : AnalysisResult
     {
-        public readonly SpatialValues Wear = new("Wear", "mm", "all wear", HeatmapSamplePoints.MeshVertices);
+        public readonly SpatialValues Wear = new(new VertexSampler()) { Name = "Wear", Unit = "mm" };
     }
 
     // An addon's analysis of a result on a brick, generated empty.
@@ -94,7 +94,7 @@ namespace PLUME.Tests
     internal sealed class MarksResult : AnalysisResult
     {
         public readonly PathOverTime Path = new();
-        public readonly SpatialValues Dwell = new("Dwell", "s", "all dwell");
+        public readonly SpatialValues Dwell = new(new ObjectSampler()) { Name = "Dwell", Unit = "s" };
         public readonly ValueTable Counts = ValueTable.Quantities(("Marks", 0, ""));
     }
 

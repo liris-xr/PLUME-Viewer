@@ -412,7 +412,7 @@ namespace PLUME.Tests
         {
             CreateScene();
             var replay = PlayerContext.CreatePlayerContext(new Record(null), null, false);
-            var values = new SpatialValues("Wear", "mm", "all wear", HeatmapSamplePoints.MeshVertices);
+            var values = new SpatialValues(new VertexSampler()) { Name = "Wear", Unit = "mm" };
             var drawing = new HeatmapDrawing(values);
             var objectValues = Created(new Material(HeatmapViewInstance.Shader));
             var cmd = new CommandBuffer();

@@ -19,8 +19,8 @@ namespace PLUME.Viewer.Analysis.Position
             PositionHeatmapAnalysisModuleParameters parameters)
         {
             var receivers = parameters.Record.Resolve(parameters.Receivers);
-            var presenceDuration = new SpatialValues(receivers,
-                new TriangleGridSampler { Density = parameters.Density });
+            var presenceDuration = new SpatialValues(new TriangleGridSampler { Density = parameters.Density },
+                receivers);
             var spread = parameters.Spread;
 
             await foreach (var frame in parameters.Record.ReplayFramesAsync(parameters.Range))
@@ -46,7 +46,7 @@ namespace PLUME.Viewer.Analysis.Position
             "No heat on any receiver. The caster may never be above them: check the caster and its offset.";
 
         protected override void Describe(PositionHeatmapAnalysisResult result, ResultCard card) =>
-            card.AddRow("Peak presence duration", $"{result.PresenceDuration.MaxValue:0.###} s",
+            card.AddRow("Peak presence duration", $"{result.PresenceDuration.Max():0.###} s",
                 "Accumulated presence duration at the most-occupied point, Gaussian-weighted.");
     }
 }

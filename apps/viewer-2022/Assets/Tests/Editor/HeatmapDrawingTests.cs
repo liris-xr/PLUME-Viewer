@@ -57,7 +57,7 @@ namespace PLUME.Tests
             var screw = Replayed("Screw, made by the viewer", Guid.Empty, handle);
             var floor = Replayed("Floor", Guid.NewGuid());
 
-            var result = new SpatialValues("Dwell", "s", "all dwell");
+            var result = new SpatialValues(new ObjectSampler()) { Name = "Dwell", Unit = "s" };
             using var drawing = new HeatmapDrawing(result);
             result.Add(Building, 5);
             var version = drawing.Version;
@@ -92,7 +92,7 @@ namespace PLUME.Tests
             }
 
             var wall = Wall("Wall", Guid.NewGuid());
-            var result = new SpatialValues("Wear", "mm", "all wear", HeatmapSamplePoints.MeshVertices);
+            var result = new SpatialValues(new VertexSampler()) { Name = "Wear", Unit = "mm" };
             var drawing = new HeatmapDrawing(result);
             try
             {

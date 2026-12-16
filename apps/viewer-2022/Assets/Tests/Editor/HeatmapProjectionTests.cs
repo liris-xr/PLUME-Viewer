@@ -117,7 +117,7 @@ namespace PLUME.Tests
 
         // Values on the parent's mesh.
         internal static SpatialValues OnParent(SurfaceSampler sampler = null) => new(
-            new[] { new RecordedObject<Renderer>(RecordQueriesTests.Parent) }, sampler ?? new TriangleGridSampler());
+            sampler ?? new TriangleGridSampler(), new[] { new RecordedObject<Renderer>(RecordQueriesTests.Parent) });
 
         public override async Task<LookResult> Generate(LookParameters parameters)
         {
@@ -168,7 +168,7 @@ namespace PLUME.Tests
             {
                 // The values' readable copies of the mesh are destroyed at the end of the frame, which edit mode does
                 // not allow.
-                for (var i = 0; i < _result.MeshValues.Count; i++)
+                for (var i = 0; i < ((SampleValues)_result.Store).MeshValues.Count; i++)
                     LogAssert.Expect(LogType.Error, ReplayTests.EditModeDestroy);
                 _result.Dispose();
             }
@@ -205,7 +205,7 @@ namespace PLUME.Tests
         {
             var result = Position(Vector3.up);
 
-            Assert.That(result.PresenceDuration.MaxValue, Is.EqualTo(1).Within(0.05));
+            Assert.That(result.PresenceDuration.Max(), Is.EqualTo(1).Within(0.05));
             Assert.That(result.Warnings, Is.Empty);
         }
 
@@ -214,7 +214,7 @@ namespace PLUME.Tests
         {
             var result = Generate(new LookDownAnalysis(), new LookParameters());
 
-            Assert.That(result.LookDuration.MaxValue, Is.EqualTo(1).Within(0.05));
+            Assert.That(result.LookDuration.Max(), Is.EqualTo(1).Within(0.05));
             Assert.That(result.Warnings, Is.Empty);
         }
 
@@ -251,7 +251,7 @@ namespace PLUME.Tests
         {
             var result = LookDownAnalysis.OnParent(new VertexSampler());
             AddFirstFrame(result, 1);
-            var points = result.MeshValues.Values.Single().ReadPoints();
+            var points = ((SampleValues)result.Store).MeshValues.Values.Single().ReadPoints();
 
             LogAssert.Expect(LogType.Error, ReplayTests.EditModeDestroy);
             result.Dispose();
@@ -267,7 +267,7 @@ namespace PLUME.Tests
             // The amount added, not the time held, is what the centre gets.
             AddFirstFrame(result, 0.5f);
 
-            Assert.That(result.MaxValue, Is.EqualTo(0.5).Within(5).Percent);
+            Assert.That(result.Max(), Is.EqualTo(0.5).Within(5).Percent);
             Assert.That(result.Warnings, Is.Empty);
         }
 
@@ -281,7 +281,7 @@ namespace PLUME.Tests
 
             AddFirstFrame(result, 0.5f);
 
-            Assert.That(result.MaxValue, Is.EqualTo(0.5).Within(1e-6));
+            Assert.That(result.Max(), Is.EqualTo(0.5).Within(1e-6));
             Assert.That(result.Warnings, Is.Empty);
         }
 
@@ -293,7 +293,7 @@ namespace PLUME.Tests
 
             AddFirstFrame(result, 0.5f);
 
-            Assert.That(result.MeshValues, Is.Empty);
+            Assert.That(((SampleValues)result.Store).MeshValues, Is.Empty);
         }
 
         // Gives the child, no receiver, a recorded plane as large as the parent's, at that height above it at the first
@@ -347,7 +347,7 @@ namespace PLUME.Tests
                 result.Add(frame, LookDownAnalysis.LookingDown, LookDownAnalysis.Amount(0.5f));
             });
 
-            Assert.That(result.MeshValues, Is.Empty);
+            Assert.That(((SampleValues)result.Store).MeshValues, Is.Empty);
         }
 
         [Test]
@@ -378,7 +378,7 @@ namespace PLUME.Tests
                 Ignored = new[] { RecordQueriesTests.ParentObject }
             });
 
-            Assert.That(result.PresenceDuration.MeshValues, Is.Empty);
+            Assert.That(((SampleValues)result.PresenceDuration.Store).MeshValues, Is.Empty);
         }
 
         [Test]
@@ -509,7 +509,7 @@ namespace PLUME.Tests
                 result.Add(frame, LookDownAnalysis.LookingDown, LookDownAnalysis.Amount(0.5f));
             });
 
-            Assert.That(result.MaxValue, Is.EqualTo(0.5).Within(1e-6));
+            Assert.That(result.Max(), Is.EqualTo(0.5).Within(1e-6));
         }
 
         [TestCase(true)]
@@ -543,7 +543,7 @@ namespace PLUME.Tests
             StringAssert.Contains("'Parent' was skipped for the rest of the generation: its vertices no longer match",
                 skipped[0]);
             // Projected on at the first frame only, held 10 ns.
-            Assert.That(result.LookDuration.MaxValue, Is.GreaterThan(0).And.LessThan(1e-6));
+            Assert.That(result.LookDuration.Max(), Is.GreaterThan(0).And.LessThan(1e-6));
         }
     }
 }

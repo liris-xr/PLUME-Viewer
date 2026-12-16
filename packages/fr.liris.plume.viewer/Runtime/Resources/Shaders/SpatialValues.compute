@@ -1,9 +1,7 @@
 // The operations on the values of a SpatialValues, one receiver's values at a time, whatever their sampler: a formula
-// of each value (apply), of each value and the other set's at the same sample (apply_other), and the range of the
-// values (range).
+// of each value (apply), and of each value and the other set's at the same sample (apply_other).
 #pragma kernel apply
 #pragma kernel apply_other
-#pragma kernel range
 
 #include "Packages/fr.liris.symbolic-formulas/ShaderLibrary/SymbolicFormula.hlsl"
 
@@ -30,43 +28,4 @@ void apply_other(const uint id : SV_DispatchThreadID)
     const uint index = start + id;
     if (index < count)
         values[index] = EVALUATE_SYMBOLIC_FORMULA4(formula, float4(values[index], others[index], 0, 0));
-}
-
-// The lowest and highest values that are numbers, in an order of uints that InterlockedMin and InterlockedMax keep
-// (see SpatialValues.FromOrderedBits): [0] cleared to 0xFFFFFFFF and [1] to 0 by the caller.
-RWStructuredBuffer<uint> value_range;
-groupshared uint group_min[GROUP_SIZE];
-groupshared uint group_max[GROUP_SIZE];
-
-uint ordered_bits(const float value)
-{
-    const uint bits = asuint(value);
-    return bits & 0x80000000 ? ~bits : bits | 0x80000000;
-}
-
-[numthreads(GROUP_SIZE, 1, 1)]
-void range(const uint id : SV_DispatchThreadID, const uint local : SV_GroupIndex)
-{
-    const uint index = start + id;
-    const float value = index < count ? values[index] : asfloat(0x7FC00000);
-    // A NaN, no value, takes part in neither end.
-    group_min[local] = isnan(value) ? 0xFFFFFFFF : ordered_bits(value);
-    group_max[local] = isnan(value) ? 0 : ordered_bits(value);
-    GroupMemoryBarrierWithGroupSync();
-
-    [unroll] for (uint stride = GROUP_SIZE / 2; stride > 0; stride /= 2)
-    {
-        if (local < stride)
-        {
-            group_min[local] = min(group_min[local], group_min[local + stride]);
-            group_max[local] = max(group_max[local], group_max[local + stride]);
-        }
-        GroupMemoryBarrierWithGroupSync();
-    }
-
-    if (local == 0)
-    {
-        InterlockedMin(value_range[0], group_min[0]);
-        InterlockedMax(value_range[1], group_max[0]);
-    }
 }

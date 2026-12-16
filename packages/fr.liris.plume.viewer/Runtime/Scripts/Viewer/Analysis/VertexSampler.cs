@@ -6,7 +6,9 @@ namespace PLUME.Viewer
     /// </summary>
     public sealed class VertexSampler : SurfaceSampler
     {
-        internal const string ShaderPath = "Shaders/VertexSampler";
+        internal const string Kernels = "Shaders/VertexSampler";
+
+        private protected override string ShaderPath => Kernels;
 
         private static readonly int ValueBufferProperty = Shader.PropertyToID("vertex_value_buffer");
 
@@ -19,7 +21,7 @@ namespace PLUME.Viewer
             var readableMesh = MakeReadableMeshCopy(mesh, out _);
             readableMesh.vertexBufferTarget |= GraphicsBuffer.Target.Raw;
             var vertexBuffer = readableMesh.GetVertexBuffer(0);
-            SetSamples(Resources.Load<ComputeShader>(ShaderPath), readableMesh, vertexBuffer, vertexBuffer.count);
+            SetSamples(Resources.Load<ComputeShader>(Kernels), readableMesh, vertexBuffer, vertexBuffer.count);
         }
 
         internal override void Project(GraphicsBuffer values, RendererGeometry geometry)

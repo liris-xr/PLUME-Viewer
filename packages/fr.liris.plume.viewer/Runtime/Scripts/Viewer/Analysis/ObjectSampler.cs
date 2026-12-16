@@ -1,62 +1,105 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using UnityEngine;
+using Liris.SymbolicFormulas;
 
 namespace PLUME.Viewer
 {
     /// <summary>
-    /// One value per object, the object as a whole (see <see cref="HeatmapSamplePoints.Objects"/>): a receiver gets the
-    /// strongest weight among its points that a projection or a region reaches, the same rule for every projection and
-    /// region. A set made with it also keeps the values itself, on the CPU, by object: adding to an object, e.g. one
-    /// more interaction, and reading their highest, their sum and their order. It needs no mesh of its own, e.g. for
-    /// an interactable whose renderers are its children.
+    /// One value per object, the object as a whole: added to an object at a time (see
+    /// <see cref="SpatialValues.Add{T}(RecordedObject{T}, double)"/>), e.g. one more interaction; through a projection
+    /// or a region, a receiver gets the strongest weight among its points reached, the same rule for every projection
+    /// and region. It needs no mesh of its own, e.g. for an interactable whose renderers are its children.
     /// </summary>
-    public sealed class ObjectSampler : SurfaceSampler
+    public sealed class ObjectSampler : Sampler
     {
-        // The value of each object, by its record identifier; their values above 0 in increasing order once asked for.
-        private readonly Dictionary<Guid, float> _values = new();
-        private List<float> _sortedValues;
+        internal override ValueStore CreateStore() => new ObjectValues();
+    }
+
+    /// <summary>
+    /// The values of a <see cref="SpatialValues"/> per object, on the CPU, by the record identifier of the object. The
+    /// strongest weights a projection reads back late are added before any read (see <see cref="Defer"/>).
+    /// </summary>
+    internal sealed class ObjectValues : ValueStore
+    {
+        private Dictionary<Guid, float> _values = new();
+        private int _changes;
+
+        // Adds what a projection has yet to read back, before the values are read.
+        private Action _pending;
 
         /// <summary>The value of each object added to, by its record identifier.</summary>
-        internal IReadOnlyDictionary<Guid, float> Values => _values;
-
-        /// <summary>The highest value an object reached, 0 while there are none.</summary>
-        internal float Max { get; private set; }
-
-        /// <summary>The sum of the values.</summary>
-        internal float Sum { get; private set; }
-
-        /// <summary>The values above 0 in increasing order, e.g. for percentiles.</summary>
-        internal IReadOnlyList<float> SortedValues =>
-            _sortedValues ??= _values.Values.Where(value => value > 0).OrderBy(value => value).ToList();
-
-        /// <summary>Adds to the value of a GameObject, by its record identifier: a NaN leaves it without a value,
-        /// out of <see cref="Max"/> and <see cref="Sum"/>.</summary>
-        internal void Add(Guid gameObject, double value)
+        internal IReadOnlyDictionary<Guid, float> Values
         {
-            var sum = _values[gameObject] = _values.GetValueOrDefault(gameObject) + (float)value;
-            _sortedValues = null;
-            if (float.IsNaN(sum))
-                return;
-
-            Max = Mathf.Max(Max, sum);
-            Sum += (float)value;
+            get
+            {
+                Resolve();
+                return _values;
+            }
         }
 
-        /// <summary>The value of a GameObject, by its record identifier; 0 for one without.</summary>
-        internal float ValueOf(Guid gameObject) => _values.GetValueOrDefault(gameObject);
+        internal override int DrawVersion => _changes;
 
-        // Its values are per object, never at samples of a mesh.
-        private protected override void Initialize(Mesh mesh, Vector3 worldScale) => throw NoSamples();
+        internal override bool IsEmpty(IReadOnlyList<float> numbers) => Values.Count == 0;
 
-        internal override void Project(GraphicsBuffer values, RendererGeometry geometry) => throw NoSamples();
+        /// <summary>Adds to the value of a GameObject, by its record identifier: a NaN leaves it without a value.
+        /// </summary>
+        internal void Add(Guid gameObject, float value)
+        {
+            _values[gameObject] = _values.GetValueOrDefault(gameObject) + value;
+            _changes++;
+        }
 
-        internal override void SetValues(Material material, int subMesh, GraphicsBuffer values) => throw NoSamples();
+        /// <summary>Has <paramref name="resolve"/> add what it holds back before the values are next read, e.g. the
+        /// strongest weights of a projection, read back in batches; null once it did.</summary>
+        internal void Defer(Action resolve) => _pending = resolve;
 
-        internal override Vector3[] ReadPositions() => throw NoSamples();
+        internal override float? ValueOf(Guid gameObject) =>
+            Values.TryGetValue(gameObject, out var value) ? value : null;
 
-        private static InvalidOperationException NoSamples() =>
-            new("An object sampler keeps one value per object, at no sample of its mesh.");
+        internal override void Apply(SymbolicFormula formula) =>
+            Replace(Values.Keys, id => formula.Evaluate(_values[id]));
+
+        internal override void Apply(ValueStore other, SymbolicFormula formula)
+        {
+            if (other is not ObjectValues objects)
+                throw new ArgumentException("Only values per object combine with values per object.",
+                    nameof(other));
+            Replace(Values.Keys.Union(objects.Values.Keys),
+                id => formula.Evaluate(_values.GetValueOrDefault(id), objects._values.GetValueOrDefault(id)));
+        }
+
+        internal override List<float> Read() => Values.Values.ToList();
+
+        internal override void ReadAsync(Action<List<float>> read) => read(Read());
+
+        internal override ValueTable TableOf(Func<Guid, string> nameOf, string valueColumn) =>
+            new(new[] { "Object", "ID", valueColumn },
+                Values.OrderByDescending(entry => entry.Value)
+                    .Select(entry => (IReadOnlyList<object>)new object[]
+                        { nameOf(entry.Key), entry.Key.ToString("N"), entry.Value })
+                    .ToList());
+
+        internal override IEnumerable<(string Suffix, Action<string> Write)> ExportFiles(Func<ValueTable> table)
+        {
+            yield return (".csv", path => System.IO.File.WriteAllText(path, table().ToCsv()));
+        }
+
+        private void Resolve()
+        {
+            var pending = _pending;
+            _pending = null;
+            pending?.Invoke();
+        }
+
+        private void Replace(IEnumerable<Guid> ids, Func<Guid, float> valueOf)
+        {
+            _values = ids.ToList().ToDictionary(id => id, valueOf);
+            _changes++;
+        }
+
+        public override void Dispose()
+        {
+        }
     }
 }

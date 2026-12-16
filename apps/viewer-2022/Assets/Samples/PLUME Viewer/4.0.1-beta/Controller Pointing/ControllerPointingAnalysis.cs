@@ -48,8 +48,8 @@ namespace PLUME.Viewer.Samples.ControllerPointing
         {
             var perSurface = parameters.Mode == PointingMode.Surface;
             var pointingDuration = perSurface
-                ? new SpatialValues(parameters.Record.Resolve(parameters.Receivers),
-                    new TriangleGridSampler { Density = parameters.SampleDensity })
+                ? new SpatialValues(new TriangleGridSampler { Density = parameters.SampleDensity },
+                    parameters.Record.Resolve(parameters.Receivers))
                 : new SpatialValues(new ObjectSampler());
 
             await foreach (var frame in parameters.Record.ReplayFramesAsync(parameters.Range))

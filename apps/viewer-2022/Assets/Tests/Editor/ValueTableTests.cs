@@ -81,7 +81,7 @@ namespace PLUME.Tests
         [Test]
         public void ValuesOf0_AreValues_NotNothing()
         {
-            var counts = new SpatialValues("Count", "", "all counts");
+            var counts = new SpatialValues(new ObjectSampler()) { Name = "Count", Unit = "" };
             Assert.That(counts.IsEmpty, Is.True);
 
             counts.Add(new RecordedObject<GameObject>(Guid.NewGuid()), 0);

@@ -8,7 +8,8 @@ using UnityEngine.UIElements;
 namespace PLUME.Viewer.Visualizers
 {
     /// <summary>Color maps, from matplotlib's published tables (Google's turbo and ColorBrewer's YlOrRd and Greys
-    /// among them), and Attention, a green, yellow, red ramp linear in sRGB.</summary>
+    /// among them), Attention, a green, yellow, red ramp linear in sRGB, and ColorBrewer's diverging RdBu and BrBG, for
+    /// values on both sides of 0 (see <see cref="ColormapField.IsDiverging"/>).</summary>
     public enum Colormap
     {
         Viridis,
@@ -19,7 +20,9 @@ namespace PLUME.Viewer.Visualizers
         Cividis,
         YlOrRd,
         Greys,
-        Attention
+        Attention,
+        RdBu,
+        BrBG
     }
 
     /// <summary>
@@ -82,9 +85,15 @@ namespace PLUME.Viewer.Visualizers
         public static Texture2D Texture(Colormap colormap) =>
             Resources.Load<Texture2D>($"Textures/Colormaps/{colormap.ToString().ToLowerInvariant()}");
 
+        /// <summary>Whether <paramref name="colormap"/> diverges from a neutral middle, e.g. for differences: a
+        /// heatmap's auto range is then centred on 0.</summary>
+        public static bool IsDiverging(Colormap colormap) => colormap is Colormap.RdBu or Colormap.BrBG;
+
         private static string Tooltip(Colormap colormap) => colormap == Colormap.Attention
             ? "Green → yellow → red, the classic gaze heatmap look; not perceptually uniform."
-            : null;
+            : IsDiverging(colormap)
+                ? "Diverging: for values on both sides of 0, e.g. differences. A heatmap's auto range is centred on 0."
+                : null;
 
         public override void SetValueWithoutNotify(Colormap newValue)
         {

@@ -31,7 +31,11 @@ namespace PLUME.Viewer
         private const int NoSurfacePass = 1;
 
         private static readonly List<string> RangeChoices = new() { "Auto", "Manual" };
-        private readonly IHeatmapSource _source;
+
+        // The auto range of each heatmap shown with a link, by view (see HeatmapDisplaySettings.link).
+        private static readonly Dictionary<HeatmapViewInstance, (string Link, Vector2 Range)> LinkedRanges = new();
+
+        private readonly SpatialValues _source;
         private readonly AnalysisResult _result;
         private readonly HeatmapDrawing _drawing;
         private readonly ViewportSlots _slots;
@@ -56,7 +60,7 @@ namespace PLUME.Viewer
         /// <param name="kind">The kind of heatmap whose settings last used it starts from, e.g. the type of the result
         /// holding the values; the values' type by default.</param>
         /// <param name="result">The result holding the values, telling why they are empty; null for none.</param>
-        public HeatmapViewInstance(IHeatmapSource source, ViewportSlots slots, string savedState, string kind = null,
+        public HeatmapViewInstance(SpatialValues source, ViewportSlots slots, string savedState, string kind = null,
             AnalysisResult result = null)
         {
             _source = source;
@@ -84,13 +88,17 @@ namespace PLUME.Viewer
         {
             var camera = frame.Camera;
             var replay = frame.Replay;
-            var range = _source.Range;
-            _slots.Message = range is { y: <= 0 } && _result?.Progress == null
+            var sorted = _source.SortedValues;
+            Vector2? range = sorted == null ? null
+                : sorted.Count == 0 ? Vector2.zero
+                : new Vector2(sorted[0], sorted[sorted.Count - 1]);
+            _slots.Message = range == Vector2.zero && _result?.Progress == null
                 ? (NoHeatMessage(_result), HelpBoxMessageType.Warning)
                 : null;
             var shown = camera != null && ReplayObjects.IsAvailable && range != null;
             if (!shown)
             {
+                LinkedRanges.Remove(this);
                 _slots.Layer = null;
                 _slots.CoversRender = false;
                 _slots.Legend = null;
@@ -98,13 +106,14 @@ namespace PLUME.Viewer
             }
 
             var percentiles = _settings.percentileRange && !_settings.manualRange
-                ? HeatmapMapping.Percentiles(_source.SortedValues, _settings.lowPercentile, _settings.highPercentile)
+                ? HeatmapMapping.Percentiles(sorted, _settings.lowPercentile, _settings.highPercentile)
                 : null;
-            _mapping = HeatmapMapping.Of(_settings, range.Value.y, percentiles);
+            var autoRange = Linked(HeatmapMapping.AutoRange(_settings, range.Value, percentiles));
+            _mapping = HeatmapMapping.Of(_settings, autoRange, range.Value.y);
             _slots.Opacity = _settings.opacity;
             _slots.CoversRender = !_mapping.Transparent;
             // None until the auto range has values, rather than an empty one.
-            _slots.Legend = _settings.manualRange || range.Value.y > 0 ? Legend() : null;
+            _slots.Legend = _settings.manualRange || autoRange != Vector2.zero ? Legend() : null;
 
             var target = Target(camera.pixelWidth, camera.pixelHeight);
             // While the result fills, only the values and the range change: the draws are executed again, unrecorded.
@@ -116,12 +125,33 @@ namespace PLUME.Viewer
             _slots.Layer = target;
         }
 
+        // The union of the auto ranges of the heatmaps shown with the same link as this one, its own included; its own
+        // without a link.
+        private Vector2 Linked(Vector2 autoRange)
+        {
+            if (string.IsNullOrEmpty(_settings.link))
+            {
+                LinkedRanges.Remove(this);
+                return autoRange;
+            }
+
+            LinkedRanges[this] = (_settings.link, autoRange);
+            foreach (var (link, range) in LinkedRanges.Values)
+            {
+                if (link == _settings.link)
+                    autoRange = new Vector2(Mathf.Min(autoRange.x, range.x), Mathf.Max(autoRange.y, range.y));
+            }
+
+            return autoRange;
+        }
+
         /// <summary>Why a heatmap has no heat, as its result's warnings tell.</summary>
         internal static string NoHeatMessage(AnalysisResult result) =>
             result?.Warnings.Count > 0 ? result.WarningsText : "No receiver got any heat.";
 
         public void Dispose()
         {
+            LinkedRanges.Remove(this);
             _redraw.Dispose();
             _drawing.Dispose();
             CoreUtils.Destroy(_objectValues);
@@ -199,17 +229,18 @@ namespace PLUME.Viewer
             _scale.Add(fields, new DropdownField("Range:", RangeChoices, 0),
                 RangeChoices[_settings.manualRange ? 1 : 0], v =>
                 {
-                    // From the range shown, or the values' if none is yet, rather than one unrelated to them.
+                    // From the range shown, else from 0 to 1, rather than one unrelated to the values.
                     if (!_settings.manualRange && v == RangeChoices[1])
                         (_settings.min, _settings.max) = _mapping.Max > _mapping.Min
                             ? (_mapping.Min, _mapping.Max)
-                            : (0, _source.Range?.y ?? 1);
+                            : (0, 1);
                     _settings.manualRange = v == RangeChoices[1];
-                }, "Auto: from 0 to the highest value. Manual: values above Max get its color.");
+                }, "Auto: over the values, 0 included, centred on 0 for a diverging color map. Manual: values " +
+                   "above Max get its color.");
             _minField = new FloatField();
             _maxField = new FloatField();
-            _scale.Add(fields, _minField, 0, v => _settings.min = Mathf.Max(0, v / ShownUnit.Factor));
-            _scale.Add(fields, _maxField, 0, v => _settings.max = Mathf.Max(0, v / ShownUnit.Factor));
+            _scale.Add(fields, _minField, 0, v => _settings.min = v / ShownUnit.Factor);
+            _scale.Add(fields, _maxField, 0, v => _settings.max = v / ShownUnit.Factor);
             // Rounded again once typed in, when the focus has left.
             foreach (var field in new[] { _minField, _maxField })
                 field.RegisterCallback<FocusOutEvent>(_ => field.schedule.Execute(RefreshSettings));
@@ -222,7 +253,7 @@ namespace PLUME.Viewer
                 "Log and Square root spread the low values over more colors, to tell them apart.");
             _scale.Add(advanced, new Toggle("Percentiles:"), _settings.percentileRange,
                 v => _settings.percentileRange = v,
-                "Auto range between two percentiles of the values above 0, rather than from 0 to the highest.");
+                "Auto range between two percentiles of the values other than 0, rather than over all of them.");
             _percentiles = new VisualElement();
             advanced.Add(_percentiles);
             _scale.Add(_percentiles, new FloatField("Low (%):"), _settings.lowPercentile,
@@ -232,6 +263,9 @@ namespace PLUME.Viewer
             _scale.Add(advanced, new EnumField("Below min:", HeatmapBelowMin.ColormapMinimum), _settings.belowMin,
                 v => _settings.belowMin = (HeatmapBelowMin)v,
                 "Transparent: values at or below Min, and what is not a receiver, show the render under the heatmap.");
+            _scale.Add(advanced, new TextField("Link:"), _settings.link, v => _settings.link = v,
+                "Heatmaps with the same link share one auto range, the union of their values', to compare them in " +
+                "the same colors, e.g. two participants. Empty: not linked.");
             var total = _source.Total;
             if (total.Value > 0)
             {

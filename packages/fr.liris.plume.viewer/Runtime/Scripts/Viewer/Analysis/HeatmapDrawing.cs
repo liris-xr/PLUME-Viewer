@@ -15,47 +15,26 @@ namespace PLUME.Viewer
     /// </summary>
     internal sealed class HeatmapDrawing : IDisposable
     {
-        // Null for a source of other values, drawn at the value 0.
         private readonly SpatialValues _values;
-        private readonly bool _perObject;
 
         // The material of each submesh with values.
         private readonly Dictionary<(MeshHeatmapValues Values, int SubMesh), Material> _materials = new();
 
-        public HeatmapDrawing(IHeatmapSource source)
-        {
-            _values = source as SpatialValues;
-            _perObject = _values?.SamplePoints == HeatmapSamplePoints.Objects;
-        }
+        public HeatmapDrawing(SpatialValues values) => _values = values;
 
         /// <summary>Changes whenever <see cref="MaterialOf"/> may give another material, or <see cref="ValueOf"/>
         /// another value: both are recorded with the draws.</summary>
-        public int Version
-        {
-            get
-            {
-                if (_values == null)
-                    return 0;
-
-                // The values of the objects are recorded with their draws; a mesh gets its values once first set or
-                // added to.
-                return _perObject ? _values.Version : _values.MeshValues.Count;
-            }
-        }
+        public int Version => _values.Store.DrawVersion;
 
         /// <summary>The value of a whole object <paramref name="replay"/> draws, a renderer, terrain or UI graphic:
         /// that of the nearest object up from it with one, itself included, so that an object with a value inside
         /// another shows its own; 0 for none, or for values over the meshes.</summary>
         public float ValueOf(PlayerContext replay, Component drawn)
         {
-            if (!_perObject)
-                return 0;
-
             for (var t = drawn.transform; t != null; t = t.parent)
             {
                 var id = replay.GetRecordIdentifier(t.gameObject.GetInstanceID());
-                var value = id != Guid.Empty ? _values.ValueOf(id) : 0;
-                if (value > 0)
+                if (id != Guid.Empty && _values.Store.ValueOf(id) is { } value && !float.IsNaN(value))
                     return value;
             }
 
@@ -68,8 +47,7 @@ namespace PLUME.Viewer
         /// </summary>
         public Material MaterialOf(PlayerContext replay, Component drawn, int subMesh)
         {
-            if (_values == null || _perObject || drawn is not Renderer r ||
-                _values.ValuesOf(replay, r) is not { } values)
+            if (drawn is not Renderer r || _values.Store.ValuesOf(replay, r) is not { } values)
                 return null;
 
             if (_materials.TryGetValue((values, subMesh), out var material))

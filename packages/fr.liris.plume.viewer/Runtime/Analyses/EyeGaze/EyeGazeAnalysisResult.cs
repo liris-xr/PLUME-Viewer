@@ -6,16 +6,14 @@ namespace PLUME.Viewer.Analysis.EyeGaze
     public enum EyeGazeGranularity
     {
         /// <summary>Each object as a whole: the time the centre of the gaze hits it (see
-        /// <see cref="GazeSource.Pick"/>), of every object the XR camera draws (see
-        /// <see cref="HeatmapSamplePoints.Objects"/>).</summary>
+        /// <see cref="GazeSource.Pick"/>), of every object the XR camera draws (see <see cref="ObjectSampler"/>).
+        /// </summary>
         Object,
 
-        /// <summary>The vertices of the receivers' meshes (see <see cref="HeatmapSamplePoints.MeshVertices"/>).
-        /// </summary>
+        /// <summary>The vertices of the receivers' meshes (see <see cref="VertexSampler"/>).</summary>
         Vertex,
 
-        /// <summary>Points uniform over the receivers' surfaces (see
-        /// <see cref="HeatmapSamplePoints.UniformOverSurfaces"/>).</summary>
+        /// <summary>Points uniform over the receivers' surfaces (see <see cref="TriangleGridSampler"/>).</summary>
         Surface
     }
 

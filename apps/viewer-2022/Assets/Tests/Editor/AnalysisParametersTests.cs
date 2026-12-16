@@ -111,7 +111,7 @@ namespace PLUME.Tests
         }
 
         private static SpatialValues NoValues() =>
-            new(Array.Empty<RecordedObject<Renderer>>(), new TriangleGridSampler());
+            new(new TriangleGridSampler());
 
         private static RecordedObject<GameObject>[] Objects(params Guid[] guids) =>
             guids.Select(guid => new RecordedObject<GameObject>(guid)).ToArray();

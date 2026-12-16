@@ -14,10 +14,9 @@ using Object = UnityEngine.Object;
 
 namespace PLUME.Tests
 {
-    // Values per object, as an analysis adds them by the record identifiers of the GameObjects: the range viewports
-    // color the objects over, and the table of its card. Values over a mesh, as an analysis sets them per vertex from
-    // the CPU: found again by the renderer, their range and percentiles read back from the GPU, and exported as a point
-    // cloud.
+    // Values per object, as an analysis adds them by the record identifiers of the GameObjects: their reductions, the
+    // range viewports color the objects over, and the table of its card. Values over a mesh, as an analysis sets them
+    // per vertex from the CPU: found again by the renderer, read back from the GPU, and exported as a point cloud.
     public class SpatialValuesTests
     {
         private static readonly Guid Building = new("0000000000000000000000000000000b");
@@ -43,7 +42,7 @@ namespace PLUME.Tests
             _mesh = new Mesh { vertices = Vertices, triangles = new[] { 0, 1, 2, 2, 1, 3 } };
             _wall = Replayed("Wall", Guid.NewGuid());
             _replay.TryAddIdentifierCorrespondence(Guid.NewGuid(), _mesh.GetInstanceID());
-            _result = new SpatialValues("Wear", "mm", "all wear", HeatmapSamplePoints.MeshVertices);
+            _result = new SpatialValues(new VertexSampler()) { Name = "Wear", Unit = "mm" };
             _folder = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
             Directory.CreateDirectory(_folder);
 
@@ -76,10 +75,9 @@ namespace PLUME.Tests
         }
 
         [Test]
-        public void TheInteractionHeatmap_RangesFromZeroToTheHighestValue_ItsPercentilesOfTheValuesAboveZero()
+        public void TheInteractionHeatmap_IsReadAsItCompletes_ItsPercentilesOfTheValuesOtherThanZero()
         {
             var values = new SpatialValues(new ObjectSampler());
-            IHeatmapSource source = values;
             values.Add(Building, 1);
             values.Add(Door, 4);
             values.Add(Handle, 0);
@@ -87,18 +85,40 @@ namespace PLUME.Tests
             // Named and given its unit from the result's field.
             new InteractionHeatmapAnalysisResult(values).Complete(default, new InteractionAnalysisModuleParameters());
 
-            Assert.That(source.Range, Is.EqualTo(new Vector2(0, 4)));
-            Assert.That(values.MaxValue, Is.EqualTo(4));
-            Assert.That(source.Unit, Is.EqualTo("interactions"));
-            Assert.That(source.Total, Is.EqualTo(("all interactions", 6f)));
-            CollectionAssert.AreEqual(new[] { 2f, 4f }, source.SortedValues);
-            Assert.That(HeatmapMapping.Percentiles(source.SortedValues, 0, 100), Is.EqualTo(new Vector2(2, 4)));
+            CollectionAssert.AreEqual(new[] { 0f, 2f, 4f }, values.SortedValues);
+            Assert.That(values.Max(), Is.EqualTo(4));
+            Assert.That(values.Unit, Is.EqualTo("interactions"));
+            Assert.That(values.Total, Is.EqualTo(("all interactions", 6f)));
+            Assert.That(HeatmapMapping.Percentiles(values.SortedValues, 0, 100), Is.EqualTo(new Vector2(2, 4)));
+        }
+
+        [Test]
+        public void SignedValuesPerObject_AreReduced_ThoseWithoutANumberLeftOut()
+        {
+            var values = new SpatialValues(new ObjectSampler());
+            Assert.That((values.Max(), values.Sum(), values.Mean(), values.IsEmpty), Is.EqualTo((0f, 0f, 0f, true)));
+
+            values.Add(Building, -2);
+            values.Add(Door, 4);
+            values.Add(Handle, 1.5);
+            values.Add(Handle, -0.5);
+            values.Add(Guid.NewGuid(), float.NaN);
+
+            Assert.That(values.IsEmpty, Is.False);
+            Assert.That((values.Max(), values.Sum(), values.Mean()), Is.EqualTo((4f, 3f, 1f)));
+            Assert.That((values.Percentile(0), values.Percentile(50), values.Percentile(100)),
+                Is.EqualTo((-2f, 1f, 4f)));
+            Assert.That((values.CountAbove(-3), values.CountAbove(1), values.CountAbove(4)), Is.EqualTo((3, 1, 0)));
+            Assert.That(HeatmapMapping.Percentiles(values.SortedValues, 0, 100), Is.EqualTo(new Vector2(-2, 4)));
+
+            values.Apply(value => -value);
+            Assert.That((values.ValueOf(Door), values.Max()), Is.EqualTo((-4f, 2f)));
         }
 
         [Test]
         public void TheTableListsTheValuesPerObjectHighestFirst_NoneOverMeshes()
         {
-            var result = new SpatialValues("Dwell", "s", "all dwell");
+            var result = new SpatialValues(new ObjectSampler()) { Name = "Dwell", Unit = "s" };
             Assert.That(result.TableOf(_ => "").ToCsv(), Is.EqualTo("Object,ID,Dwell (s)\r\n"), "an empty one");
             result.Add(Door, 1.5f);
             result.Add(Building, 3);
@@ -114,35 +134,38 @@ namespace PLUME.Tests
         [Test]
         public void ValuesAreAddedPerObject_OrOverMeshes_NotBoth()
         {
-            var perObject = new SpatialValues("Dwell", "s", "all dwell");
+            var perObject = new SpatialValues(new ObjectSampler());
 
             Assert.Throws<InvalidOperationException>(() => _result.Add(Door, 1));
             Assert.Throws<InvalidOperationException>(() => perObject.SetVertexValues(_replay, _wall, Values));
-            Assert.That(perObject.ValuesOf(_replay, _wall), Is.Null, "looked up only");
+            Assert.That(perObject.Store.ValuesOf(_replay, _wall), Is.Null, "looked up only");
+            Assert.Throws<ArgumentException>(() => perObject.Add(_result), "values of another kind");
         }
 
         [Test]
         public void ValuesSetPerVertex_AreThoseOfTheRendererOnly()
         {
-            Assert.That(_result.ValuesOf(_replay, _wall)?.Sampler.SampleCount, Is.EqualTo(Vertices.Length));
-            Assert.That(_result.ValuesOf(_replay, Replayed("Other wall", Guid.NewGuid())), Is.Null,
+            Assert.That(_result.Store.ValuesOf(_replay, _wall)?.Sampler.SampleCount, Is.EqualTo(Vertices.Length));
+            Assert.That(_result.Store.ValuesOf(_replay, Replayed("Other wall", Guid.NewGuid())), Is.Null,
                 "another object of the same mesh");
-            Assert.That(_result.ValuesOf(_replay, Replayed("Made by the viewer", Guid.Empty)), Is.Null);
+            Assert.That(_result.Store.ValuesOf(_replay, Replayed("Made by the viewer", Guid.Empty)), Is.Null);
             Assert.Throws<ArgumentException>(() => _result.SetVertexValues(_replay, _wall, new[] { 1f }));
         }
 
         [Test]
-        public void TheRangeAndTheValuesAboveZero_AreReadBack()
+        public void TheValuesAreReadBack_AFewFramesLateForAView_AtOnceForAReduction()
         {
-            Assert.That(_result.MaxValue, Is.EqualTo(2));
-            Assert.That(_result.Range, Is.Null, "until read");
             Assert.That(_result.SortedValues, Is.Null, "until read");
 
             AsyncGPUReadback.WaitAllRequests();
 
-            Assert.That(_result.Range, Is.EqualTo(new Vector2(0, 2)));
-            CollectionAssert.AreEqual(new[] { 0.5f, 1, 2 }, _result.SortedValues);
-            Assert.That((_result.Unit, _result.Total), Is.EqualTo(("mm", ("all wear", 0f))), "no sum over meshes");
+            CollectionAssert.AreEqual(new[] { 0f, 0.5f, 1, 2 }, _result.SortedValues);
+            Assert.That(HeatmapMapping.Percentiles(_result.SortedValues, 0, 100), Is.EqualTo(new Vector2(0.5f, 2)),
+                "of the values other than 0");
+            _result.SetVertexValues(_replay, _wall, new[] { -1f, 0, 0, 0 });
+            Assert.That((_result.Max(), _result.Sum(), _result.CountAbove(-1)), Is.EqualTo((0f, -1f, 3)));
+            Assert.That(_result.IsEmpty, Is.False, "negative values are values");
+            Assert.That((_result.Unit, _result.Total), Is.EqualTo(("mm", ((string)null, 0f))), "no sum over meshes");
         }
 
         [Test]
