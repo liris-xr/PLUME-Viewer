@@ -16,7 +16,7 @@ The record's scene rebuilt in Unity at a time. The main replay is the one shown;
 
 **Time range** (`TimeRange`):
 A range of a **Record**'s time, in seconds from its start, with the span it lives in, e.g. the record's whole duration.
-The record keeps nanoseconds: they become seconds only there.
+The record keeps nanoseconds: an addon sees seconds only, e.g. of its markers (`Record.Markers`).
 
 **Frame** (`Frame`):
 A frame of the record as an **Analysis** replays it (`Record.ReplayFramesAsync`), at its time, with the seconds it
@@ -127,7 +127,7 @@ The sample points of the Eye Gaze heatmap's **Spatial values**: each object as a
 The eye gaze of a **Record** from one source, an XR camera and its gaze input actions, as a parameter the viewer fills
 and shares with every gaze panel: where it is at a frame, the samples a frame holds at the eye tracker's rate, and the
 **Fixations** among them. It sees what its XR camera draws, on the layers the camera draws, from the camera's near plane
-on. What the centre of the gaze lands on is a **Scene hit**: the object the gaze visualizer names, the Eye Gaze heatmap
+on. What the centre of the gaze lands on is a **Pick hit**: the object the gaze visualizer names, the Eye Gaze heatmap
 per object.
 
 **Fixation** (`Fixation`):
@@ -152,6 +152,15 @@ The one order a **Viewport** draws over its render, on screen and in screenshots
 **Annotations** (`Annotations`):
 Lines, rings, images and labels a **Viewport** draws at points of the world, e.g. a trajectory or the eye gaze.
 
+**Visualizer** (`Visualizer`):
+A live display of the **Replay** at its current frame, drawn in every **Viewport** as a layer: a plain class the viewer
+finds and lists in the Visualizers panel, with options made as **Parameters** are (`Visualizer<TParameters>`), drawing
+lines, points, labels, rings and meshes (`Drawing`), e.g. the eye gaze.
+
+**Data visualizer** (`Visualizer<TParameters, TData>`):
+A **Visualizer** of a **Result**'s data, e.g. a path over time, drawn with the replay's frames: the card of a result of
+its type, or holding a data set of it, opens one in its Visualize menu; it closes with the result.
+
 **Color scale** (`ColorScale`):
 How a **View** turns values into colors: its color map, opacity and legend, saved with the layout. Heatmaps with the
 same link share one auto range, to compare results in the same colors; a diverging color map centres it on 0.
@@ -159,5 +168,6 @@ same link share one auto range, to compare results in the same colors; a divergi
 ## Extending
 
 **Addon**:
-A Unity package, or an assembly referencing `PLUME.Viewer`, that adds **Analyses** to a viewer built with it (see
+A Unity package, or an assembly referencing `PLUME.Viewer`, that adds **Analyses** and **Visualizers** to a viewer
+built with it (see
 `docs/adr/0001-addons-are-unity-packages.md`).
