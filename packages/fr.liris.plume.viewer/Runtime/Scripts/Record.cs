@@ -37,6 +37,39 @@ namespace PLUME
             }
         }
 
+        // What replays it while an analysis generates, set by the viewer around the generation; null otherwise.
+        internal Viewer.Analysis.RecordQueries Generation;
+
+        /// <summary>
+        /// Replays <paramref name="range"/> frame by frame, as recorded: one <see cref="Viewer.Analysis.Frame"/> per
+        /// recorded frame, in order, the last frame before its start (what is shown at the start) then every frame in
+        /// it. Intervals are irregular, the recorded app's frame rate: sum time with
+        /// <see cref="Viewer.Analysis.Frame.Duration"/>, never by counting frames. Progress and Cancel are automatic;
+        /// <c>break</c> stops early, another loop is another pass. Only inside a running analysis.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">Outside a running analysis.</exception>
+        public IAsyncEnumerable<Viewer.Analysis.Frame> ReplayFramesAsync(TimeRange range) =>
+            (Generation ?? throw new InvalidOperationException(
+                "Replay records inside an analysis: ReplayFramesAsync is only available while one generates."))
+            .ReplayFrames(range);
+
+        /// <summary>The objects of this record with a <typeparamref name="T"/> that <paramref name="set"/> holds, read
+        /// from the record without replaying it.</summary>
+        public IReadOnlyList<Viewer.Analysis.RecordedObject<T>> Resolve<T>(Viewer.Analysis.RecordedObjectSet<T> set)
+            where T : UnityEngine.Object
+        {
+            // shortcut: the objects of the whole record, not only of a range; pass a range once an analysis needs it.
+            var catalog = Viewer.Pickers.RecordObjectCatalog.For(this);
+            if (!catalog.IsBuilt)
+                throw new InvalidOperationException("The record's objects are still being listed.");
+
+            var componentType = typeof(T) == typeof(UnityEngine.GameObject) ? null : typeof(T).Name;
+            return catalog.Objects
+                .Where(info => componentType == null || info.HasComponent(componentType))
+                .Select(info => new Viewer.Analysis.RecordedObject<T>(info.Guid))
+                .Where(set.Contains).ToList();
+        }
+
         public readonly IReadOnlySamplesSortedList<FrameSample> Frames;
         public readonly IReadOnlySamplesSortedList<FrameSample> Keyframes;
         public readonly IReadOnlySamplesSortedList<RawSample<Marker>> Markers;
