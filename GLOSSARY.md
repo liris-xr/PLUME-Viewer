@@ -18,12 +18,13 @@ The record's scene rebuilt in Unity at a time. The main replay is the one shown;
 A range of a **Record**'s time, in seconds from its start, with the span it lives in, e.g. the record's whole duration.
 The record keeps nanoseconds: they become seconds only there.
 
-**Held frame** (`HeldFrame`):
-A frame of the record, at its time, with the seconds it holds in a **Time range**, until the next frame
-(`Duration`). The range's start holds the last frame before it. An **Analysis** casts rays in it (`Raycast`), each
-hitting a **Scene hit** or nothing, and can hide objects in it (`Hide`): they and their children are left out of its
-projections, rays and gaze hits in that frame only, neither blocking nor receiving, e.g. a caster's body, or the objects
-the Position and Eye Gaze heatmaps ignore ("Ignored").
+**Frame** (`Frame`):
+A frame of the record as an **Analysis** replays it (`Record.ReplayFramesAsync`), at its time, with the seconds it
+holds in a **Time range**, until the next frame (`Duration`). The range's start holds the last frame before it. It finds
+the objects replayed then (`Find`), casts rays (`Raycast`), each hitting a **Scene hit** or nothing, and can hide
+objects (`Hide`): they and their children are left out of its **Projections**, **Regions**, rays and gaze hits in that
+frame only, neither blocking nor receiving, e.g. a caster's body, or the objects the Position and Eye Gaze heatmaps
+ignore ("Ignored"). Valid only during its iteration.
 
 **Recorded object** (`RecordedObject<T>`):
 A GameObject of the recorded scene with a T, e.g. a `Transform` or a `Camera`, by its record identifier: what
@@ -33,8 +34,8 @@ A GameObject of the recorded scene with a T, e.g. a `Transform` or a `Camera`, b
 The **Recorded objects** with a T a parameter counts: all of them, only some, or all except some.
 
 **Record queries** (`RecordQueries`):
-What an **Analysis** asks of the record over a time range: its **Held frames**, the objects missing from them, the
-interactions, the markers. A **Generation** gets its own with its **Parameters**.
+What a **Generation** asks of the record, behind its **Parameters**' `Record`: the replay of its **Frames**, the objects
+missing from them. The viewer makes one per generation.
 
 ## Analyses
 
@@ -62,35 +63,41 @@ failed. The viewer runs it with a copy of the **Parameters** and their **Record 
 each frame it awaits; Cancel stops it there.
 
 **Result** (`AnalysisModuleResult`):
-What a **Generation** produced, with its time range and warnings. An empty one is kept, with a warning.
+What a **Generation** produced: its data sets in public readonly fields, each labelled by its field's name and unit
+(`[Unit]`), with its time range and warnings. Complete once `Generate` returns it. An empty one is kept, with a warning.
 
 **Result card** (`ResultCard`):
 What the analysis panel shows of a **Result**: what it was generated from, its outcome and its **Parameters**.
 
 **Plot brick**:
-A **Result** the viewer already shows and exports, so that an analysis only adds values: **Spatial values**.
+A data set the viewer already shows and exports, so that an analysis only adds values: **Spatial values**.
 
 **Spatial values** (`SpatialValues`):
-A **Plot brick** of values at places, at the sample points of a **Sampler** (`HeatmapSamplePoints`): one value per
-object, the object as a whole, or values over meshes. It holds its values only: a **Heatmap drawing** shows them.
+A **Plot brick** of values at places, kept by a **Sampler** on each receiver: one value per object, the object as a
+whole, or values over meshes, plain numbers in the unit of what is added. Filled through **Projections** and
+**Regions** in a **Frame**, by an **Amount formula**. It holds its values only: a **Heatmap drawing** shows them.
 
-**Projection heatmap** (`HeatmapProjection`):
-Values projected onto the samples of receivers' meshes (see **Sampler**): its analysis replays the **Held frames** and
-adds each one it wants from a **Point of view**, for an amount (e.g. the time the frame is held), as the Position and
-Eye Gaze heatmaps do.
+**Projection** (`Projection`):
+Where **Spatial values** are added from in a **Frame**, geometry only: an origin, a direction, an up and a perspective
+or orthographic frustum, e.g. above the caster or along the eye gaze. The first visible surfaces it reaches get the
+amount, everything replayed blocking it.
 
-**Point of view**:
-Where a **Projection heatmap** is added from at a **Held frame**, e.g. above the caster or at the eye gaze; none adds
-nothing.
+**Region** (`Region`):
+A part of space **Spatial values** are added to in a **Frame**, walls not blocking: a sphere, a box or an object.
+
+**Amount formula** (`SymbolicFormula`):
+What a **Projection** or a **Region** adds at each sample, a number or a formula of the sample (its world position,
+normal, position through the projection, depth), recorded once and evaluated on the GPU, e.g. the seconds the frame is
+held times a Gaussian falloff from the centre (`Falloff.Gaussian`).
 
 **Scene hit** (`SceneHit`, `SceneHits`):
-The surface a **Point of view** sees at its centre in a **Replay**, as drawn, without colliders: the object, its
+The surface a ray sees at its centre in a **Replay**, as drawn, without colliders: the object, its
 renderer (none for UI), the point, the face's normal and the distance. Whatever is drawn is hit, opaque or transparent,
 the UI of the canvases in the scene too; not that of overlay canvases, drawn over the screen.
 
 **Sampler** (`SurfaceSampler`, `ObjectSampler`):
-Where a heatmap keeps its values on the mesh of one receiver, and what is done to values there: adding a **Point of
-view**, drawing and exporting them. A grid over each triangle for a density (`TriangleGridSampler`), or the mesh's
+Where a heatmap keeps its values on the mesh of one receiver, and what is done to values there: adding through a
+**Projection** or a **Region**, drawing and exporting them. A grid over each triangle for a density (`TriangleGridSampler`), or the mesh's
 vertices (`VertexSampler`). It holds no values: each **Result** keeps its own, one per sample. On whole objects, one
 value per object (`ObjectSampler`), added to one object at a time, e.g. one more interaction: it needs no mesh and keeps
 the values itself.
