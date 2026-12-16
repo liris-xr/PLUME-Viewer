@@ -137,6 +137,35 @@ namespace Liris.SymbolicFormulas.Tests
         }
 
         [Test]
+        public void ACache_BindsFormulasOfOneProgram_WithTheirOwnConstants()
+        {
+            if (!SystemInfo.supportsComputeShaders) Assert.Ignore("This device runs no compute shaders.");
+            var shader = AssetDatabase.LoadAssetAtPath<ComputeShader>(
+                "Packages/fr.liris.symbolic-formulas/Tests/Editor/SymbolicFormulaInputsTestKernel.compute");
+            var kernel = shader.FindKernel("EvaluateNamedInputs");
+            using var cache = new SymbolicFormulaCache();
+            using var inputs = new GraphicsBuffer(GraphicsBuffer.Target.Structured, Slots, sizeof(float));
+            using var results = new GraphicsBuffer(GraphicsBuffer.Target.Structured, 1, sizeof(float));
+            var slots = new float[Slots];
+            slots[6] = 3;
+            inputs.SetData(slots);
+
+            foreach (var weight in new[] { 2f, 5f, 2f })
+            {
+                // A new formula each time, as recorded each frame, of the same program.
+                using var formula = SymbolicFormula.Compile<Sample>(sample => weight * sample.Projected.x);
+                cache.Bind(formula, shader, kernel, "amount");
+                shader.SetBuffer(kernel, "inputs", inputs);
+                shader.SetBuffer(kernel, "results", results);
+                shader.SetInt("count", 1);
+                shader.Dispatch(kernel, 1, 1, 1);
+                var actual = new float[1];
+                results.GetData(actual);
+                Assert.AreEqual(weight * 3, actual[0], 1e-6f);
+            }
+        }
+
+        [Test]
         public void AKernelFillingNamedInputsComputesVectorsAsCSharp(
             [ValueSource(nameof(Cases))] VectorCase vectorCase)
         {

@@ -62,8 +62,15 @@ namespace PLUME.Viewer
         private int _listedVersion;
         private GameObject[] _listedReceivers = Array.Empty<GameObject>();
 
-        // The strongest weight of each receiver added to per object, one uint each, grown as needed.
+        // The strongest weight of each receiver added to per object, one uint each, read back in one batch: the values
+        // and object of each weight pending, and 0s to clear new ones with.
+        private const int MaxPendingWeights = 1 << 16;
         private GraphicsBuffer _objectWeights;
+        private readonly List<(ObjectValues Values, Guid Object)> _pendingWeights = new();
+        private uint[] _zeros = Array.Empty<uint>();
+
+        // The GPU buffers of the amount formulas, by program: recorded every frame, only their constants change.
+        private readonly SymbolicFormulaCache _amounts = new();
 
         /// <summary>
         /// Adds to <paramref name="values"/>, at its receivers replayed in <paramref name="frame"/>, through a
@@ -118,7 +125,7 @@ namespace PLUME.Viewer
                 shader.SetMatrix(RendererToWorldProperty, r.localToWorldMatrix);
                 shader.SetMatrix(WorldToRendererProperty, r.worldToLocalMatrix);
                 shader.SetInt(ObjectIdProperty, _seen.IdOf(r));
-                amount.Bind(shader, kernel, AmountName);
+                _amounts.Bind(amount, shader, kernel, AmountName);
             }
 
             if (values.Store is ObjectValues objects)
@@ -192,7 +199,8 @@ namespace PLUME.Viewer
             }
         }
 
-        // Adds to each receiver in _renderers the strongest weight among its vertices reached, read back at once.
+        // Adds to each receiver in _renderers the strongest weight among its vertices reached, read back with the
+        // other adds' once the values are read (see ObjectValues.Defer), or once many are pending.
         private void AddStrongestWeights(PlayerContext ctx, SpatialValues values, ObjectValues objects,
             Action<ComputeShader, int, Renderer> bind)
         {
@@ -201,19 +209,29 @@ namespace PLUME.Viewer
 
             if (_objectWeights == null || _objectWeights.count < _renderers.Count)
             {
+                // A larger buffer, the weights pending in the old one read back first.
+                ReadWeights();
                 _objectWeights?.Release();
                 _objectWeights = new GraphicsBuffer(GraphicsBuffer.Target.Structured,
-                    Mathf.NextPowerOfTwo(_renderers.Count), sizeof(uint));
+                    Math.Max(MaxPendingWeights, Mathf.NextPowerOfTwo(_renderers.Count)), sizeof(uint));
+            }
+            else if (_pendingWeights.Count + _renderers.Count > _objectWeights.count)
+            {
+                ReadWeights();
             }
 
+            var first = _pendingWeights.Count;
             // 0: nothing reached.
-            _objectWeights.SetData(new uint[_renderers.Count], 0, 0, _renderers.Count);
+            if (_zeros.Length < _renderers.Count)
+                _zeros = new uint[Mathf.NextPowerOfTwo(_renderers.Count)];
+            _objectWeights.SetData(_zeros, 0, first, _renderers.Count);
             var shader = Resources.Load<ComputeShader>(VertexSampler.Kernels);
             var kernel = shader.FindKernel("strongest_weight");
             shader.GetKernelThreadGroupSizes(kernel, out var groupSize, out _, out _);
             for (var i = 0; i < _renderers.Count; i++)
             {
                 var r = _renderers[i];
+                _pendingWeights.Add((objects, ctx.GetRecordIdentifier(r.gameObject.GetInstanceID())));
                 if (RendererGeometry.Unsupported(r) is { } reason)
                 {
                     WarnWithoutValues(values, r.gameObject, reason);
@@ -227,23 +245,31 @@ namespace PLUME.Viewer
                 bind(shader, kernel, r);
                 SurfaceSampler.BindVertices(shader, kernel, geometry);
                 shader.SetBuffer(kernel, ObjectWeightsProperty, _objectWeights);
-                shader.SetInt(ObjectIndexProperty, i);
+                shader.SetInt(ObjectIndexProperty, first + i);
                 shader.SetInt(VertexCountProperty, geometry.Vertices.count);
                 shader.SplitDispatch(kernel, Mathf.CeilToInt(geometry.Vertices.count / (float)groupSize), 1);
             }
 
-            // shortcut: waits for the GPU at each add, as a raycast does; batch the frame's adds if it gets slow.
-            var weights = new uint[_renderers.Count];
+            objects.Defer(ReadWeights);
+        }
+
+        // Reads back every weight pending, waiting for the GPU once, and adds them to their values.
+        private void ReadWeights()
+        {
+            if (_pendingWeights.Count == 0)
+                return;
+
+            var weights = new uint[_pendingWeights.Count];
             _objectWeights.GetData(weights, 0, 0, weights.Length);
             for (var i = 0; i < weights.Length; i++)
             {
-                if (weights[i] == 0)
-                    continue;
-
-                var id = ctx.GetRecordIdentifier(_renderers[i].gameObject.GetInstanceID());
-                if (id != Guid.Empty)
-                    objects.Add(id, FromOrderedBits(weights[i]));
+                var (values, id) = _pendingWeights[i];
+                // 0: nothing reached.
+                if (weights[i] != 0 && id != Guid.Empty)
+                    values.Add(id, FromOrderedBits(weights[i]));
             }
+
+            _pendingWeights.Clear();
         }
 
         // The geometry of a receiver as Unity last drew it, or null, then skipped for the rest of the generation, once
@@ -360,6 +386,9 @@ namespace PLUME.Viewer
         /// <summary>Releases its buffers, once its generation ends.</summary>
         public void Dispose()
         {
+            // The weights not read yet, e.g. of the generation's last frames.
+            ReadWeights();
+            _amounts.Dispose();
             _objectWeights?.Release();
             _seen.Dispose();
         }

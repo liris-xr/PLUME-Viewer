@@ -181,8 +181,16 @@ namespace Liris.SymbolicFormulas
         {
             instructionBuffer ??= CreateBuffer(Instructions);
             constantBuffer ??= CreateBuffer(Constants);
-            shader.SetBuffer(kernel, name + "_instructions", instructionBuffer);
-            shader.SetBuffer(kernel, name + "_constants", constantBuffer);
+            Bind(shader, kernel, name, instructionBuffer, constantBuffer);
+        }
+
+        /// <summary>Binds the formula through buffers holding its instructions and constants, e.g. those of a
+        /// <see cref="SymbolicFormulaCache"/>.</summary>
+        internal void Bind(ComputeShader shader, int kernel, string name, GraphicsBuffer instructions,
+            GraphicsBuffer constants)
+        {
+            shader.SetBuffer(kernel, name + "_instructions", instructions);
+            shader.SetBuffer(kernel, name + "_constants", constants);
             shader.SetInt(name + "_length", Instructions.Length);
             shader.SetInt(name + "_inputMask", unchecked((int)InputMask));
         }
@@ -218,7 +226,7 @@ namespace Liris.SymbolicFormulas
                 throw new ArgumentException($"The formula takes {inputCount} inputs, not {count}.");
         }
 
-        private static GraphicsBuffer CreateBuffer<T>(T[] data) where T : struct
+        internal static GraphicsBuffer CreateBuffer<T>(T[] data) where T : struct
         {
             // A buffer can't be empty, and the shader reads no further than the formula's length.
             var buffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, Math.Max(1, data.Length),
