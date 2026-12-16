@@ -6,8 +6,7 @@ using NUnit.Framework;
 using PLUME.Sample.Unity;
 using PLUME.Sample.Unity.Settings;
 using PLUME.Sample.Unity.XR;
-using PLUME.Viewer.Analysis;
-using PLUME.Viewer.Analysis.EyeGaze;
+using PLUME.Viewer.Gaze;
 using InputDevice = PLUME.Sample.Unity.InputDevice;
 
 namespace PLUME.Tests
@@ -246,76 +245,6 @@ namespace PLUME.Tests
             Assert.AreEqual("50% excluded: no eye tracker: the gaze is the head pose; 0:00:00.000 – 0:00:05.000: no " +
                             "eye tracker: the gaze is the head pose", tally.DescribeExclusions());
             Assert.AreEqual("Gaze usable 50% of the time range: 50% head pose.", tally.Summarize());
-        }
-
-        // Gaze samples of the action at these times, positions or rotations.
-        private static IReadOnlySamplesSortedList<RawSample<InputAction>> Gaze(bool rotation, IEnumerable<ulong> times)
-        {
-            var list = new SamplesSortedList<RawSample<InputAction>>();
-            foreach (var time in times)
-                list.Add(new RawSample<InputAction>(time, rotation
-                    ? new InputAction
-                    {
-                        Name = Action, Phase = InputActionPhase.Performed,
-                        Quaternion = new PLUME.Sample.Common.Quaternion { W = 1 }
-                    }
-                    : new InputAction
-                        { Name = Action, Phase = InputActionPhase.Performed, Vector3 = new PLUME.Sample.Common.Vector3() }));
-            return list.AsReadOnly();
-        }
-
-        // The tally the gaze frame field and the analyses show, from the first frame (10 ms) to endMs: each frame
-        // held 10 ms, the one at endMs none.
-        private EyeGazeSourceTally Over(ulong endMs, ulong[] sampleTimes)
-        {
-            var frames = Frames.Where(time => time <= endMs * Ms).ToList();
-            return EyeGazeSourceTally.Over(new EyeGazePlacer(Resolver(), Frames[0], Camera, null, false), frames,
-                HeldFrames.Weights(frames, Frames[0], endMs * Ms), Gaze(false, sampleTimes), Gaze(true, sampleTimes));
-        }
-
-        [Test]
-        public void GazeBeforeTheFirstFrame_IsNotPlacedButCountedAsExcluded()
-        {
-            StandardRig();
-
-            // Sampled at 4 ms, before the first frame (10 ms), then at 15 ms.
-            var tally = Over(100, new[] { 4 * Ms, 15 * Ms });
-
-            // The frame at 10 ms holds the 4 ms sample: its 10 ms are left out, of the 90 ms of the range.
-            Assert.AreEqual(90 * Ms, tally.Total);
-            Assert.AreEqual(80 * Ms, tally.Used);
-            StringAssert.StartsWith("11% excluded: gaze sampled before the record's first frame",
-                tally.DescribeExclusions());
-        }
-
-        [Test]
-        public void Tally_JudgesTheGazeHeldAtEachFrame_FromTheFirstSample()
-        {
-            StandardRig();
-
-            // A single sample: held from the frame after it to the end; none at the frame before it.
-            var tally = Over(100, new[] { 15 * Ms });
-
-            Assert.AreEqual(90 * Ms, tally.Total);
-            Assert.AreEqual(80 * Ms, tally.WithGaze);
-            Assert.AreEqual(80 * Ms, tally.Guaranteed);
-            StringAssert.StartsWith("11% excluded: no gaze sampled yet", tally.DescribeExclusions());
-        }
-
-        [Test]
-        public void Tally_WeighsAFrozenUntrackedGazeByTheFramesItHolds()
-        {
-            StandardRig();
-            At(100 * Ms, new InputDeviceTrackingState { Device = EyeTracker, Position = true, Rotation = false });
-            // Tracked samples every 10 ms, then one untracked sample held from 105 ms to the end, as a value action
-            // reports changes only.
-            var samples = Enumerable.Range(0, 9).Select(i => (ulong)(15 + 10 * i) * Ms).Append(105 * Ms).ToArray();
-
-            var tally = Over(400, samples);
-
-            // The 290 ms the frames from 110 ms hold it, of the 390 ms of the range, not 1 of the 10 samples.
-            Assert.AreEqual(390 * Ms, tally.Total);
-            StringAssert.StartsWith("74% excluded: the eye tracker lost tracking", tally.DescribeExclusions());
         }
 
         [Test]

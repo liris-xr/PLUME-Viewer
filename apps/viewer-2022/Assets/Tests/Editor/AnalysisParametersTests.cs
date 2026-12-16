@@ -10,6 +10,7 @@ using PLUME.Viewer.Analysis.EyeGaze;
 using PLUME.Viewer.Analysis.Interaction;
 using PLUME.Viewer.Analysis.Position;
 using PLUME.Viewer.Analysis.Trajectory;
+using PLUME.Viewer.Gaze;
 
 namespace PLUME.Tests
 {

@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
-using PLUME.Sample.Unity;
-using PLUME.Viewer.Analysis.EyeGaze;
+using PLUME.Viewer.Gaze;
 using PLUME.Viewer.Pickers;
 using PLUME.Viewer.Player;
 using UnityEngine;
@@ -11,14 +10,13 @@ namespace PLUME.Viewer.Visualizers
 {
     /// <summary>
     /// The eye gaze at the current time, drawn in every preview by an <see cref="EyeGazeOverlay"/>: its footprint on
-    /// the surfaces, weighted as the eye gaze heatmap weights the sample (see <see cref="EyeGazeAnalysisModule"/>), a
-    /// ray to the surface it lands on and, looking through the XR camera, a circle of the foveal angle.
+    /// the surfaces, weighted as the eye gaze heatmap weights the sample with the foveal angle and spread they share
+    /// (see <see cref="EyeGazeSourceSettings"/>), a ray to the surface it lands on and, looking through the XR camera,
+    /// a circle of the foveal angle.
     /// </summary>
     public class EyeGazeVisualizer : Visualizer
     {
-        // The heatmap's frustum and depth resolution, for the same footprint and occlusion.
-        public const float Near = 0.3f;
-        public const float Far = 1000f;
+        // The heatmap's depth resolution, for the same occlusion.
         private const int DepthResolution = 512;
 
         private static readonly Color RayColor = new(1f, 0.85f, 0.2f);
@@ -34,12 +32,8 @@ namespace PLUME.Viewer.Visualizers
         /// <summary>The visualizer the previews show, null when there is none.</summary>
         public static EyeGazeVisualizer Instance { get; private set; }
 
-        [NonSerialized] public string xrCameraId = "";
-        // The frame the user chose, null to read the one the record guarantees; see EyeGazePlacer.
-        [NonSerialized] public EyeGazeCoordinateSystem? chosenFrame;
-        [NonSerialized] public bool useHeadPose;
-        [NonSerialized] public string gazePositionAction = "<EyeGaze>/pose/position";
-        [NonSerialized] public string gazeRotationAction = "<EyeGaze>/pose/rotation";
+        // The gaze of the source the user chose, null while there is no record.
+        [NonSerialized] public GazeOverTime gazeOverTime;
         [NonSerialized] public float halfAngleDeg = 2.5f;
         [NonSerialized] public float nSigmas = 4f;
 
@@ -50,23 +44,14 @@ namespace PLUME.Viewer.Visualizers
         public Transform XrCamera { get; private set; }
 
         /// <summary>Distance to the surface at the center of the gaze, null when there is none within
-        /// <see cref="Far"/>; read back from the GPU a few frames late.</summary>
+        /// <see cref="GazeOverTime.Far"/>; read back from the GPU a few frames late.</summary>
         public float? HitDistance { get; private set; }
 
         /// <summary>Why no gaze is shown, or that it lands on no surface; null when there is nothing to tell.</summary>
         public string Status => Gaze == null ? _hiddenReason
-            : HitDistance == null ? $"The gaze hits no surface within {Far:0} m." : null;
+            : HitDistance == null ? $"The gaze hits no surface within {GazeOverTime.Far:0} m." : null;
 
         private string _hiddenReason;
-
-        private IReadOnlySamplesSortedList<RawSample<InputAction>> _positionSamples;
-        private IReadOnlySamplesSortedList<RawSample<InputAction>> _rotationSamples;
-        private string _cachedPositionAction;
-        private string _cachedRotationAction;
-
-        // Parsed again only when the identifier changes.
-        private string _parsedXrCameraId;
-        private Guid _xrCameraGuid;
 
         private Material _material;
         private RenderTexture _depth;
@@ -109,49 +94,24 @@ namespace PLUME.Viewer.Visualizers
         // Places the gaze of the current time, or tells why there is none to show.
         private string FindGaze()
         {
-            var ctx = isEnabled && player.IsRecordLoaded ? player.GetMainPlayerContext() : null;
+            var ctx = isEnabled && player.IsRecordLoaded && gazeOverTime != null
+                ? player.GetMainPlayerContext()
+                : null;
             if (ctx == null)
                 return null;
 
-            if (_positionSamples == null
-                || _cachedPositionAction != gazePositionAction
-                || _cachedRotationAction != gazeRotationAction)
-            {
-                _positionSamples = EyeGazeSamples.Of(player.Record.InputActions,
-                    gazePositionAction, InputAction.ValueOneofCase.Vector3);
-                _rotationSamples = EyeGazeSamples.Of(player.Record.InputActions,
-                    gazeRotationAction, InputAction.ValueOneofCase.Quaternion);
-                _cachedPositionAction = gazePositionAction;
-                _cachedRotationAction = gazeRotationAction;
-            }
-
-            if (xrCameraId != _parsedXrCameraId)
-            {
-                _parsedXrCameraId = xrCameraId;
-                _xrCameraGuid = Guid.TryParse(xrCameraId, out var parsed) ? parsed : Guid.Empty;
-            }
-
-            if (_xrCameraGuid == Guid.Empty)
+            if (gazeOverTime.Camera == Guid.Empty)
                 return "Choose the XR camera to show the gaze.";
 
-            var replayCameraId = ctx.GetReplayInstanceId(_xrCameraGuid);
+            var replayCameraId = ctx.GetReplayInstanceId(gazeOverTime.Camera);
             var xrCamera = replayCameraId.HasValue ? ctx.FindGameObjectByInstanceId(replayCameraId.Value) : null;
-            if (xrCamera == null)
-                return "The XR camera isn't in the scene at this time.";
-
-            var currentTime = player.GetCurrentPlayTimeInNanoseconds();
-            var positionSample = EyeGazeSamples.At(_positionSamples, currentTime);
-            var rotationSample = EyeGazeSamples.At(_rotationSamples, currentTime);
-            if (positionSample == null || rotationSample == null)
-                return "No gaze sample at this time.";
-
-            var placer = new EyeGazePlacer(player.Record, _xrCameraGuid, chosenFrame, useHeadPose);
-            // A single instant, held no time.
-            if (!placer.Admits(positionSample, rotationSample, currentTime, 0))
-                return $"Gaze hidden at this time: {placer.Tally.MainReason}.";
+            var gaze = gazeOverTime.At(player.GetCurrentPlayTimeInNanoseconds(),
+                xrCamera != null ? xrCamera.transform : null);
+            if (gaze.Pose == null)
+                return gaze.Reason;
 
             XrCamera = xrCamera.transform;
-            Gaze = placer.Place(positionSample, rotationSample, XrCamera);
+            Gaze = gaze.Pose;
             return null;
         }
 
@@ -201,7 +161,7 @@ namespace PLUME.Viewer.Visualizers
                     { hideFlags = HideFlags.HideAndDontSave };
                 _depth = new RenderTexture(DepthResolution, DepthResolution, 24, RenderTextureFormat.ARGBFloat)
                     { filterMode = FilterMode.Point, hideFlags = HideFlags.HideAndDontSave };
-                _material.SetFloat(FarProperty, Far);
+                _material.SetFloat(FarProperty, GazeOverTime.Far);
                 _ray = new Mesh { name = "EyeGazeRay", hideFlags = HideFlags.HideAndDontSave };
                 _ray.vertices = new[] { Vector3.zero, Vector3.forward };
                 _ray.SetIndices(new[] { 0, 1 }, MeshTopology.Lines, 0);
@@ -210,7 +170,7 @@ namespace PLUME.Viewer.Visualizers
             var gaze = Gaze.Value;
             _view = Matrix4x4.Scale(new Vector3(1, 1, -1)) *
                     Matrix4x4.TRS(gaze.position, gaze.rotation, Vector3.one).inverse;
-            _projection = Matrix4x4.Perspective(halfAngleDeg * 2, 1, Near, Far);
+            _projection = GazeOverTime.Lens(halfAngleDeg);
             _material.SetMatrix(GazeViewProperty, _view);
             _material.SetMatrix(GazeProjectionProperty, _projection);
             _material.SetFloat(NSigmasProperty, nSigmas);

@@ -1,11 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using PLUME.Sample.Unity;
 using PLUME.UI.Element;
-using UnityEngine;
 
-namespace PLUME.Viewer.Analysis.EyeGaze
+namespace PLUME.Viewer.Gaze
 {
     public enum EyeGazeFrameProvenance
     {
@@ -51,8 +49,8 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
     /// <summary>
     /// Sums the time the gaze held at each frame is held, by source, and tells which is left out and why: in
-    /// nanoseconds, as the heatmaps weigh frames (see <see cref="HeldFrames"/>), so that shares are shares of time.
-    /// Used and left out time sum to <see cref="Total"/>.
+    /// nanoseconds, as the heatmaps weigh frames (see <see cref="Analysis.HeldFrames"/>), so that shares are shares of
+    /// time. Used and left out time sum to <see cref="Total"/>.
     /// </summary>
     public sealed class EyeGazeSourceTally
     {
@@ -159,123 +157,5 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         // e.g. "12%", or "<1%" for a share under one percent but not none.
         private string Percent(ulong time) =>
             time > 0 && 100.0 * time / Total < 1 ? "<1%" : $"{(int)Math.Round(100.0 * time / Total)}%";
-
-        /// <summary>
-        /// The sources of the gaze of the actions over the time range, counted as the gaze analyses count them: the
-        /// gaze held at each frame, for the time the frame is held.
-        /// </summary>
-        public static EyeGazeSourceTally Over(Record record, Guid camera, string positionAction,
-            string rotationAction, ulong startTime, ulong endTime)
-        {
-            var positions = EyeGazeSamples.Of(record.InputActions, positionAction, InputAction.ValueOneofCase.Vector3);
-            var rotations = EyeGazeSamples.Of(record.InputActions,
-                rotationAction, InputAction.ValueOneofCase.Quaternion);
-            var times = HeldFrames.Timestamps(record, startTime, endTime);
-            return Over(new EyeGazePlacer(record, camera, null, false), times,
-                HeldFrames.Weights(times, startTime, endTime), positions, rotations);
-        }
-
-        /// <summary>The tally of <paramref name="placer"/> over the gaze held at each of these frames, for the
-        /// nanoseconds each is held.</summary>
-        public static EyeGazeSourceTally Over(EyeGazePlacer placer, IReadOnlyList<ulong> frameTimes, ulong[] held,
-            IReadOnlySamplesSortedList<RawSample<InputAction>> positions,
-            IReadOnlySamplesSortedList<RawSample<InputAction>> rotations)
-        {
-            for (var i = 0; i < frameTimes.Count; i++)
-                placer.Admits(EyeGazeSamples.At(positions, frameTimes[i]), EyeGazeSamples.At(rotations, frameTimes[i]),
-                    frameTimes[i], held[i]);
-
-            return placer.Tally;
-        }
-
-        internal static EyeGazeSource Resolve(EyeGazeSourceResolver resolver, RawSample<InputAction> position,
-            RawSample<InputAction> rotation, Guid camera) =>
-            EyeGazeSource.Combine(resolver.Resolve(position.Payload.Name, position.Timestamp, camera),
-                resolver.Resolve(rotation.Payload.Name, rotation.Timestamp, camera));
-    }
-
-    /// <summary>
-    /// Places gaze samples in the world: in the XR tracking space when the record guarantees it, leaving the rest out,
-    /// or in the frame the user chose when the record cannot tell.
-    /// </summary>
-    public sealed class EyeGazePlacer
-    {
-        public readonly EyeGazeSourceTally Tally = new();
-
-        private readonly EyeGazeSourceResolver _resolver;
-        private readonly ulong _firstFrameTime;
-        private readonly Guid _camera;
-        private readonly EyeGazeCoordinateSystem? _chosenFrame;
-        private readonly bool _useHeadPose;
-
-        /// <param name="chosenFrame">The frame the user chose, null to read the one the record guarantees.</param>
-        /// <param name="useHeadPose">Whether to read the head pose, when there is no eye tracker, as the gaze.</param>
-        public EyeGazePlacer(Record record, Guid camera, EyeGazeCoordinateSystem? chosenFrame, bool useHeadPose)
-            : this(EyeGazeSourceResolver.For(record), record.Frames.Count > 0 ? record.Frames[0].Timestamp : 0, camera,
-                chosenFrame, useHeadPose)
-        {
-        }
-
-        /// <param name="firstFrameTime">Time of the record's first frame, before which no gaze is placed.</param>
-        public EyeGazePlacer(EyeGazeSourceResolver resolver, ulong firstFrameTime, Guid camera,
-            EyeGazeCoordinateSystem? chosenFrame, bool useHeadPose)
-        {
-            _resolver = resolver;
-            _firstFrameTime = firstFrameTime;
-            _camera = camera;
-            _chosenFrame = chosenFrame;
-            _useHeadPose = useHeadPose;
-        }
-
-        public EyeGazeFrameReport Report => new(_chosenFrame ?? EyeGazeCoordinateSystem.TrackingSpace,
-            _chosenFrame != null ? EyeGazeFrameProvenance.ChosenByUser
-            : _useHeadPose ? EyeGazeFrameProvenance.HeadPose : EyeGazeFrameProvenance.Recorded, Tally);
-
-        /// <summary>
-        /// Judges the gaze held at a frame, null while none is sampled yet, and counts it for the time the frame is
-        /// held: whether it is placed. Read in the record's frame, gaze sampled before the first recorded frame is
-        /// outside the analysable timeline, there being no scene to place it in: not placed either.
-        /// </summary>
-        /// <param name="time">The frame's timestamp.</param>
-        /// <param name="held">How long the frame is held, in nanoseconds.</param>
-        public bool Admits(RawSample<InputAction> position, RawSample<InputAction> rotation, ulong time, ulong held)
-        {
-            if (position == null || rotation == null)
-            {
-                Tally.Exclude(time, held, "no gaze", "no gaze sampled yet");
-                return false;
-            }
-
-            if (_chosenFrame != null)
-            {
-                Tally.Add(time, held, new EyeGazeSource(EyeGazeSourceVerdict.Guaranteed), false);
-                return true;
-            }
-
-            if (position.Timestamp < _firstFrameTime || rotation.Timestamp < _firstFrameTime)
-            {
-                Tally.Exclude(time, held, "before first frame", "gaze sampled before the record's first frame");
-                return false;
-            }
-
-            var source = EyeGazeSourceTally.Resolve(_resolver, position, rotation, _camera);
-            Tally.Add(time, held, source, _useHeadPose);
-            return source.Verdict == EyeGazeSourceVerdict.Guaranteed ||
-                   _useHeadPose && source.Verdict == EyeGazeSourceVerdict.HeadPose;
-        }
-
-        /// <summary>The world pose of the gaze of admitted samples, at the eye looking along +Z.</summary>
-        public Pose Place(RawSample<InputAction> position, RawSample<InputAction> rotation, Transform xrCamera)
-        {
-            var p = position.Payload.Vector3.ToEngineType();
-            var q = rotation.Payload.Quaternion.ToEngineType();
-
-            if (_chosenFrame is { } frame)
-                return EyeGazePose.ToWorld(p, q, frame, xrCamera);
-
-            // The pose of the anchor at the end of the frame, when PLUME captures it.
-            var anchor = xrCamera.parent;
-            return EyeGazePose.FromTrackingSpace(p, q, anchor == null ? Matrix4x4.identity : anchor.localToWorldMatrix);
-        }
     }
 }

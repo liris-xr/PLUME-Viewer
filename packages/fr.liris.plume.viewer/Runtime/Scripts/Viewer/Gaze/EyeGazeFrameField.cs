@@ -5,12 +5,12 @@ using UnityEngine.Scripting;
 using UnityEngine.UIElements;
 
 #pragma warning disable CS0618 // UxmlFactory retained for Unity 2022 compatibility (UxmlElement is 2023.2+)
-namespace PLUME.Viewer.Analysis.EyeGaze
+namespace PLUME.Viewer.Gaze
 {
     /// <summary>
-    /// The frame of the eye gaze of an analysis: told by the record when it guarantees it, else chosen by the user,
-    /// nothing being chosen beforehand. Generating waits for that choice, or, without an eye tracker, for the head pose
-    /// to be accepted as the gaze.
+    /// The frame of the eye gaze of an analysis or a visualizer, as its <see cref="Gaze"/> decides it: told by the
+    /// record when it guarantees it, else chosen by the user, nothing being chosen beforehand. Generating waits for
+    /// that choice, or, without an eye tracker, for the head pose to be accepted as the gaze.
     /// </summary>
     public class EyeGazeFrameField : VisualElement
     {
@@ -38,16 +38,8 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         private readonly HelpBox _warning = new("", HelpBoxMessageType.Warning);
         private readonly Toggle _useHeadPose = new("Use head pose as gaze:");
         private readonly EyeGazeExclusionsBox _exclusions = new();
-        private State _state;
+        private string _shownSource;
         private string _shownInputs;
-
-        private enum State
-        {
-            NoGaze,
-            Recorded,
-            HeadPose,
-            Choice
-        }
 
         public EyeGazeFrameField()
         {
@@ -69,11 +61,16 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             Add(_exclusions);
             _frame.RegisterValueChangedCallback(_ =>
             {
+                Gaze = Gaze?.WithChoice(FrameChoice, _useHeadPose.value);
                 ShowState();
                 changed?.Invoke();
             });
-            _useHeadPose.RegisterValueChangedCallback(_ => changed?.Invoke());
-            Show(null);
+            _useHeadPose.RegisterValueChangedCallback(_ =>
+            {
+                Gaze = Gaze?.WithChoice(FrameChoice, _useHeadPose.value);
+                changed?.Invoke();
+            });
+            ShowState();
         }
 
         /// <summary>Index of the frame chosen in the list, whether or not the list shows, -1 for none.</summary>
@@ -94,72 +91,72 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         /// </summary>
         public event Action changed;
 
+        /// <summary>The gaze of the bindings last refreshed, read with the user's choice; null without a record.
+        /// </summary>
+        public GazeOverTime Gaze { get; private set; }
+
         /// <summary>The frame the user chose, null when the record tells it.</summary>
-        public EyeGazeCoordinateSystem? ChosenFrame =>
-            _state == State.Choice && _frame.index >= 0 ? (EyeGazeCoordinateSystem)_frame.index : null;
+        public EyeGazeCoordinateSystem? ChosenFrame => Gaze?.ChosenFrame;
 
         /// <summary>Whether the user accepts the head pose as the gaze, there being no eye tracker.</summary>
-        public bool UseHeadPose => _state == State.HeadPose && _useHeadPose.value;
+        public bool UseHeadPose => Gaze?.UseHeadPose ?? false;
 
-        public bool ReadyToGenerate => _state switch
-        {
-            State.Choice => _frame.index >= 0,
-            State.HeadPose => _useHeadPose.value,
-            _ => true
-        };
+        /// <summary>What to do before generating, for the user, or null when nothing.</summary>
+        public string MissingInput => Gaze?.MissingChoice is { } choice ? $"{choice} to generate." : null;
 
-        /// <summary>What to do before generating, for the user, or null when <see cref="ReadyToGenerate"/>.</summary>
-        public string MissingInput => ReadyToGenerate ? null
-            : _state == State.Choice ? "Choose the gaze frame to generate."
-            : "Tick \"Use head pose as gaze\" to generate without an eye tracker.";
+        private EyeGazeFrameState State => Gaze?.FrameState ?? EyeGazeFrameState.NoGaze;
 
-        /// <summary>Shows how the gaze of these bindings is read over the time range, once they change.</summary>
+        private EyeGazeCoordinateSystem? FrameChoice =>
+            _frame.index >= 0 ? (EyeGazeCoordinateSystem)_frame.index : null;
+
+        /// <summary>
+        /// Shows how the gaze of these bindings is read, once they change: whether the record tells its frame, decided
+        /// over the whole record as in every panel, and the gaze the time range leaves out.
+        /// </summary>
         public void Refresh(Record record, Guid camera, string positionAction, string rotationAction,
             ulong startTime, ulong endTime)
         {
-            var inputs = $"{record?.GetHashCode()}|{camera}|{positionAction}|{rotationAction}|{startTime}|" +
-                         $"{endTime}";
+            var source = $"{record?.GetHashCode()}|{camera}|{positionAction}|{rotationAction}";
+            var inputs = $"{source}|{startTime}|{endTime}";
             if (inputs == _shownInputs)
                 return;
 
             _shownInputs = inputs;
-            Show(record == null
-                ? null
-                : EyeGazeSourceTally.Over(record, camera, positionAction, rotationAction, startTime,
-                    endTime));
-        }
-
-        private void Show(EyeGazeSourceTally tally)
-        {
-            // Some gaze guaranteed: only it is used.
-            _state = tally == null || tally.WithGaze == 0 ? State.NoGaze
-                : tally.Guaranteed > 0 ? State.Recorded
-                : tally.HeadPose > 0 ? State.HeadPose
-                : State.Choice;
-
-            _warning.text = _state switch
+            // The whole record is judged again only when the source changes, not the time range.
+            if (source != _shownSource)
             {
-                State.HeadPose => "This record has no eye tracker. The only gaze is the head direction. Use it only " +
-                                  "if head direction suits your analysis.",
-                State.Choice => tally.NoMetadata > 0
+                _shownSource = source;
+                Gaze = record == null
+                    ? null
+                    : new GazeOverTime(record, camera, positionAction, rotationAction, FrameChoice,
+                        _useHeadPose.value);
+            }
+
+            var tally = Gaze?.RecordTally;
+            _warning.text = State switch
+            {
+                EyeGazeFrameState.HeadPose => "This record has no eye tracker. The only gaze is the head direction. " +
+                                              "Use it only if head direction suits your analysis.",
+                EyeGazeFrameState.Choice => tally.NoMetadata > 0
                     ? "This record doesn't say which frame the gaze is in. Choose the frame its eye tracker reports."
                     : $"The gaze frame can't be confirmed: {tally.MainReason}. Choose the frame its eye tracker " +
                       "reports.",
                 _ => ""
             };
-            _exclusions.Show(_state == State.Recorded ? tally : null);
+            _exclusions.Show(State == EyeGazeFrameState.Recorded ? Gaze.Tally(startTime, endTime) : null);
             ShowState();
         }
 
         private void ShowState()
         {
-            var unchosen = _state == State.Choice && _frame.index < 0;
-            _recorded.style.display = _state == State.Recorded ? DisplayStyle.Flex : DisplayStyle.None;
-            _frame.style.display = _state == State.Choice ? DisplayStyle.Flex : DisplayStyle.None;
+            var unchosen = State == EyeGazeFrameState.Choice && _frame.index < 0;
+            _recorded.style.display = State == EyeGazeFrameState.Recorded ? DisplayStyle.Flex : DisplayStyle.None;
+            _frame.style.display = State == EyeGazeFrameState.Choice ? DisplayStyle.Flex : DisplayStyle.None;
             _frame.EnableInClassList("dropdown--placeholder", unchosen);
             // The choice made, the warning has done its part.
-            _warning.style.display = unchosen || _state == State.HeadPose ? DisplayStyle.Flex : DisplayStyle.None;
-            _useHeadPose.style.display = _state == State.HeadPose ? DisplayStyle.Flex : DisplayStyle.None;
+            _warning.style.display =
+                unchosen || State == EyeGazeFrameState.HeadPose ? DisplayStyle.Flex : DisplayStyle.None;
+            _useHeadPose.style.display = State == EyeGazeFrameState.HeadPose ? DisplayStyle.Flex : DisplayStyle.None;
         }
     }
 }
