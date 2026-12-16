@@ -30,11 +30,11 @@ namespace PLUME.Viewer.Samples.ProximityPerObject
                 if (head == null)
                     continue;
 
-                foreach (var (id, gameObject) in frame.Objects)
+                foreach (var (recordedObject, gameObject) in frame.Objects)
                 {
-                    if (id != parameters.Head.Guid &&
+                    if (gameObject != head.gameObject &&
                         Vector3.Distance(gameObject.transform.position, head.position) <= parameters.Reach)
-                        durationWithinReach.Add(id, frame.Duration);
+                        durationWithinReach.Add(recordedObject, frame.Duration);
                 }
             }
 
