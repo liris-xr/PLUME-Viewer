@@ -88,14 +88,16 @@ namespace PLUME.Viewer.Analysis
         private readonly List<Renderer> _renderers = new();
         private readonly List<Renderer> _occluders = new();
         private readonly List<Component> _drawn = new();
+
+        // The receivers' renderers and LOD groups, and the replay's, listed again only when its components or the
+        // receivers change.
         private readonly HashSet<Renderer> _receiverRenderers = new();
         private readonly HashSet<LODGroup> _lodGroups = new();
-
-        // The replay's renderers and LOD groups, listed again only when its components change.
         private readonly List<Renderer> _sceneRenderers = new();
         private readonly List<LODGroup> _sceneLodGroups = new();
         private PlayerContext _listed;
         private int _listedVersion;
+        private GameObject[] _listedReceivers = Array.Empty<GameObject>();
 
         // The projection begun, see Begin.
         private MeshHeatmapResult _result;
@@ -264,31 +266,20 @@ namespace PLUME.Viewer.Analysis
             MeshHeatmapResult result, float amount)
         {
             var ctx = frame.Context;
+            var view = _camera.worldToCameraMatrix;
+            var projection = _camera.projectionMatrix;
 
             // The depth of the receivers seen, each with its instance id, and of the rest of the scene seen, which hides
             // them: the replay's other renderers and the terrains. Whatever the render pipeline.
-            _receiverRenderers.Clear();
-            _lodGroups.Clear();
-            foreach (var go in projectionReceiversGameObjects)
-            {
-                if (!go.TryGetComponent<Renderer>(out var goRenderer))
-                    continue;
-
-                _receiverRenderers.Add(goRenderer);
-                if (go.GetComponentInParent<LODGroup>() is { } lodGroup)
-                    _lodGroups.Add(lodGroup);
-            }
-
-            ObjectIdRenderer.Cull(_receiverRenderers, _lodGroups, _camera.worldToCameraMatrix,
-                _camera.projectionMatrix, r => ObjectIdRenderer.IsDrawn(r, _camera), _renderers);
-            ListSceneRenderers(ctx);
+            ListRenderers(ctx, projectionReceiversGameObjects);
+            ObjectIdRenderer.Cull(_receiverRenderers, _lodGroups, view, projection,
+                r => ObjectIdRenderer.IsDrawn(r, _camera), _renderers);
             // shortcut: culls every renderer of the replay at each frame, about 0.4 µs each; index them in space if
             // generations over scenes of many thousand renderers get slow.
-            ObjectIdRenderer.Cull(_sceneRenderers, _sceneLodGroups, _camera.worldToCameraMatrix,
-                _camera.projectionMatrix, r => !_receiverRenderers.Contains(r) && ObjectIdRenderer.IsDrawn(r, _camera),
-                _occluders);
+            ObjectIdRenderer.Cull(_sceneRenderers, _sceneLodGroups, view, projection,
+                r => !_receiverRenderers.Contains(r) && ObjectIdRenderer.IsDrawn(r, _camera), _occluders);
 
-            _segmentedObjectDepthMaterial.SetMatrix(ViewProperty, _camera.worldToCameraMatrix);
+            _segmentedObjectDepthMaterial.SetMatrix(ViewProperty, view);
             _drawn.Clear();
             _drawn.AddRange(_renderers);
             _drawn.AddRange(_occluders);
@@ -300,103 +291,106 @@ namespace PLUME.Viewer.Analysis
             }
 
             // The id's bits, as the projection reads them back; 0, no receiver's, for the occluders.
-            ObjectIdRenderer.Draw(_depthTexture, _camera.worldToCameraMatrix, _camera.projectionMatrix, _drawn,
+            ObjectIdRenderer.Draw(_depthTexture, view, projection, _drawn,
                 index => index < _renderers.Count
                     ? new Vector4(BitConverter.Int32BitsToSingle(_renderers[index].gameObject.GetInstanceID()), 0, 0, 0)
                     : Vector4.zero, _segmentedObjectDepthMaterial, 0);
 
-            var planes = GeometryUtility.CalculateFrustumPlanes(_camera);
-
-            foreach (var go in projectionReceiversGameObjects)
+            // Only the receivers drawn: the others' ids are not in the image, so they could get nothing.
+            foreach (var r in _renderers)
             {
-                var hasRenderer = go.TryGetComponent<Renderer>(out var r);
+                var go = r.gameObject;
 
-                if (hasRenderer)
+                Mesh mesh = null;
+                SkinnedMeshRenderer smr = null;
+
+                if (go.TryGetComponent<MeshFilter>(out var meshFilter))
                 {
-                    var insideFrustum = GeometryUtility.TestPlanesAABB(planes, r.bounds);
-
-                    // Only consider objects inside the view frustum of the cropped camera
-                    if (!insideFrustum)
-                        continue;
-
-                    Mesh mesh = null;
-                    SkinnedMeshRenderer smr = null;
-
-                    if (go.TryGetComponent<MeshFilter>(out var meshFilter))
-                    {
-                        mesh = meshFilter.sharedMesh;
-                    }
-                    else if (go.TryGetComponent<SkinnedMeshRenderer>(out smr))
-                    {
-                        // Topology/resolution come from the rest pose; deformed positions are bound below.
-                        mesh = smr.sharedMesh;
-                    }
-                    else
-                    {
-                        continue;
-                    }
-
-                    if (mesh == null)
-                    {
-                        _receiversWithoutHeat.TryAdd(go.GetInstanceID(),
-                            (go.name, "it has no mesh, which the record's asset bundle lacks"));
-                        continue;
-                    }
-
-                    if (mesh.vertexBufferCount == 0)
-                        continue;
-
-                    var meshValues = GetOrCreateMeshValues(ctx, r, mesh, result);
-
-                    if (meshValues == null)
-                        continue;
-
-                    // Default (static MeshFilter): the rest pose, model_mtx carries T/R/S.
-                    GraphicsBuffer bakedVertexBuffer = null;
-                    var bakedPositionOffset = 0;
-
-                    // Skinned: bake the current pose so projection uses deformed positions.
-                    // useScale:false keeps vertices unscaled so localToWorldMatrix applies scale exactly once.
-                    if (smr != null)
-                    {
-                        if (_skippedSkinnedReceivers.Contains(go.GetInstanceID()))
-                            continue;
-
-                        bakedVertexBuffer = TryBakeSkinnedMesh(go, smr, meshValues, out bakedPositionOffset);
-
-                        if (bakedVertexBuffer == null)
-                            continue;
-                    }
-
-                    // The point of view and the receiver, on its sampler's kernel: the sampler binds its samples, the
-                    // pose and the values.
-                    var (shader, kernel) = meshValues.Sampler.ProjectionKernel;
-                    shader.SetFloat("n_sigmas", result.NSigmas);
-                    shader.SetFloat(AmountProperty, amount);
-                    shader.SetTexture(kernel, "segmented_object_depth_texture", _depthTexture);
-                    shader.SetMatrix("projection_mtx", _camera.projectionMatrix);
-                    shader.SetBool("is_projection_orthographic", _orthographic);
-                    shader.SetMatrix("view_mtx", _camera.worldToCameraMatrix);
-                    shader.SetInt("object_instance_id", go.GetInstanceID());
-                    // The transform's matrix, not the renderer's: BakeMesh writes vertices in the transform's space,
-                    // while a SkinnedMeshRenderer's localToWorldMatrix may follow its root bone.
-                    shader.SetMatrix("model_mtx", go.transform.localToWorldMatrix);
-                    // The vertex kernel tracks no minimum, and ignores it.
-                    result.BindRange(shader, kernel);
-                    meshValues.Sampler.Project(meshValues.ValuesBuffer, bakedVertexBuffer, bakedPositionOffset);
-
-                    bakedVertexBuffer?.Release();
+                    mesh = meshFilter.sharedMesh;
                 }
+                else if (go.TryGetComponent<SkinnedMeshRenderer>(out smr))
+                {
+                    // Topology/resolution come from the rest pose; deformed positions are bound below.
+                    mesh = smr.sharedMesh;
+                }
+                else
+                {
+                    continue;
+                }
+
+                if (mesh == null)
+                {
+                    _receiversWithoutHeat.TryAdd(go.GetInstanceID(),
+                        (go.name, "it has no mesh, which the record's asset bundle lacks"));
+                    continue;
+                }
+
+                if (mesh.vertexBufferCount == 0)
+                    continue;
+
+                var meshValues = GetOrCreateMeshValues(ctx, r, mesh, result);
+
+                if (meshValues == null)
+                    continue;
+
+                // Default (static MeshFilter): the rest pose, model_mtx carries T/R/S.
+                GraphicsBuffer bakedVertexBuffer = null;
+                var bakedPositionOffset = 0;
+
+                // Skinned: bake the current pose so projection uses deformed positions.
+                // useScale:false keeps vertices unscaled so localToWorldMatrix applies scale exactly once.
+                if (smr != null)
+                {
+                    if (_skippedSkinnedReceivers.Contains(go.GetInstanceID()))
+                        continue;
+
+                    bakedVertexBuffer = TryBakeSkinnedMesh(go, smr, meshValues, out bakedPositionOffset);
+
+                    if (bakedVertexBuffer == null)
+                        continue;
+                }
+
+                // The point of view and the receiver, on its sampler's kernel: the sampler binds its samples, the
+                // pose and the values.
+                var (shader, kernel) = meshValues.Sampler.ProjectionKernel;
+                shader.SetFloat("n_sigmas", result.NSigmas);
+                shader.SetFloat(AmountProperty, amount);
+                shader.SetTexture(kernel, "segmented_object_depth_texture", _depthTexture);
+                shader.SetMatrix("projection_mtx", projection);
+                shader.SetBool("is_projection_orthographic", _orthographic);
+                shader.SetMatrix("view_mtx", view);
+                shader.SetInt("object_instance_id", go.GetInstanceID());
+                // The transform's matrix, not the renderer's: BakeMesh writes vertices in the transform's space,
+                // while a SkinnedMeshRenderer's localToWorldMatrix may follow its root bone.
+                shader.SetMatrix("model_mtx", go.transform.localToWorldMatrix);
+                // The vertex kernel tracks no minimum, and ignores it.
+                result.BindRange(shader, kernel);
+                meshValues.Sampler.Project(meshValues.ValuesBuffer, bakedVertexBuffer, bakedPositionOffset);
+
+                bakedVertexBuffer?.Release();
             }
         }
 
-        private void ListSceneRenderers(PlayerContext ctx)
+        private void ListRenderers(PlayerContext ctx, GameObject[] receivers)
         {
-            if (ctx == _listed && ctx.ComponentsVersion == _listedVersion)
+            if (ctx == _listed && ctx.ComponentsVersion == _listedVersion && receivers.SequenceEqual(_listedReceivers))
                 return;
 
             _listed = ctx;
             _listedVersion = ctx.ComponentsVersion;
+            _listedReceivers = receivers;
+            _receiverRenderers.Clear();
+            _lodGroups.Clear();
+            foreach (var go in receivers)
+            {
+                if (!go.TryGetComponent<Renderer>(out var goRenderer))
+                    continue;
+
+                _receiverRenderers.Add(goRenderer);
+                if (go.GetComponentInParent<LODGroup>() is { } lodGroup)
+                    _lodGroups.Add(lodGroup);
+            }
+
             _sceneRenderers.Clear();
             _sceneLodGroups.Clear();
             foreach (var component in ctx.GetAllComponents())
