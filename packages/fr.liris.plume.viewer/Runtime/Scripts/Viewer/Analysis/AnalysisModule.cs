@@ -342,9 +342,9 @@ namespace PLUME.Viewer.Analysis
                 result.AddWarning(EmptyWarning(parameters));
         }
 
-        // The built-in analyses come first in the Window menu, in the order they always had; the others after them,
-        // by title.
-        internal virtual int Order => int.MaxValue;
+        /// <summary>Its place in the Window menu, lowest first, then by title. The built-in analyses are 0 to 3, to come
+        /// first in the order they always had; the others come after them by default.</summary>
+        protected virtual int Order => int.MaxValue;
 
         int IPanelAnalysis.Order => Order;
 

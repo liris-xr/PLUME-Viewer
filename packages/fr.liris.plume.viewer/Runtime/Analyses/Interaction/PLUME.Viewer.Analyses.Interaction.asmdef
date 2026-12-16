@@ -1,0 +1,7 @@
+{
+    "name": "PLUME.Viewer.Analyses.Interaction",
+    "rootNamespace": "PLUME.Viewer.Analysis.Interaction",
+    "references": [
+        "PLUME.Viewer"
+    ]
+}

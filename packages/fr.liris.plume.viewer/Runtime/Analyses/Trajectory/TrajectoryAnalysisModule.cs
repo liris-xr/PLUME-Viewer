@@ -27,9 +27,9 @@ namespace PLUME.Viewer.Analysis.Trajectory
 
         public override string Title => "Trajectory";
 
-        protected internal override string OptionsPath => "UI/Uxml/Analysis/Trajectory/trajectory_options";
+        protected override string OptionsPath => "trajectory_options";
 
-        internal override int Order => 3;
+        protected override int Order => 3;
 
         protected override TrajectoryAnalysisModuleResult NewResult(TrajectoryAnalysisModuleParameters parameters) =>
             new(parameters);
@@ -144,7 +144,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
             result.Segments.AddRange(segments);
         }
 
-        protected internal override void SetUpOptions(VisualElement options)
+        protected override void SetUpOptions(VisualElement options)
         {
             _objectField = options.Q<ObjectPickerField>("object-id");
             _markersField = options.Q<MarkerPickerField>("markers");
@@ -157,7 +157,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
                 ObjectHints.Tagged("MainCamera"));
         }
 
-        protected internal override TrajectoryAnalysisModuleParameters ReadParameters() => new()
+        protected override TrajectoryAnalysisModuleParameters ReadParameters() => new()
         {
             ObjectIdentifier = _objectField.References.FirstOrDefault(),
             VisibleMarkers = _markersField.Labels.ToArray(),
@@ -168,7 +168,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
         };
 
         // The segments with points: an empty trajectory has none.
-        protected internal override ResultCard CardOf(TrajectoryAnalysisModuleResult result,
+        protected override ResultCard CardOf(TrajectoryAnalysisModuleResult result,
             Func<Guid, string> nameOf) =>
             result.GenerationParameters.Describe(result.Segments.Count(segment => segment.Count > 0), nameOf);
     }

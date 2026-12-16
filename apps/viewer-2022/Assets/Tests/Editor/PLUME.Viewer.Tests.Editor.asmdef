@@ -3,6 +3,10 @@
     "rootNamespace": "PLUME.Tests",
     "references": [
         "PLUME.Viewer",
+        "PLUME.Viewer.Analyses.EyeGaze",
+        "PLUME.Viewer.Analyses.Interaction",
+        "PLUME.Viewer.Analyses.Position",
+        "PLUME.Viewer.Analyses.Trajectory",
         "UniTask",
         "UnityEngine.UI",
         "UnityEngine.TestRunner",

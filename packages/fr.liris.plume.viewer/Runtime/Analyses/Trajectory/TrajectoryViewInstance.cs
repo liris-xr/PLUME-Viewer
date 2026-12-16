@@ -151,7 +151,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
 
         /// <summary>The color of <paramref name="time"/> on the trajectory's color scale, as its legend shows it: the
         /// first of its color map at the start, the last at the end, at its opacity.</summary>
-        internal Color ColorAt(ulong time)
+        public Color ColorAt(ulong time)
         {
             var duration = _result.EndTime - Math.Min(_result.StartTime, _result.EndTime);
             return _scale.ColorAt(duration == 0 ? 0 : (time - Math.Min(_result.StartTime, time)) / (float)duration);

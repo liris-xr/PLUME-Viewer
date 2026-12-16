@@ -62,9 +62,9 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
         public override string Title => "Eye Gaze Heatmap";
 
-        protected internal override string OptionsPath => "UI/Uxml/Analysis/EyeGaze/eye_gaze_heatmap_options";
+        protected override string OptionsPath => "eye_gaze_heatmap_options";
 
-        internal override int Order => 1;
+        protected override int Order => 1;
 
         // Made on first use: edit mode, e.g. in tests, calls no Awake.
         private HeatmapProjection Projection => _projection ??= new HeatmapProjection(gameObject);
@@ -100,7 +100,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             ((IEyeGazeResult)result).GazeFrame = report;
         }
 
-        protected internal override void SetUpOptions(VisualElement options)
+        protected override void SetUpOptions(VisualElement options)
         {
             _xrCameraField = options.Q<ObjectPickerField>("xr-camera");
             _gazePositionActionField = options.Q<InputActionField>("gaze-position-action");
@@ -128,7 +128,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             _samplesPerSquareMeterField.value = DefaultSamplesPerSquareMeter;
         }
 
-        protected internal override void RefreshOptions(ulong startTime, ulong endTime)
+        protected override void RefreshOptions(ulong startTime, ulong endTime)
         {
             if (Record == null)
                 return;
@@ -156,7 +156,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 granularity == EyeGazeGranularity.Surface ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
-        protected internal override EyeGazeAnalysisModuleParameters ReadParameters() =>
+        protected override EyeGazeAnalysisModuleParameters ReadParameters() =>
             new()
             {
                 XrCameraIdentifier = _xrCameraField.References.FirstOrDefault(),
@@ -173,7 +173,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             };
 
         // The gaze frame is the user's to choose when the record does not tell it.
-        protected internal override string MissingInput(EyeGazeAnalysisModuleParameters parameters) =>
+        protected override string MissingInput(EyeGazeAnalysisModuleParameters parameters) =>
             base.MissingInput(parameters) ?? _gazeFrameField.MissingInput ??
             (parameters.Granularity == EyeGazeGranularity.Object
                 ? null
@@ -184,14 +184,14 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 ? "The gaze hits no object in this time range."
                 : "No heat on any receiver. The gaze never hits these receivers.";
 
-        protected internal override ResultCard CardOf(AnalysisModuleResult result, Func<Guid, string> nameOf)
+        protected override ResultCard CardOf(AnalysisModuleResult result, Func<Guid, string> nameOf)
         {
             var gaze = (IEyeGazeResult)result;
             return gaze.Parameters.Describe(gaze.MaxValue, gaze.GazeFrame, nameOf);
         }
 
         // The gaze used, part of the result's provenance.
-        protected internal override void AddNotes(VisualElement notes, AnalysisModuleResult result)
+        protected override void AddNotes(VisualElement notes, AnalysisModuleResult result)
         {
             var exclusions = new EyeGazeExclusionsBox();
             exclusions.Show(((IEyeGazeResult)result).GazeFrame?.Tally);
