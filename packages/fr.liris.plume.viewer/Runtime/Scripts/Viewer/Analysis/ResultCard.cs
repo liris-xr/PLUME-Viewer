@@ -5,8 +5,8 @@ using System.Linq;
 namespace PLUME.Viewer.Analysis
 {
     /// <summary>
-    /// What the card of a result tells, as the parameters it was generated with describe it: its outcome, then its
-    /// parameters, folded, after the result's time range. What it is generated from names it in pickers and captions.
+    /// What the card of a result tells: its outcome, then the parameters it was generated with, folded, after the
+    /// result's time range. What it is generated from names it in pickers and captions.
     /// </summary>
     public sealed class ResultCard
     {
@@ -30,6 +30,17 @@ namespace PLUME.Viewer.Analysis
             OutcomeTooltip = outcomeTooltip;
             Parameters = parameters;
         }
+
+        /// <param name="parameters">Those it was generated with, as rows (see <see cref="RowsOf"/>).</param>
+        public ResultCard(string source, string outcome, string outcomeTooltip, AnalysisParameters parameters)
+            : this(source, outcome, outcomeTooltip, RowsOf(parameters))
+        {
+        }
+
+        /// <summary>A row per parameter that counts, in the order declared: its label, its unit, its value.</summary>
+        public static IReadOnlyList<ResultParameter> RowsOf(AnalysisParameters parameters) =>
+            AnalysisParameter.Of(parameters.GetType()).Where(parameter => parameter.IsRelevant(parameters))
+                .Select(parameter => parameter.RowOf(parameters)).ToList();
 
         /// <summary>
         /// <paramref name="objects"/> in a few words, for <see cref="Source"/>: their names up to two, else their

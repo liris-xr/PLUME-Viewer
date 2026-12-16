@@ -1,18 +1,10 @@
-<ui:UXML xmlns:ui="UnityEngine.UIElements" xmlns:uie="UnityEditor.UIElements" editor-extension-mode="False">
-    <Style src="project://database/Packages/fr.liris.plume.viewer/Runtime/Resources/UI/Styles/analysis_module.uss?fileID=7433441132597879392&amp;guid=5bdf89c930640cf429376d6e120cb9e3&amp;type=3#analysis_module"/>
-    <ui:VisualElement>
-        <ui:Label text="Source" class="module-section__title"/>
-        <PLUME.Viewer.Pickers.ObjectPickerField label="Object:" empty-text="required" required-components="Transform" reference="Component" name="object-id"/>
-        <ui:Label text="Settings" class="module-section__title"/>
-        <ui:Toggle label="Include rotations:" value="false" name="include-rotations"/>
-        <PLUME.Viewer.Pickers.MarkerPickerField label="Markers:" name="markers"/>
-        <ui:Foldout text="Advanced" value="false" class="module-advanced">
-            <ui:FloatField label="Teleport tolerance (m):" value="0.1" is-delayed="true" name="teleportation-tolerance"
-                           tooltip="A move longer than this between two frames is a teleport."/>
-            <ui:Toggle label="Teleport segments:" value="true" name="teleportation-segments"
-                       tooltip="Splits the trajectory at teleports rather than drawing them."/>
-            <ui:FloatField label="Decimation (m):" value="0.01" is-delayed="true" name="decimation-tolerance"
-                           tooltip="Decimation tolerance: points closer than this to the simplified line are dropped."/>
-        </ui:Foldout>
-    </ui:VisualElement>
+<ui:UXML xmlns:ui="UnityEngine.UIElements" xmlns:plume="PLUME.Viewer.Analysis" editor-extension-mode="False">
+    <plume:ParameterField name="Object"/>
+    <plume:ParameterField name="IncludeRotations"/>
+    <plume:ParameterField name="Markers"/>
+    <ui:Foldout text="Advanced" value="false" class="module-advanced">
+        <plume:ParameterField name="TeleportTolerance"/>
+        <plume:ParameterField name="TeleportSegments"/>
+        <plume:ParameterField name="Decimation"/>
+    </ui:Foldout>
 </ui:UXML>

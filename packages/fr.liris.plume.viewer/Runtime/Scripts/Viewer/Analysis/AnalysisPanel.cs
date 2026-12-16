@@ -42,11 +42,11 @@ namespace PLUME.Viewer.Analysis
     }
 
     /// <summary>
-    /// The panel of an analysis: its options, read as its parameters, with the time range, gating and starting its
-    /// generation, then a card per result, drawn from what its parameters describe. Every analysis has the same.
+    /// The panel of an analysis: a field per parameter, with the time range, gating and starting its generation, then a
+    /// card per result, its parameters as rows. Every analysis has the same.
     /// </summary>
     internal sealed class AnalysisPanel<TResult, TParameters> : AnalysisPanel
-        where TResult : AnalysisModuleResult where TParameters : IAnalysisParameters
+        where TResult : AnalysisModuleResult where TParameters : AnalysisParameters, new()
     {
         // What the options of every analysis are shown in: the time range, Generate, the progress and Cancel.
         private const string TemplatePath = "UI/Uxml/Analysis/analysis_panel";
@@ -57,7 +57,8 @@ namespace PLUME.Viewer.Analysis
         private readonly AnalysisModule<TResult, TParameters> _analysis;
         private readonly Player.Player _player;
 
-        private readonly VisualElement _options;
+        private readonly TParameters _parameters = new();
+        private readonly ParametersForm _options;
         private readonly TimeRangeElement _timeRange;
         private readonly VisualTreeAsset _resultCardTemplate;
         private readonly Button _generateButton;
@@ -83,12 +84,9 @@ namespace PLUME.Viewer.Analysis
             _analysis = analysis;
             _player = analysis.player;
 
-            var options = Resources.Load<VisualTreeAsset>(analysis.OptionsPath) ??
-                          throw new InvalidOperationException(
-                              $"{analysis.Title}: no options UXML at the Resources path '{analysis.OptionsPath}'.");
             var template = Resources.Load<VisualTreeAsset>(TemplatePath).Instantiate();
-            _options = options.Instantiate();
-            template.Q("options").Add(_options);
+            _options = new ParametersForm(_parameters);
+            template.Q("options").Add(_options.Root);
             Root.Add(template);
 
             _resultCardTemplate = Resources.Load<VisualTreeAsset>(ResultCardTemplatePath);
@@ -137,7 +135,7 @@ namespace PLUME.Viewer.Analysis
             _timeRange.LowLimit = 0u;
             _timeRange.HighLimit = duration;
             _timeRange.Reset();
-            _analysis.SetUpOptions(_options);
+            _analysis.SetUpOptions(_options.Root);
         }
 
         public override void Dispose()
@@ -168,9 +166,10 @@ namespace PLUME.Viewer.Analysis
         // named above the button; the generation of this analysis shows its progress instead, and can be cancelled.
         public override void Refresh()
         {
+            _options.Refresh();
             var generating = _analysis.IsGenerating;
             var otherAnalysisGenerating = _player.IsAnalysisGenerating && !generating;
-            var missingInput = generating ? null : _analysis.MissingInput(_analysis.ReadParameters());
+            var missingInput = generating ? null : _analysis.MissingInput(_parameters);
             _generateButton.SetEnabled(!generating && !otherAnalysisGenerating && missingInput == null);
             SetGenerationMessage(generating ? null
                 : missingInput != null ? (missingInput, HelpBoxMessageType.Error)
@@ -183,11 +182,15 @@ namespace PLUME.Viewer.Analysis
             if (generating)
                 _generationProgressBar.value = _analysis.GenerationProgress;
 
-            _analysis.RefreshOptions(_timeRange.StartTime, _timeRange.EndTime);
+            _analysis.RefreshOptions(_parameters, _timeRange.StartTime, _timeRange.EndTime);
         }
 
-        public override void Generate() =>
-            _analysis.Generate(_analysis.ReadParameters(), _timeRange.StartTime, _timeRange.EndTime);
+        // With a copy of the parameters, which the fields no longer change.
+        public override void Generate()
+        {
+            _options.Refresh();
+            _analysis.Generate((TParameters)_parameters.Copy(), _timeRange.StartTime, _timeRange.EndTime);
+        }
 
         // The card of each result, from the results' state and what its parameters describe.
         private void DrawResults()

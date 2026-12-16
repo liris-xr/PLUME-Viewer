@@ -25,7 +25,20 @@ interactions, the markers.
 ## Analyses
 
 **Analysis** (`AnalysisModule`):
-One measure over a time range, declared in one class: its title, options, parameters, result and card.
+One measure over a time range, declared in one class: its title, **Parameters**, result and card.
+
+**Parameters** (`AnalysisParameters`):
+Every value a **Generation** of an **Analysis** depends on, as the public fields of a class: its panel shows a field for
+each, made from the field's type, name, initializer and attributes, and the **Result card** a row. The rules between
+them are its `OnValidate`.
+
+**Relevant parameter** (`RelevantIfAttribute`):
+A parameter that counts only while a bool of its **Parameters** is true; otherwise it is hidden, left out of the
+**Result card** and not waited for.
+
+**Parameters layout** (`ParametersLayoutAttribute`):
+A UXML placing the fields of **Parameters** (`ParameterField`) among other elements, e.g. a foldout, some displayed only
+while a bool of the parameters is true (`ParameterGroup`).
 
 **Generation**:
 One run of an **Analysis** over a time range, from Generate to a **Result** kept, or discarded when cancelled or
@@ -35,7 +48,7 @@ failed.
 What a **Generation** produced, with its time range and warnings. An empty one is kept, with a warning.
 
 **Result card** (`ResultCard`):
-What the analysis panel shows of a **Result**: what it was generated from, its outcome and its parameters.
+What the analysis panel shows of a **Result**: what it was generated from, its outcome and its **Parameters**.
 
 **Plot brick**:
 A **Result** the viewer already shows and exports, so that an analysis only adds values: **Spatial values**.

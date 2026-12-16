@@ -243,35 +243,24 @@ namespace PLUME.Viewer.Analysis
     }
 
     /// <summary>
-    /// An analysis of the viewer, declared in one place: its <see cref="Title"/>, its options, the parameters read from
-    /// them, the result it fills and the card of its results. The viewer does the rest: it finds every public one in
-    /// the assemblies loaded, the viewer's and its addons' (see <see cref="Analyses"/>), creates it once the main
-    /// window opens and gives it a panel kind, a Window menu entry, and a panel with its options, the time range,
-    /// Generate, the progress and Cancel, then its results. It runs each generation: it checks the inputs again,
-    /// begins the result over the time range, has the analysis <see cref="Fill"/> it, and warns of a result left
-    /// empty.
+    /// An analysis of the viewer, declared in one place: its <see cref="Title"/>, its parameters, the result it fills
+    /// and the card of its results. The viewer does the rest: it finds every public one in the assemblies loaded, the
+    /// viewer's and its addons' (see <see cref="Analyses"/>), creates it once the main window opens and gives it a
+    /// panel kind, a Window menu entry, and a panel with a field per parameter, the time range, Generate, the progress
+    /// and Cancel, then its results. It runs each generation: it checks the inputs again, begins the result over the
+    /// time range, has the analysis <see cref="Fill"/> it, and warns of a result left empty.
     /// </summary>
     /// <typeparam name="TResult">The results it generates.</typeparam>
-    /// <typeparam name="TParameters">The parameters of a generation, read from its options.</typeparam>
+    /// <typeparam name="TParameters">The parameters of a generation: the panel's fields (see
+    /// <see cref="AnalysisParameters"/>).</typeparam>
     public abstract class AnalysisModule<TResult, TParameters> : AnalysisModuleWithResults<TResult>, IPanelAnalysis
-        where TResult : AnalysisModuleResult where TParameters : IAnalysisParameters
+        where TResult : AnalysisModuleResult where TParameters : AnalysisParameters, new()
     {
         /// <summary>Its name, that of its panel and of its Window menu entry, which saved layouts know it by.</summary>
         public abstract string Title { get; }
 
-        /// <summary>Resources path of its options, a UXML of its own fields only: its panel shows them above the time
-        /// range and Generate.</summary>
-        protected internal abstract string OptionsPath { get; }
-
         /// <summary>The record analysed, null while none is loaded.</summary>
         protected Record Record => player != null ? player.Record : null;
-
-        /// <summary>Finds its fields in <paramref name="options"/> and sets their defaults, once the record is loaded.
-        /// </summary>
-        protected internal abstract void SetUpOptions(VisualElement options);
-
-        /// <summary>The parameters its options are set to.</summary>
-        protected internal abstract TParameters ReadParameters();
 
         /// <summary>An empty result of a generation with these parameters: the viewer sets its time range, then shows
         /// it as <see cref="Fill"/> fills it.</summary>
@@ -291,18 +280,28 @@ namespace PLUME.Viewer.Analysis
 
         /// <summary>
         /// The first input missing to generate, as what to do, for the user, or null: generating waits for it, the
-        /// button telling why, and a generation started without it fails with it. That of the parameters (see
-        /// <see cref="IAnalysisParameters.MissingInput"/>); an analysis adds what only its options or its module tell.
+        /// button telling why, and a generation started without it fails with it. A value the parameters' OnValidate
+        /// rejects, else one left empty (see <see cref="AnalysisParameters"/>); an analysis adds what only its record
+        /// or its module tell.
         /// </summary>
-        protected internal virtual string MissingInput(TParameters parameters) => parameters.MissingInput(Record);
+        protected internal virtual string MissingInput(TParameters parameters) => parameters.MissingInput();
 
         /// <summary>Warns of a result left empty, e.g. "No heat on any receiver.": it is kept with the warning, on its
         /// card and in its viewports.</summary>
         protected virtual string EmptyWarning(TParameters parameters) => "Nothing found in this time range.";
 
+        /// <summary>
+        /// Sets up what its parameters' fields can't do alone, once the record is loaded, e.g. fields shared with a
+        /// visualizer, or a control of its own placed by its layout: each field is named after its parameter.
+        /// </summary>
+        protected internal virtual void SetUpOptions(VisualElement options)
+        {
+        }
+
         /// <summary>Updates its options every fixed frame once the record is loaded, after Generate is enabled or not,
-        /// e.g. a field telling what the time range holds.</summary>
-        protected internal virtual void RefreshOptions(ulong startTime, ulong endTime)
+        /// e.g. a field telling what the time range holds, or the parameters a control of its own sets.</summary>
+        /// <param name="parameters">Those the panel's fields are set to.</param>
+        protected internal virtual void RefreshOptions(TParameters parameters, ulong startTime, ulong endTime)
         {
         }
 

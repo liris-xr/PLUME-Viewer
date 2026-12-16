@@ -42,22 +42,21 @@ The full documentation is available at [liris-xr.github.io/PLUME/](https://liris
 
 An addon adds analyses to the viewer without editing it: a Unity package, or a folder with an assembly definition referencing `PLUME.Viewer`, built into a viewer ([why not a DLL loaded at run time](docs/adr/0001-addons-are-unity-packages.md)). The viewer finds every public analysis and gives it a panel, a Window ▸ Analysis entry, the time range, Generate and its results.
 
-Start from the sample: in the Package Manager, select PLUME Viewer, then Samples ▸ Proximity per Object ▸ Import. It measures how long each object stays within reach of the head, in one C# file, an options UXML and an assembly definition. [GLOSSARY.md](GLOSSARY.md) names what you will meet.
+Start from the sample: in the Package Manager, select PLUME Viewer, then Samples ▸ Proximity per Object ▸ Import. It measures how long each object stays within reach of the head, in one C# file and an assembly definition. [GLOSSARY.md](GLOSSARY.md) names what you will meet.
 
 ### Fields you can use
 
-An analysis' options are a UXML file of fields, which `SetUpOptions` finds by name, e.g. `options.Q<ObjectPickerField>("camera")`. The panel already has the time range, Generate, its progress and Cancel. A result of values per object, built on `SpatialValues`, gets its value table, Copy and Export CSV on its card; another one gets them by overriding `TableOf`.
+An analysis' options are the public fields of its parameters, a class deriving from `AnalysisParameters`: the panel shows a field for each, in the order declared, labelled from its name (`XRCamera` → "XR camera") and starting at its initializer, and each result's card lists them. The panel already has the time range, Generate, its progress and Cancel. A result of values per object, built on `SpatialValues`, gets its value table, Copy and Export CSV on its card; another one gets them by overriding `TableOf`.
 
-- `<PLUME.Viewer.Pickers.ObjectPickerField label="Camera:" required-components="Camera" reference="Component" name="camera"/>`: objects of the record, chosen in a searchable list, picked in the viewport or dropped from the hierarchy; `References` gives their GUIDs.
-  - `required-components`: recorded component types, separated by commas, of which the objects offered have one. A type the record does not have, e.g. misspelt, shows "No Camra in this record".
-  - `reference="Component"` references that component rather than its GameObject; `multiple="true"` takes several objects; `empty-text` is shown when empty, e.g. "required" or "All".
-  - In code, `Hint` chooses a default once the record is indexed: `ObjectHints.Tagged("MainCamera")`, `ObjectHints.Named("Head")`, `ObjectHints.Guids("…")`, or the first of them that finds one, `ObjectHints.FirstOf(…)`. `Constraint = ObjectConstraint.WithAnyComponent("Camera").And(other)` narrows what is offered.
-- `<PLUME.Viewer.Pickers.MarkerPickerField label="Markers:" name="markers"/>`: marker labels of the record, read from `Labels`.
-- `<PLUME.Viewer.Pickers.InputActionField label="Position action:" value-type="Vector3" name="position-action"/>`: an input action of the record with values of `value-type`, e.g. `Quaternion`, read from `ActionName`; `Hint = InputActionHints.BoundTo("<EyeGaze>/pose/position")` chooses a default.
-- `<PLUME.Viewer.Gaze.EyeGazeFrameField name="gaze-frame"/>`: what the eye gaze is relative to, asked when the record does not tell; call its `Refresh(Record, camera, positionAction, rotationAction, startTime, endTime)` from `RefreshOptions`, then read `ChosenFrame`, `UseHeadPose` and `MissingInput`.
-- `<PLUME.Viewer.Analysis.ResultPickerField label="Result:" name="result"/>`: a result of any analysis, listed as results are generated, renamed and deleted; `Picked` is the result chosen (cast it to your result type).
-- `<PLUME.Viewer.Visualizers.ColormapField label="Color map:" value="Turbo" name="colormap"/>`: a color map, shown by its gradient; `ColormapField.Texture(value)` gives its colors.
-- Unity's own fields work too: `FloatField`, `Toggle`, `EnumField`, `DropdownField`, `Vector3Field`… An enum of the addon needs its assembly in the type name: `<ui:EnumField label="Mode:" type="MyNamespace.MyEnum, MyAddonAssembly" name="mode"/>`.
+- `bool`, `int`, `float`, `double`, `string`, `Vector3`, an enum: Unity's fields; `Colormap`: a color map, shown by its gradient.
+- `Guid`, `Guid[]`: objects of the record, chosen in a searchable list, picked in the viewport or dropped from the hierarchy. `[RequiredComponents("Camera")]` offers only those with one of these recorded component types (a type the record does not have, e.g. misspelt, shows "No Camra in this record"); `Reference = ObjectReference.Component` references the component rather than its GameObject.
+- `string[]`: marker labels of the record.
+- A `Guid`, a `string` or an array left empty disables Generate with "Choose the …", unless `[AllowEmpty("All")]`, which shows "All" when empty.
+- `[Header("Source")]`, `[Tooltip("…")]`, `[Range(0, 1)]` (a slider) and `[Unit("m")]` ("Reach (m)") describe a field. `[Hint("Head")]` chooses a default once the record is indexed: objects by name or GUID, else the first with `Tag = "MainCamera"`; an input action by the path it is bound to.
+- `[RelevantIf(nameof(PerSurface))]`: the parameter counts only while that bool member (field or property, private allowed) is true; else it is hidden and left out of the card.
+- `protected override void OnValidate()` holds the rules between parameters, called when the panel opens, after every edit and before each run: it may fix values, or reject one with `throw new ParameterException(nameof(Reach), "…")`, told under that field.
+- `[ParametersLayout("my_layout")]` places the fields with a UXML in a Resources folder: `<plume:ParameterField name="Reach"/>` (with `xmlns:plume="PLUME.Viewer.Analysis"`) among Unity's elements, e.g. a `Foldout`; `<plume:ParameterGroup display-if="Advanced">` displays its content only while that bool member is true. An element named after a parameter is its field, e.g. an input action: `<PLUME.Viewer.Pickers.InputActionField label="Position action:" value-type="Vector3" name="PositionAction"/>`. Parameters it does not place come after it.
+- A control of your own, e.g. `<PLUME.Viewer.Analysis.ResultPickerField name="result"/>` (a result of any analysis) or `<PLUME.Viewer.Gaze.EyeGazeFrameField name="gaze-frame"/>`: place it in the layout, find it by overriding `SetUpOptions`, and copy its value into a non-public field of the parameters in `RefreshOptions`.
 
 ## Contributing
 

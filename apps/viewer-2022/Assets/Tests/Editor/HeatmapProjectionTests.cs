@@ -10,7 +10,6 @@ using PLUME.Viewer.Analysis.Position;
 using PLUME.Viewer.Player;
 using UnityEngine;
 using UnityEngine.TestTools;
-using UnityEngine.UIElements;
 using Object = UnityEngine.Object;
 
 namespace PLUME.Tests
@@ -68,7 +67,7 @@ namespace PLUME.Tests
 
     // A projection heatmap as an addon writes one: it replays the frames and adds each from its point of view, here 1 m
     // above the origin looking down through a perspective lens, for the seconds the frame is held.
-    internal sealed class LookDownAnalysis : AnalysisModule<LookResult, WordParameters>
+    internal sealed class LookDownAnalysis : AnalysisModule<LookResult, NoParameters>
     {
         internal static readonly Matrix4x4 Lens = Matrix4x4.Perspective(60, 1, 0.3f, 1000);
         internal static readonly Pose PointOfView = new(Vector3.up, Quaternion.Euler(90, 0, 0));
@@ -77,22 +76,14 @@ namespace PLUME.Tests
 
         public override string Title => "Look down";
 
-        protected internal override string OptionsPath => "word_options";
-
         private HeatmapProjection Projection => _projection ??= new HeatmapProjection(gameObject);
 
-        protected internal override void SetUpOptions(VisualElement options)
-        {
-        }
-
-        protected internal override WordParameters ReadParameters() => new() { Word = Title };
-
-        protected internal override string MissingInput(WordParameters parameters) =>
+        protected internal override string MissingInput(NoParameters parameters) =>
             base.MissingInput(parameters) ?? Projection.CheckSupport(HeatmapSamplePoints.UniformOverSurfaces);
 
-        protected override LookResult NewResult(WordParameters parameters) => new();
+        protected override LookResult NewResult(NoParameters parameters) => new();
 
-        protected override IEnumerator Fill(LookResult result, WordParameters parameters)
+        protected override IEnumerator Fill(LookResult result, NoParameters parameters)
         {
             Projection.Begin(result, Queries, new[] { RecordQueriesTests.Parent }, false, Lens);
             yield return Queries.HeldFrames(frame => Projection.Add(frame, PointOfView, frame.Held / 1e9f));
@@ -163,7 +154,7 @@ namespace PLUME.Tests
 
         // The result generated over the record's first second, completed.
         private TResult Generate<TResult, TParameters>(AnalysisModule<TResult, TParameters> analysis,
-            TParameters parameters) where TResult : SpatialValues where TParameters : IAnalysisParameters
+            TParameters parameters) where TResult : SpatialValues where TParameters : AnalysisParameters, new()
         {
             TResult result = null;
             analysis.GeneratingResultChanged += () => result ??= analysis.GeneratingResult;
@@ -179,8 +170,8 @@ namespace PLUME.Tests
         private PositionHeatmapAnalysisResult Position(Vector3 casterOffset) =>
             Generate(_host.AddComponent<PositionHeatmapAnalysisModule>(), new PositionHeatmapAnalysisModuleParameters
             {
-                CasterIdentifier = RecordQueriesTests.Parent, CasterOffset = casterOffset,
-                ReceiversIdentifiers = new[] { RecordQueriesTests.Parent }, NSigmas = 4, SamplesPerSquareMeter = 1000
+                Caster = RecordQueriesTests.Parent, CasterOffset = casterOffset,
+                Receivers = new[] { RecordQueriesTests.Parent }, IncludeChildren = false
             });
 
         [Test]
@@ -195,7 +186,7 @@ namespace PLUME.Tests
         [Test]
         public void AnAddonsPointOfView_ProjectsHeat()
         {
-            var result = Generate(_host.AddComponent<LookDownAnalysis>(), new WordParameters { Word = "Look down" });
+            var result = Generate(_host.AddComponent<LookDownAnalysis>(), new NoParameters());
 
             Assert.That(result.MaxValue, Is.EqualTo(1).Within(0.05));
             Assert.That(result.Warnings, Is.Empty);

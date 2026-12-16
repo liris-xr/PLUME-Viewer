@@ -1,0 +1,316 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using PLUME.UI.Element;
+using PLUME.Viewer.Pickers;
+using PLUME.Viewer.Visualizers;
+using UnityEngine;
+using UnityEngine.Scripting;
+using UnityEngine.UIElements;
+
+#pragma warning disable CS0618 // UxmlTraits/UxmlFactory retained for Unity 2022 compatibility (UxmlElement is 2023.2+)
+namespace PLUME.Viewer.Analysis
+{
+    /// <summary>Where a parameters layout places the field of the parameter it names (see
+    /// <see cref="ParametersLayoutAttribute"/>): its header, its field, then what its OnValidate rejected.</summary>
+    public class ParameterField : VisualElement
+    {
+        [Preserve]
+        public new class UxmlFactory : UxmlFactory<ParameterField>
+        {
+        }
+    }
+
+    /// <summary>Elements of a parameters layout displayed only while the bool member of the parameters named by
+    /// <c>display-if</c> is true, e.g. the title of the parameters it holds.</summary>
+    public class ParameterGroup : VisualElement
+    {
+        [Preserve]
+        public new class UxmlFactory : UxmlFactory<ParameterGroup, UxmlTraits>
+        {
+        }
+
+        public new class UxmlTraits : VisualElement.UxmlTraits
+        {
+            private readonly UxmlStringAttributeDescription _displayIf = new() { name = "display-if" };
+
+            public override void Init(VisualElement ve, IUxmlAttributes bag, CreationContext cc)
+            {
+                base.Init(ve, bag, cc);
+                ((ParameterGroup)ve).DisplayIf = _displayIf.GetValueFromBag(bag, cc);
+            }
+        }
+
+        /// <summary>The bool field or property of the parameters, e.g. "PerSurface"; empty to always display.
+        /// </summary>
+        public string DisplayIf { get; set; }
+    }
+
+    /// <summary>
+    /// The options of an analysis' panel, made from its <see cref="AnalysisParameters"/>: a field per parameter, of its
+    /// type, in the order declared or where its layout places it. The fields are read into the parameters at each
+    /// <see cref="Refresh"/>: after an edit, OnValidate runs, the values it fixed are shown, what it rejected is told
+    /// under its field, and the parameters and groups that do not count or display are hidden.
+    /// </summary>
+    internal sealed class ParametersForm
+    {
+        private const string HeaderClass = "module-section__title";
+
+        private readonly List<Binding> _bindings = new();
+        private readonly List<(ParameterGroup Group, Func<AnalysisParameters, bool> DisplayIf)> _groups = new();
+        private bool _validated;
+
+        public ParametersForm(AnalysisParameters parameters)
+        {
+            Parameters = parameters;
+            var type = parameters.GetType();
+
+            if (type.GetCustomAttribute<ParametersLayoutAttribute>() is { } layout)
+            {
+                var asset = Resources.Load<VisualTreeAsset>(layout.Path);
+                if (asset != null)
+                    asset.CloneTree(Root);
+                else
+                    Root.Add(new HelpBox($"No ParametersLayout at the Resources path '{layout.Path}'.",
+                        HelpBoxMessageType.Error));
+            }
+
+            var placed = Root.Query<ParameterField>().ToList();
+            foreach (var parameter in AnalysisParameter.Of(type))
+            {
+                var field = placed.FirstOrDefault(element => element.name == parameter.Name);
+                placed.Remove(field);
+                VisualElement control = null;
+
+                // An element of the layout named after it, set up there, e.g. an input action's value type.
+                if (field == null && Root.Q(parameter.Name) is { } own)
+                {
+                    control = own;
+                    field = new ParameterField { name = parameter.Name };
+                    own.parent.Insert(own.parent.IndexOf(own), field);
+                }
+
+                if (field == null)
+                {
+                    field = new ParameterField { name = parameter.Name };
+                    Root.Add(field);
+                }
+
+                Fill(field, parameter, control);
+            }
+
+            foreach (var unknown in placed)
+                unknown.Add(new HelpBox($"Unknown parameter '{unknown.name}' in ParametersLayout.",
+                    HelpBoxMessageType.Warning));
+
+            foreach (var group in Root.Query<ParameterGroup>().ToList())
+            {
+                var displayIf = string.IsNullOrEmpty(group.DisplayIf)
+                    ? null
+                    : AnalysisParameter.ConditionOf(type, group.DisplayIf);
+                if (displayIf == null && !string.IsNullOrEmpty(group.DisplayIf))
+                    group.Insert(0, new HelpBox($"Unknown bool member '{group.DisplayIf}' in display-if.",
+                        HelpBoxMessageType.Warning));
+                _groups.Add((group, displayIf));
+            }
+
+            Refresh();
+        }
+
+        /// <summary>The fields, laid out.</summary>
+        public VisualElement Root { get; } = new();
+
+        /// <summary>The values the fields are set to.</summary>
+        public AnalysisParameters Parameters { get; }
+
+        /// <summary>Reads the fields into the parameters: once any changed, or once made, applies OnValidate and shows
+        /// what it fixed or rejected, and which parameters and groups to display.</summary>
+        public void Refresh()
+        {
+            var edited = !_validated;
+            foreach (var binding in _bindings)
+            {
+                var value = binding.Read();
+                if (StructuralComparisons.StructuralEqualityComparer.Equals(value,
+                        binding.Parameter.Field.GetValue(Parameters)))
+                    continue;
+
+                binding.Parameter.Field.SetValue(Parameters, value);
+                edited = true;
+            }
+
+            if (!edited)
+                return;
+
+            _validated = true;
+            var rejected = Parameters.Validate();
+            foreach (var binding in _bindings)
+            {
+                binding.Write(binding.Parameter.Field.GetValue(Parameters));
+                binding.Field.style.display = Display(binding.Parameter.IsRelevant(Parameters));
+                var isRejected = rejected?.ParameterName == binding.Parameter.Name;
+                binding.Rejection.text = isRejected ? rejected.Message : "";
+                binding.Rejection.style.display = Display(isRejected);
+            }
+
+            foreach (var (group, displayIf) in _groups)
+                group.style.display = Display(displayIf == null || displayIf(Parameters));
+        }
+
+        private static DisplayStyle Display(bool shown) => shown ? DisplayStyle.Flex : DisplayStyle.None;
+
+        // The header, the field, made unless the layout has one, then what OnValidate rejects.
+        private void Fill(ParameterField field, AnalysisParameter parameter, VisualElement control)
+        {
+            if (parameter.Header != null)
+            {
+                var header = new Label(parameter.Header);
+                header.AddToClassList(HeaderClass);
+                field.Add(header);
+            }
+
+            control ??= ControlOf(parameter, parameter.Field.GetValue(Parameters));
+            var binding = control == null ? null : BindingOf(control, parameter.Type);
+            if (binding == null)
+            {
+                field.Add(new HelpBox($"{parameter.Name}: no field edits a {parameter.Type.Name}.",
+                    HelpBoxMessageType.Error));
+                return;
+            }
+
+            field.Add(control);
+            if (parameter.Tooltip != null)
+                control.tooltip = parameter.Tooltip;
+            if (parameter.Hint is { } hint)
+                Suggest(control, hint);
+
+            var rejection = new HelpBox("", HelpBoxMessageType.Error);
+            rejection.style.display = DisplayStyle.None;
+            field.Add(rejection);
+
+            binding.Parameter = parameter;
+            binding.Field = field;
+            binding.Rejection = rejection;
+            binding.Write(parameter.Field.GetValue(Parameters));
+            _bindings.Add(binding);
+        }
+
+        // The field of a parameter's type, or null for none.
+        private static VisualElement ControlOf(AnalysisParameter parameter, object value)
+        {
+            var label = parameter.Label + ":";
+            var type = parameter.Type;
+            var range = parameter.Range;
+            VisualElement control =
+                type == typeof(bool) ? new Toggle(label)
+                : type == typeof(float) ? range == null
+                    ? new FloatField(label)
+                    : new Slider(label, range.min, range.max) { showInputField = true }
+                : type == typeof(int) ? range == null
+                    ? new IntegerField(label)
+                    : new SliderInt(label, (int)range.min, (int)range.max) { showInputField = true }
+                : type == typeof(double) ? new DoubleField(label)
+                : type == typeof(string) ? new TextField(label)
+                : type == typeof(Vector3) ? new Vector3Field(label)
+                : type == typeof(Colormap) ? new ColormapField(label)
+                : type.IsEnum ? EnumFieldOf(label, (Enum)value)
+                : type == typeof(Guid) || type == typeof(Guid[]) ? new ObjectPickerField(label)
+                {
+                    Multiple = type.IsArray,
+                    RequiredComponents = parameter.RequiredComponents?.Types,
+                    Reference = parameter.RequiredComponents?.Reference ?? ObjectReference.GameObject,
+                    EmptyText = parameter.EmptyText
+                }
+                : type == typeof(string[]) ? new MarkerPickerField(label)
+                : null;
+
+            if (control != null)
+                control.name = parameter.Name;
+            return control;
+        }
+
+        private static EnumField EnumFieldOf(string label, Enum value)
+        {
+            var field = new FittedEnumField { label = label };
+            field.Init(value);
+            return field;
+        }
+
+        // A hint of objects, or of an input action.
+        private static void Suggest(VisualElement control, HintAttribute hint)
+        {
+            switch (control)
+            {
+                case ObjectPickerField picker:
+                    var guids = hint.Suggestions.Where(suggestion => GuidList.Parse(suggestion).Count > 0).ToList();
+                    var names = hint.Suggestions.Except(guids).ToArray();
+                    var hints = new List<ObjectHint>();
+                    if (guids.Count > 0)
+                        hints.Add(ObjectHints.Guids(string.Join(",", guids)));
+                    if (names.Length > 0)
+                        hints.Add(ObjectHints.Named(names));
+                    if (hint.Tag != null)
+                        hints.Add(ObjectHints.Tagged(hint.Tag));
+                    picker.Hint = ObjectHints.FirstOf(hints.ToArray());
+                    break;
+                case InputActionField action when hint.Suggestions.Length > 0:
+                    action.Hint = InputActionHints.BoundTo(hint.Suggestions[0]);
+                    break;
+            }
+        }
+
+        // How a field reads and shows a value of the parameter's type, or null when it can't.
+        private static Binding BindingOf(VisualElement control, Type type) => control switch
+        {
+            ObjectPickerField picker when type == typeof(Guid) => Bind(picker,
+                value => GuidList.Parse(value).FirstOrDefault(),
+                value => (Guid)value == Guid.Empty ? "" : GuidList.Format(new[] { (Guid)value })),
+            ObjectPickerField picker when type == typeof(Guid[]) => Bind(picker,
+                value => GuidList.Parse(value).ToArray(),
+                value => GuidList.Format((Guid[])value ?? Array.Empty<Guid>())),
+            MarkerPickerField markers when type == typeof(string[]) => Bind(markers,
+                value => (value ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries),
+                value => string.Join("\n", (string[])value ?? Array.Empty<string>())),
+            BaseField<string> text when type == typeof(string) => Bind(text, value => value ?? "",
+                value => (string)value ?? ""),
+            BaseField<bool> toggle when type == typeof(bool) => Bind(toggle),
+            BaseField<float> number when type == typeof(float) => Bind(number),
+            BaseField<int> number when type == typeof(int) => Bind(number),
+            BaseField<double> number when type == typeof(double) => Bind(number),
+            BaseField<Vector3> vector when type == typeof(Vector3) => Bind(vector),
+            BaseField<Colormap> colormap when type == typeof(Colormap) => Bind(colormap),
+            BaseField<Enum> choice when type.IsEnum => Bind(choice),
+            _ => null
+        };
+
+        private static Binding Bind<T>(BaseField<T> control) => Bind(control, value => value, value => (T)value);
+
+        private static Binding Bind<T>(BaseField<T> control, Func<T, object> toParameter, Func<object, T> toControl) =>
+            new(() => toParameter(control.value), value =>
+            {
+                // Not while it is being typed in, unless it changed.
+                var shown = toControl(value);
+                if (!EqualityComparer<T>.Default.Equals(control.value, shown))
+                    control.SetValueWithoutNotify(shown);
+            });
+
+        // A parameter's field: its value read, and shown.
+        private sealed class Binding
+        {
+            public readonly Func<object> Read;
+            public readonly Action<object> Write;
+            public AnalysisParameter Parameter;
+            public ParameterField Field;
+            public HelpBox Rejection;
+
+            public Binding(Func<object> read, Action<object> write)
+            {
+                Read = read;
+                Write = write;
+            }
+        }
+    }
+}
+#pragma warning restore CS0618

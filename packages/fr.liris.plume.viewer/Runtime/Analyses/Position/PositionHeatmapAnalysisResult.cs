@@ -1,42 +1,43 @@
 ﻿using System;
+using PLUME.Viewer.Pickers;
 using UnityEngine;
 
 namespace PLUME.Viewer.Analysis.Position
 {
-    public struct PositionHeatmapAnalysisModuleParameters : IAnalysisParameters
+    [ParametersLayout("position_heatmap_options")]
+    public class PositionHeatmapAnalysisModuleParameters : AnalysisParameters
     {
-        public Guid CasterIdentifier;
+        // The objects the viewer's scenes suggested by default, those of the record they were set up for: other
+        // records do not have them, the hints falling back to the main camera, or to nothing.
+        private const string DefaultCasterId = "33b60d91957b471caf8b05fbcfd37d5d";
+        private const string DefaultReceiversIds = "eff8c3343341490e902a0c4a24ea12c0";
 
-        /// <summary>Added to the caster's position, in world space.</summary>
+        [Header("Source")]
+        [Hint(DefaultCasterId, Tag = "MainCamera")]
+        [RequiredComponents("Transform", Reference = ObjectReference.Component)]
+        public Guid Caster;
+
+        [Unit("m")]
+        [Tooltip("Added to the caster's position, in world space. Y = 1 projects from 1 m above it.")]
         public Vector3 CasterOffset;
-        public Guid[] ReceiversIdentifiers;
-        public bool IncludeReceiversChildren;
-        public float NSigmas;
+
+        [Header("Targets")]
+        [Hint(DefaultReceiversIds)]
+        public Guid[] Receivers = { };
+
+        public bool IncludeChildren = true;
+
+        [Unit("m")]
+        [Tooltip("Half the side of the square projected around the caster, at the edge of the spread.")]
+        public float Radius = 0.5f;
+
+        [Unit("σ")]
+        [Tooltip("Gaussian footprint width, in standard deviations")]
+        public float Spread = 4;
 
         /// <summary>The density of the sample points uniform over surfaces.</summary>
-        public float SamplesPerSquareMeter;
-
-        public string MissingInput(Record record) =>
-            (CasterIdentifier == Guid.Empty ? "Choose a caster to generate." : null)
-            ?? AnalysisParameters.MissingReceivers(ReceiversIdentifiers);
-
-        /// <summary>The card of the result generated with these parameters.</summary>
-        /// <param name="peak">Its peak presence time, in seconds.</param>
-        /// <param name="nameOf">The name the hierarchy shows of an object.</param>
-        public ResultCard Describe(float peak, Func<Guid, string> nameOf) => new(
-            $"{ResultCard.Brief(new[] { CasterIdentifier }, "objects", nameOf)} → " +
-            ResultCard.Brief(ReceiversIdentifiers, "receivers", nameOf),
-            $"Peak presence time: {peak:0.###} s",
-            "Accumulated presence time at the most-occupied point, Gaussian-weighted.",
-            new[]
-            {
-                new ResultParameter("Caster", new[] { CasterIdentifier }),
-                new ResultParameter("Caster offset", CasterOffset.ToString()),
-                new ResultParameter("Receivers", ReceiversIdentifiers),
-                new ResultParameter("Include children", IncludeReceiversChildren),
-                new ResultParameter("Spread (σ)", $"{NSigmas:0.##}"),
-                new ResultParameter("Sample points", $"Uniform over surfaces ({SamplesPerSquareMeter:0.##}/m²)")
-            });
+        [Unit("samples/m²")]
+        public float Density = 1000;
     }
 
     public class PositionHeatmapAnalysisResult : MeshHeatmapResult
@@ -44,8 +45,7 @@ namespace PLUME.Viewer.Analysis.Position
         public PositionHeatmapAnalysisModuleParameters Parameters;
 
         public PositionHeatmapAnalysisResult(PositionHeatmapAnalysisModuleParameters parameters)
-            : base("Presence time", HeatmapSamplePoints.UniformOverSurfaces, parameters.NSigmas,
-                parameters.SamplesPerSquareMeter)
+            : base("Presence time", HeatmapSamplePoints.UniformOverSurfaces, parameters.Spread, parameters.Density)
         {
             Parameters = parameters;
         }

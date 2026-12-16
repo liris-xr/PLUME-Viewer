@@ -26,7 +26,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
 
     public class TrajectoryAnalysisModuleResult : AnalysisModuleResult, IShownInViewports
     {
-        public TrajectoryAnalysisModuleParameters GenerationParameters { get; }
+        public TrajectoryAnalysisModuleParameters GenerationParameters { get; } = new();
 
         /// <summary>The points of each segment between teleportations, filled as the trajectory is generated, then
         /// simplified once it is.</summary>
