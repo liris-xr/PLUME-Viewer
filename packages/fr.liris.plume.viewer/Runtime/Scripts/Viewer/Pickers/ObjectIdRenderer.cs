@@ -223,18 +223,28 @@ namespace PLUME.Viewer.Pickers
         /// <summary>Whether the camera draws the UI graphic: visible, on a world space canvas or a screen space one of
         /// that camera. Overlay canvases are drawn over the cameras', by none.</summary>
         /// <param name="isActive">Whether a GameObject is active, as the hierarchy says when null.</param>
-        public static bool IsDrawn(Graphic graphic, Camera camera, Predicate<GameObject> isActive = null)
+        public static bool IsDrawn(Graphic graphic, Camera camera, Predicate<GameObject> isActive = null) =>
+            ShownCanvas(graphic, camera.cullingMask, isActive) is { } canvas &&
+            (canvas.renderMode == RenderMode.WorldSpace ||
+             canvas.renderMode == RenderMode.ScreenSpaceCamera && canvas.worldCamera == camera);
+
+        /// <summary>Whether a camera of that culling mask draws the UI graphic in the world: visible, on a world space
+        /// canvas. A screen space canvas is drawn in front of one camera only, or over them all.</summary>
+        /// <param name="isActive">Whether a GameObject is active, as the hierarchy says when null.</param>
+        public static bool IsDrawn(Graphic graphic, int cullingMask, Predicate<GameObject> isActive = null) =>
+            ShownCanvas(graphic, cullingMask, isActive) is { renderMode: RenderMode.WorldSpace };
+
+        // The root canvas of the graphic, if it shows it to a camera of that culling mask; else null.
+        private static Canvas ShownCanvas(Graphic graphic, int cullingMask, Predicate<GameObject> isActive)
         {
             if (graphic == null || !graphic.enabled ||
                 !(isActive?.Invoke(graphic.gameObject) ?? graphic.gameObject.activeInHierarchy) ||
-                graphic.canvasRenderer.cull || (camera.cullingMask & (1 << graphic.gameObject.layer)) == 0 ||
+                graphic.canvasRenderer.cull || (cullingMask & (1 << graphic.gameObject.layer)) == 0 ||
                 graphic.canvasRenderer.GetInheritedAlpha() * graphic.color.a <= 0 ||
                 graphic.TryGetComponent<Mask>(out var mask) && mask.enabled && !mask.showMaskGraphic)
-                return false;
+                return null;
 
-            var canvas = RootCanvas(graphic);
-            return canvas != null && (canvas.renderMode == RenderMode.WorldSpace ||
-                                      canvas.renderMode == RenderMode.ScreenSpaceCamera && canvas.worldCamera == camera);
+            return RootCanvas(graphic);
         }
 
         // Graphic.canvas is null while the graphic is deactivated, e.g. with the main replay's roots.

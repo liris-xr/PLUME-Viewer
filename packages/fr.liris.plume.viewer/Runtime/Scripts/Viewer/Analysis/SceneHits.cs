@@ -4,6 +4,7 @@ using PLUME.Viewer.Pickers;
 using PLUME.Viewer.Player;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.UI;
 using Object = UnityEngine.Object;
 
 namespace PLUME.Viewer.Analysis
@@ -25,7 +26,7 @@ namespace PLUME.Viewer.Analysis
         /// one the record does not identify.</summary>
         public RecordedObject<GameObject> Object { get; }
 
-        /// <summary>The renderer hit.</summary>
+        /// <summary>The renderer hit; null for a UI graphic, which is no renderer.</summary>
         public Renderer Renderer { get; }
 
         /// <summary>Where it is hit, in the world.</summary>
@@ -40,12 +41,16 @@ namespace PLUME.Viewer.Analysis
 
     /// <summary>
     /// What a point of view hits in a replayed scene, as drawn, without colliders: the surfaces it sees, each renderer
-    /// drawn with its id, its distance and its normal (see <see cref="Depth"/>), and the surface at its centre, read
-    /// back from the GPU (see <see cref="Draw"/>). The renderers are those a camera draws (see
+    /// or UI graphic drawn with its id, its distance and its normal (see <see cref="Depth"/>), and the surface at its
+    /// centre, read back from the GPU (see <see cref="Draw"/>). The renderers are those a camera draws (see
     /// <see cref="ObjectIdRenderer.IsDrawn(Renderer,int,Predicate{GameObject})"/>), at the level of their LOD group it
-    /// shows, their faces seen from the front. The gaze visualizer and the eye gaze heatmap per object draw what the
-    /// gaze sees (see <see cref="Gaze.GazeOverTime.AddTimeToObjectHit"/>); an analysis' frame casts rays (see
-    /// <see cref="Raycast"/>).
+    /// shows; the UI graphics, as rectangles, those of the world space canvases (see
+    /// <see cref="ObjectIdRenderer.IsDrawn(Graphic,int,Predicate{GameObject})"/>), which in an analysis' replay are
+    /// also those recorded on a camera, where they were (see
+    /// <see cref="PLUME.Viewer.Player.Module.Unity.UI.CanvasPlayerModule"/>); their faces seen from the front only.
+    /// Overlay canvases, drawn over the screen, are not in the scene. The gaze visualizer and the eye gaze heatmap per
+    /// object draw what the gaze sees (see <see cref="Gaze.GazeOverTime.AddTimeToObjectHit"/>); an analysis' frame
+    /// casts rays (see <see cref="Raycast"/>).
     /// </summary>
     public sealed class SceneHits : IDisposable
     {
@@ -61,15 +66,17 @@ namespace PLUME.Viewer.Analysis
 
         private readonly Material _material;
 
-        // The replay's renderers and LOD groups, listed again only when its components change.
+        // The replay's renderers, LOD groups and UI graphics, listed again only when its components change.
         private readonly List<Renderer> _renderers = new();
         private readonly List<LODGroup> _lodGroups = new();
+        private readonly List<Graphic> _graphics = new();
         private PlayerContext _listed;
         private int _listedVersion;
 
-        // The renderers seen last, each drawn with its index + 1 as its id.
+        // The renderers seen last, then the renderers and graphics drawn, each with its index + 1 as its id.
         private readonly List<Renderer> _seen = new();
-        private readonly Dictionary<Renderer, int> _ids = new();
+        private readonly List<Component> _drawn = new();
+        private readonly Dictionary<Component, int> _ids = new();
 
         /// <param name="resolution">The width and height of <see cref="Depth"/>.</param>
         public SceneHits(int resolution)
@@ -81,8 +88,8 @@ namespace PLUME.Viewer.Analysis
         }
 
         /// <summary>What the point of view last drawn sees: in each texel, x the distance from it along its forward,
-        /// y the id of the renderer seen (see <see cref="IdOf"/>), 0 for none, z and w the x and y of the normal of
-        /// the face seen in its view (see <see cref="View"/>), whose z, towards it, follows.</summary>
+        /// y the id of the renderer or UI graphic seen (see <see cref="IdOf"/>), 0 for none, z and w the x and y of the
+        /// normal of the face seen in its view (see <see cref="View"/>), whose z, towards it, follows.</summary>
         public RenderTexture Depth { get; }
 
         /// <summary>World to the view of the point of view last drawn, looking along -Z.</summary>
@@ -92,8 +99,8 @@ namespace PLUME.Viewer.Analysis
         public int IdOf(Renderer r) => _ids.TryGetValue(r, out var id) ? id : 0;
 
         /// <summary>
-        /// Draws in <see cref="Depth"/> what a point of view sees of the renderers of <paramref name="replay"/>, and
-        /// reads back what it hits at its centre.
+        /// Draws in <see cref="Depth"/> what a point of view sees of the renderers and UI graphics of
+        /// <paramref name="replay"/>, and reads back what it hits at its centre.
         /// </summary>
         /// <param name="cullingMask">The layers drawn, e.g. a camera's culling mask.</param>
         /// <param name="pointOfView">Looking along +Z.</param>
@@ -101,10 +108,10 @@ namespace PLUME.Viewer.Analysis
         /// <param name="hit">Called with what it hits, or null, a few frames later, or at once by
         /// <see cref="AsyncGPUReadback.WaitAllRequests"/>: a synchronous read stalls the frame on the GPU. Null not to
         /// read it.</param>
-        /// <param name="hidden">Whether a renderer is hidden from the point of view, e.g. in the frame replayed (see
-        /// <see cref="HeldFrame.Hide{T}(RecordedObject{T})"/>); none when null.</param>
+        /// <param name="hidden">Whether a renderer or graphic is hidden from the point of view, e.g. in the frame
+        /// replayed (see <see cref="HeldFrame.Hide{T}(RecordedObject{T})"/>); none when null.</param>
         public void Draw(PlayerContext replay, int cullingMask, Pose pointOfView, Matrix4x4 lens,
-            Action<SceneHit?> hit = null, Predicate<Renderer> hidden = null)
+            Action<SceneHit?> hit = null, Predicate<Component> hidden = null)
         {
             ListRenderers(replay);
             View = Matrix4x4.Scale(new Vector3(1, 1, -1)) *
@@ -113,11 +120,20 @@ namespace PLUME.Viewer.Analysis
 
             ObjectIdRenderer.Cull(_renderers, _lodGroups, View, lens,
                 r => hidden?.Invoke(r) != true && ObjectIdRenderer.IsDrawn(r, cullingMask), _seen);
-            _ids.Clear();
-            for (var i = 0; i < _seen.Count; i++)
-                _ids[_seen[i]] = i + 1;
+            _drawn.Clear();
+            _drawn.AddRange(_seen);
+            // shortcut: graphics are not culled by the lens, being few; cull them if scenes of many slow the rays.
+            foreach (var graphic in _graphics)
+            {
+                if (hidden?.Invoke(graphic) != true && ObjectIdRenderer.IsDrawn(graphic, cullingMask))
+                    _drawn.Add(graphic);
+            }
 
-            ObjectIdRenderer.Draw(Depth, View, lens, _seen, index => new Vector4(index + 1, 0, 0, 0), _material, 0);
+            _ids.Clear();
+            for (var i = 0; i < _drawn.Count; i++)
+                _ids[_drawn[i]] = i + 1;
+
+            ObjectIdRenderer.Draw(Depth, View, lens, _drawn, index => new Vector4(index + 1, 0, 0, 0), _material, 0);
 
             if (hit == null)
                 return;
@@ -128,12 +144,12 @@ namespace PLUME.Viewer.Analysis
 
         /// <summary>
         /// The first surface along <paramref name="ray"/> in <paramref name="replay"/> as it is now, within
-        /// <see cref="MaxRayDistance"/> of its origin, or null: the renderers drawn on the layers of
+        /// <see cref="MaxRayDistance"/> of its origin, or null: the renderers and UI graphics drawn on the layers of
         /// <paramref name="layerMask"/>, each LOD group at its finest level, read back at once, which stalls on the
         /// GPU.
         /// </summary>
-        /// <param name="hidden">Whether a renderer is hidden from the ray; none when null.</param>
-        public SceneHit? Raycast(PlayerContext replay, Ray ray, int layerMask, Predicate<Renderer> hidden = null)
+        /// <param name="hidden">Whether a renderer or graphic is hidden from the ray; none when null.</param>
+        public SceneHit? Raycast(PlayerContext replay, Ray ray, int layerMask, Predicate<Component> hidden = null)
         {
             // A ray of no direction, which Ray keeps for a zero one.
             if (ray.direction == Vector3.zero)
@@ -151,13 +167,13 @@ namespace PLUME.Viewer.Analysis
         // before the read.
         private Func<AsyncGPUReadbackRequest, SceneHit?> HitAtCentre(PlayerContext replay, Pose pointOfView)
         {
-            var renderers = _seen.ToArray();
-            var objects = new RecordedObject<GameObject>[renderers.Length];
-            for (var i = 0; i < renderers.Length; i++)
+            var drawn = _drawn.ToArray();
+            var objects = new RecordedObject<GameObject>[drawn.Length];
+            for (var i = 0; i < drawn.Length; i++)
             {
-                var go = renderers[i].GetComponentInParent<LODGroup>() is { } lodGroup
+                var go = drawn[i] is Renderer && drawn[i].GetComponentInParent<LODGroup>() is { } lodGroup
                     ? lodGroup.gameObject
-                    : renderers[i].gameObject;
+                    : drawn[i].gameObject;
                 objects[i] = new RecordedObject<GameObject>(replay.GetRecordIdentifier(go.GetInstanceID()));
             }
 
@@ -165,12 +181,12 @@ namespace PLUME.Viewer.Analysis
             {
                 var centre = request.hasError ? Vector4.zero : request.GetData<Vector4>()[0];
                 var index = (int)centre.y - 1;
-                if (index < 0 || index >= renderers.Length)
+                if (index < 0 || index >= drawn.Length)
                     return null;
 
                 var normal = new Vector3(centre.z, centre.w,
                     Mathf.Sqrt(Mathf.Max(0, 1 - centre.z * centre.z - centre.w * centre.w)));
-                return new SceneHit(objects[index], renderers[index],
+                return new SceneHit(objects[index], drawn[index] as Renderer,
                     pointOfView.position + pointOfView.forward * centre.x,
                     pointOfView.rotation * new Vector3(normal.x, normal.y, -normal.z), centre.x);
             };
@@ -190,6 +206,7 @@ namespace PLUME.Viewer.Analysis
             _listedVersion = replay.ComponentsVersion;
             _renderers.Clear();
             _lodGroups.Clear();
+            _graphics.Clear();
             foreach (var component in replay.GetAllComponents())
             {
                 if (component is Renderer r)
@@ -201,6 +218,8 @@ namespace PLUME.Viewer.Analysis
                 }
                 else if (component is LODGroup lodGroup)
                     _lodGroups.Add(lodGroup);
+                else if (component is Graphic graphic)
+                    _graphics.Add(graphic);
             }
         }
 

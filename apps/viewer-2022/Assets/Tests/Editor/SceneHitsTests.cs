@@ -9,11 +9,15 @@ using PLUME.Viewer.Analysis;
 using PLUME.Viewer.Gaze;
 using PLUME.Viewer.Pickers;
 using PLUME.Viewer.Player;
+using PLUME.Viewer.Player.Module.Unity.UI;
 using PLUME.Viewer.Visualizers;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.TestTools;
+using UnityEngine.UI;
+using CanvasUpdate = PLUME.Sample.Unity.UI.CanvasUpdate;
 using Object = UnityEngine.Object;
+using RecordedRenderMode = PLUME.Sample.Unity.UI.RenderMode;
 
 namespace PLUME.Tests
 {
@@ -52,6 +56,7 @@ namespace PLUME.Tests
         private const string GazeRotation = "Gaze rotation";
 
         private static readonly Quaternion Down = Quaternion.Euler(90, 0, 0);
+        private static readonly Guid Panel = Guid.NewGuid();
         private static readonly Matrix4x4 Lens = GazeOverTime.Lens(2.5f);
 
         private string _path;
@@ -333,6 +338,53 @@ namespace PLUME.Tests
             Assert.That(hits[0]?.Object.Guid, Is.EqualTo(RecordQueriesTests.Parent));
             Assert.That(hits[0]?.Renderer.name, Is.EqualTo("Child"));
             Assert.That(hits[1], Is.Null);
+        }
+
+        [Test]
+        public void ARay_HitsTheUIOfTheCanvasesInTheScene_NotThoseOverTheScreen(
+            [Values(RecordedRenderMode.WorldSpace, RecordedRenderMode.ScreenSpaceCamera,
+                RecordedRenderMode.ScreenSpaceOverlay)]
+            RecordedRenderMode recorded)
+        {
+            // A panel of 1 m by 1 m, 0.5 m above the parent's plane, facing up, on a canvas recorded in that mode, as
+            // an analysis' replay plays it: one of a camera, the child's, at the transform the camera gave it.
+            var transform = Guid.NewGuid().ToString();
+            _record.Ids.Declare(new GameObjectDeclaration
+                { Id = 4, Guid = Panel.ToString(), TransformGuid = transform });
+            _record.Ids.Declare(new ComponentDeclaration
+                { Id = 4, Guid = transform, GameObject = new GameObjectIdentifier { Id = 4 } });
+            foreach (var (id, gameObject) in new[] { (13u, 4u), (14u, 4u), (15u, 2u) })
+                _record.Ids.Declare(new ComponentDeclaration
+                {
+                    Id = id, Guid = Guid.NewGuid().ToString(), GameObject = new GameObjectIdentifier { Id = gameObject }
+                });
+            var canvases = _modules.AddComponent<CanvasPlayerModule>();
+
+            var hits = Raycasts(0, 5, (frame, cast) =>
+            {
+                var panel = frame.Context.GetOrCreateRectTransformByIdentifier(new ComponentIdentifier { Id = 4 });
+                canvases.PlaySample(frame.Context, new RawSample<CanvasUpdate>(0, new CanvasUpdate
+                {
+                    Component = new ComponentIdentifier { Id = 13 }, RenderMode = recorded,
+                    WorldCamera = new ComponentIdentifier { Id = 15 }
+                }));
+                frame.Context.GetOrCreateComponentByIdentifier<Image>(new ComponentIdentifier { Id = 14 });
+                panel.sizeDelta = Vector2.one;
+                panel.SetPositionAndRotation(new Vector3(0, 0.5f, 0), Down);
+                cast(new Ray(new Vector3(0.25f, 1, 0.1f), Vector3.down));
+            });
+
+            var hit = hits.Single().Value;
+            if (recorded == RecordedRenderMode.ScreenSpaceOverlay)
+            {
+                Assert.That(hit.Renderer.name, Is.EqualTo("Parent"));
+                return;
+            }
+
+            Assert.That(hit.Object.Guid, Is.EqualTo(Panel));
+            Assert.That(hit.Renderer, Is.Null);
+            Assert.That(hit.Distance, Is.EqualTo(0.5f).Within(1e-3));
+            Assert.That(Vector3.Distance(hit.Normal, Vector3.up), Is.LessThan(1e-3));
         }
 
         private static Renderer RendererOf(HeldFrame frame, RecordedObject<GameObject> recordedObject) =>

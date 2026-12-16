@@ -103,6 +103,18 @@ namespace PLUME.Tests
         }
 
         [Test]
+        public void InTheWorld_OnlyTheGraphicsOfWorldSpaceCanvasesAreDrawn([Values] RenderMode renderMode)
+        {
+            var image = WorldSpaceImage();
+            var canvas = image.GetComponentInParent<Canvas>();
+            canvas.renderMode = renderMode;
+            canvas.worldCamera = _camera;
+
+            Assert.That(ObjectIdRenderer.IsDrawn(image, ~0), Is.EqualTo(renderMode == RenderMode.WorldSpace));
+            Assert.That(ObjectIdRenderer.IsDrawn(image, ~(1 << image.gameObject.layer)), Is.False);
+        }
+
+        [Test]
         public void TheGraphicOfAMaskNotShowingIt_IsNotDrawn()
         {
             var image = WorldSpaceImage();

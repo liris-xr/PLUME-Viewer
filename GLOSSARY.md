@@ -84,7 +84,8 @@ nothing.
 
 **Scene hit** (`SceneHit`, `SceneHits`):
 The surface a **Point of view** sees at its centre in a **Replay**, as drawn, without colliders: the object, its
-renderer, the point, the face's normal and the distance.
+renderer (none for UI), the point, the face's normal and the distance. Whatever is drawn is hit, opaque or transparent,
+the UI of the canvases in the scene too; not that of overlay canvases, drawn over the screen.
 
 **Sampler** (`SurfaceSampler`, `ObjectSampler`):
 Where a heatmap keeps its values on the mesh of one receiver, and what is done to values there: adding a **Point of

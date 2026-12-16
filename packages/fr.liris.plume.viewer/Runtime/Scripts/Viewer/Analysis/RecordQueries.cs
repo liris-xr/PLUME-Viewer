@@ -366,11 +366,12 @@ namespace PLUME.Viewer.Analysis
         /// <summary>
         /// The first surface a ray hits in this frame, or null for none within <see cref="SceneHits.MaxRayDistance"/>
         /// of its origin: the scene as Unity draws it, without colliders (see <see cref="SceneHits"/>), the renderers
-        /// on the layers of <paramref name="layerMask"/>, as <c>Physics.Raycast</c> takes it, each LOD group at its
-        /// finest level, faces seen from the front only, through the objects hidden so far (see
-        /// <see cref="Hide{T}(RecordedObject{T})"/>); not terrains nor UI graphics. Exact: it draws the ray and waits
-        /// for the GPU, one round trip per call: about 0.13 ms over a test scene of two renderers, plus about 0.4 µs
-        /// per renderer of the replay, culled at each call.
+        /// and the UI graphics of the canvases in the scene, world space ones or those of a camera where they were
+        /// recorded, never overlay ones, on the layers of <paramref name="layerMask"/>, as <c>Physics.Raycast</c>
+        /// takes it, each LOD group at its finest level, faces seen from the front only, through the objects hidden so
+        /// far (see <see cref="Hide{T}(RecordedObject{T})"/>); not terrains. Exact: it draws the ray and waits for the
+        /// GPU, one round trip per call: about 0.13 ms over a test scene of two renderers, plus about 0.4 µs per
+        /// renderer of the replay, culled at each call.
         /// </summary>
         /// <param name="layerMask">The layers hit, e.g. a camera's culling mask; all by default.</param>
         public SceneHit? Raycast(Ray ray, int layerMask = ~0) =>
