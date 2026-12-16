@@ -60,7 +60,7 @@ namespace PLUME.Tests
 
         private static PositionHeatmapAnalysisModuleParameters Position(Guid caster, Guid[] receivers) => new()
         {
-            CasterIdentifier = caster, ReceiversIdentifiers = receivers
+            CasterIdentifier = caster, ReceiversIdentifiers = receivers, NSigmas = 4, SamplesPerSquareMeter = 1000
         };
 
         private static EyeGazeAnalysisModuleParameters EyeGaze(Guid camera, Guid[] receivers,
@@ -132,7 +132,7 @@ namespace PLUME.Tests
                 : parameter.IsPlaceholder ? $"_{parameter.Text}_" : parameter.Text)).ToArray();
 
         [Test]
-        public void PositionHeatmap_DescribesItsCasterOffsetReceiversAndPeak()
+        public void PositionHeatmap_DescribesItsCasterOffsetReceiversSettingsAndPeak()
         {
             var parameters = Position(Main, new[] { Ground, Wall });
             parameters.CasterOffset = new UnityEngine.Vector3(0, 1, 0);
@@ -148,7 +148,9 @@ namespace PLUME.Tests
                 "Caster: [Main]",
                 $"Caster offset: {new UnityEngine.Vector3(0, 1, 0)}",
                 "Receivers: [Ground, Wall]",
-                "Include children: Yes"
+                "Include children: Yes",
+                "Spread (σ): 4",
+                "Sample points: Uniform over surfaces (1000/m²)"
             }, Rows(card));
         }
 

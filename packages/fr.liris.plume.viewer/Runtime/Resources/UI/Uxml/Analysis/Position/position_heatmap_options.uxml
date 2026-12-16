@@ -7,5 +7,10 @@
         <ui:Label text="Targets" class="module-section__title"/>
         <PLUME.Viewer.Pickers.ObjectPickerField label="Receivers:" multiple="true" empty-text="required" name="projection-receivers"/>
         <ui:Toggle label="Include children:" name="include-receivers-children" value="true"/>
+        <ui:Label text="Settings" class="module-section__title"/>
+        <ui:Foldout text="Advanced" value="false" class="module-advanced">
+            <ui:FloatField label="Spread (σ):" value="4" name="n-sigmas" tooltip="Gaussian footprint width, in standard deviations"/>
+            <ui:FloatField label="Density (samples/m²):" value="1000" name="samples-per-sqm"/>
+        </ui:Foldout>
     </ui:VisualElement>
 </ui:UXML>

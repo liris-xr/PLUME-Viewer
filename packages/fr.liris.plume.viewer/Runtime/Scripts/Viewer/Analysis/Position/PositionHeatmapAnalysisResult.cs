@@ -11,6 +11,10 @@ namespace PLUME.Viewer.Analysis.Position
         public Vector3 CasterOffset;
         public Guid[] ReceiversIdentifiers;
         public bool IncludeReceiversChildren;
+        public float NSigmas;
+
+        /// <summary>The density of the sample points uniform over surfaces.</summary>
+        public float SamplesPerSquareMeter;
 
         public string MissingInput(Record record) =>
             (CasterIdentifier == Guid.Empty ? "Choose a caster to generate." : null)
@@ -29,7 +33,9 @@ namespace PLUME.Viewer.Analysis.Position
                 new ResultParameter("Caster", new[] { CasterIdentifier }),
                 new ResultParameter("Caster offset", CasterOffset.ToString()),
                 new ResultParameter("Receivers", ReceiversIdentifiers),
-                new ResultParameter("Include children", IncludeReceiversChildren)
+                new ResultParameter("Include children", IncludeReceiversChildren),
+                new ResultParameter("Spread (σ)", $"{NSigmas:0.##}"),
+                new ResultParameter("Sample points", $"Uniform over surfaces ({SamplesPerSquareMeter:0.##}/m²)")
             });
     }
 
@@ -38,7 +44,8 @@ namespace PLUME.Viewer.Analysis.Position
         public PositionHeatmapAnalysisModuleParameters Parameters;
 
         public PositionHeatmapAnalysisResult(PositionHeatmapAnalysisModuleParameters parameters)
-            : base("Presence time", HeatmapSamplePoints.UniformOverSurfaces)
+            : base("Presence time", HeatmapSamplePoints.UniformOverSurfaces, parameters.NSigmas,
+                parameters.SamplesPerSquareMeter)
         {
             Parameters = parameters;
         }

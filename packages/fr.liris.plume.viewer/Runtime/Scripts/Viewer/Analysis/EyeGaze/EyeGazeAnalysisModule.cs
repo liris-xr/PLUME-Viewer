@@ -1,24 +1,21 @@
 ﻿using System;
 using System.Collections;
-using System.Diagnostics;
 using System.Linq;
 using PLUME.Sample;
 using PLUME.Sample.Unity;
 using PLUME.Viewer.Pickers;
 using UnityEngine;
-using UnityEngine.Experimental.Rendering;
 using UnityEngine.UIElements;
-using Debug = UnityEngine.Debug;
 
 namespace PLUME.Viewer.Analysis.EyeGaze
 {
     /// <summary>
     /// The heatmap of where the eye gaze lands. Each frame, the sample points of the receivers seen in a square frustum
     /// around the gaze, twice the foveal angle wide, get φ(min(r, 1)·nSigmas): the standard normal density at r, their
-    /// distance to the gaze on the frustum's image as a fraction of its half width.
+    /// distance to the gaze on the frustum's image as a fraction of its half width (see
+    /// <see cref="HeatmapProjection"/>).
     /// </summary>
-    public class EyeGazeAnalysisModule : MeshHeatmapAnalysisModule<EyeGazeAnalysisResult,
-        EyeGazeAnalysisModuleParameters>
+    public class EyeGazeAnalysisModule : AnalysisModule<EyeGazeAnalysisResult, EyeGazeAnalysisModuleParameters>
     {
         // The objects the viewer suggested by default, those of the record it was set up for: other records do not
         // have them, the hints falling back to the main camera, or to nothing.
@@ -32,16 +29,15 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             "6b5cb1fb4c414623a751015d281fb0d4,a424c73c158b40a0a559fa30656bf047,d1c19d282f47433ca0edcd56b7062616," +
             "eb852e276a8f4de5844efb64c8eed496,fa7fab7c9195438083b63222bc19195d,207e8dcd1e754079b269c4451dd8d854," +
             "9721437ede2d4716b78110475638f34e,0982134598f84dc09929cf81170a76d8,40298d078b87450085ad6a589b04e005";
-        private const float DefaultFovealVisionOpticalAxisAngle = 2.5f;
-        private const float DefaultNSigmas = 4f;
-        private const float DefaultSamplesPerSquareMeter = 1000f;
 
         /**
          * Angle in degrees between the optical axis of the eye and the fovea boundary (5° in total when considering both sides).
          * The fovea is a small region in the retina where visual acuity is the highest. 2.5° is made to correspond to
          * nSigmas standard deviations of the projected normal distribution.
          */
-        public float fovealVisionOpticalAxisAngle = 2.5f;
+        private const float DefaultFovealVisionOpticalAxisAngle = 2.5f;
+        private const float DefaultNSigmas = 4f;
+        private const float DefaultSamplesPerSquareMeter = 1000f;
 
         private ObjectPickerField _xrCameraField;
         private InputActionField _gazePositionActionField;
@@ -56,39 +52,16 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
         private Record _sourceRecord;
 
+        private HeatmapProjection _projection;
+
         public override string Title => "Eye Gaze Heatmap";
 
         protected internal override string OptionsPath => "UI/Uxml/Analysis/EyeGaze/eye_gaze_heatmap_options";
 
         internal override int Order => 1;
 
-        protected override string LogTag => "[EyeGaze]";
-        protected override string SamplingAdvice => "Lower the density (samples/m²) or use smaller receiver meshes.";
-
-        protected override void Awake()
-        {
-            SetupProjectionCamera(segmentedObjectDepthTextureResolution, fovealVisionOpticalAxisAngle * 2, 0.3f,
-                1000.0f);
-            base.Awake();
-        }
-
-        private void SetupProjectionCamera(int res, float fieldOfView, float nearClipPlane, float farClipPlane)
-        {
-            var segmentedObjectDepthTexture = new RenderTexture(res, res, 24, GraphicsFormat.R32G32B32A32_SFloat, 1);
-            segmentedObjectDepthTexture.anisoLevel = 0;
-            segmentedObjectDepthTexture.useMipMap = false;
-            segmentedObjectDepthTexture.Create();
-
-            var eyeGazeMatrix = Matrix4x4.Perspective(fieldOfView, 1.0f, nearClipPlane, farClipPlane);
-            ProjectionCamera = gameObject.AddComponent<Camera>();
-            ProjectionCamera.enabled = false;
-            ProjectionCamera.orthographic = false;
-            ProjectionCamera.nearClipPlane = nearClipPlane;
-            ProjectionCamera.farClipPlane = farClipPlane;
-            ProjectionCamera.aspect = 1;
-            ProjectionCamera.projectionMatrix = eyeGazeMatrix;
-            ProjectionCamera.targetTexture = segmentedObjectDepthTexture;
-        }
+        // Made on first use: edit mode, e.g. in tests, calls no Awake.
+        private HeatmapProjection Projection => _projection ??= new HeatmapProjection(gameObject);
 
         protected override EyeGazeAnalysisResult NewResult(EyeGazeAnalysisModuleParameters parameters) =>
             new(parameters);
@@ -101,17 +74,6 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             var eyeGazeRotationSamples = EyeGazeSamples.Of(Record.InputActions,
                 parameters.GazeRotationAction, InputAction.ValueOneofCase.Quaternion);
 
-            UnsampleableMeshes.Clear();
-            SkippedSkinnedReceivers.Clear();
-
-            ProjectionCamera.projectionMatrix = Matrix4x4.Perspective(
-                parameters.FovealVisionOpticalAxisAngle * 2, 1.0f,
-                ProjectionCamera.nearClipPlane, ProjectionCamera.farClipPlane);
-
-            var projectionKernel = PrepareProjectionShader(result, parameters.NSigmas);
-
-            var stopwatch = Stopwatch.StartNew();
-
             var inputActionSamples = Record.InputActions.GetInTimeRange(result.StartTime, result.EndTime);
 
             Debug.Log($"[EyeGaze] {inputActionSamples.Count()} input action samples in " +
@@ -121,27 +83,23 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
             var placer = new EyeGazePlacer(Record, parameters.XrCameraIdentifier, parameters.ChosenFrame,
                 parameters.UseHeadPose);
-            yield return Queries.HeldFrames(frame =>
-            {
-                // Judged and counted for the time held, as the gaze frame field counts it, whether or not it is
-                // projected.
-                var eyeGazePosition = EyeGazeSamples.At(eyeGazePositionSamples, frame.Timestamp);
-                var eyeGazeRotation = EyeGazeSamples.At(eyeGazeRotationSamples, frame.Timestamp);
-                var gazeAdmitted = placer.Admits(eyeGazePosition, eyeGazeRotation, frame.Timestamp, frame.Held);
-
-                var xrCamera = frame.ObjectOf(parameters.XrCameraIdentifier);
-                var receivers = ResolveReceivers(frame, parameters.ReceiversIdentifiers,
-                    parameters.IncludeReceiversChildren);
-
-                // No gaze to project before the first sample, while tracking is lost, or when left out.
-                if (xrCamera != null && receivers.Length > 0 && gazeAdmitted)
+            yield return Projection.Project(result, Queries, parameters.ReceiversIdentifiers,
+                parameters.IncludeReceiversChildren,
+                Matrix4x4.Perspective(parameters.FovealVisionOpticalAxisAngle * 2, 1, 0.3f, 1000), frame =>
                 {
-                    var gaze = placer.Place(eyeGazePosition, eyeGazeRotation, xrCamera.transform);
-                    ProjectionCamera.transform.SetPositionAndRotation(gaze.position, gaze.rotation);
-                    Project(frame.Context, receivers, result, projectionKernel, parameters.SamplesPerSquareMeter,
-                        frame.Held);
-                }
-            });
+                    // Judged and counted for the time held, as the gaze frame field counts it, whether or not it is
+                    // projected.
+                    var eyeGazePosition = EyeGazeSamples.At(eyeGazePositionSamples, frame.Timestamp);
+                    var eyeGazeRotation = EyeGazeSamples.At(eyeGazeRotationSamples, frame.Timestamp);
+                    var gazeAdmitted = placer.Admits(eyeGazePosition, eyeGazeRotation, frame.Timestamp, frame.Held);
+
+                    var xrCamera = frame.ObjectOf(parameters.XrCameraIdentifier);
+
+                    // No gaze to project before the first sample, while tracking is lost, or when left out.
+                    return xrCamera != null && gazeAdmitted
+                        ? placer.Place(eyeGazePosition, eyeGazeRotation, xrCamera.transform)
+                        : null;
+                });
 
             if (Queries.Missing("XR camera", parameters.XrCameraIdentifier) is { } missing)
                 FailGeneration(missing);
@@ -152,11 +110,6 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                                string.Join("\n",placer.Tally.DescribeExclusionsByLine()));
 
             result.GazeFrame = placer.Report;
-
-            WarnOfSkipped(result, parameters.ReceiversIdentifiers);
-
-            Debug.Log($"[EyeGaze] Generated {result.MeshValues.Count} mesh heatmap(s) in " +
-                      $"{stopwatch.ElapsedMilliseconds} ms.");
         }
 
         protected internal override void SetUpOptions(VisualElement options)
@@ -230,7 +183,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         // The gaze frame is the user's to choose when the record does not tell it.
         protected internal override string MissingInput(EyeGazeAnalysisModuleParameters parameters) =>
             base.MissingInput(parameters) ?? _gazeFrameField.MissingInput ??
-            CheckProjectionSupport(parameters.SamplePoints);
+            Projection.CheckSupport(parameters.SamplePoints);
 
         protected override string EmptyWarning(EyeGazeAnalysisModuleParameters parameters) =>
             "No heat on any receiver. The gaze never hits these receivers.";
@@ -244,6 +197,12 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             var exclusions = new EyeGazeExclusionsBox();
             exclusions.Show(result.GazeFrame?.Tally);
             notes.Add(exclusions);
+        }
+
+        protected override void OnDestroy()
+        {
+            base.OnDestroy();
+            _projection?.Dispose();
         }
     }
 }

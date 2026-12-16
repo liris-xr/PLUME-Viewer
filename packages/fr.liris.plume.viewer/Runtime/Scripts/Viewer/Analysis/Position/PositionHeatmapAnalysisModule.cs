@@ -1,16 +1,17 @@
 ﻿using System;
 using System.Collections;
-using System.Diagnostics;
 using System.Linq;
 using PLUME.Viewer.Pickers;
 using UnityEngine;
-using UnityEngine.Experimental.Rendering;
 using UnityEngine.UIElements;
-using Debug = UnityEngine.Debug;
 
 namespace PLUME.Viewer.Analysis.Position
 {
-    public class PositionHeatmapAnalysisModule : MeshHeatmapAnalysisModule<PositionHeatmapAnalysisResult,
+    /// <summary>
+    /// The heatmap of where an object stays: projected from above it, looking down over a square of twice
+    /// <see cref="radius"/> (see <see cref="HeatmapProjection"/>).
+    /// </summary>
+    public class PositionHeatmapAnalysisModule : AnalysisModule<PositionHeatmapAnalysisResult,
         PositionHeatmapAnalysisModuleParameters>
     {
         // The objects the viewer's scenes suggested by default, those of the record they were set up for: other
@@ -28,6 +29,10 @@ namespace PLUME.Viewer.Analysis.Position
         private Vector3Field _projectionCasterOffsetField;
         private ObjectPickerField _projectionReceiversField;
         private Toggle _includeReceiversChildrenToggle;
+        private FloatField _nSigmasField;
+        private FloatField _samplesPerSquareMeterField;
+
+        private HeatmapProjection _projection;
 
         public override string Title => ViewerDockPanels.PositionHeatmap;
 
@@ -35,32 +40,8 @@ namespace PLUME.Viewer.Analysis.Position
 
         internal override int Order => 0;
 
-        protected override string LogTag => "[PositionHeatmap]";
-        protected override void Awake()
-        {
-            SetupProjectionCamera(segmentedObjectDepthTextureResolution, radius * 2, 0.3f, 1000.0f);
-            base.Awake();
-        }
-
-        private void SetupProjectionCamera(int res, float size, float nearClipPlane, float farClipPlane)
-        {
-            var segmentedObjectDepthTexture = new RenderTexture(res, res, 24, GraphicsFormat.R32G32B32A32_SFloat, 1);
-            segmentedObjectDepthTexture.anisoLevel = 0;
-            segmentedObjectDepthTexture.useMipMap = false;
-            segmentedObjectDepthTexture.Create();
-
-            var half = size / 2;
-            var orthographicMatrix = Matrix4x4.Ortho(-half, half, -half, half, nearClipPlane, farClipPlane);
-            ProjectionCamera = gameObject.AddComponent<Camera>();
-            ProjectionCamera.enabled = false;
-            ProjectionCamera.orthographic = true;
-            ProjectionCamera.orthographicSize = size;
-            ProjectionCamera.nearClipPlane = nearClipPlane;
-            ProjectionCamera.farClipPlane = farClipPlane;
-            ProjectionCamera.aspect = 1;
-            ProjectionCamera.projectionMatrix = orthographicMatrix;
-            ProjectionCamera.targetTexture = segmentedObjectDepthTexture;
-        }
+        // Made on first use: edit mode, e.g. in tests, calls no Awake.
+        private HeatmapProjection Projection => _projection ??= new HeatmapProjection(gameObject);
 
         protected override PositionHeatmapAnalysisResult NewResult(
             PositionHeatmapAnalysisModuleParameters parameters) => new(parameters);
@@ -68,34 +49,14 @@ namespace PLUME.Viewer.Analysis.Position
         protected override IEnumerator Fill(PositionHeatmapAnalysisResult result,
             PositionHeatmapAnalysisModuleParameters parameters)
         {
-            UnsampleableMeshes.Clear();
-            SkippedSkinnedReceivers.Clear();
-
-            var projectionKernel = PrepareProjectionShader(result, nSigmas);
-
-            var stopwatch = Stopwatch.StartNew();
-
-            yield return Queries.HeldFrames(frame =>
-            {
-                var projectionCaster = frame.PoseOf(parameters.CasterIdentifier);
-                var receivers = ResolveReceivers(frame, parameters.ReceiversIdentifiers,
-                    parameters.IncludeReceiversChildren);
-
-                if (projectionCaster is { } caster && receivers.Length > 0)
-                {
-                    ProjectionCamera.transform.SetPositionAndRotation(caster.Position + parameters.CasterOffset,
-                        Quaternion.Euler(90, 0, 0));
-                    Project(frame.Context, receivers, result, projectionKernel, samplesPerSquareMeter, frame.Held);
-                }
-            });
+            yield return Projection.Project(result, Queries, parameters.ReceiversIdentifiers,
+                parameters.IncludeReceiversChildren, Matrix4x4.Ortho(-radius, radius, -radius, radius, 0.3f, 1000),
+                frame => frame.PoseOf(parameters.CasterIdentifier) is { } caster
+                    ? new Pose(caster.Position + parameters.CasterOffset, Quaternion.Euler(90, 0, 0))
+                    : null);
 
             if (Queries.Missing("caster", parameters.CasterIdentifier) is { } missing)
                 FailGeneration(missing);
-
-            WarnOfSkipped(result, parameters.ReceiversIdentifiers);
-
-            Debug.Log($"[PositionHeatmap] Generated {result.MeshValues.Count} mesh heatmap(s) " +
-                      $"in {stopwatch.ElapsedMilliseconds} ms.");
         }
 
         protected internal override void SetUpOptions(VisualElement options)
@@ -104,6 +65,8 @@ namespace PLUME.Viewer.Analysis.Position
             _projectionCasterOffsetField = options.Q<Vector3Field>("projection-caster-offset");
             _projectionReceiversField = options.Q<ObjectPickerField>("projection-receivers");
             _includeReceiversChildrenToggle = options.Q<Toggle>("include-receivers-children");
+            _nSigmasField = options.Q<FloatField>("n-sigmas");
+            _samplesPerSquareMeterField = options.Q<FloatField>("samples-per-sqm");
 
             _projectionCasterField.Hint = ObjectHints.FirstOf(ObjectHints.Guids(DefaultProjectionCasterId),
                 ObjectHints.Tagged("MainCamera"));
@@ -115,16 +78,24 @@ namespace PLUME.Viewer.Analysis.Position
             CasterIdentifier = _projectionCasterField.References.FirstOrDefault(),
             CasterOffset = _projectionCasterOffsetField.value,
             ReceiversIdentifiers = _projectionReceiversField.References.ToArray(),
-            IncludeReceiversChildren = _includeReceiversChildrenToggle.value
+            IncludeReceiversChildren = _includeReceiversChildrenToggle.value,
+            NSigmas = _nSigmasField.value,
+            SamplesPerSquareMeter = _samplesPerSquareMeterField.value
         };
 
         protected internal override string MissingInput(PositionHeatmapAnalysisModuleParameters parameters) =>
-            base.MissingInput(parameters) ?? CheckProjectionSupport(HeatmapSamplePoints.UniformOverSurfaces);
+            base.MissingInput(parameters) ?? Projection.CheckSupport(HeatmapSamplePoints.UniformOverSurfaces);
 
         protected override string EmptyWarning(PositionHeatmapAnalysisModuleParameters parameters) =>
             "No heat on any receiver. The caster may never be above them: check the caster and its offset.";
 
         protected internal override ResultCard CardOf(PositionHeatmapAnalysisResult result,
             Func<Guid, string> nameOf) => result.Parameters.Describe(result.MaxValue, nameOf);
+
+        protected override void OnDestroy()
+        {
+            base.OnDestroy();
+            _projection?.Dispose();
+        }
     }
 }
