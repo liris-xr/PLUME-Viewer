@@ -38,6 +38,8 @@ namespace PLUME.Viewer.Visualizers
         private RenderTexture _target;
         private bool _rangeReadPending;
         private Vector2 _autoRange = new(0, 1);
+        private Texture2D _reversedGradient;
+        private Colormap _reversedColormap;
         private Vector2? _describedPointer;
         private float _describeTime = float.NegativeInfinity;
 
@@ -132,6 +134,7 @@ namespace PLUME.Viewer.Visualizers
             _buffer.Dispose();
             _renderer.Dispose();
             _range.Release();
+            CoreUtils.Destroy(_reversedGradient);
 
             if (_target == null)
                 return;
@@ -191,19 +194,30 @@ namespace PLUME.Viewer.Visualizers
             _renderer.DrawCameraBuffer(cmd, target, depth, _shownCamera, Range());
         }
 
-        // In metres whatever the scale, the nearest at the first color in linear scale, at the last in inverse scale:
-        // the bar shows the color map from its first color.
+        // In metres whatever the scale, the nearest on the left: the inverse scale draws it in the last color, so its
+        // bar shows the color map reversed.
         private LegendSpec DepthLegend()
         {
             var range = Range();
-            var inverse = _settings.scale == DepthScale.Inverse;
-            return _scale.Legend("Depth", inverse ? range.y : range.x, inverse ? range.x : range.y, "m",
-                DepthTicks(range, _settings.scale));
+            var legend = _scale.Legend("Depth", range.x, range.y, "m", DepthTicks(range, _settings.scale));
+            if (_settings.scale != DepthScale.Inverse)
+                return legend;
+
+            if (_reversedGradient == null || _reversedColormap != _settings.colormap)
+            {
+                CoreUtils.Destroy(_reversedGradient);
+                var colormap = _settings.ColormapTexture;
+                _reversedGradient = ColormapLegend.Gradient(p => colormap.GetPixelBilinear(1 - p, 0.5f));
+                _reversedColormap = _settings.colormap;
+            }
+
+            return new LegendSpec(legend.Title, _reversedGradient, legend.Min, legend.Max, legend.Unit, legend.Ticks,
+                legend.ClipsAbove);
         }
 
         /// <summary>
-        /// A few round depths between the ends of <paramref name="range"/>, each at its position on the color map, 0
-        /// its first color, 1 its last: evenly spaced in linear scale, closer to the far end in inverse scale. None too
+        /// A few round depths between the ends of <paramref name="range"/>, each at its position along the legend, 0
+        /// the nearest, 1 the farthest: evenly spaced in linear scale, closer to the far end in inverse scale. None too
         /// close to the ends or to each other to read.
         /// </summary>
         public static List<(float Position, float Value)> DepthTicks(Vector2 range, DepthScale scale)
@@ -238,6 +252,8 @@ namespace PLUME.Viewer.Visualizers
                     continue;
 
                 var position = BufferViewRenderer.ColormapPosition(value, range, scale);
+                if (scale == DepthScale.Inverse)
+                    position = 1 - position;
                 if (position < minGap / 2 || position > 1 - minGap / 2 ||
                     ticks.Exists(tick => Mathf.Abs(tick.Position - position) < minGap))
                     continue;

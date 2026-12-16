@@ -41,9 +41,9 @@ namespace PLUME.Viewer.Visualizers
         // Saved by name, which a reordered enum keeps; an unknown one is read as the default.
         [SerializeField] private string viewName;
         public DepthScale scale = DepthScale.Inverse;
-        public bool autoRange = true;
+        public bool autoRange;
         public float near = 0.1f;
-        public float far = 20f;
+        public float far = 1000f;
         public bool viewSpaceNormals;
         public float cellSize = 1f;
         public bool metricStripes;
