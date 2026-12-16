@@ -14,7 +14,7 @@ namespace PLUME.Viewer.Analysis
     {
         /// <summary>The file of each mesh of the result, in <paramref name="folder"/>, prefixed by
         /// <paramref name="resultName"/>.</summary>
-        public static List<(MeshHeatmapValues Values, string Path)> Files(MeshValuesResult result, string folder,
+        public static List<(MeshHeatmapValues Values, string Path)> Files(SpatialValues result, string folder,
             string resultName)
         {
             var prefix = FileDialog.SafeName(resultName, "heatmap");
@@ -25,13 +25,13 @@ namespace PLUME.Viewer.Analysis
 
         /// <summary>How many of the files of the result would replace files already in <paramref name="folder"/>.
         /// </summary>
-        public static int Existing(MeshValuesResult result, string folder, string resultName) =>
+        public static int Existing(SpatialValues result, string folder, string resultName) =>
             Files(result, folder, resultName).Count(file => File.Exists(file.Path));
 
         /// <summary>Writes the values on each mesh of the result as a point cloud, replacing the files there.</summary>
         /// <returns>How many files were written.</returns>
         /// <exception cref="IOException">A file could not be written.</exception>
-        public static int Write(MeshValuesResult result, string folder, string resultName)
+        public static int Write(SpatialValues result, string folder, string resultName)
         {
             var files = Files(result, folder, resultName);
             foreach (var (values, path) in files)

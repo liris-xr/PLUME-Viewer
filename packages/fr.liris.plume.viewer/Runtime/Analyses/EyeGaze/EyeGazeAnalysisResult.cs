@@ -10,7 +10,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
     public enum EyeGazeGranularity
     {
         /// <summary>Each object as a whole: the time the centre of the gaze hits it (see <see cref="GazeHits"/>), of
-        /// every object the XR camera draws.</summary>
+        /// every object the XR camera draws (see <see cref="HeatmapSamplePoints.Objects"/>).</summary>
         Object,
 
         /// <summary>The vertices of the receivers' meshes (see <see cref="HeatmapSamplePoints.MeshVertices"/>).
@@ -45,10 +45,13 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         /// <summary>Name of the input action of the gaze rotation, e.g. "XRI Head/Eye Gaze Rotation".</summary>
         public string GazeRotationAction;
 
-        /// <summary>The sample points of the vertex and surface granularities.</summary>
-        public HeatmapSamplePoints SamplePoints => Granularity == EyeGazeGranularity.Vertex
-            ? HeatmapSamplePoints.MeshVertices
-            : HeatmapSamplePoints.UniformOverSurfaces;
+        /// <summary>The sample points of the granularity.</summary>
+        public HeatmapSamplePoints SamplePoints => Granularity switch
+        {
+            EyeGazeGranularity.Object => HeatmapSamplePoints.Objects,
+            EyeGazeGranularity.Vertex => HeatmapSamplePoints.MeshVertices,
+            _ => HeatmapSamplePoints.UniformOverSurfaces
+        };
 
         // Per object, every object hit counts: no receivers.
         public string MissingInput(Record record) =>
@@ -173,21 +176,9 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         }
     }
 
-    /// <summary>A result of the eye gaze heatmap, whatever its granularity: what its card and notes tell.</summary>
-    internal interface IEyeGazeResult
-    {
-        EyeGazeAnalysisModuleParameters Parameters { get; }
-
-        /// <summary>The frame the gaze was read in, and the gaze left out.</summary>
-        EyeGazeFrameReport GazeFrame { get; set; }
-
-        /// <summary>The peak gaze duration, in seconds.</summary>
-        float MaxValue { get; }
-    }
-
-    /// <summary>The eye gaze heatmap per vertex or per surface: the gaze duration at the receivers' sample points.
-    /// </summary>
-    public class EyeGazeAnalysisResult : MeshHeatmapResult, IEyeGazeResult
+    /// <summary>The eye gaze heatmap: the gaze duration on each object as a whole, or at the receivers' sample points,
+    /// as its granularity tells.</summary>
+    public class EyeGazeAnalysisResult : MeshHeatmapResult
     {
         public EyeGazeAnalysisModuleParameters Parameters { get; }
 
@@ -199,20 +190,10 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         {
             Parameters = parameters;
         }
-    }
 
-    /// <summary>The eye gaze heatmap per object: the time the gaze hits each object, as a whole.</summary>
-    public class EyeGazeObjectsResult : ObjectValuesResult, IEyeGazeResult
-    {
-        public EyeGazeAnalysisModuleParameters Parameters { get; }
-
-        /// <summary>The frame the gaze was read in, and the gaze left out.</summary>
-        public EyeGazeFrameReport GazeFrame { get; set; }
-
-        public EyeGazeObjectsResult(EyeGazeAnalysisModuleParameters parameters)
-            : base("Gaze duration", "s", "all gaze on objects")
-        {
-            Parameters = parameters;
-        }
+        // Per object, a share of all the gaze on objects rather than of the duration analysed.
+        public override (string Name, float Value) Total => SamplePoints == HeatmapSamplePoints.Objects
+            ? ("all gaze on objects", ObjectValuesSum)
+            : base.Total;
     }
 }

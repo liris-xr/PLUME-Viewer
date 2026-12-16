@@ -116,7 +116,7 @@ namespace PLUME.Tests
         private PlanePlayerModule _planes;
         private Mesh _plane;
         private GameObject _host;
-        private MeshValuesResult _result;
+        private SpatialValues _result;
 
         [SetUp]
         public void SetUp()
@@ -163,7 +163,7 @@ namespace PLUME.Tests
 
         // The result generated over the record's first second, completed.
         private TResult Generate<TResult, TParameters>(AnalysisModule<TResult, TParameters> analysis,
-            TParameters parameters) where TResult : MeshValuesResult where TParameters : IAnalysisParameters
+            TParameters parameters) where TResult : SpatialValues where TParameters : IAnalysisParameters
         {
             TResult result = null;
             analysis.GeneratingResultChanged += () => result ??= analysis.GeneratingResult;

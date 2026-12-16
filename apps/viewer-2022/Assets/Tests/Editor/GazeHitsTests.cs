@@ -152,9 +152,12 @@ namespace PLUME.Tests
             Gaze(25, new Vector3(8, 1, 0), Down);
             var gaze = new GazeOverTime(_record, RecordQueriesTests.Child, GazePosition, GazeRotation,
                 EyeGazeCoordinateSystem.World);
-            var result = new ObjectValuesResult("Gaze duration", "s", "all gaze on objects");
+            var result = new SpatialValues("Gaze duration", "s", "all gaze on objects");
 
-            RecordQueriesTests.Run(_hits.AddTimePerObject(Queries(10, 35), gaze, Lens, result));
+            // Each frame its analysis replays, the hits read back once they are all drawn.
+            RecordQueriesTests.Run(Queries(10, 35).HeldFrames(frame =>
+                _hits.AddTimeToObjectHit(frame, gaze, Lens, result)));
+            AsyncGPUReadback.WaitAllRequests();
 
             // The frames at 10 and 20 hold 20 ns on the parent; the one at 30, 5 ns on the child.
             var values = result.TableOf(_ => "").Rows

@@ -14,12 +14,11 @@ namespace PLUME.Viewer.Analysis
 {
     /// <summary>
     /// A heatmap projected on the meshes of its receivers by a <see cref="HeatmapProjection"/>, at its sample points and
-    /// with its spread: in seconds of dwell, at most the duration analysed.
+    /// with its spread: in seconds of dwell, at most the duration analysed. Per object, it is not projected: its analysis
+    /// adds to the objects (see <see cref="SpatialValues.Add"/>).
     /// </summary>
-    public abstract class MeshHeatmapResult : MeshValuesResult
+    public abstract class MeshHeatmapResult : SpatialValues
     {
-        public HeatmapSamplePoints SamplePoints { get; }
-
         /// <summary>The standard deviations of the projected normal distribution from the centre of the point of view's
         /// image to its edge, e.g. 4 to cover 99.99% of it.</summary>
         public float NSigmas { get; }
@@ -32,9 +31,8 @@ namespace PLUME.Viewer.Analysis
 
         /// <param name="valueName">What the values measure, e.g. "Presence time".</param>
         protected MeshHeatmapResult(string valueName, HeatmapSamplePoints samplePoints, float nSigmas,
-            float samplesPerSquareMeter) : base(valueName, "s", default)
+            float samplesPerSquareMeter) : base(valueName, "s", null, samplePoints)
         {
-            SamplePoints = samplePoints;
             NSigmas = nSigmas;
             SamplesPerSquareMeter = samplesPerSquareMeter;
         }

@@ -7,7 +7,8 @@ using Object = UnityEngine.Object;
 
 namespace PLUME.Viewer.Analysis
 {
-    /// <summary>The points of the receivers' meshes a heatmap holds its values at.</summary>
+    /// <summary>Where a heatmap holds its values: at points of the receivers' meshes, or on each object as a whole.
+    /// </summary>
     public enum HeatmapSamplePoints
     {
         /// <summary>Evenly spaced over every triangle: the same resolution everywhere, independent of the mesh.
@@ -15,7 +16,11 @@ namespace PLUME.Viewer.Analysis
         [InspectorName("Uniform over surfaces")] UniformOverSurfaces,
 
         /// <summary>The mesh's own vertices: lighter, but only as fine as the mesh.</summary>
-        [InspectorName("Mesh vertices")] MeshVertices
+        [InspectorName("Mesh vertices")] MeshVertices,
+
+        /// <summary>One per object, the object as a whole, which needs no sampler: drawn on everything under the
+        /// object without a value of its own.</summary>
+        [InspectorName("Whole objects")] Objects
     }
 
     /// <summary>
