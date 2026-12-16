@@ -109,7 +109,7 @@ namespace PLUME.Viewer.Analysis
         /// <see cref="AsyncGPUReadback.WaitAllRequests"/>: a synchronous read stalls the frame on the GPU. Null not to
         /// read it.</param>
         /// <param name="hidden">Whether a renderer or graphic is hidden from the point of view, e.g. in the frame
-        /// replayed (see <see cref="HeldFrame.Hide{T}(RecordedObject{T})"/>); none when null.</param>
+        /// replayed (see <see cref="Frame.Hide{T}(RecordedObject{T})"/>); none when null.</param>
         public void Draw(PlayerContext replay, int cullingMask, Pose pointOfView, Matrix4x4 lens,
             Action<SceneHit?> hit = null, Predicate<Component> hidden = null)
         {

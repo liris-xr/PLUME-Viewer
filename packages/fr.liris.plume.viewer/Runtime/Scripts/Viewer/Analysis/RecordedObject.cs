@@ -7,7 +7,7 @@ namespace PLUME.Viewer.Analysis
     /// <summary>
     /// A typed reference to an object of the recorded scene: a GameObject with a <typeparamref name="T"/>, by its record
     /// identifier, the same in every record of the same scene. As a parameter, its picker offers only the objects with a
-    /// T; an empty one (the default) waits to be chosen. Found in a frame with <see cref="HeldFrame.ObjectOf{T}"/>.
+    /// T; an empty one (the default) waits to be chosen. Found in a frame with <see cref="Frame.Find{T}"/>.
     /// </summary>
     /// <typeparam name="T">A component type, e.g. <see cref="Transform"/> or <see cref="Camera"/>, or
     /// <see cref="GameObject"/> for any object.</typeparam>

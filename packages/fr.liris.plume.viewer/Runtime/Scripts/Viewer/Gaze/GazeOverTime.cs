@@ -2,6 +2,7 @@ using System;
 using PLUME.Sample.Unity;
 using PLUME.Viewer.Analysis;
 using UnityEngine;
+using Frame = PLUME.Viewer.Analysis.Frame;
 
 namespace PLUME.Viewer.Gaze
 {
@@ -173,17 +174,17 @@ namespace PLUME.Viewer.Gaze
 
         /// <summary>The gaze in the world at a frame held, with its XR camera then (see
         /// <see cref="RecordQueries.HeldFrames"/>), or why there is none.</summary>
-        public WorldGaze At(HeldFrame frame) =>
+        public WorldGaze At(Frame frame) =>
             At(frame.Timestamp, CameraAt(frame) is { } camera ? camera.transform : null);
 
         /// <summary>
         /// The surface the centre of the gaze hits at a frame its analysis replays (see
-        /// <see cref="HeldFrame.Raycast"/>), or null for none, or for a frame without a gaze (see
-        /// <see cref="At(HeldFrame)"/>): the first its XR camera draws, on the layers it draws, from its near plane on,
+        /// <see cref="Frame.Raycast"/>), or null for none, or for a frame without a gaze (see
+        /// <see cref="At(Frame)"/>): the first its XR camera draws, on the layers it draws, from its near plane on,
         /// nothing nearer being drawn for the eye, each LOD group at its finest level, through the objects hidden in
-        /// the frame so far (see <see cref="HeldFrame.Hide{T}(RecordedObject{T})"/>); its distance from the eye.
+        /// the frame so far (see <see cref="Frame.Hide{T}(RecordedObject{T})"/>); its distance from the eye.
         /// </summary>
-        public SceneHit? HitAt(HeldFrame frame)
+        public SceneHit? HitAt(Frame frame)
         {
             if (At(frame).Pose is not { } eye)
                 return null;
@@ -198,11 +199,11 @@ namespace PLUME.Viewer.Gaze
         /// <summary>The frustum the gaze sees through at a frame held (see <see cref="Lens"/>), from its XR camera's
         /// near plane then; null while the frame has no XR camera.</summary>
         /// <param name="fovealAngle">Between the optical axis of the eye and the fovea boundary, in degrees.</param>
-        public Matrix4x4? LensAt(HeldFrame frame, float fovealAngle) =>
+        public Matrix4x4? LensAt(Frame frame, float fovealAngle) =>
             CameraAt(frame) is { } camera ? Lens(fovealAngle, camera.nearClipPlane) : null;
 
         // The XR camera at a frame held, null while the frame has none, or has it without its Camera.
-        private UnityEngine.Camera CameraAt(HeldFrame frame) =>
+        private UnityEngine.Camera CameraAt(Frame frame) =>
             frame.ObjectOf(Camera) is { } go && go.TryGetComponent<UnityEngine.Camera>(out var camera) ? camera : null;
 
         /// <summary>

@@ -33,9 +33,6 @@ namespace PLUME.Viewer.Analysis
         // The record identifiers found as objects in the frames held so far.
         private readonly HashSet<Guid> _found = new();
 
-        // The GameObjects hidden in the frame held now, by instance id (see HeldFrame.Hide).
-        private readonly HashSet<int> _hidden = new();
-
         private Replay _replay;
 
         // Made at the first ray a frame held casts (see Rays).
@@ -66,32 +63,67 @@ namespace PLUME.Viewer.Analysis
         public TimeRange TimeRange { get; }
 
         /// <summary>
-        /// Replays the frames holding the time range, the last frame before its start then the frames in it (see
-        /// <see cref="Analysis.HeldFrames"/>), and calls <paramref name="held"/> with each one held for some time in
-        /// the range, once replayed: their times held sum to the range's length, unless it starts before the record's
-        /// first frame. It waits for the frames to be decoded, and for the next frame every 33 ms not to freeze the
-        /// viewer: cancelling the generation stops it there.
+        /// Replays the frames holding the time range (see <see cref="ReplayFrames"/>) and calls
+        /// <paramref name="held"/> with each one.
         /// </summary>
-        public async Task HeldFrames(Action<HeldFrame> held)
+        public async Task HeldFrames(Action<Frame> held)
+        {
+            await foreach (var frame in ReplayFrames(TimeRange))
+                held(frame);
+        }
+
+        /// <summary>Whether any frame was replayed so far, for the objects never found in them to be told.</summary>
+        internal bool HasReplayed { get; private set; }
+
+        /// <summary>
+        /// Replays <paramref name="range"/> frame by frame, as recorded: the last frame before its start, then every
+        /// frame in it, each held for some time in the range (see <see cref="Analysis.HeldFrames"/>); their durations
+        /// sum to the range's length, unless it starts before the record's first frame. It waits for the frames to be
+        /// decoded, and for the next frame every 33 ms not to freeze the viewer: cancelling the generation stops it
+        /// there. Each frame passes once the next one is asked for.
+        /// </summary>
+        internal async IAsyncEnumerable<Frame> ReplayFrames(TimeRange range)
         {
             // Opened once frames are asked for: the other queries replay nothing.
             _replay ??= new Replay(Record, _assets, _playerModulesRoot, false);
 
-            var (start, end) = (TimeRange.StartNanoseconds, TimeRange.EndNanoseconds);
+            var (start, end) = (range.StartNanoseconds, range.EndNanoseconds);
             var timestamps = Analysis.HeldFrames.Timestamps(Record, start, end);
             var weights = Analysis.HeldFrames.Weights(timestamps, start, end);
 
-            var playing = _replay.PlayThrough(timestamps, i =>
+            // The time sliced in this viewer frame, restarted after each wait, as Replay.PlayThrough slices it.
+            var slice = System.Diagnostics.Stopwatch.StartNew();
+            for (var i = 0; i < timestamps.Count; i++)
             {
-                if (weights[i] > 0)
+                if (slice.ElapsedMilliseconds > 33)
                 {
-                    _hidden.Clear();
-                    held(new HeldFrame(this, _replay.Context, _found, _hidden, timestamps[i], weights[i]));
+                    await NextFrame();
+                    slice.Restart();
                 }
-                _progress?.Invoke((float)i / timestamps.Count);
-            });
-            while (playing.MoveNext())
-                await NextFrame();
+
+                while (!(i == 0 ? _replay.TrySeek(timestamps[i]) : _replay.TryPlayUntil(timestamps[i])))
+                {
+                    await NextFrame();
+                    slice.Restart();
+                }
+
+                _progress?.Invoke(end > start
+                    ? (float)((Math.Max(timestamps[i], start) - start) / (double)(end - start))
+                    : 0);
+                if (weights[i] == 0)
+                    continue;
+
+                HasReplayed = true;
+                var frame = new Frame(_replay.Context, timestamps[i], weights[i], true, () => Rays, _found);
+                try
+                {
+                    yield return frame;
+                }
+                finally
+                {
+                    frame.Pass();
+                }
+            }
 
             _progress?.Invoke(1);
         }
@@ -119,7 +151,7 @@ namespace PLUME.Viewer.Analysis
 
         /// <summary>
         /// What to tell the user of the <paramref name="objects"/> that no frame held so far had (see
-        /// <see cref="HeldFrame.ObjectOf{T}"/>), logged with their identifiers, or null when every one was there: the
+        /// <see cref="Frame.Find{T}"/>), logged with their identifiers, or null when every one was there: the
         /// analyses' one message for missing objects, e.g. "The caster isn't in the scene between 0:00:01.000 and
         /// 0:00:05.000. Choose another object or widen the time range." for one, "2 of 5 receivers aren't in the scene
         /// between 0:00:01.000 and 0:00:05.000." for several.
@@ -257,7 +289,7 @@ namespace PLUME.Viewer.Analysis
             $"between {TimeFieldElement.Format(timeRange.StartNanoseconds, true)} and " +
             $"{TimeFieldElement.Format(timeRange.EndNanoseconds, true)}";
 
-        /// <summary>Casts the rays of the frames held (see <see cref="HeldFrame.Raycast"/>), each the single texel of
+        /// <summary>Casts the rays of the frames held (see <see cref="Frame.Raycast"/>), each the single texel of
         /// its image.</summary>
         internal SceneHits Rays => _rays ??= new SceneHits(1);
 
@@ -288,137 +320,6 @@ namespace PLUME.Viewer.Analysis
             {
                 if (_queries._cancelled)
                     throw new OperationCanceledException("The generation was cancelled.");
-            }
-        }
-    }
-
-    /// <summary>
-    /// A frame holding part of a time range, replayed: valid while <see cref="RecordQueries.HeldFrames"/> calls back
-    /// with it, the replay then playing on.
-    /// </summary>
-    public readonly struct HeldFrame
-    {
-        // What it is held for, which casts its rays.
-        private readonly RecordQueries _queries;
-
-        // The record identifiers found as objects so far, of which RecordQueries.Missing tells the others.
-        private readonly HashSet<Guid> _found;
-
-        // The GameObjects hidden in this frame so far, by instance id: emptied at every frame.
-        private readonly HashSet<int> _hidden;
-
-        internal HeldFrame(RecordQueries queries, PlayerContext context, HashSet<Guid> found, HashSet<int> hidden,
-            ulong timestamp, ulong held)
-        {
-            _queries = queries;
-            Context = context;
-            _found = found;
-            _hidden = hidden;
-            Timestamp = timestamp;
-            Time = TimeRange.ToSeconds(timestamp);
-            Duration = TimeRange.ToSeconds(held);
-        }
-
-        /// <summary>The frame's time, in seconds of the record, before the range's start for the frame holding it.
-        /// </summary>
-        public double Time { get; }
-
-        /// <summary>The seconds it is held in the range: from its time, or the range's start, to the next frame, or
-        /// the range's end.</summary>
-        public double Duration { get; }
-
-        // Its time in the record format, e.g. for the gaze sampled then.
-        internal ulong Timestamp { get; }
-
-        /// <summary>The objects replayed, with their record identifiers, e.g. for a plot brick (see
-        /// <see cref="SpatialValues.ValuesOf"/>).</summary>
-        public PlayerContext Context { get; }
-
-        /// <summary>The replayed GameObject of a recorded object, or null while the frame has none: one the record has
-        /// not created yet or destroyed.</summary>
-        public GameObject ObjectOf<T>(RecordedObject<T> recordedObject) where T : Object => ObjectOf(recordedObject.Guid);
-
-        // The replayed GameObject of a record identifier, that of a GameObject or of its Transform, or null while the
-        // frame has none, or for no object (e.g. another component or an asset).
-        internal GameObject ObjectOf(Guid id)
-        {
-            var instanceId = Context.GetReplayInstanceId(id);
-            // Identifiers of transforms, components and assets share the same map.
-            var transform = instanceId.HasValue ? Context.FindTransformOf(instanceId.Value) : null;
-
-            if (transform == null)
-                return null;
-
-            _found.Add(id);
-            return transform.gameObject;
-        }
-
-        /// <summary>The pose of a recorded object (see <see cref="ObjectOf{T}"/>), or null while the frame has none.
-        /// </summary>
-        public ObjectPose? PoseOf<T>(RecordedObject<T> recordedObject) where T : Object
-        {
-            var go = ObjectOf(recordedObject);
-            if (go == null)
-                return null;
-            return new ObjectPose(go.transform);
-        }
-
-        /// <summary>
-        /// The first surface a ray hits in this frame, or null for none within <see cref="SceneHits.MaxRayDistance"/>
-        /// of its origin: the scene as Unity draws it, without colliders (see <see cref="SceneHits"/>), the renderers
-        /// and the UI graphics of the canvases in the scene, world space ones or those of a camera where they were
-        /// recorded, never overlay ones, on the layers of <paramref name="layerMask"/>, as <c>Physics.Raycast</c>
-        /// takes it, each LOD group at its finest level, faces seen from the front only, through the objects hidden so
-        /// far (see <see cref="Hide{T}(RecordedObject{T})"/>); not terrains. Exact: it draws the ray and waits for the
-        /// GPU, one round trip per call: about 0.13 ms over a test scene of two renderers, plus about 0.4 µs per
-        /// renderer of the replay, culled at each call.
-        /// </summary>
-        /// <param name="layerMask">The layers hit, e.g. a camera's culling mask; all by default.</param>
-        public SceneHit? Raycast(Ray ray, int layerMask = ~0) =>
-            _queries.Rays.Raycast(Context, ray, layerMask, IsHidden);
-
-        /// <summary>
-        /// Leaves a recorded object and its children out of this frame's geometry, for its analysis only: the
-        /// <see cref="HeatmapProjection.Add"/>s after it neither draw it in front of their receivers nor give it
-        /// values, and the rays cast after it see through it (see <see cref="Raycast"/>), the gaze's too (see
-        /// <see cref="PLUME.Viewer.Gaze.GazeOverTime.HitAt"/>), e.g. for a position heatmap not to be shadowed by the
-        /// body under its caster. <see cref="ObjectOf{T}"/> and <see cref="PoseOf{T}"/> still find
-        /// it: no object is changed, and the next frame shows it again. Nothing while the frame has none. Not for
-        /// visualizers yet, where it would hide the object in their viewport.
-        /// </summary>
-        public void Hide<T>(RecordedObject<T> recordedObject) where T : Object
-        {
-            var go = ObjectOf(recordedObject);
-            if (go == null)
-                return;
-
-            foreach (var t in go.GetComponentsInChildren<Transform>(true))
-                _hidden.Add(t.gameObject.GetInstanceID());
-        }
-
-        /// <summary>Leaves each of the recorded objects and their children out of this frame's geometry: see
-        /// <see cref="Hide{T}(RecordedObject{T})"/>.</summary>
-        public void Hide<T>(IEnumerable<RecordedObject<T>> recordedObjects) where T : Object
-        {
-            foreach (var recordedObject in recordedObjects)
-                Hide(recordedObject);
-        }
-
-        /// <summary>Whether the GameObject of a component is hidden in this frame so far (see
-        /// <see cref="Hide{T}(RecordedObject{T})"/>).</summary>
-        internal bool IsHidden(Component component) =>
-            _hidden.Count > 0 && _hidden.Contains(component.gameObject.GetInstanceID());
-
-        /// <summary>The GameObjects the frame has, active or not, with their record identifiers, e.g. to measure every
-        /// object for a value per object (see <see cref="SpatialValues.Add"/>).</summary>
-        public IEnumerable<(Guid Id, GameObject GameObject)> Objects
-        {
-            get
-            {
-                var context = Context;
-                return context.GetAllGameObjects()
-                    .Select(go => (Id: context.GetRecordIdentifier(go.GetInstanceID()), GameObject: go))
-                    .Where(entry => entry.Id != Guid.Empty);
             }
         }
     }

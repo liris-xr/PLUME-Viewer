@@ -176,7 +176,7 @@ namespace PLUME.Viewer.Analysis
         /// the frame's receivers then still count as in the time range (see <see cref="End"/>).</param>
         /// <param name="lens">How it projects in this frame, in place of <see cref="Begin"/>'s, e.g. through a camera
         /// whose recorded near plane it follows.</param>
-        public void Add(HeldFrame frame, Pose? pointOfView, double amount, Matrix4x4? lens = null)
+        public void Add(Frame frame, Pose? pointOfView, double amount, Matrix4x4? lens = null)
         {
             var receiverObjects = ResolveReceivers(frame, _receivers, _includeChildren, _result);
 
@@ -231,7 +231,7 @@ namespace PLUME.Viewer.Analysis
         /// <summary>
         /// The receivers replayed at the frame, also their children with a renderer if asked, without duplicates.
         /// </summary>
-        private List<GameObject> ResolveReceivers(HeldFrame frame, IEnumerable<RecordedObject<GameObject>> receiversIdentifiers,
+        private List<GameObject> ResolveReceivers(Frame frame, IEnumerable<RecordedObject<GameObject>> receiversIdentifiers,
             bool includeChildren, MeshHeatmapResult result)
         {
             _receiverIds.Clear();
@@ -271,7 +271,7 @@ namespace PLUME.Viewer.Analysis
         }
 
         // Projects the frame onto the receivers seen by the camera, placed beforehand, see Add.
-        private void ProjectFrame(HeldFrame frame, List<GameObject> projectionReceiversGameObjects,
+        private void ProjectFrame(Frame frame, List<GameObject> projectionReceiversGameObjects,
             MeshHeatmapResult result, float amount)
         {
             var ctx = frame.Context;
