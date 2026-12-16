@@ -8,22 +8,26 @@ using UnityEngine.UIElements;
 
 namespace PLUME.Viewer.Analysis.Trajectory
 {
-    /// <summary>Display settings of a trajectory in one viewport, saved with the layout.</summary>
+    /// <summary>Display settings of a trajectory in one viewport, saved with the layout: its color map colors its
+    /// time, from the start to the end.</summary>
     [Serializable]
-    public sealed class TrajectoryDisplaySettings
+    public sealed class TrajectoryDisplaySettings : ColorScaleSettings
     {
         /// <summary>In meters.</summary>
         public float lineWidth = 0.02f;
 
         public bool showMarkers = true;
         public bool showRotations = true;
+
+        // Blue at the start, red at the end, as the trajectories were before they had a color map.
+        protected override Colormap DefaultColormap => Colormap.Turbo;
     }
 
     /// <summary>
     /// A trajectory shown in one viewport, over its render: lines drawn for the viewport's camera only, facing it, in
-    /// the colors of their time; and the labels of its markers pinned to the render, at their points, dimmed behind the
-    /// render's geometry and left out where they overlap. Nothing is added to the scene, which the other viewports'
-    /// cameras render too.
+    /// the colors of their time on its color scale; and the labels of its markers pinned to the render, at their
+    /// points, dimmed behind the render's geometry and left out where they overlap. Nothing is added to the scene,
+    /// which the other viewports' cameras render too.
     /// </summary>
     public sealed class TrajectoryViewInstance : IViewportViewInstance
     {
@@ -37,11 +41,9 @@ namespace PLUME.Viewer.Analysis.Trajectory
         private const float TeleportationWidthFactor = 1.4f;
         private const float TeleportationAlpha = 0.5f;
 
-        private static readonly Color StartColor = Color.blue;
-        private static readonly Color EndColor = Color.red;
-
         private readonly TrajectoryAnalysisModuleResult _result;
         private readonly ViewportSlots _slots;
+        private readonly ColorScale<TrajectoryDisplaySettings> _scale;
         private readonly TrajectoryDisplaySettings _settings;
         private readonly Material _lineMaterial = Resources.Load<Material>("Materials/TrajectoryLine");
         private readonly Material _dottedLineMaterial = Resources.Load<Material>("Materials/TrajectoryDottedLine");
@@ -51,8 +53,6 @@ namespace PLUME.Viewer.Analysis.Trajectory
 
         private readonly Mesh _teleportations = new()
             { name = "PLUME trajectory teleportations", hideFlags = HideFlags.HideAndDontSave };
-
-        private readonly Texture2D _legendGradient;
 
         // Labels behind the render's depth by more than this share of their distance, or a few centimetres, are
         // dimmed: their own line may be drawn in the depth.
@@ -83,31 +83,25 @@ namespace PLUME.Viewer.Analysis.Trajectory
         private int _settingsVersion;
         private (Matrix4x4 CameraToWorld, Matrix4x4 Projection, int SettingsVersion, int ResultVersion)? _builtFor;
 
-        /// <param name="savedState">The <see cref="SaveState"/> of a layout, or null for the default settings.
+        /// <param name="savedState">The <see cref="SaveState"/> of a layout, or null for the settings last used.
         /// </param>
         public TrajectoryViewInstance(TrajectoryAnalysisModuleResult result, ViewportSlots slots, string savedState)
         {
             _result = result;
             _slots = slots;
-            _settings = string.IsNullOrEmpty(savedState)
-                ? new TrajectoryDisplaySettings()
-                : JsonUtility.FromJson<TrajectoryDisplaySettings>(savedState);
-
-            _legendGradient = new Texture2D(256, 1, TextureFormat.RGBA32, false)
-                { wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.HideAndDontSave };
-            _legendGradient.SetPixels(Enumerable.Range(0, 256)
-                .Select(i => Color.Lerp(StartColor, EndColor, i / 255f)).ToArray());
-            _legendGradient.Apply();
-            slots.Legend = new LegendSpec("Time", _legendGradient, result.StartTime / 1e9f, result.EndTime / 1e9f, "s");
+            _scale = new ColorScale<TrajectoryDisplaySettings>(slots, savedState, "TrajectoryDisplay",
+                () => _settingsVersion++);
+            _settings = _scale.Settings;
             slots.Settings = CreateSettings();
             slots.ToolbarControl = LineWidthControl();
         }
 
-        public string SaveState() => JsonUtility.ToJson(_settings);
+        public string SaveState() => _scale.SaveState();
 
         public void Update(in ViewportFrame frame)
         {
             var camera = frame.Camera;
+            _slots.Legend = _scale.Legend("Time", _result.StartTime / 1e9f, _result.EndTime / 1e9f, "s");
             foreach (var marker in _markers)
                 marker.Label.style.display = DisplayStyle.None;
 
@@ -138,7 +132,6 @@ namespace PLUME.Viewer.Analysis.Trajectory
             _depth.Dispose();
             CoreUtils.Destroy(_lines);
             CoreUtils.Destroy(_teleportations);
-            CoreUtils.Destroy(_legendGradient);
         }
 
         // For this frame and this camera only.
@@ -289,7 +282,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
                     continue;
 
                 lines.Add(segment.Select(point => point.Position).ToList(),
-                    segment.Select(point => ColorAt(point.Time)).ToList(), width, eye);
+                    segment.Select(point => Drawn(ColorAt(point.Time))).ToList(), width, eye);
 
                 if (parameters.TeleportationSegments && i < _result.Segments.Count - 1 &&
                     _result.Segments[i + 1].Count > 0)
@@ -297,7 +290,10 @@ namespace PLUME.Viewer.Analysis.Trajectory
                     var from = segment[^1];
                     var to = _result.Segments[i + 1][0];
                     teleportations.Add(new[] { from.Position, to.Position },
-                        new[] { Transparent(ColorAt(from.Time)), Transparent(ColorAt(to.Time)) },
+                        new[]
+                        {
+                            Drawn(ColorAt(from.Time), TeleportationAlpha), Drawn(ColorAt(to.Time), TeleportationAlpha)
+                        },
                         width * TeleportationWidthFactor, eye);
                 }
 
@@ -317,39 +313,38 @@ namespace PLUME.Viewer.Analysis.Trajectory
             teleportations.WriteTo(_teleportations);
         }
 
-        private static void AddAxis(RibbonMesh mesh, Vector3 origin, Vector3 direction, Color color, float width,
-            RibbonEye eye) =>
-            mesh.Add(new[] { origin, origin + direction * RotationAxesLength }, new[] { color, color }, width, eye);
-
-        private static Color Transparent(Color color) => new(color.r, color.g, color.b, TeleportationAlpha);
-
-        private Color ColorAt(ulong time)
+        private void AddAxis(RibbonMesh mesh, Vector3 origin, Vector3 direction, Color color, float width,
+            RibbonEye eye)
         {
-            var duration = _result.EndTime - Math.Min(_result.StartTime, _result.EndTime);
-            return Color.Lerp(StartColor, EndColor,
-                duration == 0 ? 0 : (time - Math.Min(_result.StartTime, time)) / (float)duration);
+            color = Drawn(new Color(color.r, color.g, color.b, _settings.opacity));
+            mesh.Add(new[] { origin, origin + direction * RotationAxesLength }, new[] { color, color }, width, eye);
         }
 
+        // Vertex colors are drawn as they are: in linear space, which the scale's sRGB colors are converted to.
+        private static Color Drawn(Color color, float alpha = 1)
+        {
+            color.a *= alpha;
+            return QualitySettings.activeColorSpace == ColorSpace.Linear ? color.linear : color;
+        }
+
+        /// <summary>The color of <paramref name="time"/> on the trajectory's color scale, as its legend shows it: the
+        /// first of its color map at the start, the last at the end, at its opacity.</summary>
+        internal Color ColorAt(ulong time)
+        {
+            var duration = _result.EndTime - Math.Min(_result.StartTime, _result.EndTime);
+            return _scale.ColorAt(duration == 0 ? 0 : (time - Math.Min(_result.StartTime, time)) / (float)duration);
+        }
+
+        // The colors, then what is drawn, applied as they change and remembered for the next trajectories.
         private VisualElement CreateSettings()
         {
             var fields = new VisualElement();
-
-            void Add<T>(BaseField<T> field, T value, Action<T> set, string tooltip = null)
-            {
-                field.SetValueWithoutNotify(value);
-                field.tooltip = tooltip;
-                field.RegisterValueChangedCallback(evt =>
-                {
-                    set(evt.newValue);
-                    SettingsChanged();
-                });
-                fields.Add(field);
-            }
-
-            Add(new Toggle("Markers:"), _settings.showMarkers, v => _settings.showMarkers = v,
+            _scale.AddColormap(fields);
+            _scale.AddOpacity(fields, "Blends the trajectory over the render.");
+            _scale.Add(fields, new Toggle("Markers:"), _settings.showMarkers, v => _settings.showMarkers = v,
                 "The labels of the markers, at the points of the trajectory at their time.");
             if (_result.GenerationParameters.IncludeRotations)
-                Add(new Toggle("Rotations:"), _settings.showRotations, v => _settings.showRotations = v,
+                _scale.Add(fields, new Toggle("Rotations:"), _settings.showRotations, v => _settings.showRotations = v,
                     "The axes of the object's rotation at each point: X red, Y green, Z blue.");
             return fields;
         }
@@ -360,14 +355,8 @@ namespace PLUME.Viewer.Analysis.Trajectory
             {
                 _settings.lineWidth = width;
                 _slots.ToolbarControl = LineWidthControl();
-                SettingsChanged();
+                _scale.SettingsChanged();
             });
-
-        private void SettingsChanged()
-        {
-            _settingsVersion++;
-            _slots.NotifyStateChanged();
-        }
     }
 
     /// <summary>Where a ribbon is seen from, which it faces.</summary>

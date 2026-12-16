@@ -42,6 +42,18 @@ namespace PLUME.Tests
                 Labels.Add((label.text, pin, pivot));
             }
 
+            // The texts of the labels shown in the element, as the screen walks them.
+            public void DrawInCorner(VisualElement element, Vector2 inset)
+            {
+                if (element.style.display == DisplayStyle.None)
+                    return;
+
+                if (element is Label { text: { Length: > 0 } text })
+                    Drawn.Add(text);
+                foreach (var child in element.Children())
+                    DrawInCorner(child, inset);
+            }
+
             public void Fill(Color color) => Drawn.Add("fill");
         }
 
@@ -141,7 +153,7 @@ namespace PLUME.Tests
         public void TheScreenshotDrawsWhatTheScreenShows_InItsOrder([Values] ViewKind kind)
         {
             FillSlotsAs(kind);
-            _layers.Show(_slots, false);
+            _layers.Show(_slots, false, null);
 
             var screenshot = Screenshot();
 
@@ -151,13 +163,30 @@ namespace PLUME.Tests
         }
 
         [Test]
+        public void TheLegend_IsInTheScreenshot_AsTheScreenShowsIt_UnderTheCaption()
+        {
+            FillSlotsAs(ViewKind.Heatmap);
+            _slots.Legend = new LegendSpec("Duration", null, 0, 19.2f, "s");
+            _layers.Show(_slots, false, "Position Heatmap 1");
+
+            var expected = new[] { "render", "heatmap", "Position Heatmap 1", "Duration", "0 s", "19.2 s",
+                "Position Heatmap 1" };
+            Assert.That(Screen(), Is.EqualTo(expected));
+            Assert.That(Screenshot(), Is.EqualTo(expected));
+
+            _slots.Legend = null;
+            _layers.Show(_slots, false, "Position Heatmap 1");
+            Assert.That(Screenshot(), Is.EqualTo(new[] { "render", "heatmap", "Position Heatmap 1" }));
+        }
+
+        [Test]
         public void TheGazeIsAboveTheViewLayer_OnScreenAndInTheScreenshot()
         {
             FillSlotsAs(ViewKind.Heatmap);
             // As a frame of gaze draws it, its circle not shown.
             _layers.Gaze.style.backgroundImage = Background.FromRenderTexture(Texture("gaze"));
             _layers.Gaze[0].style.display = DisplayStyle.None;
-            _layers.Show(_slots, false);
+            _layers.Show(_slots, false, null);
 
             var expected = new[] { "render", "heatmap", "gaze", "Position Heatmap 1" };
             Assert.That(Screen(), Is.EqualTo(expected));
@@ -169,7 +198,7 @@ namespace PLUME.Tests
         {
             FillSlotsAs(ViewKind.Heatmap);
             _slots.Opacity = opacity;
-            _layers.Show(_slots, false);
+            _layers.Show(_slots, false, null);
 
             Assert.That(_layers.CameraRenders, Is.EqualTo(opacity < 1));
             Assert.That(_layers.OutlineHidden, Is.True);
@@ -178,11 +207,11 @@ namespace PLUME.Tests
         [Test]
         public void TheRenderShowsTheOutline_AndAKindShowingNoViewHidesTheRenderAndTheOutline()
         {
-            _layers.Show(_slots, false);
+            _layers.Show(_slots, false, null);
             Assert.That(_layers.CameraRenders, Is.True);
             Assert.That(_layers.OutlineHidden, Is.False);
 
-            _layers.Show(_slots, true);
+            _layers.Show(_slots, true, null);
             Assert.That(_layers.CameraRenders, Is.False);
             Assert.That(_layers.OutlineHidden, Is.True);
             Assert.That(Screenshot(), Is.EqualTo(new[] { "render", "fill" }));
@@ -192,7 +221,7 @@ namespace PLUME.Tests
         public void TrajectoryLabels_AreDrawnInTheScreenshot_AtTheirPoints()
         {
             FillSlotsAs(ViewKind.Trajectory);
-            _layers.Show(_slots, false);
+            _layers.Show(_slots, false, null);
             var canvas = new RecordingCanvas();
 
             _layers.Compose(canvas);

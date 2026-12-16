@@ -34,14 +34,12 @@ namespace PLUME.Viewer.Visualizers
 
     /// <summary>The view of a preview and its settings, saved with the layout.</summary>
     [Serializable]
-    public sealed class BufferViewSettings : ISerializationCallbackReceiver
+    public sealed class BufferViewSettings : ColorScaleSettings
     {
         [NonSerialized] public BufferView view = BufferView.Rgb;
-        [NonSerialized] public Colormap colormap = Colormap.Viridis;
 
         // Saved by name, which a reordered enum keeps; an unknown one is read as the default.
         [SerializeField] private string viewName;
-        [SerializeField] private string colormapName;
         public DepthScale scale = DepthScale.Inverse;
         public bool autoRange = true;
         public float near = 0.1f;
@@ -49,7 +47,6 @@ namespace PLUME.Viewer.Visualizers
         public bool viewSpaceNormals;
         public float cellSize = 1f;
         public bool metricStripes;
-        public float opacity = 1f;
 
         /// <summary>The buffer of the camera the view is drawn from, null when it draws the surfaces again or is
         /// the render itself.</summary>
@@ -60,29 +57,23 @@ namespace PLUME.Viewer.Visualizers
             _ => null
         };
 
-        /// <summary>The colors of <see cref="colormap"/>, from the first to the last, in a texture one texel high.
-        /// </summary>
-        public Texture2D ColormapTexture => ColormapField.Texture(colormap);
+        protected override Colormap DefaultColormap => Colormap.Viridis;
 
         /// <summary>The name of <paramref name="view"/> as the View field shows it, e.g. "World position".</summary>
         public static string Name(BufferView view) => typeof(BufferView).GetField(view.ToString())
             .GetCustomAttribute<InspectorNameAttribute>()?.displayName ?? view.ToString();
 
-        public void OnBeforeSerialize()
+        public override void OnBeforeSerialize()
         {
+            base.OnBeforeSerialize();
             viewName = view.ToString();
-            colormapName = colormap.ToString();
         }
 
-        public void OnAfterDeserialize()
+        public override void OnAfterDeserialize()
         {
+            base.OnAfterDeserialize();
             view = ParseName(viewName, BufferView.Rgb);
-            colormap = ParseName(colormapName, Colormap.Viridis);
         }
-
-        // By name only: Enum.TryParse would also take a number.
-        private static T ParseName<T>(string name, T fallback) where T : struct, Enum =>
-            name != null && Enum.IsDefined(typeof(T), name) ? (T)Enum.Parse(typeof(T), name) : fallback;
     }
 
     /// <summary>
