@@ -34,7 +34,8 @@ namespace PLUME.Tests
         public FillingResult Result = new();
         public int Frames = 4;
 
-        // What the generation awaits the viewer's frames through, as the replay of a record would.
+        // What the generation awaits the viewer's frames through, as the replay of a record would: the viewer's when
+        // generated from its panel.
         public RecordQueries Queries;
 
         // Why the generation fails once a frame is filled, for the user, or a bug then; null for neither.
@@ -49,7 +50,7 @@ namespace PLUME.Tests
             {
                 // As the replay of the frames tells it.
                 Progress = (float)i / Frames;
-                await Queries.NextFrame();
+                await (Queries ?? Running).NextFrame();
 
                 if (Failure != null)
                     throw new AddonException(Failure);

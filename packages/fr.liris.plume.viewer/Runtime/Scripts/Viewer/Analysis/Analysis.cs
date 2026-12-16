@@ -38,6 +38,9 @@ namespace PLUME.Viewer
         // What the generation running asks of the record, which cancelling it stops.
         private RecordQueries _running;
 
+        // For tests: what the generation running awaits the viewer's frames through.
+        internal RecordQueries Running => _running;
+
         /// <summary>Its name, that of its panel and of its Window menu entry, which saved layouts know it by.</summary>
         public abstract string Title { get; }
 
