@@ -6,6 +6,22 @@ using PLUME.Viewer.Gaze;
 
 namespace PLUME.Viewer.Analysis.EyeGaze
 {
+    /// <summary>What the eye gaze heatmap tells the gaze duration of.</summary>
+    public enum EyeGazeGranularity
+    {
+        /// <summary>Each object as a whole: the time the centre of the gaze hits it (see <see cref="GazeHits"/>), of
+        /// every object the XR camera draws.</summary>
+        Object,
+
+        /// <summary>The vertices of the receivers' meshes (see <see cref="HeatmapSamplePoints.MeshVertices"/>).
+        /// </summary>
+        Vertex,
+
+        /// <summary>Points uniform over the receivers' surfaces (see
+        /// <see cref="HeatmapSamplePoints.UniformOverSurfaces"/>).</summary>
+        Surface
+    }
+
     public struct EyeGazeAnalysisModuleParameters : IAnalysisParameters
     {
         public Guid XrCameraIdentifier;
@@ -18,7 +34,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         public bool UseHeadPose;
         public float FovealVisionOpticalAxisAngle;
         public float NSigmas;
-        public HeatmapSamplePoints SamplePoints;
+        public EyeGazeGranularity Granularity;
 
         /// <summary>The density of the sample points uniform over surfaces.</summary>
         public float SamplesPerSquareMeter;
@@ -29,35 +45,58 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         /// <summary>Name of the input action of the gaze rotation, e.g. "XRI Head/Eye Gaze Rotation".</summary>
         public string GazeRotationAction;
 
+        /// <summary>The sample points of the vertex and surface granularities.</summary>
+        public HeatmapSamplePoints SamplePoints => Granularity == EyeGazeGranularity.Vertex
+            ? HeatmapSamplePoints.MeshVertices
+            : HeatmapSamplePoints.UniformOverSurfaces;
+
+        // Per object, every object hit counts: no receivers.
         public string MissingInput(Record record) =>
             (XrCameraIdentifier == Guid.Empty ? "Choose the XR camera to generate." : null)
             ?? EyeGazeDiagnostics.MissingSamples(record.InputActions, GazePositionAction, GazeRotationAction)
-            ?? AnalysisParameters.MissingReceivers(ReceiversIdentifiers);
+            ?? (Granularity == EyeGazeGranularity.Object
+                ? null
+                : AnalysisParameters.MissingReceivers(ReceiversIdentifiers));
 
         /// <summary>The card of the result generated with these parameters.</summary>
         /// <param name="peak">Its peak gaze duration, in seconds.</param>
         /// <param name="gazeFrame">The frame its gaze was read in, null for none.</param>
         /// <param name="nameOf">The name the hierarchy shows of an object.</param>
-        public ResultCard Describe(float peak, EyeGazeFrameReport gazeFrame, Func<Guid, string> nameOf) => new(
-            $"{ResultCard.Brief(new[] { XrCameraIdentifier }, "cameras", nameOf)} → " +
-            ResultCard.Brief(ReceiversIdentifiers, "receivers", nameOf),
-            $"Peak gaze duration: {peak:0.###} s",
-            "Accumulated gaze duration at the most-viewed point, Gaussian-weighted (like an absolute-duration " +
-            "heatmap, computed from raw gaze rather than fixations).",
-            new[]
+        public ResultCard Describe(float peak, EyeGazeFrameReport gazeFrame, Func<Guid, string> nameOf)
+        {
+            var gazeSource = new[]
             {
                 new ResultParameter("XR camera", new[] { XrCameraIdentifier }),
                 new ResultParameter("Position action", GazePositionAction),
                 new ResultParameter("Rotation action", GazeRotationAction),
-                new ResultParameter("Gaze relative to", gazeFrame?.ToString() ?? ""),
-                new ResultParameter("Receivers", ReceiversIdentifiers),
-                new ResultParameter("Include children", IncludeReceiversChildren),
-                new ResultParameter("Foveal angle (°)", $"{FovealVisionOpticalAxisAngle:0.##}°"),
-                new ResultParameter("Spread (σ)", $"{NSigmas:0.##}"),
-                new ResultParameter("Sample points", SamplePoints == HeatmapSamplePoints.UniformOverSurfaces
-                    ? $"Uniform over surfaces ({SamplesPerSquareMeter:0.##}/m²)"
-                    : "Mesh vertices")
-            });
+                new ResultParameter("Gaze relative to", gazeFrame?.ToString() ?? "")
+            };
+            var camera = ResultCard.Brief(new[] { XrCameraIdentifier }, "cameras", nameOf);
+
+            if (Granularity == EyeGazeGranularity.Object)
+                return new ResultCard($"{camera} → all objects (per object)",
+                    $"Peak gaze duration: {peak:0.###} s",
+                    "Total gaze duration on the most-viewed object: the time the centre of the gaze hits it " +
+                    "(computed from raw gaze rather than fixations).",
+                    gazeSource.Append(new ResultParameter("Granularity", "Object")).ToArray());
+
+            return new ResultCard(
+                $"{camera} → {ResultCard.Brief(ReceiversIdentifiers, "receivers", nameOf)} " +
+                $"(per {Granularity.ToString().ToLowerInvariant()})",
+                $"Peak gaze duration: {peak:0.###} s",
+                "Accumulated gaze duration at the most-viewed point, Gaussian-weighted (like an absolute-duration " +
+                "heatmap, computed from raw gaze rather than fixations).",
+                gazeSource.Concat(new[]
+                {
+                    new ResultParameter("Receivers", ReceiversIdentifiers),
+                    new ResultParameter("Include children", IncludeReceiversChildren),
+                    new ResultParameter("Foveal angle (°)", $"{FovealVisionOpticalAxisAngle:0.##}°"),
+                    new ResultParameter("Spread (σ)", $"{NSigmas:0.##}"),
+                    new ResultParameter("Granularity", Granularity == EyeGazeGranularity.Surface
+                        ? $"Surface ({SamplesPerSquareMeter:0.##}/m²)"
+                        : "Vertex")
+                }).ToArray());
+        }
     }
 
     public static class EyeGazeDiagnostics
@@ -134,15 +173,44 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         }
     }
 
-    public class EyeGazeAnalysisResult : MeshHeatmapResult
+    /// <summary>A result of the eye gaze heatmap, whatever its granularity: what its card and notes tell.</summary>
+    internal interface IEyeGazeResult
     {
-        public EyeGazeAnalysisModuleParameters Parameters;
+        EyeGazeAnalysisModuleParameters Parameters { get; }
 
         /// <summary>The frame the gaze was read in, and the gaze left out.</summary>
-        public EyeGazeFrameReport GazeFrame;
+        EyeGazeFrameReport GazeFrame { get; set; }
+
+        /// <summary>The peak gaze duration, in seconds.</summary>
+        float MaxValue { get; }
+    }
+
+    /// <summary>The eye gaze heatmap per vertex or per surface: the gaze duration at the receivers' sample points.
+    /// </summary>
+    public class EyeGazeAnalysisResult : MeshHeatmapResult, IEyeGazeResult
+    {
+        public EyeGazeAnalysisModuleParameters Parameters { get; }
+
+        /// <summary>The frame the gaze was read in, and the gaze left out.</summary>
+        public EyeGazeFrameReport GazeFrame { get; set; }
 
         public EyeGazeAnalysisResult(EyeGazeAnalysisModuleParameters parameters)
             : base("Gaze duration", parameters.SamplePoints, parameters.NSigmas, parameters.SamplesPerSquareMeter)
+        {
+            Parameters = parameters;
+        }
+    }
+
+    /// <summary>The eye gaze heatmap per object: the time the gaze hits each object, as a whole.</summary>
+    public class EyeGazeObjectsResult : ObjectValuesResult, IEyeGazeResult
+    {
+        public EyeGazeAnalysisModuleParameters Parameters { get; }
+
+        /// <summary>The frame the gaze was read in, and the gaze left out.</summary>
+        public EyeGazeFrameReport GazeFrame { get; set; }
+
+        public EyeGazeObjectsResult(EyeGazeAnalysisModuleParameters parameters)
+            : base("Gaze duration", "s", "all gaze on objects")
         {
             Parameters = parameters;
         }

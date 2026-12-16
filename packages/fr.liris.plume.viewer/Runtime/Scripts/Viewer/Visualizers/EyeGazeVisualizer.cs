@@ -12,13 +12,10 @@ namespace PLUME.Viewer.Visualizers
     /// The eye gaze at the current time, drawn in every preview by an <see cref="EyeGazeOverlay"/>: its footprint on
     /// the surfaces, weighted as the eye gaze heatmap weights the sample with the foveal angle and spread they share
     /// (see <see cref="EyeGazeSourceSettings"/>), a ray to the surface it lands on and, looking through the XR camera,
-    /// a circle of the foveal angle.
+    /// a circle of the foveal angle. Its status names the object it looks at (see <see cref="GazeHits"/>).
     /// </summary>
     public class EyeGazeVisualizer : Visualizer
     {
-        // The heatmap's depth resolution, for the same occlusion.
-        private const int DepthResolution = 512;
-
         private static readonly Color RayColor = new(1f, 0.85f, 0.2f);
 
         private static readonly int GazeViewProperty = Shader.PropertyToID("_PlumeGazeView");
@@ -45,26 +42,26 @@ namespace PLUME.Viewer.Visualizers
 
         /// <summary>Distance to the surface at the center of the gaze, null when there is none within
         /// <see cref="GazeOverTime.Far"/>; read back from the GPU a few frames late.</summary>
-        public float? HitDistance { get; private set; }
+        public float? HitDistance => _hit.Distance;
 
-        /// <summary>Why no gaze is shown, or that it lands on no surface; null when there is nothing to tell.</summary>
-        public string Status => Gaze == null ? _hiddenReason
-            : HitDistance == null ? $"The gaze hits no surface within {GazeOverTime.Far:0} m." : null;
+        /// <summary>Why no gaze is shown, else what it looks at (see <see cref="StatusOf"/>); null while there is no
+        /// record.</summary>
+        public string Status => Gaze == null ? _hiddenReason : StatusOf(_hit, NameOf);
 
         private string _hiddenReason;
 
+        // What the gaze hit at the last read.
+        private GazeHit _hit;
+
         private Material _material;
-        private RenderTexture _depth;
+        private GazeHits _hits;
         private bool _hitReadPending;
         private Mesh _ray;
-        private Matrix4x4 _view;
         private Matrix4x4 _projection;
         private int _renderedFrame = -1;
 
-        // The replayed renderers, and the id of those the XR camera renders, drawn with it in the gaze depth.
+        // The replayed renderers, those a preview draws getting the id they have in the gaze depth.
         private readonly List<Renderer> _renderers = new();
-        private readonly List<Renderer> _seen = new();
-        private readonly Dictionary<Renderer, int> _ids = new();
         private readonly List<Renderer> _drawn = new();
         private readonly List<int> _drawnIds = new();
 
@@ -80,9 +77,7 @@ namespace PLUME.Viewer.Visualizers
 
             Destroy(_material);
             Destroy(_ray);
-            if (_depth != null)
-                _depth.Release();
-            Destroy(_depth);
+            _hits?.Dispose();
         }
 
         private void LateUpdate()
@@ -128,7 +123,7 @@ namespace PLUME.Viewer.Visualizers
                 camera.projectionMatrix, r => ObjectIdRenderer.IsDrawn(r, camera), _drawn);
             _drawnIds.Clear();
             foreach (var r in _drawn)
-                _drawnIds.Add(_ids.TryGetValue(r, out var id) ? id : 0);
+                _drawnIds.Add(_hits.IdOf(r));
 
             ObjectIdRenderer.Draw(target, camera.worldToCameraMatrix, camera.projectionMatrix, _drawn,
                 index => new Vector4(_drawnIds[index], 0, 0, 0), _material, 1);
@@ -146,8 +141,8 @@ namespace PLUME.Viewer.Visualizers
             cmd.Release();
         }
 
-        // Once a frame, for every preview: the depth the gaze sees, as the heatmap renders it, and the surface at its
-        // center.
+        // Once a frame, for every preview: the depth the gaze sees, as the heatmap renders it, and what it hits at its
+        // center, read once the last read is done.
         private void RenderGazeDepth()
         {
             if (_renderedFrame == Time.frameCount)
@@ -159,57 +154,44 @@ namespace PLUME.Viewer.Visualizers
             {
                 _material = new Material(Resources.Load<Shader>("Shaders/EyeGaze"))
                     { hideFlags = HideFlags.HideAndDontSave };
-                _depth = new RenderTexture(DepthResolution, DepthResolution, 24, RenderTextureFormat.ARGBFloat)
-                    { filterMode = FilterMode.Point, hideFlags = HideFlags.HideAndDontSave };
+                _hits = new GazeHits();
                 _material.SetFloat(FarProperty, GazeOverTime.Far);
+                _material.SetTexture(GazeDepthProperty, _hits.Depth);
                 _ray = new Mesh { name = "EyeGazeRay", hideFlags = HideFlags.HideAndDontSave };
                 _ray.vertices = new[] { Vector3.zero, Vector3.forward };
                 _ray.SetIndices(new[] { 0, 1 }, MeshTopology.Lines, 0);
             }
 
-            var gaze = Gaze.Value;
-            _view = Matrix4x4.Scale(new Vector3(1, 1, -1)) *
-                    Matrix4x4.TRS(gaze.position, gaze.rotation, Vector3.one).inverse;
             _projection = GazeOverTime.Lens(halfAngleDeg);
-            _material.SetMatrix(GazeViewProperty, _view);
+            _hits.Draw(player.GetMainPlayerContext(), XrCamera.GetComponent<Camera>(), Gaze.Value, _projection,
+                _hitReadPending ? null : OnHit);
+            _hitReadPending = true;
+            _material.SetMatrix(GazeViewProperty, _hits.View);
             _material.SetMatrix(GazeProjectionProperty, _projection);
             _material.SetFloat(NSigmasProperty, nSigmas);
-            _material.SetTexture(GazeDepthProperty, _depth);
 
             _renderers.Clear();
             _renderers.AddRange(ReplayObjects.Renderers);
-
-            // What the XR camera renders, in the gaze's frustum.
-            var xrCamera = XrCamera.GetComponent<Camera>();
-            ObjectIdRenderer.Cull(_renderers, ReplayObjects.LodGroups, _view, _projection,
-                r => xrCamera == null
-                    ? r != null && r.enabled && r.gameObject.activeInHierarchy
-                    : ObjectIdRenderer.IsDrawn(r, xrCamera), _seen);
-            _ids.Clear();
-            for (var i = 0; i < _seen.Count; i++)
-                _ids[_seen[i]] = i + 1;
-
-            ObjectIdRenderer.Draw(_depth, _view, _projection, _seen, index => new Vector4(index + 1, 0, 0, 0),
-                _material, 0);
-
-            // The texel the heatmap reads at the center of the gaze, a few frames late: a synchronous read stalls the
-            // frame on the GPU.
-            if (!_hitReadPending)
-            {
-                _hitReadPending = true;
-                AsyncGPUReadback.Request(_depth, 0, DepthResolution / 2, 1, DepthResolution / 2, 1, 0, 1,
-                    TextureFormat.RGBAFloat, OnHitRead);
-            }
         }
 
-        private void OnHitRead(AsyncGPUReadbackRequest request)
+        private void OnHit(GazeHit hit)
         {
             _hitReadPending = false;
-            if (this == null || request.hasError)
-                return;
-
-            var center = request.GetData<Vector4>()[0];
-            HitDistance = center.y > 0 ? center.x : null;
+            if (this != null)
+                _hit = hit;
         }
+
+        /// <summary>
+        /// What the status tells of a gaze shown, e.g. "Looking at: Table": the object at its center, or that it lands
+        /// on no surface.
+        /// </summary>
+        /// <param name="nameOf">The name of an object, by its record identifier.</param>
+        public static string StatusOf(GazeHit hit, Func<Guid, string> nameOf) => hit.Distance == null
+            ? $"The gaze hits no surface within {GazeOverTime.Far:0} m."
+            : $"Looking at: {nameOf(hit.GameObject)}";
+
+        // As the per-object heatmap's table names it.
+        private static string NameOf(Guid gameObject) =>
+            ReplayObjects.Catalog.TryGet(gameObject, out var info) ? info.Name : gameObject.ToString("N");
     }
 }
