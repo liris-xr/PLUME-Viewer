@@ -385,8 +385,7 @@ namespace PLUME.Viewer.Visualizers
                 catch (Exception e)
                 {
                     // Its options can't be shown: it can't be turned on.
-                    Debug.LogWarning($"{visualizer.GetType().Name}: the visualizer's options failed.
-{e}");
+                    Debug.LogWarning($"{visualizer.GetType().Name}: the visualizer's options failed.\n{e}");
                     Error.text = $"Its options failed: {e.Message}";
                     Error.style.display = DisplayStyle.Flex;
                     Enabled.SetEnabled(false);
