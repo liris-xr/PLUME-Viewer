@@ -95,7 +95,7 @@ namespace PLUME.Viewer.Analysis
         /// Draws in <see cref="Depth"/> what a point of view sees of the renderers of <paramref name="replay"/>, and
         /// reads back what it hits at its centre.
         /// </summary>
-        /// <param name="camera">The camera whose culling mask tells the renderers drawn; null for all.</param>
+        /// <param name="cullingMask">The layers drawn, e.g. a camera's culling mask.</param>
         /// <param name="pointOfView">Looking along +Z.</param>
         /// <param name="lens">Its frustum, e.g. the gaze's (see <see cref="Gaze.GazeOverTime.Lens"/>).</param>
         /// <param name="hit">Called with what it hits, or null, a few frames later, or at once by
@@ -103,7 +103,7 @@ namespace PLUME.Viewer.Analysis
         /// read it.</param>
         /// <param name="hidden">Whether a renderer is hidden from the point of view, e.g. in the frame replayed (see
         /// <see cref="HeldFrame.Hide{T}(RecordedObject{T})"/>); none when null.</param>
-        public void Draw(PlayerContext replay, Camera camera, Pose pointOfView, Matrix4x4 lens,
+        public void Draw(PlayerContext replay, int cullingMask, Pose pointOfView, Matrix4x4 lens,
             Action<SceneHit?> hit = null, Predicate<Renderer> hidden = null)
         {
             ListRenderers(replay);
@@ -111,7 +111,6 @@ namespace PLUME.Viewer.Analysis
                    Matrix4x4.TRS(pointOfView.position, pointOfView.rotation, Vector3.one).inverse;
             _material.SetMatrix(GazeViewProperty, View);
 
-            var cullingMask = camera == null ? ~0 : camera.cullingMask;
             ObjectIdRenderer.Cull(_renderers, _lodGroups, View, lens,
                 r => hidden?.Invoke(r) != true && ObjectIdRenderer.IsDrawn(r, cullingMask), _seen);
             _ids.Clear();
@@ -129,18 +128,19 @@ namespace PLUME.Viewer.Analysis
 
         /// <summary>
         /// The first surface along <paramref name="ray"/> in <paramref name="replay"/> as it is now, within
-        /// <see cref="MaxRayDistance"/> of its origin, or null: the renderers drawn on any layer, each LOD group at its
-        /// finest level, read back at once, which stalls on the GPU.
+        /// <see cref="MaxRayDistance"/> of its origin, or null: the renderers drawn on the layers of
+        /// <paramref name="layerMask"/>, each LOD group at its finest level, read back at once, which stalls on the
+        /// GPU.
         /// </summary>
         /// <param name="hidden">Whether a renderer is hidden from the ray; none when null.</param>
-        public SceneHit? Raycast(PlayerContext replay, Ray ray, Predicate<Renderer> hidden = null)
+        public SceneHit? Raycast(PlayerContext replay, Ray ray, int layerMask, Predicate<Renderer> hidden = null)
         {
             // A ray of no direction, which Ray keeps for a zero one.
             if (ray.direction == Vector3.zero)
                 return null;
 
             var pointOfView = new Pose(ray.origin, Quaternion.LookRotation(ray.direction));
-            Draw(replay, null, pointOfView, RayLens, hidden: hidden);
+            Draw(replay, layerMask, pointOfView, RayLens, hidden: hidden);
             var hitAtCentre = HitAtCentre(replay, pointOfView);
             var request = ReadCentre();
             request.WaitForCompletion();

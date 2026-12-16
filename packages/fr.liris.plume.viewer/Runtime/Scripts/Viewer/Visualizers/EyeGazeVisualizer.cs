@@ -171,8 +171,9 @@ namespace PLUME.Viewer.Visualizers
             }
 
             _projection = GazeOverTime.Lens(halfAngleDeg);
-            _hits.Draw(player.GetMainPlayerContext(), XrCamera.GetComponent<Camera>(), Gaze.Value, _projection,
-                _hitReadPending ? null : OnHit);
+            _hits.Draw(player.GetMainPlayerContext(),
+                XrCamera.TryGetComponent<Camera>(out var xrCamera) ? xrCamera.cullingMask : ~0, Gaze.Value,
+                _projection, _hitReadPending ? null : OnHit);
             _hitReadPending = true;
             _material.SetMatrix(GazeViewProperty, _hits.View);
             _material.SetMatrix(GazeProjectionProperty, _projection);

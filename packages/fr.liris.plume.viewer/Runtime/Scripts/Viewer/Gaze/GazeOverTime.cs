@@ -189,7 +189,8 @@ namespace PLUME.Viewer.Gaze
                 return;
 
             var seconds = frame.Duration;
-            hits.Draw(frame.Context, frame.ObjectOf(Camera).GetComponent<Camera>(), pose, lens, hit =>
+            var camera = frame.ObjectOf(Camera).GetComponent<Camera>();
+            hits.Draw(frame.Context, camera == null ? ~0 : camera.cullingMask, pose, lens, hit =>
             {
                 if (hit is { } h && h.Object.Guid != Guid.Empty)
                     values.Add(h.Object.Guid, seconds);

@@ -133,14 +133,17 @@ namespace PLUME.Tests
             }));
         }
 
+        // Casts a ray in the frame held, on the layers of the mask.
+        private delegate void Cast(Ray ray, int layerMask = ~0);
+
         // What the rays each frame held in [start, end] casts hit, in order, read while it is held.
-        private List<SceneHit?> Raycasts(ulong start, ulong end, Action<HeldFrame, Action<Ray>> cast)
+        private List<SceneHit?> Raycasts(ulong start, ulong end, Action<HeldFrame, Cast> cast)
         {
             _raysCast = true;
             var hits = new List<SceneHit?>();
             var queries = Queries(start, end);
             RecordQueriesTests.Run(queries,
-                queries.HeldFrames(frame => cast(frame, ray => hits.Add(frame.Raycast(ray)))));
+                queries.HeldFrames(frame => cast(frame, (ray, layerMask) => hits.Add(frame.Raycast(ray, layerMask)))));
             return hits;
         }
 
@@ -153,8 +156,8 @@ namespace PLUME.Tests
             var queries = Queries(0, 5);
             RecordQueriesTests.Run(queries, queries.HeldFrames(frame =>
             {
-                _hits.Draw(frame.Context, null, new Pose(Vector3.up, Down), Lens, hits.Add);
-                _hits.Draw(frame.Context, null, new Pose(Vector3.up, Quaternion.Euler(-90, 0, 0)), Lens, hits.Add);
+                _hits.Draw(frame.Context, ~0, new Pose(Vector3.up, Down), Lens, hits.Add);
+                _hits.Draw(frame.Context, ~0, new Pose(Vector3.up, Quaternion.Euler(-90, 0, 0)), Lens, hits.Add);
             }));
             AsyncGPUReadback.WaitAllRequests();
 
@@ -247,6 +250,24 @@ namespace PLUME.Tests
             Assert.That(hits[1], Is.Null);
             Assert.That(hits[2]?.Renderer.name, Is.EqualTo("Parent"));
             Assert.That(hits[2]?.Distance, Is.EqualTo(0.25f).Within(1e-3));
+        }
+
+        [Test]
+        public void ARay_HitsOnlyTheLayersOfItsMask()
+        {
+            // The child's plane 0.5 m above the parent's, on layer 3: a ray down through both, on every layer, then on
+            // every layer but 3.
+            var hits = Raycasts(0, 5, (frame, cast) =>
+            {
+                var child = frame.ObjectOf(RecordQueriesTests.ChildObject);
+                child.transform.position = new Vector3(0, 0.5f, 0);
+                child.layer = 3;
+                var down = new Ray(new Vector3(0.25f, 1, 0.1f), Vector3.down);
+                cast(down);
+                cast(down, ~(1 << 3));
+            });
+
+            Assert.That(hits.Select(hit => hit?.Renderer.name), Is.EqualTo(new[] { "Child", "Parent" }));
         }
 
         [Test]
