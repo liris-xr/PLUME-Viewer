@@ -78,14 +78,6 @@ namespace PLUME.Tests
         private sealed class Summary : AnalysisModuleResult
         {
             public override ValueTable Table => ValueTable.Quantities(("Total", 1, "s"));
-
-            public override void Save(System.IO.Stream outputStream)
-            {
-            }
-
-            public override void Load(System.IO.Stream inputStream)
-            {
-            }
         }
     }
 }

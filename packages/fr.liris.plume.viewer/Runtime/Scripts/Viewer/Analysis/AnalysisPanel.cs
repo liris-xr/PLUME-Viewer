@@ -1,5 +1,4 @@
-﻿using System;
-using System.Collections;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using PLUME.UI.Element;
@@ -9,117 +8,151 @@ using UnityEngine.UIElements;
 
 namespace PLUME.Viewer.Analysis
 {
-    public abstract class AnalysisModuleUI<T> : MonoBehaviour where T : AnalysisModule
+    /// <summary>The panel of an analysis, whatever its results and parameters: see
+    /// <see cref="AnalysisPanel{TResult,TParameters}"/>.</summary>
+    internal abstract class AnalysisPanel : IDisposable
     {
         // The sections of the options, titled as the Unity inspector's headers.
-        private const string PanelStyleSheetPath = "UI/Styles/analysis_module_container";
+        private const string StyleSheetPath = "UI/Styles/analysis_module_container";
 
-        public T module;
-
-        public AnalysisModulesListUI modulesListUI;
-
-        /// <summary>The module's inputs and generate button, atop its panel.</summary>
-        public VisualTreeAsset optionsTemplate;
-
-        /// <summary>The content of the module's panel.</summary>
-        protected VisualElement Panel;
-
-        protected VisualElement Options;
-
-        protected void Awake()
+        protected AnalysisPanel()
         {
-            Options = optionsTemplate.Instantiate();
-            Panel = new VisualElement();
-            Panel.styleSheets.Add(Resources.Load<StyleSheet>(PanelStyleSheetPath));
-            Panel.AddToClassList("analysis-panel");
-            Panel.Add(Options);
+            Root.styleSheets.Add(Resources.Load<StyleSheet>(StyleSheetPath));
+            Root.AddToClassList("analysis-panel");
         }
 
-        protected void Start()
-        {
-            modulesListUI.Add(GetTitle(), Panel);
-        }
+        /// <summary>The content of its dock panel.</summary>
+        public VisualElement Root { get; } = new() { focusable = true };
 
-        /// <summary>The module's name, that of its panel kind.</summary>
-        public abstract string GetTitle();
+        /// <summary>Its analysis' title, the kind of its dock panel.</summary>
+        public abstract string Title { get; }
+
+        /// <summary>Sets the time range and the options up for the record loaded, of this duration in nanoseconds.
+        /// </summary>
+        public abstract void Open(ulong duration);
+
+        /// <summary>Offers Generate or tells what it waits for, or shows the progress of the generation: every fixed
+        /// frame, once open.</summary>
+        public abstract void Refresh();
+
+        /// <summary>Generates a result with the parameters the options are set to, as Generate does.</summary>
+        public abstract void Generate();
+
+        public abstract void Dispose();
     }
 
     /// <summary>
-    /// The panel of an analysis with results: its options, read as its parameters, gating and starting its
-    /// generation, then a card per result, drawn from what its parameters describe.
+    /// The panel of an analysis: its options, read as its parameters, with the time range, gating and starting its
+    /// generation, then a card per result, drawn from what its parameters describe. Every analysis has the same.
     /// </summary>
-    /// <typeparam name="TP">The parameters of a generation, read from the options.</typeparam>
-    public abstract class AnalysisModuleWithResultsUI<TU, TV, TP> : AnalysisModuleUI<TU>
-        where TU : AnalysisModuleWithResults<TV> where TV : AnalysisModuleResult where TP : IAnalysisParameters
+    internal sealed class AnalysisPanel<TResult, TParameters> : AnalysisPanel
+        where TResult : AnalysisModuleResult where TParameters : IAnalysisParameters
     {
+        // What the options of every analysis are shown in: the time range, Generate, the progress and Cancel.
+        private const string TemplatePath = "UI/Uxml/Analysis/analysis_panel";
+
         // The card of every analysis' results, its parameters drawn as rows.
         private const string ResultCardTemplatePath = "UI/Uxml/Analysis/result_card";
 
-        public Player.Player player;
+        private readonly AnalysisModule<TResult, TParameters> _analysis;
+        private readonly Player.Player _player;
 
-        private VisualTreeAsset _resultCardTemplate;
-        private Button _generateButton;
+        private readonly VisualElement _options;
+        private readonly TimeRangeElement _timeRange;
+        private readonly VisualTreeAsset _resultCardTemplate;
+        private readonly Button _generateButton;
 
-        // Shown instead of the generate button while generating, null for modules generating at once.
-        private VisualElement _generatingPanel;
-        private Button _cancelButton;
-        private ProgressBar _generationProgressBar;
+        // Shown instead of the generate button while generating.
+        private readonly VisualElement _generatingPanel;
+        private readonly Button _cancelButton;
+        private readonly ProgressBar _generationProgressBar;
 
-        protected TimeRangeElement TimeRange { get; private set; }
-
-        /// <summary>Objects the heatmap is projected on, null for modules without: generating needs one.</summary>
-        protected ObjectPickerField ProjectionReceiversField { get; private set; }
-
-        // The module's results, drawn as cards, or a label while there are none.
-        private AnalysisResults<TV> _results;
-        private VisualElement _cards;
-        private Label _noResults;
+        // The analysis' results, drawn as cards, or a label while there are none.
+        private readonly AnalysisResults<TResult> _results;
+        private readonly VisualElement _cards;
+        private readonly Label _noResults;
 
         // Why the last generation did not finish, or what to know of its result, above the generate button.
-        private HelpBox _generationMessage;
+        private readonly HelpBox _generationMessage;
 
         // The viewports each result card says the result is shown in.
         private readonly List<(Label Label, AnalysisResultView View)> _shownIn = new();
 
-        protected new void Awake()
+        public AnalysisPanel(AnalysisModule<TResult, TParameters> analysis)
         {
-            base.Awake();
+            _analysis = analysis;
+            _player = analysis.player;
+
+            var options = Resources.Load<VisualTreeAsset>(analysis.OptionsPath) ??
+                          throw new InvalidOperationException(
+                              $"{analysis.Title}: no options UXML at the Resources path '{analysis.OptionsPath}'.");
+            var template = Resources.Load<VisualTreeAsset>(TemplatePath).Instantiate();
+            _options = options.Instantiate();
+            template.Q("options").Add(_options);
+            Root.Add(template);
 
             _resultCardTemplate = Resources.Load<VisualTreeAsset>(ResultCardTemplatePath);
             var title = new Label("Results");
             title.AddToClassList("module-section__title");
-            Panel.Add(title);
+            Root.Add(title);
             _noResults = new Label("No results yet. Generate one above.");
             _noResults.AddToClassList("gray-label");
-            Panel.Add(_noResults);
+            Root.Add(_noResults);
 
             _cards = new VisualElement();
-            Panel.Add(_cards);
+            Root.Add(_cards);
 
-            _generateButton = Options.Q<Button>("generate-btn");
-            _generatingPanel = Options.Q("generating");
-            _cancelButton = _generatingPanel?.Q<Button>("cancel-btn");
-            _generationProgressBar = _generatingPanel?.Q<ProgressBar>("progress-bar");
-            TimeRange = Options.Q<TimeRangeElement>("time-range");
-            ProjectionReceiversField = Options.Q<ObjectPickerField>("projection-receivers");
+            _generateButton = template.Q<Button>("generate-btn");
+            _generatingPanel = template.Q("generating");
+            _cancelButton = _generatingPanel.Q<Button>("cancel-btn");
+            _generationProgressBar = _generatingPanel.Q<ProgressBar>("progress-bar");
+            _timeRange = template.Q<TimeRangeElement>("time-range");
 
             _generationMessage = new HelpBox { name = "generation-message" };
             _generationMessage.style.display = DisplayStyle.None;
             _generateButton.parent.Insert(_generateButton.parent.IndexOf(_generateButton), _generationMessage);
 
             // The message is about the inputs it was generated with.
-            Options.RegisterCallback<ChangeEvent<string>>(OnInputChanged);
-            Options.RegisterCallback<ChangeEvent<bool>>(OnInputChanged);
-            Options.RegisterCallback<ChangeEvent<float>>(OnInputChanged);
-            Options.RegisterCallback<ChangeEvent<Enum>>(OnInputChanged);
-            Options.RegisterCallback<ChangeEvent<Vector3>>(OnInputChanged);
+            template.RegisterCallback<ChangeEvent<string>>(OnInputChanged);
+            template.RegisterCallback<ChangeEvent<bool>>(OnInputChanged);
+            template.RegisterCallback<ChangeEvent<float>>(OnInputChanged);
+            template.RegisterCallback<ChangeEvent<Enum>>(OnInputChanged);
+            template.RegisterCallback<ChangeEvent<Vector3>>(OnInputChanged);
+
+            _generateButton.clicked += Generate;
+            _cancelButton.clicked += analysis.CancelGeneration;
+
+            _results = new AnalysisResults<TResult>(analysis, _player.Views, (result, number) =>
+            {
+                var card = analysis.CardOf(result, NameOf);
+                return new ResultDescription(analysis.Title, number, card.Source, card.StartTime, card.EndTime);
+            });
+            _results.Changed += DrawResults;
+            _player.Views.Changed += RefreshShownIn;
+            DrawResults();
+        }
+
+        public override string Title => _analysis.Title;
+
+        public override void Open(ulong duration)
+        {
+            _timeRange.LowLimit = 0u;
+            _timeRange.HighLimit = duration;
+            _timeRange.Reset();
+            _analysis.SetUpOptions(_options);
+        }
+
+        public override void Dispose()
+        {
+            _player.Views.Changed -= RefreshShownIn;
+            _results.Dispose();
         }
 
         private void OnInputChanged(EventBase evt)
         {
             // Labels notify the changes of their text too.
             if (evt.target is not Label)
-                module.ClearGenerationMessage();
+                _analysis.ClearGenerationMessage();
         }
 
         // Shows why the last generation did not finish, or what to know of its result, or nothing for null.
@@ -133,75 +166,33 @@ namespace PLUME.Viewer.Analysis
             _generationMessage.messageType = message.Value.Type;
         }
 
-        protected new void Start()
+        // Generating is offered while no analysis generates, and once the inputs are complete, the first missing one
+        // named above the button; the generation of this analysis shows its progress instead, and can be cancelled.
+        public override void Refresh()
         {
-            base.Start();
-            TimeRange.LowLimit = 0u;
-            TimeRange.HighLimit = player.Record.Duration;
-            TimeRange.Reset();
-            _generateButton.clicked += () => module.Generate(GenerationOf(ReadParameters()));
-            _cancelButton.clicked += module.CancelGeneration;
-
-            _results = new AnalysisResults<TV>(module, player.Views, (result, number) =>
-            {
-                var card = CardOf(result, NameOf);
-                return new ResultDescription(GetTitle(), number, card.Source, card.StartTime, card.EndTime);
-            });
-            _results.Changed += DrawResults;
-            player.Views.Changed += RefreshShownIn;
-            DrawResults();
-        }
-
-        protected void OnDestroy()
-        {
-            player.Views.Changed -= RefreshShownIn;
-            _results?.Dispose();
-        }
-
-        // Generating is offered while no module generates, and once the inputs are complete, the first missing one
-        // named above the button; the generation of this module shows its progress instead, and can be cancelled.
-        protected virtual void FixedUpdate()
-        {
-            var generating = module.IsGenerating;
-            var otherModuleGenerating = player.GetModuleGenerating() != null && player.GetModuleGenerating() != module;
-            var missingInput = generating ? null : MissingInput(ReadParameters());
-            _generateButton.SetEnabled(!generating && !otherModuleGenerating && missingInput == null);
+            var generating = _analysis.IsGenerating;
+            var otherAnalysisGenerating = _player.GetModuleGenerating() != null &&
+                                          _player.GetModuleGenerating() != _analysis;
+            var missingInput = generating ? null : _analysis.MissingInput(ReadParameters());
+            _generateButton.SetEnabled(!generating && !otherAnalysisGenerating && missingInput == null);
             SetGenerationMessage(generating ? null
                 : missingInput != null ? (missingInput, HelpBoxMessageType.Error)
-                : module.GenerationMessage);
-
-            if (_generatingPanel == null)
-                return;
+                : _analysis.GenerationMessage);
 
             _generateButton.style.display = generating ? DisplayStyle.None : DisplayStyle.Flex;
             _generatingPanel.style.display = generating ? DisplayStyle.Flex : DisplayStyle.None;
             _cancelButton.SetEnabled(generating);
 
             if (generating)
-                _generationProgressBar.value = module.GenerationProgress;
+                _generationProgressBar.value = _analysis.GenerationProgress;
+
+            _analysis.RefreshOptions(_timeRange.StartTime, _timeRange.EndTime);
         }
 
-        /// <summary>The parameters the options are set to, the time range's included.</summary>
-        protected abstract TP ReadParameters();
+        public override void Generate() => _analysis.Generate(_analysis.GenerationOf(ReadParameters()));
 
-        /// <summary>The generation of a result with these parameters, e.g. the module's GenerateHeatmap.</summary>
-        protected abstract IEnumerator GenerationOf(TP parameters);
-
-        /// <summary>
-        /// The first input missing to generate, as what to do, for the user, or null: generating waits for it, the
-        /// button telling why. That of the parameters (see <see cref="IAnalysisParameters.MissingInput"/>), which the
-        /// module checks again once generating; an analysis adds what only its options or its module tell.
-        /// </summary>
-        protected virtual string MissingInput(TP parameters) => parameters.MissingInput(player.Record);
-
-        /// <summary>What the card of a result tells, as the parameters it was generated with describe it.</summary>
-        /// <param name="nameOf">The name the hierarchy shows of an object.</param>
-        protected abstract ResultCard CardOf(TV result, Func<Guid, string> nameOf);
-
-        /// <summary>Adds to the notes of a result's card what only this analysis tells, before its warnings.</summary>
-        protected virtual void AddNotes(VisualElement notes, TV result)
-        {
-        }
+        // The parameters the options are set to, the time range's included.
+        private TParameters ReadParameters() => _analysis.ReadParameters(_timeRange.StartTime, _timeRange.EndTime);
 
         // The card of each result, from the results' state and what its parameters describe.
         private void DrawResults()
@@ -214,7 +205,7 @@ namespace PLUME.Viewer.Analysis
 
             foreach (var result in _results.All)
             {
-                var card = CardOf(result, NameOf);
+                var card = _analysis.CardOf(result, NameOf);
                 var resultEntry = _resultCardTemplate.Instantiate();
                 var view = _results.ViewOf(result);
                 resultEntry.Q(className: "result-header").Insert(0,
@@ -247,7 +238,7 @@ namespace PLUME.Viewer.Analysis
                         new ValueTableElement(table, () => ExportTable(result, table)));
 
                 var notes = resultEntry.Q("result-notes");
-                AddNotes(notes, result);
+                _analysis.AddNotes(notes, result);
                 if (result.Warnings.Count > 0)
                     notes.Add(new HelpBox(result.WarningsText, HelpBoxMessageType.Warning));
                 if (_results.ExportOf(result) is { } export)
@@ -285,10 +276,10 @@ namespace PLUME.Viewer.Analysis
             showIn.clicked += () =>
             {
                 var menu = new PopupMenu();
-                foreach (var viewport in player.Views.Viewports)
+                foreach (var viewport in _player.Views.Viewports)
                     menu.AddItem(viewport.Name, viewport.View == view, () => viewport.Show(view));
                 menu.AddSeparator();
-                menu.AddItem("New Viewport", false, () => player.Views.OpenNewViewport(view));
+                menu.AddItem("New Viewport", false, () => _player.Views.OpenNewViewport(view));
                 menu.DropDown(showIn);
             };
             resultEntry.Q("result-controls").Insert(0, showIn);
@@ -305,7 +296,7 @@ namespace PLUME.Viewer.Analysis
         {
             foreach (var (label, view) in _shownIn)
             {
-                var viewports = player.Views.Viewports.Where(viewport => viewport.View == view)
+                var viewports = _player.Views.Viewports.Where(viewport => viewport.View == view)
                     .Select(viewport => viewport.Name).ToList();
                 label.text = viewports.Count > 0 ? $"Shown in: {string.Join(", ", viewports)}" : "Not shown";
                 label.EnableInClassList("result-shown-in--none", viewports.Count == 0);
@@ -319,10 +310,11 @@ namespace PLUME.Viewer.Analysis
         /// <param name="existing">How many files exporting into a folder, under a result's name, would replace.
         /// </param>
         /// <param name="write">Writes the files into a folder, under a result's name, and returns how many.</param>
-        private void ExportToFolder(TV result, Func<string, string, int> existing, Func<string, string, int> write)
+        private void ExportToFolder(TResult result, Func<string, string, int> existing,
+            Func<string, string, int> write)
         {
             var name = _results.ViewOf(result).Name;
-            FileDialog.ChooseFolder(Panel.panel.visualTree, $"Export {name}", folder => existing(folder, name),
+            FileDialog.ChooseFolder(Root.panel.visualTree, $"Export {name}", folder => existing(folder, name),
                 folder => _results.Export(result, folder, () =>
                 {
                     var count = write(folder, name);
@@ -331,10 +323,10 @@ namespace PLUME.Viewer.Analysis
         }
 
         // Asks where to save a result's values, named after it, and saves them there as CSV.
-        private void ExportTable(TV result, ValueTable table)
+        private void ExportTable(TResult result, ValueTable table)
         {
             var name = _results.ViewOf(result).Name;
-            FileDialog.Save(Panel.panel.visualTree, $"Export {name}", FileDialog.SafeName(name, "values"),
+            FileDialog.Save(Root.panel.visualTree, $"Export {name}", FileDialog.SafeName(name, "values"),
                 new[] { "csv" }, path => _results.Export(result, path, () =>
                 {
                     System.IO.File.WriteAllText(path, table.ToCsv());
@@ -361,7 +353,7 @@ namespace PLUME.Viewer.Analysis
         /// with their paths, component types and ids in the tooltip.</summary>
         private void ShowObjects(Label label, IEnumerable<Guid> objects)
         {
-            var catalog = RecordObjectCatalog.For(player.Record);
+            var catalog = RecordObjectCatalog.For(_player.Record);
             var entities = objects.Select(guid => (Guid: guid, Entity: catalog.TryGetEntity(guid, out var e) ? e : null))
                 .ToList();
             label.text = string.Join(", ", entities.Select(o => NameOf(o.Guid, o.Entity)));
@@ -373,7 +365,7 @@ namespace PLUME.Viewer.Analysis
         }
 
         private string NameOf(Guid guid) =>
-            NameOf(guid, RecordObjectCatalog.For(player.Record).TryGetEntity(guid, out var entity) ? entity : null);
+            NameOf(guid, RecordObjectCatalog.For(_player.Record).TryGetEntity(guid, out var entity) ? entity : null);
 
         private static string NameOf(Guid guid, RecordEntity entity) =>
             entity?.GameObject.Name ?? guid.ToString("N");

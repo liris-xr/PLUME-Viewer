@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using PLUME.Viewer.Pickers;
 using UnityEngine;
@@ -113,15 +112,5 @@ namespace PLUME.Viewer.Analysis.Interaction
 
         // One value for the whole object.
         public Material MaterialOf(Component drawn, int subMesh) => null;
-
-        public override void Save(Stream outputStream)
-        {
-            throw new NotImplementedException();
-        }
-
-        public override void Load(Stream inputStream)
-        {
-            throw new NotImplementedException();
-        }
     }
 }

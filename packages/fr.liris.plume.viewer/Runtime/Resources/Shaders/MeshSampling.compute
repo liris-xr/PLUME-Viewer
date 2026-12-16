@@ -1,6 +1,6 @@
-﻿#include "MeshData.cginc"
-#include "SplitDispatch.cginc"
-#include "Math.cginc"
+﻿#include "../../Shaders/MeshData.cginc"
+#include "../../Shaders/SplitDispatch.cginc"
+#include "../../Shaders/Math.cginc"
 
 uint n_triangles;
 uint n_samples;

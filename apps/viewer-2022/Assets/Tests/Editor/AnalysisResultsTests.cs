@@ -34,14 +34,6 @@ namespace PLUME.Tests
             Disposals++;
             ShownWhenDisposed.Add(IsShown());
         }
-
-        public override void Save(Stream outputStream)
-        {
-        }
-
-        public override void Load(Stream inputStream)
-        {
-        }
     }
 
     // An analysis whose generation fills a result over steps.

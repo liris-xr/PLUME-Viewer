@@ -5,6 +5,7 @@
         <PLUME.Viewer.Pickers.ObjectPickerField label="Object:" empty-text="required" required-components="Transform" reference="Component" name="object-id"/>
         <ui:Label text="Settings" class="module-section__title"/>
         <ui:Toggle label="Include rotations:" value="false" name="include-rotations"/>
+        <PLUME.Viewer.Pickers.MarkerPickerField label="Markers:" name="markers"/>
         <ui:Foldout text="Advanced" value="false" class="module-advanced">
             <ui:FloatField label="Teleport tolerance (m):" value="0.1" is-delayed="true" name="teleportation-tolerance"
                            tooltip="A move longer than this between two frames is a teleport."/>
@@ -13,14 +14,5 @@
             <ui:FloatField label="Decimation (m):" value="0.01" is-delayed="true" name="decimation-tolerance"
                            tooltip="Decimation tolerance: points closer than this to the simplified line are dropped."/>
         </ui:Foldout>
-        <ui:Label text="Time range" class="module-section__title"/>
-        <PLUME.UI.Element.TimeRangeElement name="time-range"/>
-        <PLUME.Viewer.Pickers.MarkerPickerField label="Markers:" name="markers"/>
-        <ui:Button text="Generate" display-tooltip-when-elided="true" name="generate-btn"/>
-        <ui:VisualElement name="generating" style="flex-grow: 1; display: none;">
-            <ui:ProgressBar value="0" title="Generating..." name="progress-bar" high-value="1"/>
-            <ui:Button text="Cancel" parse-escape-sequences="true" display-tooltip-when-elided="true"
-                       name="cancel-btn"/>
-        </ui:VisualElement>
     </ui:VisualElement>
 </ui:UXML>

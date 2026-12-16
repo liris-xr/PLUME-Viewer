@@ -1,5 +1,4 @@
 ﻿using System.Collections.Generic;
-using System.IO;
 
 namespace PLUME.Viewer.Analysis
 {
@@ -25,13 +24,10 @@ namespace PLUME.Viewer.Analysis
         /// no viewport can show (see <see cref="AnalysisResultView.CanShow"/>) is its values only.</summary>
         public virtual ValueTable Table => null;
 
-        internal void AddWarning(string warning) => _warnings.Add(warning);
+        /// <summary>Adds to its <see cref="Warnings"/>, as its analysis generates it.</summary>
+        public void AddWarning(string warning) => _warnings.Add(warning);
 
         /// <summary>Tells the views of the result that values were added to it.</summary>
         public void NotifyValuesAdded() => Version++;
-
-        public abstract void Save(Stream outputStream);
-
-        public abstract void Load(Stream inputStream);
     }
 }
