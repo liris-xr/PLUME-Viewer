@@ -16,12 +16,10 @@ namespace PLUME.Viewer.Analysis.Trajectory
 
         protected override int Order => 3;
 
-        protected override TrajectoryAnalysisModuleResult NewResult(TrajectoryAnalysisModuleParameters parameters) =>
-            new(parameters);
-
-        protected override async Task Fill(TrajectoryAnalysisModuleResult result,
+        public override async Task<TrajectoryAnalysisModuleResult> Generate(
             TrajectoryAnalysisModuleParameters parameters)
         {
+            var result = new TrajectoryAnalysisModuleResult(parameters);
             var queries = parameters.Queries;
             var teleportationIndices = new List<int>();
             var markersIndices = new List<int>();
@@ -65,15 +63,12 @@ namespace PLUME.Viewer.Analysis.Trajectory
                 lastPose = frame.PoseOf(parameters.Object);
                 // The frame holding the range's start is its first point, at the start.
                 if (lastPose is { } pose)
-                    AddPoint(Math.Max(frame.Time, result.TimeRange.Start), pose);
+                    AddPoint(Math.Max(frame.Time, parameters.Range.Start), pose);
             });
 
             // And the last frame held holds the range's end, its last point.
             if (lastPose is { } endPose)
-                AddPoint(result.TimeRange.End, endPose);
-
-            if (queries.Missing("object", parameters.Object) is { } missing)
-                FailGeneration(missing);
+                AddPoint(parameters.Range.End, endPose);
 
             // Simplify trajectory but make sure that we keep the points with markers and teleportation intact
             var pointsToKeep = new List<int>();
@@ -129,12 +124,11 @@ namespace PLUME.Viewer.Analysis.Trajectory
 
             result.Segments.Clear();
             result.Segments.AddRange(segments);
+            return result;
         }
 
         // The segments with points: an empty trajectory has none.
-        protected override ResultCard CardOf(TrajectoryAnalysisModuleResult result, Func<Guid, string> nameOf) =>
-            new(ResultCard.Brief(new[] { result.GenerationParameters.Object }, "objects", nameOf),
-                $"Segments: {result.Segments.Count(segment => segment.Count > 0)}", null,
-                result.GenerationParameters);
+        protected override void Describe(TrajectoryAnalysisModuleResult result, ResultCard card) =>
+            card.AddRow("Segments", $"{result.Segments.Count(segment => segment.Count > 0)}");
     }
 }

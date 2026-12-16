@@ -1,5 +1,4 @@
-﻿using System;
-using System.Threading.Tasks;
+﻿using System.Threading.Tasks;
 using UnityEngine;
 
 namespace PLUME.Viewer.Analysis.Position
@@ -15,12 +14,13 @@ namespace PLUME.Viewer.Analysis.Position
 
         protected override int Order => 0;
 
-        protected override PositionHeatmapAnalysisResult NewResult(
-            PositionHeatmapAnalysisModuleParameters parameters) => new(parameters);
-
-        protected override async Task Fill(PositionHeatmapAnalysisResult result,
+        public override async Task<PositionHeatmapAnalysisResult> Generate(
             PositionHeatmapAnalysisModuleParameters parameters)
         {
+            if (HeatmapProjection.CheckSupport(HeatmapSamplePoints.UniformOverSurfaces) is { } unsupported)
+                throw new AddonException(unsupported);
+
+            var result = new PositionHeatmapAnalysisResult(parameters);
             var queries = parameters.Queries;
             var radius = parameters.Radius;
             using var projection = new HeatmapProjection();
@@ -39,22 +39,14 @@ namespace PLUME.Viewer.Analysis.Position
                     frame.Duration);
             });
             projection.End();
-
-            if (queries.Missing("caster", parameters.Caster) is { } missing)
-                FailGeneration(missing);
+            return result;
         }
-
-        protected override string MissingInput(PositionHeatmapAnalysisModuleParameters parameters) =>
-            base.MissingInput(parameters) ?? HeatmapProjection.CheckSupport(HeatmapSamplePoints.UniformOverSurfaces);
 
         protected override string EmptyWarning(PositionHeatmapAnalysisModuleParameters parameters) =>
             "No heat on any receiver. The caster may never be above them: check the caster and its offset.";
 
-        protected override ResultCard CardOf(PositionHeatmapAnalysisResult result, Func<Guid, string> nameOf) => new(
-            $"{ResultCard.Brief(new[] { result.Parameters.Caster }, "objects", nameOf)} → " +
-            ResultCard.Brief(result.Parameters.Receivers, "receivers", nameOf),
-            $"Peak presence time: {result.MaxValue:0.###} s",
-            "Accumulated presence time at the most-occupied point, Gaussian-weighted.",
-            result.Parameters);
+        protected override void Describe(PositionHeatmapAnalysisResult result, ResultCard card) =>
+            card.AddRow("Peak presence time", $"{result.MaxValue:0.###} s",
+                "Accumulated presence time at the most-occupied point, Gaussian-weighted.");
     }
 }

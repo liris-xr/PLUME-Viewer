@@ -26,6 +26,8 @@ namespace PLUME.Viewer.Analysis.Interaction
 
         [Header("Settings")]
         public InteractionType Interaction = InteractionType.Select;
+
+        public TimeRange Range;
     }
 
     /// <summary>How many times each interactable was interacted with: a heatmap of one value per object.</summary>

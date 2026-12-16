@@ -1,4 +1,3 @@
-using System;
 using System.Linq;
 using System.Threading.Tasks;
 using PLUME.Sample.Unity.XRITK;
@@ -12,12 +11,9 @@ namespace PLUME.Viewer.Analysis.Interaction
 
         protected override int Order => 2;
 
-        protected override InteractionHeatmapAnalysisResult NewResult(InteractionAnalysisModuleParameters parameters) =>
-            new(parameters);
-
-        protected override Task Fill(InteractionHeatmapAnalysisResult result,
-            InteractionAnalysisModuleParameters parameters)
+        public override Task<InteractionHeatmapAnalysisResult> Generate(InteractionAnalysisModuleParameters parameters)
         {
+            var result = new InteractionHeatmapAnalysisResult(parameters);
             foreach (var interaction in parameters.Queries.Interactions())
             {
                 if (parameters.Interaction == InteractionType.Hover &&
@@ -37,25 +33,14 @@ namespace PLUME.Viewer.Analysis.Interaction
                 result.Add(interaction.Interactable.Guid, 1);
             }
 
-            return Task.CompletedTask;
+            return Task.FromResult(result);
         }
 
         protected override string EmptyWarning(InteractionAnalysisModuleParameters parameters) =>
             $"No {parameters.Interaction.ToString().ToLowerInvariant()} interaction of these interactors in this " +
             "time range.";
 
-        protected override ResultCard CardOf(InteractionHeatmapAnalysisResult result, Func<Guid, string> nameOf)
-        {
-            var parameters = result.GenerationParameters;
-            var chosen = ResultCard.Brief(parameters.Interactables.Objects, "interactables", nameOf);
-            var interactables = parameters.Interactables.Scope switch
-            {
-                RecordedObjectScope.Only => chosen,
-                RecordedObjectScope.AllExcept when chosen.Length > 0 => $"all interactables except {chosen}",
-                _ => "all interactables"
-            };
-            return new ResultCard($"{ResultCard.Brief(parameters.Interactors, "interactors", nameOf)} → {interactables}",
-                $"Max interactions: {(int)result.MaxValue}", null, parameters);
-        }
+        protected override void Describe(InteractionHeatmapAnalysisResult result, ResultCard card) =>
+            card.AddRow("Max interactions", $"{(int)result.MaxValue}");
     }
 }

@@ -39,6 +39,8 @@ namespace PLUME.Viewer.Analysis.Position
         /// <summary>The density of the sample points uniform over surfaces.</summary>
         [Unit("samples/m²")]
         public float Density = 1000;
+
+        public TimeRange Range;
     }
 
     public class PositionHeatmapAnalysisResult : MeshHeatmapResult

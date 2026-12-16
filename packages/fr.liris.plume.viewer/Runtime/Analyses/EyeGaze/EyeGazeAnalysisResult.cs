@@ -88,6 +88,8 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         [RelevantIf(nameof(IsPerSurface))]
         public float Density = 1000;
 
+        public TimeRange Range;
+
         // The frame chosen in the panel's gaze frame field, which only the analysis reads (see EyeGazeFrameField).
         internal EyeGazeCoordinateSystem? ChosenFrame;
         internal bool UseHeadPose;

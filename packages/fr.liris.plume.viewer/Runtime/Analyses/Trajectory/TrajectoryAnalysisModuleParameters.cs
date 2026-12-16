@@ -29,5 +29,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
         [Unit("m")]
         [Tooltip("Decimation tolerance: points closer than this to the simplified line are dropped.")]
         public float Decimation = 0.01f;
+
+        public TimeRange Range;
     }
 }

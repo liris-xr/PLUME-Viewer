@@ -31,11 +31,19 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
         protected override int Order => 1;
 
-        protected override EyeGazeAnalysisResult NewResult(EyeGazeAnalysisModuleParameters parameters) =>
-            new(parameters);
-
-        protected override async Task Fill(EyeGazeAnalysisResult result, EyeGazeAnalysisModuleParameters parameters)
+        public override async Task<EyeGazeAnalysisResult> Generate(EyeGazeAnalysisModuleParameters parameters)
         {
+            // The gaze samples of the record, then the gaze frame, the user's to choose when the record does not tell it.
+            // TODO(package 5): these checked the inputs before Generate was offered; they now fail the generation.
+            if ((EyeGazeDiagnostics.MissingSamples(Record.InputActions, parameters.PositionAction,
+                        parameters.RotationAction) ??
+                    _gazeFrameField?.MissingInput ??
+                    (parameters.Granularity == EyeGazeGranularity.Object
+                        ? null
+                        : HeatmapProjection.CheckSupport(parameters.SamplePoints))) is { } missingInput)
+                throw new AddonException(missingInput);
+
+            var result = new EyeGazeAnalysisResult(parameters);
             var queries = parameters.Queries;
             var gaze = new GazeOverTime(queries.Record, parameters.XRCamera.Guid, parameters.PositionAction,
                 parameters.RotationAction, parameters.ChosenFrame, parameters.UseHeadPose);
@@ -55,16 +63,14 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             });
             projection?.End();
 
-            if (queries.Missing("XR camera", parameters.XRCamera) is { } missing)
-                FailGeneration(missing);
-
-            var report = gaze.Report(result.TimeRange);
+            var report = gaze.Report(parameters.Range);
             if (report.Tally.WithGaze > 0 && report.Tally.Used == 0)
-                FailGeneration($"No usable gaze {RecordQueries.Between(result.TimeRange)}. Most of " +
-                               $"it is excluded because {report.Tally.MainReason}.\n" +
-                               string.Join("\n", report.Tally.DescribeExclusionsByLine()));
+                throw new AddonException($"No usable gaze {RecordQueries.Between(parameters.Range)}. Most of " +
+                                         $"it is excluded because {report.Tally.MainReason}.\n" +
+                                         string.Join("\n", report.Tally.DescribeExclusionsByLine()));
 
             result.GazeFrame = report;
+            return result;
         }
 
         protected override void SetUpOptions(VisualElement options)
@@ -77,7 +83,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             _spreadField = options.Q<FloatField>(nameof(EyeGazeAnalysisModuleParameters.Spread));
         }
 
-        protected override void RefreshOptions(EyeGazeAnalysisModuleParameters parameters, TimeRange timeRange)
+        protected override void RefreshOptions(EyeGazeAnalysisModuleParameters parameters)
         {
             if (Record == null)
                 return;
@@ -91,45 +97,25 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             }
 
             _gazeFrameField.Refresh(Record, parameters.XRCamera.Guid, parameters.PositionAction,
-                parameters.RotationAction, timeRange);
+                parameters.RotationAction, parameters.Range);
             parameters.ChosenFrame = _gazeFrameField.ChosenFrame;
             parameters.UseHeadPose = _gazeFrameField.UseHeadPose;
         }
-
-        // The gaze samples of the record, then the gaze frame, the user's to choose when the record does not tell it.
-        protected override string MissingInput(EyeGazeAnalysisModuleParameters parameters) =>
-            base.MissingInput(parameters) ??
-            EyeGazeDiagnostics.MissingSamples(Record.InputActions, parameters.PositionAction,
-                parameters.RotationAction) ??
-            _gazeFrameField.MissingInput ??
-            (parameters.Granularity == EyeGazeGranularity.Object
-                ? null
-                : HeatmapProjection.CheckSupport(parameters.SamplePoints));
 
         protected override string EmptyWarning(EyeGazeAnalysisModuleParameters parameters) =>
             parameters.Granularity == EyeGazeGranularity.Object
                 ? "The gaze hits no object in this time range."
                 : "No heat on any receiver. The gaze never hits these receivers.";
 
-        protected override ResultCard CardOf(EyeGazeAnalysisResult result, Func<Guid, string> nameOf)
+        protected override void Describe(EyeGazeAnalysisResult result, ResultCard card)
         {
-            var parameters = result.Parameters;
-            var camera = ResultCard.Brief(new[] { parameters.XRCamera }, "cameras", nameOf);
-            var rows = ResultCard.RowsOf(parameters)
-                .Append(new ResultParameter("Gaze relative to", result.GazeFrame?.ToString() ?? "")).ToList();
-
-            if (parameters.Granularity == EyeGazeGranularity.Object)
-                return new ResultCard($"{camera} → all objects (per object)",
-                    $"Peak gaze duration: {result.MaxValue:0.###} s",
-                    "Total gaze duration on the most-viewed object: the time the centre of the gaze hits it " +
-                    "(computed from raw gaze rather than fixations).", rows);
-
-            return new ResultCard(
-                $"{camera} → {ResultCard.Brief(parameters.Receivers, "receivers", nameOf)} " +
-                $"(per {parameters.Granularity.ToString().ToLowerInvariant()})",
-                $"Peak gaze duration: {result.MaxValue:0.###} s",
-                "Accumulated gaze duration at the most-viewed point, Gaussian-weighted (like an absolute-duration " +
-                "heatmap, computed from raw gaze rather than fixations).", rows);
+            card.AddRow("Peak gaze duration", $"{result.MaxValue:0.###} s",
+                result.Parameters.Granularity == EyeGazeGranularity.Object
+                    ? "Total gaze duration on the most-viewed object: the time the centre of the gaze hits it " +
+                      "(computed from raw gaze rather than fixations)."
+                    : "Accumulated gaze duration at the most-viewed point, Gaussian-weighted (like an " +
+                      "absolute-duration heatmap, computed from raw gaze rather than fixations).");
+            card.AddRow("Gaze relative to", result.GazeFrame?.ToString() ?? "");
         }
 
         // The gaze used, part of the result's provenance.

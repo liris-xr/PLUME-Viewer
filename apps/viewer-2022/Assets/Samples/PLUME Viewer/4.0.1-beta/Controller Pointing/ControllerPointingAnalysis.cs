@@ -42,6 +42,8 @@ namespace PLUME.Viewer.Samples.ControllerPointing
         [RelevantIf(nameof(PerSurface))]
         public float Density = 1000;
 
+        public TimeRange Range;
+
         private bool PerSurface => Mode == PointingMode.Surface;
     }
 
@@ -64,11 +66,13 @@ namespace PLUME.Viewer.Samples.ControllerPointing
     {
         public override string Title => "Controller Pointing";
 
-        protected override ControllerPointingResult NewResult(ControllerPointingParameters parameters) =>
-            new(parameters);
-
-        protected override async Task Fill(ControllerPointingResult result, ControllerPointingParameters parameters)
+        public override async Task<ControllerPointingResult> Generate(ControllerPointingParameters parameters)
         {
+            if (parameters.Mode == PointingMode.Surface &&
+                HeatmapProjection.CheckSupport(HeatmapSamplePoints.UniformOverSurfaces) is { } unsupported)
+                throw new AddonException(unsupported);
+
+            var result = new ControllerPointingResult(parameters);
             var queries = parameters.Queries;
             var halfWidth = parameters.RayWidth / 2;
             using var projection = parameters.Mode == PointingMode.Surface ? new HeatmapProjection() : null;
@@ -94,18 +98,10 @@ namespace PLUME.Viewer.Samples.ControllerPointing
                 }
             });
             projection?.End();
-
-            if (queries.Missing("controller", parameters.Controllers) is { } missing)
-                FailGeneration(missing);
+            return result;
         }
 
-        protected override string MissingInput(ControllerPointingParameters parameters) =>
-            base.MissingInput(parameters) ?? (parameters.Mode == PointingMode.Surface
-                ? HeatmapProjection.CheckSupport(HeatmapSamplePoints.UniformOverSurfaces)
-                : null);
-
-        protected override ResultCard CardOf(ControllerPointingResult result, Func<Guid, string> nameOf) => new(
-            ResultCard.Brief(result.Parameters.Controllers, "controllers", nameOf),
-            $"Peak pointing time: {result.MaxValue:0.###} s", null, result.Parameters);
+        protected override void Describe(ControllerPointingResult result, ResultCard card) =>
+            card.AddRow("Peak pointing time", $"{result.MaxValue:0.###} s");
     }
 }
