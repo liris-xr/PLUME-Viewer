@@ -178,11 +178,12 @@ namespace PLUME.Tests
             return result;
         }
 
-        // A position heatmap of the parent, its point of view offset from it.
+        // A position heatmap over the parent, of the late object at the origin from 20 on, its point of view offset
+        // from it: not of the parent, which the heatmap hides as its caster.
         private PositionHeatmapAnalysisResult Position(Vector3 casterOffset) =>
             Generate(new PositionHeatmapAnalysisModule(), new PositionHeatmapAnalysisModuleParameters
             {
-                Caster = new RecordedObject<Transform>(RecordQueriesTests.Parent), CasterOffset = casterOffset,
+                Caster = new RecordedObject<Transform>(RecordQueriesTests.Late), CasterOffset = casterOffset,
                 Receivers = new[] { RecordQueriesTests.ParentObject }, IncludeChildren = false
             });
 
@@ -332,6 +333,23 @@ namespace PLUME.Tests
         }
 
         [Test]
+        public void APositionHeatmap_IsNotShadowedByItsCaster()
+        {
+            // The child's plane half a metre above the parent's at the first frame, the caster's point of view above
+            // them then, and above the child's plane only afterwards.
+            var wall = AddWall(0.5f, PipelineSmokeTests.Hiding.None);
+
+            var result = Generate(new PositionHeatmapAnalysisModule(), new PositionHeatmapAnalysisModuleParameters
+            {
+                Caster = new RecordedObject<Transform>(RecordQueriesTests.Child), CasterOffset = new Vector3(-2, 1, 0),
+                Receivers = new[] { RecordQueriesTests.ParentObject }, IncludeChildren = false
+            });
+
+            Object.DestroyImmediate(wall);
+            Assert.That(result.IsEmpty, Is.False);
+        }
+
+        [Test]
         public void APointOfViewThatSeesNoReceiver_LeavesNoHeat_WithAWarning()
         {
             // Under the plane, looking away from it.
@@ -478,10 +496,11 @@ namespace PLUME.Tests
             // Unity stops drawing a skinned mesh changed under its renderer, and says so.
             LogAssert.ignoreFailingMessages = true;
             Application.logMessageReceived += Collect;
-            PositionHeatmapAnalysisResult result;
+            // From the first frame on, before the plane changes.
+            LookResult result;
             try
             {
-                result = Position(Vector3.up);
+                result = Generate(new LookDownAnalysis(), new NoParameters());
             }
             finally
             {

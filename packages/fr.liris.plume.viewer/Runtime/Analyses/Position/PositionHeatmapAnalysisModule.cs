@@ -6,7 +6,7 @@ namespace PLUME.Viewer.Analysis.Position
 {
     /// <summary>
     /// The heatmap of where an object stays: projected from above it, looking down over a square of twice its radius
-    /// (see <see cref="HeatmapProjection"/>).
+    /// (see <see cref="HeatmapProjection"/>), through the object and its children.
     /// </summary>
     public class PositionHeatmapAnalysisModule : Analysis<PositionHeatmapAnalysisModuleParameters,
         PositionHeatmapAnalysisResult>
@@ -26,12 +26,17 @@ namespace PLUME.Viewer.Analysis.Position
             using var projection = new HeatmapProjection();
             projection.Begin(result, queries, parameters.Receivers, parameters.IncludeChildren,
                 Matrix4x4.Ortho(-radius, radius, -radius, radius, 0.3f, 1000));
-            // From above the caster, looking down, for the seconds each frame is held.
-            await queries.HeldFrames(frame => projection.Add(frame,
-                frame.PoseOf(parameters.Caster) is { } caster
-                    ? new Pose(caster.Position + parameters.CasterOffset, Quaternion.Euler(90, 0, 0))
-                    : null,
-                frame.Duration));
+            // From above the caster, looking down, for the seconds each frame is held; without the caster and its
+            // children, e.g. the participant's body, which would shadow the receivers under it.
+            await queries.HeldFrames(frame =>
+            {
+                frame.Hide(parameters.Caster);
+                projection.Add(frame,
+                    frame.PoseOf(parameters.Caster) is { } caster
+                        ? new Pose(caster.Position + parameters.CasterOffset, Quaternion.Euler(90, 0, 0))
+                        : null,
+                    frame.Duration);
+            });
             projection.End();
 
             if (queries.Missing("caster", parameters.Caster) is { } missing)
