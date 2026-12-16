@@ -164,10 +164,11 @@ namespace PLUME.Tests
         {
             using var found = new Analyses(_player, Analyses.Find());
 
-            // The package's sample addon is imported in this project (see ProximitySampleTests).
+            // The package's sample addons are imported in this project (see ProximitySampleTests).
             Assert.That(found.Titles, Is.EqualTo(new[]
             {
-                "Position Heatmap", "Eye Gaze Heatmap", "Interaction Heatmap", "Trajectory", "Proximity per Object"
+                "Position Heatmap", "Eye Gaze Heatmap", "Interaction Heatmap", "Trajectory", "Controller Pointing",
+                "Proximity per Object"
             }));
             // Each in an assembly of its own, its parameters' enum fields typed from it.
             Assert.That(found.PanelOf("Eye Gaze Heatmap").Root.Q<EnumField>("Granularity").value,

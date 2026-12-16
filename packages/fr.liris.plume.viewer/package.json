@@ -14,6 +14,11 @@
       "displayName": "Proximity per Object",
       "description": "An addon analysis to start from: how long each object stays within reach of the head, shown per object.",
       "path": "Samples~/ProximityPerObject"
+    },
+    {
+      "displayName": "Controller Pointing",
+      "description": "A heatmap addon: how long the controllers' rays point at each part of the scene, or at each object.",
+      "path": "Samples~/ControllerPointing"
     }
   ]
 }

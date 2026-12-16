@@ -7,6 +7,7 @@
         "PLUME.Viewer.Analyses.Interaction",
         "PLUME.Viewer.Analyses.Position",
         "PLUME.Viewer.Analyses.Trajectory",
+        "PLUME.Viewer.Samples.ControllerPointing",
         "PLUME.Viewer.Samples.ProximityPerObject",
         "UniTask",
         "UnityEngine.UI",

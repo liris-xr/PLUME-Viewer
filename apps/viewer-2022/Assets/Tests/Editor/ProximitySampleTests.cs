@@ -33,18 +33,18 @@ namespace PLUME.Tests
         }
 
         [Test]
-        public void TheImportedSample_IsThePackagesOwn_MetasIncluded()
+        public void EachImportedSample_IsThePackagesOwn_MetasIncluded()
         {
-            var sample = PackageSample.FindByPackage("fr.liris.plume.viewer", null)
-                .Single(s => s.displayName == "Proximity per Object");
-
             string[] Files(string root) => Directory.GetFiles(root, "*", SearchOption.AllDirectories)
                 .Select(file => Path.GetRelativePath(root, file)).OrderBy(file => file).ToArray();
 
-            Assert.That(Files(sample.importPath), Is.EqualTo(Files(sample.resolvedPath)));
-            foreach (var file in Files(sample.resolvedPath))
-                Assert.That(File.ReadAllBytes(Path.Combine(sample.importPath, file)),
-                    Is.EqualTo(File.ReadAllBytes(Path.Combine(sample.resolvedPath, file))), file);
+            foreach (var sample in PackageSample.FindByPackage("fr.liris.plume.viewer", null))
+            {
+                Assert.That(Files(sample.importPath), Is.EqualTo(Files(sample.resolvedPath)), sample.displayName);
+                foreach (var file in Files(sample.resolvedPath))
+                    Assert.That(File.ReadAllBytes(Path.Combine(sample.importPath, file)),
+                        Is.EqualTo(File.ReadAllBytes(Path.Combine(sample.resolvedPath, file))), file);
+            }
         }
 
         [Test]
