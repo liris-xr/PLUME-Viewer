@@ -18,8 +18,6 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         public Guid XrCameraIdentifier;
         public Guid[] ReceiversIdentifiers;
         public bool IncludeReceiversChildren;
-        public ulong StartTime;
-        public ulong EndTime;
         /// <summary>The frame the user chose for the gaze, null to read the one the record guarantees.</summary>
         public EyeGazeCoordinateSystem? ChosenFrame;
 
@@ -39,8 +37,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         public string GazeRotationAction;
 
         public string MissingInput(Record record) =>
-            AnalysisParameters.MissingRecordOrTimeRange(record, StartTime, EndTime)
-            ?? (XrCameraIdentifier == Guid.Empty ? "Choose the XR camera to generate." : null)
+            (XrCameraIdentifier == Guid.Empty ? "Choose the XR camera to generate." : null)
             ?? EyeGazeDiagnostics.MissingSamples(record.InputActions, GazePositionAction, GazeRotationAction)
             ?? AnalysisParameters.MissingReceivers(ReceiversIdentifiers);
 
@@ -49,7 +46,6 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         /// <param name="gazeFrame">The frame its gaze was read in, null for none.</param>
         /// <param name="nameOf">The name the hierarchy shows of an object.</param>
         public ResultCard Describe(float peak, EyeGazeFrameReport gazeFrame, Func<Guid, string> nameOf) => new(
-            StartTime, EndTime,
             $"{ResultCard.Brief(new[] { XrCameraIdentifier }, "cameras", nameOf)} → " +
             ResultCard.Brief(ReceiversIdentifiers, "receivers", nameOf),
             $"Peak gaze duration: {peak:0.###} s",
@@ -152,7 +148,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         public EyeGazeFrameReport GazeFrame;
 
         public EyeGazeAnalysisResult(EyeGazeAnalysisModuleParameters parameters)
-            : base("Gaze duration", parameters.SamplePoints, parameters.StartTime, parameters.EndTime)
+            : base("Gaze duration", parameters.SamplePoints)
         {
             Parameters = parameters;
         }

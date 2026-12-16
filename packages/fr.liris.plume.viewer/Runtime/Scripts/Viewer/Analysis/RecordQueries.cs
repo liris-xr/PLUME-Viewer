@@ -6,17 +6,20 @@ using System.Linq;
 using System.Xml.Linq;
 using PLUME.Sample.LSL;
 using PLUME.Sample.Unity.XRITK;
+using PLUME.UI.Element;
 using PLUME.Viewer.Player;
 using UnityEngine;
+using Marker = PLUME.Sample.Common.Marker;
 
 namespace PLUME.Viewer.Analysis
 {
     /// <summary>
-    /// What the analyses ask of a record: the frames holding a time range, each with how long it is held and the
-    /// objects replayed then, found by record identifier (see <see cref="HeldFrames"/>); which of the objects asked for
-    /// were never there (see <see cref="Missing"/>); the interactions; the channels of the LSL streams. The replay, the
-    /// waits for the frames to be decoded, the time slicing and the record's identifiers stay behind it. One time-range
-    /// rule for every analysis: the range's start holds the state of the last frame before it.
+    /// What the analyses ask of a record over a time range: the frames holding it, each with how long it is held and
+    /// the objects replayed then, found by record identifier (see <see cref="HeldFrames"/>); which of the objects asked
+    /// for were never there (see <see cref="Missing"/>); the interactions and the markers in it; the channels of the
+    /// LSL streams. The replay, the waits for the frames to be decoded, the time slicing and the record's identifiers
+    /// stay behind it. One time-range rule for every analysis: the range's start holds the state of the last frame
+    /// before it.
     /// </summary>
     public sealed class RecordQueries : IDisposable
     {
@@ -29,37 +32,42 @@ namespace PLUME.Viewer.Analysis
         private readonly HashSet<Guid> _found = new();
 
         private Replay _replay;
-        private ulong _start;
-        private ulong _end;
 
         /// <param name="playerModulesRoot">The player modules, of which the replay of the frames held plays with
         /// copies (see <see cref="Replay"/>).</param>
+        /// <param name="start">The start of the time range asked about, in nanoseconds of the record.</param>
+        /// <param name="end">Its end.</param>
         /// <param name="progress">Told how much of the frames held is replayed, from 0 to 1.</param>
-        internal RecordQueries(Record record, RecordAssetBundle assets, Transform playerModulesRoot,
-            Action<float> progress = null)
+        internal RecordQueries(Record record, RecordAssetBundle assets, Transform playerModulesRoot, ulong start,
+            ulong end, Action<float> progress = null)
         {
             _record = record;
             _assets = assets;
             _playerModulesRoot = playerModulesRoot;
+            Start = start;
+            End = end;
             _progress = progress;
         }
 
+        /// <summary>The time range asked about, in nanoseconds of the record.</summary>
+        internal ulong Start { get; }
+
+        internal ulong End { get; }
+
         /// <summary>
-        /// Replays the frames holding [<paramref name="start"/>, <paramref name="end"/>], the last frame before the
-        /// range's start then the frames in it (see <see cref="Analysis.HeldFrames"/>), and calls
-        /// <paramref name="held"/> with each one held for some time in the range, once replayed: their times held sum
-        /// to the range's length, unless it starts before the record's first frame. Run as a coroutine, e.g. yielded by
-        /// a generation: it waits for the frames to be decoded, and yields every 33 ms not to freeze the viewer.
+        /// Replays the frames holding the time range, the last frame before its start then the frames in it (see
+        /// <see cref="Analysis.HeldFrames"/>), and calls <paramref name="held"/> with each one held for some time in
+        /// the range, once replayed: their times held sum to the range's length, unless it starts before the record's
+        /// first frame. Run as a coroutine, e.g. yielded by a generation: it waits for the frames to be decoded, and
+        /// yields every 33 ms not to freeze the viewer.
         /// </summary>
-        public IEnumerator HeldFrames(ulong start, ulong end, Action<HeldFrame> held)
+        public IEnumerator HeldFrames(Action<HeldFrame> held)
         {
-            _start = start;
-            _end = end;
             // Opened once frames are asked for: the other queries replay nothing.
             _replay ??= new Replay(_record, _assets, _playerModulesRoot, false);
 
-            var timestamps = Analysis.HeldFrames.Timestamps(_record, start, end);
-            var weights = Analysis.HeldFrames.Weights(timestamps, start, end);
+            var timestamps = Analysis.HeldFrames.Timestamps(_record, Start, End);
+            var weights = Analysis.HeldFrames.Weights(timestamps, Start, End);
 
             yield return _replay.PlayThrough(timestamps, i =>
             {
@@ -85,7 +93,7 @@ namespace PLUME.Viewer.Analysis
             if (missing.Count == 0)
                 return null;
 
-            var between = AnalysisModule.Between(_start, _end);
+            var between = Between(Start, End);
             var message = ids.Length == 1
                 ? $"The {what} isn't in the scene {between}. Choose another object or widen the time range."
                 : $"{missing.Count} of {ids.Length} {what}s aren't in the scene {between}.";
@@ -93,16 +101,13 @@ namespace PLUME.Viewer.Analysis
             return message;
         }
 
-        /// <summary>
-        /// The interactions of XR interactors with interactables in [<paramref name="start"/>, <paramref name="end"/>],
-        /// in time order.
-        /// </summary>
-        public List<InteractionEvent> Interactions(ulong start, ulong end)
+        /// <summary>The interactions of XR interactors with interactables in the time range, in time order.</summary>
+        public List<InteractionEvent> Interactions()
         {
             var ids = _record.Ids;
             var interactions = new List<InteractionEvent>();
 
-            foreach (var sample in _record.ObjectSamples.GetInTimeRange(start, end))
+            foreach (var sample in _record.ObjectSamples.GetInTimeRange(Start, End))
             {
                 if (sample.Payload is XRITKInteraction interaction)
                     interactions.Add(new InteractionEvent(sample.Timestamp, interaction.Type,
@@ -113,10 +118,13 @@ namespace PLUME.Viewer.Analysis
             return interactions;
         }
 
+        /// <summary>The markers in the time range, in time order.</summary>
+        public IReadOnlyList<RawSample<Marker>> Markers() => _record.Markers.GetInTimeRange(Start, End);
+
         /// <summary>
-        /// The channels of the record's numeric LSL streams, stream after stream in the order they opened, with their
-        /// samples: a stream opened again (e.g. the recorder reconnected to it) keeps its channels, and the string
-        /// streams are left out.
+        /// The channels of the record's numeric LSL streams, whatever the time range, stream after stream in the order
+        /// they opened, with their samples: a stream opened again (e.g. the recorder reconnected to it) keeps its
+        /// channels, and the string streams are left out.
         /// </summary>
         public List<LslChannel> LslChannels()
         {
@@ -203,6 +211,10 @@ namespace PLUME.Viewer.Analysis
 
             return !float.IsNaN(value);
         }
+
+        /// <summary>A time range for the user, e.g. "between 0:00:01.000 and 0:00:05.000".</summary>
+        internal static string Between(ulong startTime, ulong endTime) =>
+            $"between {TimeFieldElement.Format(startTime, true)} and {TimeFieldElement.Format(endTime, true)}";
 
         /// <summary>Disposes the replay of the frames held, if any, which hands the scene back to the main replay.
         /// </summary>

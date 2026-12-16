@@ -28,8 +28,6 @@ namespace PLUME.Tests
 
         private const string GazePosition = "XRI Head/Eye Gaze Position";
         private const string GazeRotation = "XRI Head/Eye Gaze Rotation";
-        private const string NoRecord = "Open a record to generate.";
-        private const string ReversedRange = "The time range ends before it starts. Move the end after the start.";
 
         private CultureInfo _culture;
 
@@ -60,35 +58,29 @@ namespace PLUME.Tests
             return record;
         }
 
-        private static PositionHeatmapAnalysisModuleParameters Position(Guid caster, Guid[] receivers,
-            ulong startTime = 0, ulong endTime = 10) => new()
+        private static PositionHeatmapAnalysisModuleParameters Position(Guid caster, Guid[] receivers) => new()
         {
-            CasterIdentifier = caster, ReceiversIdentifiers = receivers, StartTime = startTime, EndTime = endTime
+            CasterIdentifier = caster, ReceiversIdentifiers = receivers
         };
 
         private static EyeGazeAnalysisModuleParameters EyeGaze(Guid camera, Guid[] receivers,
-            string positionAction = GazePosition, string rotationAction = GazeRotation, ulong startTime = 0,
-            ulong endTime = 10) => new()
+            string positionAction = GazePosition, string rotationAction = GazeRotation) => new()
         {
             XrCameraIdentifier = camera, ReceiversIdentifiers = receivers, GazePositionAction = positionAction,
-            GazeRotationAction = rotationAction, StartTime = startTime, EndTime = endTime,
-            FovealVisionOpticalAxisAngle = 2.5f, NSigmas = 4, SamplePoints = HeatmapSamplePoints.UniformOverSurfaces,
-            SamplesPerSquareMeter = 1000
+            GazeRotationAction = rotationAction, FovealVisionOpticalAxisAngle = 2.5f, NSigmas = 4,
+            SamplePoints = HeatmapSamplePoints.UniformOverSurfaces, SamplesPerSquareMeter = 1000
         };
 
-        private static InteractionAnalysisModuleParameters Interaction(Guid[] interactors, Guid[] interactables,
-            ulong startTime = 0, ulong endTime = 10) => new()
-        {
-            InteractorsIds = interactors, InteractablesIds = interactables, InteractionType = InteractionType.Select,
-            StartTime = startTime, EndTime = endTime
-        };
+        private static InteractionAnalysisModuleParameters Interaction(Guid[] interactors, Guid[] interactables) =>
+            new()
+            {
+                InteractorsIds = interactors, InteractablesIds = interactables, InteractionType = InteractionType.Select
+            };
 
-        private static TrajectoryAnalysisModuleParameters Trajectory(Guid target, string[] markers,
-            ulong startTime = 0, ulong endTime = 10) => new()
+        private static TrajectoryAnalysisModuleParameters Trajectory(Guid target, string[] markers) => new()
         {
             ObjectIdentifier = target, VisibleMarkers = markers, IncludeRotations = true,
-            TeleportationTolerance = 0.1f, TeleportationSegments = false, DecimationTolerance = 0.01f,
-            StartTime = startTime, EndTime = endTime
+            TeleportationTolerance = 0.1f, TeleportationSegments = false, DecimationTolerance = 0.01f
         };
 
         private static IEnumerable<TestCaseData> MissingInputs()
@@ -99,17 +91,12 @@ namespace PLUME.Tests
             TestCaseData Case(string name, IAnalysisParameters parameters, Record from, string missing) =>
                 new TestCaseData(parameters, from).Returns(missing).SetName($"MissingInput_{name}");
 
-            yield return Case("Position_NoRecord", Position(Main, receivers), null, NoRecord);
-            yield return Case("Position_ReversedRange", Position(Main, receivers, 10, 5), record, ReversedRange);
             yield return Case("Position_NoCaster", Position(Guid.Empty, receivers), record,
                 "Choose a caster to generate.");
             yield return Case("Position_NoReceivers", Position(Main, new Guid[0]), record,
                 "Add at least one receiver to generate.");
             yield return Case("Position_Complete", Position(Main, receivers), record, null);
 
-            yield return Case("EyeGaze_NoRecord", EyeGaze(Main, receivers), null, NoRecord);
-            yield return Case("EyeGaze_ReversedRange", EyeGaze(Main, receivers, startTime: 10, endTime: 5), record,
-                ReversedRange);
             yield return Case("EyeGaze_NoCamera", EyeGaze(Guid.Empty, receivers), record,
                 "Choose the XR camera to generate.");
             yield return Case("EyeGaze_PositionActionNotRecorded", EyeGaze(Main, receivers, "Missing"), record,
@@ -124,17 +111,11 @@ namespace PLUME.Tests
                 "Add at least one receiver to generate.");
             yield return Case("EyeGaze_Complete", EyeGaze(Main, receivers), record, null);
 
-            yield return Case("Interaction_NoRecord", Interaction(new[] { Main }, new Guid[0]), null, NoRecord);
-            yield return Case("Interaction_ReversedRange", Interaction(new[] { Main }, new Guid[0], 10, 5), record,
-                ReversedRange);
             yield return Case("Interaction_NoInteractors", Interaction(new Guid[0], receivers), record,
                 "Add at least one interactor to generate.");
             yield return Case("Interaction_CompleteWithoutInteractables", Interaction(new[] { Main }, new Guid[0]),
                 record, null);
 
-            yield return Case("Trajectory_NoRecord", Trajectory(Main, new string[0]), null, NoRecord);
-            yield return Case("Trajectory_ReversedRange", Trajectory(Main, new string[0], 10, 5), record,
-                ReversedRange);
             yield return Case("Trajectory_NoObject", Trajectory(Guid.Empty, new string[0]), record,
                 "Choose an object to generate.");
             yield return Case("Trajectory_Complete", Trajectory(Main, new string[0]), record, null);
@@ -153,13 +134,12 @@ namespace PLUME.Tests
         [Test]
         public void PositionHeatmap_DescribesItsCasterOffsetReceiversAndPeak()
         {
-            var parameters = Position(Main, new[] { Ground, Wall }, 0, 19_700_000_000);
+            var parameters = Position(Main, new[] { Ground, Wall });
             parameters.CasterOffset = new UnityEngine.Vector3(0, 1, 0);
             parameters.IncludeReceiversChildren = true;
 
             var card = parameters.Describe(19.25f, NameOf);
 
-            Assert.That((card.StartTime, card.EndTime), Is.EqualTo((0ul, 19_700_000_000ul)));
             Assert.That(card.Source, Is.EqualTo("Main → Ground, Wall"));
             Assert.That(card.Outcome, Is.EqualTo("Peak presence time: 19.25 s"));
             Assert.That(card.OutcomeTooltip, Does.StartWith("Accumulated presence time"));

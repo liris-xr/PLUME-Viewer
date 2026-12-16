@@ -152,8 +152,8 @@ namespace PLUME.Tests
         [Test]
         public void AHeatmapInTwoViewports_KeepsSettingsPerViewport_AndClosesInBothWhenDeleted()
         {
-            var result = new PositionHeatmapAnalysisResult(new PositionHeatmapAnalysisModuleParameters
-                { EndTime = 10_000_000_000 });
+            var result = new PositionHeatmapAnalysisResult(new PositionHeatmapAnalysisModuleParameters())
+                { EndTime = 10_000_000_000 };
             var view = new AnalysisResultView(result,
                 new ResultDescription("Position Heatmap", 1, "", 0, 10_000_000_000));
             var views = new ViewportViews(new IViewportView[] { view });

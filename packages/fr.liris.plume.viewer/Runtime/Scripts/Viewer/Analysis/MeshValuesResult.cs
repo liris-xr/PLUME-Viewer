@@ -59,7 +59,7 @@ namespace PLUME.Viewer.Analysis
 
         public string ValueName { get; }
         public string Unit { get; }
-        public (string Name, float Value) Total { get; }
+        public virtual (string Name, float Value) Total { get; }
 
         /// <summary>The values on each mesh, by the hash of the record identifiers of its object and itself.</summary>
         internal IReadOnlyDictionary<int, MeshHeatmapValues> MeshValues => _meshValues;
@@ -149,6 +149,8 @@ namespace PLUME.Viewer.Analysis
                 return _maxValue;
             }
         }
+
+        public override bool IsEmpty => !(MaxValue > 0);
 
         private static float Read(ComputeBuffer value)
         {

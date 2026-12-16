@@ -194,7 +194,7 @@ namespace PLUME.Viewer
             if (_panels == null)
                 return;
 
-            var generating = player.GetModuleGenerating() != null;
+            var generating = player.IsAnalysisGenerating;
 
             // Shown after a second of waiting only: shorter waits would flash it.
             _bufferingSince = player.IsBuffering() ? _bufferingSince ?? Time.unscaledTime : null;
@@ -214,7 +214,7 @@ namespace PLUME.Viewer
         private void OnPlaybackKeyDown(KeyDownEvent evt)
         {
             if (IsInTextField(evt.target) || _mainWindowUI.ViewerPanel.resolvedStyle.display == DisplayStyle.None ||
-                player.GetModuleGenerating() != null || Mouse.current?.rightButton.isPressed == true)
+                player.IsAnalysisGenerating || Mouse.current?.rightButton.isPressed == true)
                 return;
 
             Shortcut.Run(_playbackShortcuts, evt);
@@ -413,7 +413,7 @@ namespace PLUME.Viewer
                 return;
 
             // An analysis module replays the record to generate its results: no playing meanwhile.
-            _mainWindowUI.PlaybackControls.SetEnabled(player.GetModuleGenerating() == null);
+            _mainWindowUI.PlaybackControls.SetEnabled(!player.IsAnalysisGenerating);
 
             if (!_mainWindowUI.IsTimeIndicatorFocused())
             {

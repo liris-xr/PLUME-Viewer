@@ -11,18 +11,15 @@ namespace PLUME.Viewer.Analysis.Position
         public Vector3 CasterOffset;
         public Guid[] ReceiversIdentifiers;
         public bool IncludeReceiversChildren;
-        public ulong StartTime;
-        public ulong EndTime;
 
         public string MissingInput(Record record) =>
-            AnalysisParameters.MissingRecordOrTimeRange(record, StartTime, EndTime)
-            ?? (CasterIdentifier == Guid.Empty ? "Choose a caster to generate." : null)
+            (CasterIdentifier == Guid.Empty ? "Choose a caster to generate." : null)
             ?? AnalysisParameters.MissingReceivers(ReceiversIdentifiers);
 
         /// <summary>The card of the result generated with these parameters.</summary>
         /// <param name="peak">Its peak presence time, in seconds.</param>
         /// <param name="nameOf">The name the hierarchy shows of an object.</param>
-        public ResultCard Describe(float peak, Func<Guid, string> nameOf) => new(StartTime, EndTime,
+        public ResultCard Describe(float peak, Func<Guid, string> nameOf) => new(
             $"{ResultCard.Brief(new[] { CasterIdentifier }, "objects", nameOf)} → " +
             ResultCard.Brief(ReceiversIdentifiers, "receivers", nameOf),
             $"Peak presence time: {peak:0.###} s",
@@ -41,7 +38,7 @@ namespace PLUME.Viewer.Analysis.Position
         public PositionHeatmapAnalysisModuleParameters Parameters;
 
         public PositionHeatmapAnalysisResult(PositionHeatmapAnalysisModuleParameters parameters)
-            : base("Presence time", HeatmapSamplePoints.UniformOverSurfaces, parameters.StartTime, parameters.EndTime)
+            : base("Presence time", HeatmapSamplePoints.UniformOverSurfaces)
         {
             Parameters = parameters;
         }

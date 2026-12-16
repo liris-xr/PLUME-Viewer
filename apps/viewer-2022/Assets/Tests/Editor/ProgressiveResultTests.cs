@@ -76,6 +76,7 @@ namespace PLUME.Tests
                 Assert.That(viewport.Host.Slots.Progress?.Value, Is.EqualTo(0.25f));
             }
 
+            // Its views are told it changed at every step, its analysis telling nothing.
             Assert.That(_result.Version, Is.EqualTo(2));
 
             while (run.MoveNext())

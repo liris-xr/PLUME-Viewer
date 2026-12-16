@@ -2,8 +2,10 @@ using System;
 using System.Collections;
 using System.Linq;
 using NUnit.Framework;
+using PLUME.UI.Element;
 using PLUME.Viewer;
 using PLUME.Viewer.Analysis;
+using PLUME.Viewer.Analysis.Trajectory;
 using UnityEngine;
 using UnityEngine.UIElements;
 using Object = UnityEngine.Object;
@@ -28,23 +30,29 @@ namespace PLUME.Tests
     {
         private TextField _word;
 
+        // What only the analysis tells is missing, as the eye gaze heatmap tells its gaze frame; null for nothing.
+        public string MissingSetting;
+
         public override string Title => "Word";
 
         protected internal override string OptionsPath => "word_options";
 
         protected internal override void SetUpOptions(VisualElement options) => _word = options.Q<TextField>("word");
 
-        protected internal override WordParameters ReadParameters(ulong startTime, ulong endTime) =>
-            new() { Word = _word.value };
+        protected internal override WordParameters ReadParameters() => new() { Word = _word.value };
 
-        protected internal override IEnumerator GenerationOf(WordParameters parameters)
+        protected internal override string MissingInput(WordParameters parameters) =>
+            base.MissingInput(parameters) ?? MissingSetting;
+
+        protected override WordResult NewResult(WordParameters parameters) => new() { Word = parameters.Word };
+
+        protected override IEnumerator Fill(WordResult result, WordParameters parameters)
         {
-            BeginResult(new WordResult { Word = parameters.Word });
             yield break;
         }
 
         protected internal override ResultCard CardOf(WordResult result, Func<Guid, string> nameOf) =>
-            new(0, 0, result.Word, $"Letters: {result.Word.Length}", null, Array.Empty<ResultParameter>());
+            new(result.Word, $"Letters: {result.Word.Length}", null, Array.Empty<ResultParameter>());
     }
 
     // Results an addon builds on the viewer's plot bricks: one value per object, and values per vertex.
@@ -72,16 +80,17 @@ namespace PLUME.Tests
         {
         }
 
-        protected internal override WordParameters ReadParameters(ulong startTime, ulong endTime) => default;
+        protected internal override WordParameters ReadParameters() => new() { Word = Title };
 
-        protected internal override IEnumerator GenerationOf(WordParameters parameters)
+        protected override TResult NewResult(WordParameters parameters) => new();
+
+        protected override IEnumerator Fill(TResult result, WordParameters parameters)
         {
-            BeginResult(new TResult());
             yield break;
         }
 
         protected internal override ResultCard CardOf(TResult result, Func<Guid, string> nameOf) =>
-            new(0, 0, "", "", null, Array.Empty<ResultParameter>());
+            new("", "", null, Array.Empty<ResultParameter>());
     }
 
     internal sealed class DwellAnalysis : BrickAnalysis<DwellResult>
@@ -92,6 +101,12 @@ namespace PLUME.Tests
     internal sealed class WearAnalysis : BrickAnalysis<WearResult>
     {
         public override string Title => "Wear";
+    }
+
+    // The viewer's trajectory result, generated empty.
+    internal sealed class PathAnalysis : BrickAnalysis<TrajectoryAnalysisModuleResult>
+    {
+        public override string Title => "Path";
     }
 
     // The analyses as the main window lists and shows them, found wherever they are declared, e.g. by an addon.
@@ -164,6 +179,74 @@ namespace PLUME.Tests
             var cards = panel.Root.Query(className: "result-entry").ToList();
             Assert.That(cards, Has.Count.EqualTo(1));
             Assert.That(cards[0].Q<Label>("result-outcome").text, Is.EqualTo("Letters: 5"));
+        }
+
+        [Test]
+        public void InputsGoneMissingOnceGenerateWasOffered_FailTheGenerationWithTheAnalysisOwnMessage()
+        {
+            _analyses.Open(10_000_000_000);
+            var panel = _analyses.PanelOf("Word");
+            var analysis = _host.GetComponentInChildren<WordAnalysis>();
+            panel.Root.Q<TextField>("word").value = "plume";
+            _analyses.Refresh();
+            Assert.That(panel.Root.Q<Button>("generate-btn").enabledSelf, Is.True);
+
+            analysis.MissingSetting = "Choose the gaze frame to generate.";
+            panel.Generate();
+
+            Assert.That(analysis.LastGenerationCompleted, Is.False);
+            Assert.That(analysis.GenerationMessage,
+                Is.EqualTo(("Choose the gaze frame to generate.", HelpBoxMessageType.Error)));
+            Assert.That(panel.Root.Query(className: "result-entry").ToList(), Is.Empty);
+        }
+
+        [Test]
+        public void AResultsCard_TellsTheTimeRangeOfThePanel()
+        {
+            _analyses.Open(10_000_000_000);
+            var panel = _analyses.PanelOf("Word");
+            var timeRange = panel.Root.Q<TimeRangeElement>("time-range");
+            timeRange.StartTime = 2_000_000_000;
+            timeRange.EndTime = 7_500_000_000;
+            panel.Root.Q<TextField>("word").value = "plume";
+
+            panel.Generate();
+
+            var row = panel.Root.Q(className: "result-entry").Q(className: "result-field");
+            Assert.That(row.Q<Label>(className: "result-field__label").text, Is.EqualTo("Time range"));
+            Assert.That(row.Q<Label>(className: "result-field__value").text, Is.EqualTo("0:02–0:07.5"));
+        }
+
+        [Test]
+        public void AnEmptyResult_IsKeptWithAWarning_OnItsCardAndInItsViewport()
+        {
+            var titles = new[] { "Dwell", "Wear", "Path" };
+            using var analyses = new Analyses(_player,
+                new[] { typeof(DwellAnalysis), typeof(WearAnalysis), typeof(PathAnalysis) });
+            var viewports = titles.Select(_ => new TestViewport(_player.Views, ViewportViews.Analysis)).ToList();
+
+            try
+            {
+                analyses.Open(10_000_000_000);
+                foreach (var title in titles)
+                {
+                    var panel = analyses.PanelOf(title);
+                    panel.Generate();
+
+                    var card = panel.Root.Q(className: "result-entry");
+                    Assert.That(card, Is.Not.Null, title);
+                    Assert.That(card.Q("result-notes").Q<HelpBox>().text,
+                        Is.EqualTo("Nothing found in this time range."), title);
+                }
+
+                Assert.That(viewports.Select(viewport => viewport.View.Warnings.Single()),
+                    Is.All.EqualTo("Nothing found in this time range."));
+            }
+            finally
+            {
+                foreach (var viewport in viewports)
+                    viewport.Dispose();
+            }
         }
 
         [Test]
