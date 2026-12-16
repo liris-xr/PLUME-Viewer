@@ -1,0 +1,7 @@
+{
+    "name": "PLUME.Viewer.Samples.GazePath",
+    "rootNamespace": "PLUME.Viewer.Samples.GazePath",
+    "references": [
+        "PLUME.Viewer"
+    ]
+}

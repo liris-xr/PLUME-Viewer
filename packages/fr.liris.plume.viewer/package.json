@@ -21,6 +21,11 @@
       "displayName": "Controller Pointing",
       "description": "A heatmap addon: how long the controllers' rays point at each part of the scene, or at each object.",
       "path": "Samples~/ControllerPointing"
+    },
+    {
+      "displayName": "Gaze Path",
+      "description": "A visualizer of a result's data: where the gaze lands over time, its last seconds drawn as the replay plays.",
+      "path": "Samples~/GazePath"
     }
   ]
 }
