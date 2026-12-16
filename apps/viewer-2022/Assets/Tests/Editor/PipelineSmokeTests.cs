@@ -10,6 +10,7 @@ using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.TestTools;
+using UnityEngine.TestTools.Utils;
 using Object = UnityEngine.Object;
 
 namespace PLUME.Tests
@@ -237,10 +238,25 @@ namespace PLUME.Tests
         }
 
         // The color read back at that point from the centre.
-        private Color32 PixelAt(Vector3 point)
+        private Color32 PixelAt(Vector3 point) => PixelAt(_read, point);
+
+        // The pixel of read, of the camera's size, at that point from the centre.
+        private Color PixelAt(Texture2D read, Vector3 point)
         {
             var viewport = _camera.WorldToViewportPoint(Centre + point);
-            return _read.GetPixel((int)(viewport.x * Size), (int)(viewport.y * Size));
+            return read.GetPixel((int)(viewport.x * Size), (int)(viewport.y * Size));
+        }
+
+        // A float copy of target, of the camera's size, read exact.
+        private Texture2D ReadFloat(RenderTexture target)
+        {
+            var read = Created(new Texture2D(Size, Size,
+                target.format == RenderTextureFormat.RFloat ? TextureFormat.RFloat : TextureFormat.RGBAFloat, false,
+                true));
+            RenderTexture.active = target;
+            read.ReadPixels(new Rect(0, 0, Size, Size), 0, 0);
+            RenderTexture.active = null;
+            return read;
         }
 
         // A test of another fixture, which covers a GPU path, between its set up and tear down.
@@ -433,6 +449,222 @@ namespace PLUME.Tests
                 LogAssert.Expect(LogType.Error, ReplayTests.EditModeDestroy);
                 values.Dispose();
                 PlayerContext.Destroy(replay);
+            }
+        }
+
+        // Points of the plane, 9 m below the camera, each at a pixel's centre: at (-0.25, 0.25) in its mesh, in its first
+        // triangle, and at (0.25, -0.25), in its second.
+        private static readonly Vector3 FirstTriangle = new(1.25f, 1, 0.25f);
+        private static readonly Vector3 SecondTriangle = new(1.75f, 1, -0.25f);
+
+        // The plane as the camera draws it, in the pipeline's material, its normal up.
+        private void ShowPlane()
+        {
+            _plane.sharedMaterial = DefaultMaterial();
+            _plane.GetComponent<MeshFilter>().sharedMesh.RecalculateNormals();
+        }
+
+        // The camera's buffer of the view, copied as the camera renders, and the view drawn from it on a float target,
+        // as a viewport draws it once its camera rendered.
+        private (Texture2D Buffer, Texture2D View) DrawCameraBufferView(BufferViewSettings settings, Vector2 range)
+        {
+            var buffer = new PreviewBuffer();
+            var renderer = new BufferViewRenderer(settings);
+            var drawn = Created(new RenderTexture(Size, Size, 0, RenderTextureFormat.ARGBFloat));
+            var cmd = new CommandBuffer();
+            try
+            {
+                // HDRP lets a camera's first frames settle.
+                for (var frame = 0; frame < 3; frame++)
+                {
+                    buffer.Track(_camera, settings.CameraBuffer.Value);
+                    _camera.Render();
+                }
+
+                renderer.DrawCameraBuffer(cmd, drawn, buffer.Texture, _camera, range);
+                Graphics.ExecuteCommandBuffer(cmd);
+                return (ReadFloat(buffer.Texture), ReadFloat(drawn));
+            }
+            finally
+            {
+                cmd.Release();
+                renderer.Dispose();
+                buffer.Dispose();
+            }
+        }
+
+        // The plane alone, its id 1, drawn by a pass of SurfaceIds as BufferViewRenderer draws the address views, on a
+        // float target, read at its two points and at the centre, where nothing is.
+        private (Color First, Color Second, Color Nothing) DrawAddressView(int pass, float rawMode = 0)
+        {
+            var material = Created(new Material(Resources.Load<Shader>("Shaders/SurfaceIds")));
+            var target = Created(new RenderTexture(Size, Size, 24, RenderTextureFormat.ARGBFloat));
+            var noRestPositions = new GraphicsBuffer(GraphicsBuffer.Target.Raw, 3, sizeof(float));
+            var bounds = _plane.GetComponent<MeshFilter>().sharedMesh.bounds;
+            try
+            {
+                ObjectIdRenderer.Draw(target, _camera.worldToCameraMatrix, _camera.projectionMatrix,
+                    new Component[] { _plane }, i => new Vector4(i + 1, 1), material, pass, (cmd, _) =>
+                    {
+                        cmd.SetGlobalFloat("_PlumeRawMode", rawMode);
+                        cmd.SetGlobalVector("_PlumeBoundsMin", bounds.min);
+                        cmd.SetGlobalVector("_PlumeBoundsSize", Vector3.Max(bounds.size, Vector3.one * 1e-6f));
+                        cmd.SetGlobalBuffer("_PlumeRestPositions", noRestPositions);
+                        cmd.SetGlobalVector("_PlumeRestLayout", Vector4.zero);
+                    });
+                var read = ReadFloat(target);
+                return (PixelAt(read, FirstTriangle), PixelAt(read, SecondTriangle), PixelAt(read, Vector3.zero));
+            }
+            finally
+            {
+                noRestPositions.Release();
+            }
+        }
+
+        private static void AssertColor(Color actual, Color expected, string message) =>
+            Assert.That(new Vector3(actual.r, actual.g, actual.b),
+                Is.EqualTo(new Vector3(expected.r, expected.g, expected.b)).Using(new Vector3EqualityComparer(0.02f)),
+                $"{message}: {actual}");
+
+        [Test]
+        public void RgbView_ShowsTheRender()
+        {
+            CreateScene();
+            ShowPlane();
+
+            Assert.That(CameraDrawsAt(FirstTriangle), Is.True);
+        }
+
+        [Test]
+        public void DepthView_ShowsTheDepthInTheColorMap([Values] DepthScale scale)
+        {
+            CreateScene();
+            ShowPlane();
+            var settings = new BufferViewSettings { view = BufferView.Depth, scale = scale };
+            var range = new Vector2(5, 15);
+
+            var (depth, view) = DrawCameraBufferView(settings, range);
+
+            Assert.That(PixelAt(depth, FirstTriangle).r, Is.EqualTo(9).Within(0.05f), "the plane's depth");
+            Assert.That(PixelAt(depth, Vector3.zero).r, Is.GreaterThanOrEqualTo(_camera.farClipPlane * 0.999f),
+                "no surface, at the far plane");
+            // The color map is sRGB, the target linear.
+            var colormap = settings.ColormapTexture;
+            AssertColor(PixelAt(view, FirstTriangle),
+                colormap.GetPixelBilinear(BufferViewRenderer.ColormapPosition(9, range, scale), 0.5f).linear,
+                "the plane's color");
+            AssertColor(PixelAt(view, Vector3.zero),
+                colormap.GetPixelBilinear(scale == DepthScale.Inverse ? 0 : 1, 0.5f).linear, "the farthest color");
+        }
+
+        [Test]
+        public void NormalsView_ShowsTheNormalOfThePlane()
+        {
+            CreateScene();
+            ShowPlane();
+
+            var (normals, view) = DrawCameraBufferView(new BufferViewSettings { view = BufferView.Normals }, default);
+
+            var normal = PixelAt(normals, FirstTriangle);
+            Assert.That(new Vector3(normal.r, normal.g, normal.b),
+                Is.EqualTo(Vector3.up).Using(new Vector3EqualityComparer(0.05f)), $"the plane's normal: {normal}");
+            Assert.That(normal.a, Is.EqualTo(1), "a surface");
+            Assert.That(PixelAt(normals, Vector3.zero).a, Is.EqualTo(0), "no surface");
+            // n * 0.5 + 0.5, linear.
+            var half = Mathf.Pow(0.5f, 2.2f);
+            AssertColor(PixelAt(view, FirstTriangle), new Color(half, 1, half), "the plane's color");
+        }
+
+        // Read at pixel centres to a fraction of a pixel, 10 cm here: half a pixel off is 5 cm off.
+        [Test]
+        public void PositionViews_ShowThePositionAtEachPixelCentre(
+            [Values(BufferView.WorldPosition, BufferView.ViewPosition)] BufferView view)
+        {
+            CreateScene();
+            ShowPlane();
+
+            var (_, drawn) = DrawCameraBufferView(new BufferViewSettings { view = view, cellSize = 100 }, default);
+
+            foreach (var point in new[] { FirstTriangle, SecondTriangle })
+            {
+                // From the camera, 10 m above the centre, looking down with +Z up: x right, y up, z the depth.
+                var expected = view == BufferView.WorldPosition
+                    ? Centre + point
+                    : new Vector3(point.x, point.z, 10 - point.y);
+                var color = PixelAt(drawn, point);
+                // Back from frac(p / 100) in linear colors, below 0 wrapped above 50.
+                var position = new Vector3(color.r, color.g, color.b);
+                for (var axis = 0; axis < 3; axis++)
+                {
+                    var value = Mathf.Pow(position[axis], 1 / 2.2f) * 100;
+                    position[axis] = value > 50 ? value - 100 : value;
+                }
+
+                // Absolute: the comparer's error is relative beyond 1.
+                Assert.That(Vector3.Distance(position, expected), Is.LessThan(0.01f),
+                    $"at {point}: {position.x:F4}, {position.y:F4}, {position.z:F4}, expected {expected}");
+            }
+        }
+
+        // The data of the address views, which an export writes: the object's id and the triangle's index, the
+        // barycentric coordinates or the position in the mesh.
+        [Test]
+        public void AddressViews_GiveTheAddressOfEachSurfacePoint(
+            [Values(BufferView.ObjectId, BufferView.Barycentrics, BufferView.LocalPosition)] BufferView view)
+        {
+            CreateScene();
+
+            var (first, second, nothing) = DrawAddressView(6, view switch
+            {
+                BufferView.Barycentrics => 1,
+                BufferView.LocalPosition => 2,
+                _ => 0
+            });
+
+            var (expectedFirst, expectedSecond) = view switch
+            {
+                // Of the vertices 0, 1, 2 and 0, 2, 3.
+                BufferView.Barycentrics => (new Color(0.25f, 0.5f, 0.25f), new Color(0.25f, 0.25f, 0.5f)),
+                BufferView.LocalPosition => (new Color(-0.25f, 0, 0.25f), new Color(0.25f, 0, -0.25f)),
+                _ => (new Color(1, 0, 0), new Color(1, 1, 0))
+            };
+            AssertColor(first, expectedFirst, "the first triangle");
+            AssertColor(second, expectedSecond, "the second triangle");
+            Assert.That(first.a, Is.EqualTo(1), "a surface");
+            Assert.That(nothing.a, Is.EqualTo(0), "no surface");
+        }
+
+        // In the order of SurfaceIds' passes; shown linear.
+        [Test]
+        public void AddressViews_ColorEachSurfacePoint(
+            [Values(BufferView.ObjectId, BufferView.TriangleId, BufferView.Barycentrics, BufferView.LocalPosition)]
+            BufferView view)
+        {
+            CreateScene();
+
+            var (first, second, nothing) = DrawAddressView(view - BufferView.ObjectId);
+
+            Assert.That(first.a, Is.EqualTo(1), "opaque");
+            Assert.That(nothing.a, Is.EqualTo(0), "nothing drawn");
+            Color Linear(float r, float g, float b) => new Color(r, g, b).linear;
+            switch (view)
+            {
+                case BufferView.ObjectId:
+                    AssertColor(second, first, "one object, one color");
+                    Assert.That(first, Is.Not.EqualTo(Color.black), "a color");
+                    break;
+                case BufferView.TriangleId:
+                    Assert.That(second, Is.Not.EqualTo(first), "a color per triangle");
+                    break;
+                case BufferView.Barycentrics:
+                    AssertColor(first, Linear(0.25f, 0.5f, 0.25f), "the first triangle");
+                    AssertColor(second, Linear(0.25f, 0.25f, 0.5f), "the second triangle");
+                    break;
+                default:
+                    // Within the mesh's bounds, from -0.5 to 0.5, flat along y.
+                    AssertColor(first, Linear(0.25f, 0, 0.75f), "the first triangle");
+                    AssertColor(second, Linear(0.75f, 0, 0.25f), "the second triangle");
+                    break;
             }
         }
     }
