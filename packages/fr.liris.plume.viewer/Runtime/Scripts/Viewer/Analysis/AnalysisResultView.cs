@@ -26,7 +26,7 @@ namespace PLUME.Viewer
         /// <param name="result">The result, or null while it is generated (see <see cref="Result"/>).</param>
         /// <param name="cancelGeneration">Cancels the generation of the result, while it is generated.</param>
         /// <param name="progress">How much of the generation is done, from 0 to 1, while it is generated.</param>
-        public AnalysisResultView(AnalysisModuleResult result, ResultDescription description,
+        public AnalysisResultView(AnalysisResult result, ResultDescription description,
             Action cancelGeneration = null, Func<float> progress = null)
         {
             Result = result;
@@ -39,7 +39,7 @@ namespace PLUME.Viewer
         }
 
         /// <summary>The result shown, null while it is generated: set once complete.</summary>
-        public AnalysisModuleResult Result { get; internal set; }
+        public AnalysisResult Result { get; internal set; }
         public string Id { get; }
 
         /// <summary>Updated by its <see cref="AnalysisResults{T}"/>, e.g. once results before it are deleted.</summary>
@@ -67,13 +67,13 @@ namespace PLUME.Viewer
         public IReadOnlyList<string> Warnings => Result?.Warnings ?? Array.Empty<string>();
 
         /// <summary>Whether a viewport can show the results of this type, rather than their values only (see
-        /// <see cref="AnalysisModuleResult.TableOf"/>): their view is then listed and offered in "Show in".</summary>
-        public static bool CanShow(AnalysisModuleResult result) => CanShow(result.GetType());
+        /// <see cref="AnalysisResult.TableOf"/>): their view is then listed and offered in "Show in".</summary>
+        public static bool CanShow(AnalysisResult result) => CanShow(result.GetType());
 
-        /// <inheritdoc cref="CanShow(AnalysisModuleResult)"/>
+        /// <inheritdoc cref="CanShow(AnalysisResult)"/>
         public static bool CanShow(Type resultType) =>
             typeof(IHeatmapSource).IsAssignableFrom(resultType) ||
-            typeof(IShownInViewports).IsAssignableFrom(resultType) || AnalysisModuleResult.HasDataSets(resultType);
+            typeof(IShownInViewports).IsAssignableFrom(resultType) || AnalysisResult.HasDataSets(resultType);
 
         public IViewportViewInstance Show(ViewportSlots slots, string savedState) =>
             new ShowingProgress(this, slots, savedState);

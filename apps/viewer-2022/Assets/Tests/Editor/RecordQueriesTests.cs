@@ -157,7 +157,7 @@ namespace PLUME.Tests
         // it, without its panel: a failed generation throws its error.
         internal static TResult Generate<TParameters, TResult>(Analysis<TParameters, TResult> analysis,
             TParameters parameters, Record record, GameObject modules, ulong start, ulong end)
-            where TParameters : AnalysisParameters, new() where TResult : AnalysisModuleResult
+            where TParameters : AnalysisParameters, new() where TResult : AnalysisResult
         {
             var range = TimeRange.FromNanoseconds(start, end);
             foreach (var parameter in AnalysisParameter.Of(typeof(TParameters))

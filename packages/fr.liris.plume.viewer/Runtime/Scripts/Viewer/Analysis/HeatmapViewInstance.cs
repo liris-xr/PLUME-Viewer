@@ -81,7 +81,7 @@ namespace PLUME.Viewer
             var camera = frame.Camera;
             var replay = frame.Replay;
             var range = _source.Range;
-            var result = _source as AnalysisModuleResult;
+            var result = _source as AnalysisResult;
             _slots.Message = range is { y: <= 0 } && result?.Progress == null
                 ? (NoHeatMessage(result), HelpBoxMessageType.Warning)
                 : null;
@@ -114,7 +114,7 @@ namespace PLUME.Viewer
         }
 
         /// <summary>Why a heatmap has no heat, as its result's warnings tell.</summary>
-        internal static string NoHeatMessage(AnalysisModuleResult result) =>
+        internal static string NoHeatMessage(AnalysisResult result) =>
             result?.Warnings.Count > 0 ? result.WarningsText : "No receiver got any heat.";
 
         public void Dispose()

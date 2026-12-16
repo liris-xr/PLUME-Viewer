@@ -79,7 +79,7 @@ namespace PLUME.Viewer
         }
 
         /// <summary>The result picked, null when none is or it was deleted.</summary>
-        public AnalysisModuleResult Picked => PickedView?.Result;
+        public AnalysisResult Picked => PickedView?.Result;
 
         private AnalysisResultView PickedView => _results.FirstOrDefault(result => result.Id == value);
 

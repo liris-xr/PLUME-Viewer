@@ -407,7 +407,7 @@ namespace PLUME.Viewer
         /// warnings of the result it shows, if any.
         /// </summary>
         /// <param name="viewName">What the viewport shows, e.g. "World Position".</param>
-        /// <param name="warnings">The <see cref="Analysis.AnalysisModuleResult.Warnings"/> of the result shown, empty
+        /// <param name="warnings">The <see cref="Analysis.AnalysisResult.Warnings"/> of the result shown, empty
         /// for none.</param>
         public static void WriteData(RawView raw, string path, string recordPath, ulong timeNanoseconds,
             string viewName, string[] warnings)

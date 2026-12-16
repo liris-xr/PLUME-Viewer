@@ -92,7 +92,7 @@ namespace PLUME.Tests
         public TimeRange Range;
     }
 
-    internal sealed class LookResult : AnalysisModuleResult
+    internal sealed class LookResult : AnalysisResult
     {
         [Unit("s")]
         public readonly SpatialValues LookDuration;
@@ -181,7 +181,7 @@ namespace PLUME.Tests
 
         // The result generated over the record's first second.
         private TResult Generate<TParameters, TResult>(Analysis<TParameters, TResult> analysis,
-            TParameters parameters) where TParameters : AnalysisParameters, new() where TResult : AnalysisModuleResult
+            TParameters parameters) where TParameters : AnalysisParameters, new() where TResult : AnalysisResult
         {
             var result = RecordQueriesTests.Generate(analysis, parameters, _record, _modules, 0, 1_000_000_000);
             _result = (SpatialValues)result.Shown;

@@ -77,7 +77,7 @@ namespace PLUME.Tests
             Assert.That(AnalysisResultView.CanShow(new TrajectoryAnalysisModuleResult()), Is.True);
         }
 
-        private sealed class Summary : AnalysisModuleResult
+        private sealed class Summary : AnalysisResult
         {
             public override ValueTable TableOf(Func<Guid, string> nameOf) => ValueTable.Quantities(("Total", 1, "s"));
         }

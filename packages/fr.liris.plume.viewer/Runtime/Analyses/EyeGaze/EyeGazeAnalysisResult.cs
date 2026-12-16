@@ -176,7 +176,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
     /// <summary>The eye gaze heatmap: the gaze duration on each object as a whole, or at the receivers' sample points,
     /// as its granularity tells.</summary>
-    public class EyeGazeAnalysisResult : AnalysisModuleResult
+    public class EyeGazeAnalysisResult : AnalysisResult
     {
         [Unit("s")]
         public readonly SpatialValues GazeDuration;

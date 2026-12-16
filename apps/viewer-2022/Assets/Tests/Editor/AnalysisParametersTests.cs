@@ -104,7 +104,7 @@ namespace PLUME.Tests
 
         // The card of a result as the viewer builds it: from the parameters, then the rows its analysis adds.
         private static ResultCard CardOf<TParameters, TResult>(Analysis<TParameters, TResult> analysis, TResult result,
-            TParameters parameters) where TParameters : AnalysisParameters, new() where TResult : AnalysisModuleResult
+            TParameters parameters) where TParameters : AnalysisParameters, new() where TResult : AnalysisResult
         {
             var card = ResultCard.Of(parameters, NameOf);
             analysis.Describe(result, card);

@@ -11,7 +11,7 @@ using UnityEngine.UIElements;
 namespace PLUME.Tests
 {
     // A heatmap filled over steps, drawing nothing without a GPU.
-    internal sealed class FillingResult : AnalysisModuleResult, IHeatmapSource, IDisposable
+    internal sealed class FillingResult : AnalysisResult, IHeatmapSource, IDisposable
     {
         // Whether the viewports still showed it when it was released, once per release.
         public readonly List<bool> ShownWhenDisposed = new();

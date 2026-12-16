@@ -30,7 +30,7 @@ namespace PLUME.Viewer
     /// <see cref="AnalysisParameters"/>).</typeparam>
     /// <typeparam name="TResult">The results it generates.</typeparam>
     public abstract class Analysis<TParameters, TResult> : IPanelAnalysis
-        where TParameters : AnalysisParameters, new() where TResult : AnalysisModuleResult
+        where TParameters : AnalysisParameters, new() where TResult : AnalysisResult
     {
         // The player of the record analysed, set as its panel is created.
         internal Player.Player player;
@@ -67,7 +67,7 @@ namespace PLUME.Viewer
 
         /// <summary>
         /// Generates a finished result with these parameters, e.g. by replaying their record's frames (see
-        /// <see cref="Record.ReplayFramesAsync"/>): warn of what to know with <see cref="AnalysisModuleResult.Warn"/>,
+        /// <see cref="Record.ReplayFramesAsync"/>): warn of what to know with <see cref="AnalysisResult.Warn"/>,
         /// fail with an <see cref="AddonException"/>. The viewer calls it with a copy of the panel's parameters,
         /// their record and time range filled, and draws the result once it returns.
         /// </summary>

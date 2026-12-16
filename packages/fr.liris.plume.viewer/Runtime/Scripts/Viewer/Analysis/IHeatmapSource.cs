@@ -20,7 +20,7 @@ namespace PLUME.Viewer
         /// <see cref="Unit"/>; a total of 0 when the values have none.</summary>
         (string Name, float Value) Total { get; }
 
-        /// <summary>Changes whenever values are added, see <see cref="AnalysisModuleResult.Version"/>.</summary>
+        /// <summary>Changes whenever values are added, see <see cref="AnalysisResult.Version"/>.</summary>
         int Version { get; }
 
         /// <summary>The lowest and highest values, null until known.</summary>

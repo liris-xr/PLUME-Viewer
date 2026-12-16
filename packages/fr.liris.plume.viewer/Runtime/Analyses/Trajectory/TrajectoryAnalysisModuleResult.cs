@@ -25,7 +25,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
         }
     }
 
-    public class TrajectoryAnalysisModuleResult : AnalysisModuleResult, IShownInViewports
+    public class TrajectoryAnalysisModuleResult : AnalysisResult, IShownInViewports
     {
         public TrajectoryAnalysisModuleParameters GenerationParameters { get; } = new();
 

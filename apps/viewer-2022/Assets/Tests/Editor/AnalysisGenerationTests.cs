@@ -109,7 +109,7 @@ namespace PLUME.Tests
     {
         // The rows an analysis adds to the card of a result.
         internal static ResultCard Described<TParameters, TResult>(Analysis<TParameters, TResult> analysis,
-            TResult result) where TParameters : AnalysisParameters, new() where TResult : AnalysisModuleResult
+            TResult result) where TParameters : AnalysisParameters, new() where TResult : AnalysisResult
         {
             var card = new ResultCard("", Array.Empty<ResultParameter>());
             analysis.Describe(result, card);

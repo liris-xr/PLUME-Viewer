@@ -13,7 +13,7 @@ namespace PLUME.Viewer
     /// here.
     /// </summary>
     public sealed class AnalysisResults<TParameters, TResult> : IDisposable
-        where TParameters : AnalysisParameters, new() where TResult : AnalysisModuleResult
+        where TParameters : AnalysisParameters, new() where TResult : AnalysisResult
     {
         private readonly Analysis<TParameters, TResult> _module;
         private readonly ViewportViews _views;

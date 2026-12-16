@@ -32,7 +32,7 @@ namespace PLUME.Viewer.Analysis.Interaction
     }
 
     /// <summary>How many times each interactable was interacted with: a heatmap of one value per object.</summary>
-    public class InteractionHeatmapAnalysisResult : AnalysisModuleResult
+    public class InteractionHeatmapAnalysisResult : AnalysisResult
     {
         [Unit("interactions")]
         public readonly SpatialValues Interactions;

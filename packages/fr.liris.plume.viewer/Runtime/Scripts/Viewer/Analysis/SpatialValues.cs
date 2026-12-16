@@ -31,7 +31,7 @@ namespace PLUME.Viewer
     /// }
     /// </code>
     /// </example>
-    public class SpatialValues : AnalysisModuleResult, IHeatmapSource, IDisposable
+    public class SpatialValues : AnalysisResult, IHeatmapSource, IDisposable
     {
         private const string OperationsShaderPath = "Shaders/SpatialValues";
         private const int GroupSize = 256;

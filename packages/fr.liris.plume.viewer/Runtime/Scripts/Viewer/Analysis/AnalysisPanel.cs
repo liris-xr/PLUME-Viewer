@@ -48,7 +48,7 @@ namespace PLUME.Viewer
     /// frame, its record queries made over the parameters' time range.
     /// </summary>
     internal sealed class AnalysisPanel<TParameters, TResult> : AnalysisPanel
-        where TParameters : AnalysisParameters, new() where TResult : AnalysisModuleResult
+        where TParameters : AnalysisParameters, new() where TResult : AnalysisResult
     {
         // What the options of every analysis are shown in, with Generate, the progress and Cancel.
         private const string TemplatePath = "UI/Uxml/Analysis/analysis_panel";

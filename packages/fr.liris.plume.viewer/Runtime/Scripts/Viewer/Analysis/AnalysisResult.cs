@@ -10,7 +10,7 @@ namespace PLUME.Viewer
     /// <see cref="SpatialValues"/>, labelled by their field's name and <see cref="UnitAttribute"/> (a field
     /// <c>GazeDuration</c> with <c>[Unit("s")]</c> reads "Gaze duration (s)"), and anything else its viewers need.
     /// </summary>
-    public abstract class AnalysisModuleResult
+    public abstract class AnalysisResult
     {
         private readonly List<string> _warnings = new();
 
@@ -49,7 +49,7 @@ namespace PLUME.Viewer
 
         /// <summary>What its viewports show: its first data set, else itself, e.g. a <see cref="SpatialValues"/>.
         /// </summary>
-        internal AnalysisModuleResult Shown => DataSets.Select(dataSet => dataSet.Values).FirstOrDefault() ?? this;
+        internal AnalysisResult Shown => DataSets.Select(dataSet => dataSet.Values).FirstOrDefault() ?? this;
 
         /// <summary>Whether a result of this type has data sets (see <see cref="DataSets"/>).</summary>
         internal static bool HasDataSets(Type resultType) => resultType

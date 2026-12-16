@@ -13,7 +13,7 @@ using Object = UnityEngine.Object;
 
 namespace PLUME.Tests
 {
-    internal sealed class WordResult : AnalysisModuleResult
+    internal sealed class WordResult : AnalysisResult
     {
         public string Word;
     }
@@ -68,7 +68,7 @@ namespace PLUME.Tests
 
     // An addon's analysis of a result on a brick, generated empty.
     internal abstract class BrickAnalysis<TResult> : Analysis<NoParameters, TResult>
-        where TResult : AnalysisModuleResult, new()
+        where TResult : AnalysisResult, new()
     {
         public override Task<TResult> Generate(NoParameters parameters) => Task.FromResult(new TResult());
     }
@@ -90,7 +90,7 @@ namespace PLUME.Tests
     }
 
     // A result an addon shows with a view of its own, which offers its settings once updated.
-    internal sealed class MarksResult : AnalysisModuleResult, IShownInViewports
+    internal sealed class MarksResult : AnalysisResult, IShownInViewports
     {
         public IViewportViewInstance Show(ViewportSlots slots, string savedState) => new View(slots);
 

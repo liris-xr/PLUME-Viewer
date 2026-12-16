@@ -41,7 +41,7 @@ namespace PLUME.Viewer.Samples.ProximityPerObject
         }
     }
 
-    public class ProximityResult : AnalysisModuleResult
+    public class ProximityResult : AnalysisResult
     {
         [Unit("s")]
         public readonly SpatialValues DurationWithinReach;

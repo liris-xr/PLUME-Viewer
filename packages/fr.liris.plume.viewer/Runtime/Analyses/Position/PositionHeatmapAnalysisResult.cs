@@ -40,7 +40,7 @@ namespace PLUME.Viewer.Analysis.Position
         public float Density = 1000;
     }
 
-    public class PositionHeatmapAnalysisResult : AnalysisModuleResult
+    public class PositionHeatmapAnalysisResult : AnalysisResult
     {
         [Unit("s")]
         public readonly SpatialValues PresenceDuration;

@@ -64,7 +64,7 @@ One run of an **Analysis** over a time range, from Generate to a **Result** kept
 failed. The viewer runs it with a copy of the **Parameters** and their **Record queries**, one at a time, going on at
 each frame it awaits; Cancel stops it there.
 
-**Result** (`AnalysisModuleResult`):
+**Result** (`AnalysisResult`):
 What a **Generation** produced: its data sets in public readonly fields, each labelled by its field's name and unit
 (`[Unit]`), with its time range and warnings. Complete once `Generate` returns it. An empty one is kept, with a warning.
 

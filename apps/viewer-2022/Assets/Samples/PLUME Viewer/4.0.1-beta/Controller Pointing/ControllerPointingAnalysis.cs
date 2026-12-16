@@ -83,7 +83,7 @@ namespace PLUME.Viewer.Samples.ControllerPointing
         }
     }
 
-    public class ControllerPointingResult : AnalysisModuleResult
+    public class ControllerPointingResult : AnalysisResult
     {
         [Unit("s")]
         public readonly SpatialValues PointingDuration;
