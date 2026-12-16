@@ -11,6 +11,7 @@ using PLUME.Viewer.Pickers;
 using PLUME.Viewer.Player;
 using PLUME.Viewer.Player.Module.Unity.UI;
 using PLUME.Viewer.Visualizers;
+using PLUME.Viewer.Visualizers.EyeGaze;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.TestTools;

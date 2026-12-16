@@ -1218,51 +1218,6 @@ Transform:
   m_Children: []
   m_Father: {fileID: 1373663677679617644}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!1 &4267445131424527701
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 4748135886495828455}
-  - component: {fileID: 7494434819726829898}
-  m_Layer: 0
-  m_Name: EyeGaze
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!4 &4748135886495828455
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 4267445131424527701}
-  serializedVersion: 2
-  m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 786453463657132528}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &7494434819726829898
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 4267445131424527701}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: e1abd2e506b42c44aba3818b7e429d24, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
-  player: {fileID: 1041767726375591474}
 --- !u!1 &4417176057256318123
 GameObject:
   m_ObjectHideFlags: 0
@@ -1781,8 +1736,7 @@ Transform:
   m_LocalPosition: {x: 0, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
-  m_Children:
-  - {fileID: 4748135886495828455}
+  m_Children: []
   m_Father: {fileID: 7588843586053260032}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &5529894603815931221
@@ -2214,76 +2168,9 @@ Transform:
   m_LocalPosition: {x: 0, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
-  m_Children:
-  - {fileID: 1533846521740940622}
+  m_Children: []
   m_Father: {fileID: 1958352958516699224}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!1 &7495415888736364317
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 1533846521740940622}
-  - component: {fileID: 3178306123230518725}
-  - component: {fileID: 4145074517500529940}
-  m_Layer: 0
-  m_Name: EyeGaze
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!4 &1533846521740940622
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 7495415888736364317}
-  serializedVersion: 2
-  m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 4673496362744762800}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &3178306123230518725
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 7495415888736364317}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 9a57e5b6734b5724eaaece5e177773d7, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
-  module: {fileID: 7494434819726829898}
-  mainWindowUI: {fileID: 6646425443754633040}
-  containerTemplate: {fileID: 9197481963319205126, guid: 17a4b2957c4762d4299b2cc528d5c41c, type: 3}
-  optionsTemplate: {fileID: 9197481963319205126, guid: 897621cdcefcba2468c85010f61a5994, type: 3}
---- !u!114 &4145074517500529940
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 7495415888736364317}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 0a29e760a529c774888ff141ccdf8054, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
-  defaultXrCameraId: 33b60d91957b471caf8b05fbcfd37d5d
-  defaultFovealAngleDeg: 2.5
-  defaultNSigmas: 4
-  module: {fileID: 7494434819726829898}
-  ui: {fileID: 3178306123230518725}
 --- !u!1 &7520104032133997906
 GameObject:
   m_ObjectHideFlags: 0

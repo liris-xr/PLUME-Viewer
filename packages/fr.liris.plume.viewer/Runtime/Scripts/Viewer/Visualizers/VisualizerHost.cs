@@ -1,0 +1,405 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using PLUME.Viewer.Analysis;
+using PLUME.Viewer.Pickers;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.UIElements;
+using Object = UnityEngine.Object;
+
+namespace PLUME.Viewer.Visualizers
+{
+    /// <summary>
+    /// The visualizers of the viewer: every public <see cref="Visualizer"/> of the assemblies loaded, the viewer's and
+    /// its addons', with no list to add them to, each in a foldout of the Visualizers panel (turned on there, its
+    /// options, its status) and a layer of every viewport, stacked in the panel's order. It calls them, each call
+    /// inside try/catch: a visualizer that throws is turned off with its message, the viewer goes on.
+    /// </summary>
+    internal sealed class VisualizerHost : IDisposable
+    {
+        private const string ContainerTemplatePath = "UI/Uxml/Analysis/module_container";
+        private const string StyleSheetPath = "UI/Styles/analysis_module_container";
+
+        private static readonly int OpacityProperty = Shader.PropertyToID("_PlumeOpacity");
+
+        // Hidden/PLUME/ViewportComposite's pass drawing a layer over the image at its opacity.
+        private const int LayerPass = 0;
+
+        private readonly Player.Player _player;
+        private readonly List<Layer> _layers;
+        private readonly Material _composite;
+
+        // What casts the rays of the visualizers' frames, made at the first.
+        private SceneHits _rays;
+
+        /// <param name="list">Where the foldouts are added, in the Visualizers panel.</param>
+        public VisualizerHost(Player.Player player, VisualElement list) : this(player, list, Find())
+        {
+        }
+
+        /// <param name="types">The visualizers to create, subclasses of <see cref="Visualizer"/>.</param>
+        internal VisualizerHost(Player.Player player, VisualElement list, IEnumerable<Type> types)
+        {
+            _player = player;
+            _layers = types.Select(Create).Where(visualizer => visualizer != null)
+                .OrderBy(visualizer => visualizer.Order).ThenBy(visualizer => visualizer.Title, StringComparer.Ordinal)
+                .Select(visualizer => new Layer(visualizer)).ToList();
+            foreach (var layer in _layers)
+                list.Add(layer.Root);
+
+            _composite = new Material(Resources.Load<Shader>("Shaders/ViewportComposite"))
+                { hideFlags = HideFlags.HideAndDontSave };
+            _composite.SetFloat(OpacityProperty, 1);
+            Annotations.EveryViewport += Annotate;
+        }
+
+        /// <summary>
+        /// Every fixed frame: once the record is loaded, sets the options up for it, reads them, starts the visualizers
+        /// turned on and stops those turned off, and shows what each tells.
+        /// </summary>
+        public void Refresh()
+        {
+            if (!_player.IsRecordLoaded)
+                return;
+
+            var record = _player.Record;
+            foreach (var layer in _layers)
+            {
+                // Turned on again after an error: tried again.
+                if (layer.Failed && layer.Enabled.value)
+                {
+                    layer.Failed = false;
+                    layer.Error.style.display = DisplayStyle.None;
+                }
+
+                if (layer.Failed)
+                    continue;
+
+                if (layer.Visualizer.Record != record)
+                {
+                    layer.Visualizer.Record = record;
+                    Call(layer, () => layer.Visualizer.SetUpOptions(layer.Options));
+                }
+
+                Call(layer, () => layer.Form?.Refresh());
+                Call(layer, layer.Visualizer.RefreshOptions);
+                if (layer.Failed)
+                    continue;
+
+                if (layer.Enabled.value && !layer.Started)
+                {
+                    layer.Started = true;
+                    layer.Updated = null;
+                    Call(layer, layer.Visualizer.OnStart);
+                }
+                else if (!layer.Enabled.value && layer.Started)
+                {
+                    Stop(layer);
+                }
+
+                // A slot kept while on, hidden but laid out without a status, for playback not to shift the panel.
+                var status = layer.Started ? MissingInput(layer) ?? Status(layer) : null;
+                layer.Status.text = status ?? "";
+                layer.Status.style.display = layer.Started ? DisplayStyle.Flex : DisplayStyle.None;
+                layer.Status.style.visibility = status != null ? Visibility.Visible : Visibility.Hidden;
+            }
+        }
+
+        /// <summary>
+        /// Every frame, once the replay played: updates each visualizer on whose replay frame or options changed since
+        /// its last update, its drawing started anew; one waiting for an input draws nothing.
+        /// </summary>
+        public void Update()
+        {
+            if (!_player.IsRecordLoaded)
+                return;
+
+            var time = _player.GetCurrentPlayTimeInNanoseconds();
+            foreach (var layer in _layers.Where(layer => layer.Started).ToList())
+            {
+                var missing = MissingInput(layer);
+                if (!layer.Started)
+                    continue;
+
+                if (missing != null)
+                {
+                    layer.Visualizer.Draw.Clear();
+                    ShowHidden(layer);
+                    layer.Updated = null;
+                    continue;
+                }
+
+                // shortcut: updated at each new play time, not each new recorded frame; key on the frame's timestamp
+                // if updates at playback show up in profiles.
+                var options = Snapshot(layer.Visualizer.Options);
+                if (layer.Updated is { } updated && updated.Time == time && SameValues(updated.Options, options))
+                    continue;
+
+                layer.Updated = (time, options);
+                layer.Visualizer.Draw.Clear();
+                ShowHidden(layer);
+                var frame = CurrentFrame(time);
+                Call(layer, () => layer.Visualizer.OnReplayUpdate(frame));
+                if (layer.Started)
+                    Hide(layer, frame);
+                frame.Pass();
+            }
+        }
+
+        /// <summary>Stops the visualizers on, e.g. once the viewer closes.</summary>
+        public void Dispose()
+        {
+            Annotations.EveryViewport -= Annotate;
+            foreach (var layer in _layers.Where(layer => layer.Started))
+                Stop(layer);
+            Object.Destroy(_composite);
+            _rays?.Dispose();
+        }
+
+        /// <summary>
+        /// The public visualizers, not abstract, of the assemblies loaded that reference the viewer: each built-in
+        /// visualizer's own, and the addons'. An internal one, e.g. of a test, is left out.
+        /// </summary>
+        internal static IEnumerable<Type> Find()
+        {
+            var viewerName = typeof(VisualizerHost).Assembly.GetName().Name;
+            return AppDomain.CurrentDomain.GetAssemblies()
+                .Where(assembly => !assembly.IsDynamic &&
+                                   assembly.GetReferencedAssemblies().Any(name => name.Name == viewerName))
+                .SelectMany(assembly => assembly.GetExportedTypes())
+                .Where(type => !type.IsAbstract && !type.ContainsGenericParameters &&
+                               typeof(Visualizer).IsAssignableFrom(type));
+        }
+
+        // Its instance, or null when its constructor throws: the others are still shown.
+        private static Visualizer Create(Type type)
+        {
+            try
+            {
+                return (Visualizer)Activator.CreateInstance(type);
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning($"{type.Name}: the visualizer could not be created and is left out.\n{e}");
+                return null;
+            }
+        }
+
+        // Over each viewport: what each visualizer on draws, from the bottom layer, its image parts into its own image.
+        private void Annotate(Annotations annotations, Camera camera)
+        {
+            var started = _layers.Where(layer => layer.Started).ToList();
+            foreach (var layer in started)
+                Call(layer, () => layer.Visualizer.Draw.Annotate(annotations));
+
+            if (started.Any(layer => layer.Visualizer.Draw.HasImage || layer.Visualizer.ObjectRenderers().Any()))
+                annotations.DrawImage(image => Compose(image, camera, annotations, started));
+        }
+
+        // Each layer drawn into an image of its own, cleared, as a part can clear it: the bottom one into the image
+        // itself, the others then over it.
+        // shortcut: over another layer, a layer's alpha counts squared (the composite pass blends alpha as a color);
+        // give that pass a separate alpha blend once two layers draw images together.
+        private void Compose(RenderTexture image, Camera camera, Annotations annotations, IEnumerable<Layer> layers)
+        {
+            var cmd = new CommandBuffer { name = "PLUME visualizer layers" };
+            cmd.SetRenderTarget(image);
+            cmd.ClearRenderTarget(true, true, Color.clear);
+            Graphics.ExecuteCommandBuffer(cmd);
+            cmd.Release();
+
+            var bottom = true;
+            foreach (var layer in layers.Where(layer => layer.Started))
+            {
+                var renderers = layer.Visualizer.ObjectRenderers().ToList();
+                if (!layer.Visualizer.Draw.HasImage && renderers.Count == 0)
+                    continue;
+
+                var own = bottom ? image : RenderTexture.GetTemporary(image.width, image.height, 24, image.format);
+                DrawObjects(own, camera, renderers);
+                Call(layer, () => layer.Visualizer.Draw.DrawImage(new DrawTarget(camera, own, annotations)));
+                if (!bottom)
+                {
+                    Graphics.Blit(own, image, _composite, LayerPass);
+                    RenderTexture.ReleaseTemporary(own);
+                }
+
+                bottom = false;
+            }
+        }
+
+        // Clears the image, then draws the visualizer's objects as the camera sees them, in front of the render.
+        // shortcut: mesh renderers only, with their materials outside a render pipeline's pass (no lighting); a skinned
+        // mesh or a particle system would need its own draw.
+        private static void DrawObjects(RenderTexture target, Camera camera, IEnumerable<MeshRenderer> renderers)
+        {
+            var cmd = new CommandBuffer { name = "PLUME visualizer objects" };
+            cmd.SetRenderTarget(target);
+            cmd.ClearRenderTarget(true, true, Color.clear);
+            cmd.SetViewProjectionMatrices(camera.worldToCameraMatrix, camera.projectionMatrix);
+            foreach (var r in renderers)
+            {
+                if (!r.enabled || !r.gameObject.activeInHierarchy ||
+                    !r.TryGetComponent<MeshFilter>(out var filter) || filter.sharedMesh == null)
+                    continue;
+
+                var materials = r.sharedMaterials;
+                for (var i = 0; i < filter.sharedMesh.subMeshCount && materials.Length > 0; i++)
+                    cmd.DrawMesh(filter.sharedMesh, r.localToWorldMatrix, materials[Math.Min(i, materials.Length - 1)],
+                        i);
+            }
+
+            Graphics.ExecuteCommandBuffer(cmd);
+            cmd.Release();
+        }
+
+        // The main replay at the play time, held until its next recorded frame. Exact: its rays wait for the GPU.
+        private Frame CurrentFrame(ulong time)
+        {
+            var record = _player.Record;
+            var next = Math.Max(record.Frames.TimeAfter(time) ?? record.Duration, time);
+            return new Frame(_player.GetMainPlayerContext(), time, next - time, true,
+                () => _rays ??= new SceneHits(1));
+        }
+
+        // The replayed renderers the visualizer hid in its frame, left out of the viewports until its next update.
+        // shortcut: out of every camera's render and of the gaze's hits too, not only the viewports'; render them
+        // per viewport camera if a visualizer must hide an object the gaze still sees.
+        private static void Hide(Layer layer, Frame frame)
+        {
+            foreach (var r in ReplayObjects.Renderers)
+            {
+                if (r == null || r.forceRenderingOff || !frame.IsHidden(r))
+                    continue;
+
+                r.forceRenderingOff = true;
+                layer.Hidden.Add(r);
+            }
+        }
+
+        private static void ShowHidden(Layer layer)
+        {
+            foreach (var r in layer.Hidden.Where(r => r != null))
+                r.forceRenderingOff = false;
+            layer.Hidden.Clear();
+        }
+
+        // What the visualizer waits for before it draws, e.g. "Choose the XR camera to generate.", or null.
+        private string MissingInput(Layer layer)
+        {
+            string missing = null;
+            Call(layer, () => missing = layer.Visualizer.Options?.MissingInput());
+            return missing;
+        }
+
+        private string Status(Layer layer)
+        {
+            string status = null;
+            Call(layer, () => status = layer.Visualizer.Status);
+            return status;
+        }
+
+        // Calls the visualizer's code: once it throws, the visualizer is turned off with the message, its drawing and
+        // objects released.
+        private void Call(Layer layer, Action call)
+        {
+            try
+            {
+                call();
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning($"{layer.Visualizer.GetType().Name}: the visualizer failed and was turned off.\n{e}");
+                layer.Error.text = $"Turned off after an error: {e.Message}";
+                layer.Error.style.display = DisplayStyle.Flex;
+                layer.Status.style.display = DisplayStyle.None;
+                layer.Failed = true;
+                layer.Enabled.SetValueWithoutNotify(false);
+                if (layer.Started)
+                    Stop(layer);
+            }
+        }
+
+        private void Stop(Layer layer)
+        {
+            layer.Started = false;
+            layer.Updated = null;
+            try
+            {
+                layer.Visualizer.OnStop();
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning($"{layer.Visualizer.GetType().Name}: the visualizer failed to stop.\n{e}");
+            }
+
+            layer.Visualizer.Draw.Clear();
+            layer.Visualizer.DestroyObjects();
+            ShowHidden(layer);
+        }
+
+        // Every value of the options, its private fields too (e.g. set by a control of its own), or null for none.
+        private static object[] Snapshot(AnalysisParameters options) => options?.GetType()
+            .GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+            .Select(field => field.GetValue(options)).ToArray();
+
+        private static bool SameValues(object[] a, object[] b) =>
+            StructuralComparisons.StructuralEqualityComparer.Equals(a, b);
+
+        // A visualizer's foldout and the state of its layer.
+        private sealed class Layer
+        {
+            public readonly Visualizer Visualizer;
+            public readonly VisualElement Root;
+            public readonly Toggle Enabled = new("Enabled:");
+            public readonly HelpBox Status = new("", HelpBoxMessageType.Info);
+            public readonly HelpBox Error = new("", HelpBoxMessageType.Error);
+            public readonly VisualElement Options;
+            public readonly ParametersForm Form;
+            public bool Started;
+
+            // Turned off by an error, until it is turned on again.
+            public bool Failed;
+
+            // The replayed renderers it hid in its last frame.
+            public readonly List<Renderer> Hidden = new();
+
+            // The play time and the options it was last updated with, null for none since it started.
+            public (ulong Time, object[] Options)? Updated;
+
+            public Layer(Visualizer visualizer)
+            {
+                Visualizer = visualizer;
+                Root = Resources.Load<VisualTreeAsset>(ContainerTemplatePath).Instantiate();
+                Root.styleSheets.Add(Resources.Load<StyleSheet>(StyleSheetPath));
+                Root.Q<Toggle>().Q<Label>().text = visualizer.Title;
+
+                Error.style.display = DisplayStyle.None;
+                try
+                {
+                    Form = visualizer.Options != null ? new ParametersForm(visualizer.Options) : null;
+                }
+                catch (Exception e)
+                {
+                    // Its options can't be shown: it can't be turned on.
+                    Debug.LogWarning($"{visualizer.GetType().Name}: the visualizer's options failed.
+{e}");
+                    Error.text = $"Its options failed: {e.Message}";
+                    Error.style.display = DisplayStyle.Flex;
+                    Enabled.SetEnabled(false);
+                }
+
+                Options = Form?.Root ?? new VisualElement();
+
+                var content = Root.Q<VisualElement>("content");
+                content.Add(Enabled);
+                content.Add(Error);
+                content.Add(Status);
+                content.Add(Options);
+            }
+        }
+    }
+}

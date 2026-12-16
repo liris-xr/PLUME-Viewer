@@ -7,6 +7,7 @@ using Cysharp.Threading.Tasks;
 using PLUME.UI.Element;
 using PLUME.Viewer.Analysis;
 using PLUME.Viewer.Pickers;
+using PLUME.Viewer.Visualizers;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UIElements;
@@ -36,6 +37,7 @@ namespace PLUME.Viewer
         private bool _showedLoadingError;
         private bool _showedNoRecord;
         private Analyses _analyses;
+        private VisualizerHost _visualizers;
         private ViewerDockPanels _panels;
         private Shortcut[] _playbackShortcuts;
         private MainMenu _menu;
@@ -62,6 +64,7 @@ namespace PLUME.Viewer
         {
             _panels?.Dispose();
             _analyses?.Dispose();
+            _visualizers?.Dispose();
             _menu?.Dispose();
 
             // The panel outlives the scene, loaded again to open another record.
@@ -166,6 +169,7 @@ namespace PLUME.Viewer
             _mainWindowUI.CancelConversionButton.clicked += () => AnswerConversionRequest(false);
 
             _analyses = new Analyses(player);
+            _visualizers = new VisualizerHost(player, _mainWindowUI.VisualizersContainer.Q("visualizers"));
             _panels = new ViewerDockPanels(_mainWindowUI, player, _analyses);
             _mainWindowUI.Dock.Initialize(_panels, ViewerDockPanels.DefaultLayout, LayoutPrefsKey);
             _playbackShortcuts = CreatePlaybackShortcuts();
@@ -188,6 +192,9 @@ namespace PLUME.Viewer
             // Once the window is set up: the record session asks its questions over it.
             player.Open(this);
         }
+
+        // Once the replay played this frame.
+        private void LateUpdate() => _visualizers?.Update();
 
         private void Update()
         {
@@ -429,6 +436,7 @@ namespace PLUME.Viewer
             _mainWindowUI.RefreshDecodedRanges();
 
             _analyses.Refresh();
+            _visualizers.Refresh();
         }
     }
 }

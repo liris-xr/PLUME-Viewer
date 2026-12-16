@@ -1,0 +1,21 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements" xmlns:plume="PLUME.Viewer.Analysis" editor-extension-mode="False">
+    <ui:VisualElement class="module-section__header">
+        <ui:Label text="Gaze source" class="module-section__title"/>
+        <ui:Label text="Shared with the Eye Gaze Heatmap" class="module-section__hint"/>
+    </ui:VisualElement>
+    <plume:ParameterField name="XRCamera"/>
+    <PLUME.Viewer.Pickers.InputActionField label="Position action:" value-type="Vector3" name="PositionAction"/>
+    <PLUME.Viewer.Pickers.InputActionField label="Rotation action:" value-type="Quaternion" name="RotationAction"/>
+    <PLUME.Viewer.Gaze.EyeGazeFrameField name="gaze-frame"/>
+    <ui:VisualElement class="module-section__header">
+        <ui:Label text="Display" class="module-section__title"/>
+        <ui:Label text="Foveal angle and spread shared with the Eye Gaze Heatmap" class="module-section__hint"/>
+    </ui:VisualElement>
+    <plume:ParameterField name="FovealAngle"/>
+    <plume:ParameterField name="ColorMap"/>
+    <plume:ParameterField name="ShowCone"/>
+    <plume:ParameterField name="Ignored"/>
+    <ui:Foldout text="Advanced" value="false" class="module-advanced">
+        <plume:ParameterField name="Spread"/>
+    </ui:Foldout>
+</ui:UXML>

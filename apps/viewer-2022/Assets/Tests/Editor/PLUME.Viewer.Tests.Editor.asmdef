@@ -9,6 +9,7 @@
         "PLUME.Viewer.Analyses.Trajectory",
         "PLUME.Viewer.Samples.ControllerPointing",
         "PLUME.Viewer.Samples.ProximityPerObject",
+        "PLUME.Viewer.Visualizers.EyeGaze",
         "UniTask",
         "UnityEngine.UI",
         "UnityEngine.TestRunner",

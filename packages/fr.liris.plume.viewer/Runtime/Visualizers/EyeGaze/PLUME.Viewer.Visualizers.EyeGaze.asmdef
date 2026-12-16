@@ -1,0 +1,7 @@
+{
+    "name": "PLUME.Viewer.Visualizers.EyeGaze",
+    "rootNamespace": "PLUME.Viewer.Visualizers.EyeGaze",
+    "references": [
+        "PLUME.Viewer"
+    ]
+}
