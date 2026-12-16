@@ -154,7 +154,7 @@ namespace PLUME.Tests
             Assert.That(found.Titles, Is.EqualTo(new[]
             {
                 "Position Heatmap", "Eye Gaze Heatmap", "Interaction Heatmap", "Trajectory", "Controller Pointing",
-                "Proximity per Object"
+                "Gaze Path", "Proximity per Object"
             }));
             // Each in an assembly of its own, its parameters' enum fields typed from it.
             Assert.That(found.PanelOf("Eye Gaze Heatmap").Root.Q<EnumField>("Granularity").value,
