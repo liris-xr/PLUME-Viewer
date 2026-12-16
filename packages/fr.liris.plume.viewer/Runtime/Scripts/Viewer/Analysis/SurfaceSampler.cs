@@ -33,7 +33,13 @@ namespace PLUME.Viewer.Analysis
     {
         private const string ProjectionKernelName = "project";
 
-        /// <summary>The rest pose of the mesh, projected unless a pose is given in its place.</summary>
+        // The receiver's vertices and their matrix, as SurfaceSamples.cginc and MeshData.cginc declare them.
+        private static readonly int VertexBufferProperty = Shader.PropertyToID("vertex_buffer");
+        private static readonly int VertexBufferStrideProperty = Shader.PropertyToID("vertex_buffer_stride");
+        private static readonly int PositionOffsetProperty = Shader.PropertyToID("vertex_buffer_position_offset");
+        private static readonly int ModelMatrixProperty = Shader.PropertyToID("model_mtx");
+
+        /// <summary>The rest pose of the mesh, where the samples are made and exported from.</summary>
         private protected readonly GraphicsBuffer VertexBuffer;
 
         private protected readonly int VertexPositionOffset;
@@ -55,7 +61,7 @@ namespace PLUME.Viewer.Analysis
         /// <summary>How many samples, and so values, the mesh has.</summary>
         internal int SampleCount { get; }
 
-        /// <summary>How many vertices the mesh has, as a pose projected in place of its rest pose must.</summary>
+        /// <summary>How many vertices the mesh has, as the geometry projected on must.</summary>
         internal int VertexCount => VertexBuffer.count;
 
         /// <summary>
@@ -97,10 +103,8 @@ namespace PLUME.Viewer.Analysis
         /// Adds to <paramref name="values"/> what the point of view bound to <see cref="ProjectionKernel"/> sees of the
         /// samples.
         /// </summary>
-        /// <param name="pose">The current vertices of the mesh, e.g. the baked pose of a skinned mesh, or null for its
-        /// rest pose.</param>
-        /// <param name="posePositionOffset">Where the position is in a vertex of <paramref name="pose"/>.</param>
-        internal abstract void Project(ComputeBuffer values, GraphicsBuffer pose, int posePositionOffset);
+        /// <param name="geometry">The receiver's vertices as Unity draws them, as many as the mesh's.</param>
+        internal abstract void Project(ComputeBuffer values, RendererGeometry geometry);
 
         /// <summary>
         /// Gives <paramref name="material"/>, of <c>Hidden/PLUME/MeshHeatmap</c>, the shader and values of a submesh,
@@ -111,14 +115,14 @@ namespace PLUME.Viewer.Analysis
         /// <summary>The position of each sample in the mesh's space, in the order of its values, for exports.</summary>
         internal abstract Vector3[] ReadPositions();
 
-        // Binds the vertices to the projection kernel: those of the pose when given, else the rest pose.
-        private protected void BindVertices(GraphicsBuffer pose, int posePositionOffset)
+        // Binds the receiver's vertices and the matrix placing them to the projection kernel.
+        private protected void BindVertices(RendererGeometry geometry)
         {
             var (shader, kernel) = ProjectionKernel;
-            var vertices = pose ?? VertexBuffer;
-            shader.SetBuffer(kernel, "vertex_buffer", vertices);
-            shader.SetInt("vertex_buffer_stride", vertices.stride);
-            shader.SetInt("vertex_buffer_position_offset", pose != null ? posePositionOffset : VertexPositionOffset);
+            shader.SetBuffer(kernel, VertexBufferProperty, geometry.Vertices);
+            shader.SetInt(VertexBufferStrideProperty, geometry.Vertices.stride);
+            shader.SetInt(PositionOffsetProperty, geometry.PositionOffset);
+            shader.SetMatrix(ModelMatrixProperty, geometry.LocalToWorld);
         }
 
         private protected Vector3[] ReadVertexPositions()

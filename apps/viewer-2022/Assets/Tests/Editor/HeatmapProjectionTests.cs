@@ -24,12 +24,22 @@ namespace PLUME.Tests
         public Mesh plane;
         public bool identified = true;
 
-        // A skinned plane gains a vertex at every frame after the first: its baked pose then no longer matches the
-        // values made on it.
+        // A plane skinned to "Bone", a bone under the parent at its place: its root bone, or none.
         public bool skinned;
+        public bool rootBone;
+
+        // A plane that gains a vertex at every frame after the first: its vertices then no longer match the values
+        // made on it.
+        public bool growing;
+
+        // A line renderer in place of the plane, which Unity rebuilds at every frame.
+        public bool line;
 
         // A renderer disabled, as a recorded one can be: no camera draws it.
         public bool disabled;
+
+        // The parent's scale in place of the record's, unless zero.
+        public Vector3 scale;
 
         public override void PlaySample(PlayerContext ctx, RawSample rawSample)
         {
@@ -38,17 +48,30 @@ namespace PLUME.Tests
         public override void OnFramePlayed(PlayerContext ctx)
         {
             var parent = ctx.FindTransformOf(ctx.GetReplayInstanceId(RecordQueriesTests.Parent).Value).gameObject;
+            if (scale != Vector3.zero)
+                parent.transform.localScale = scale;
 
             if (parent.TryGetComponent<Renderer>(out _))
             {
-                if (skinned)
+                if (growing)
                     plane.vertices = plane.vertices.Append(Vector3.zero).ToArray();
                 return;
             }
 
-            if (skinned)
+            if (line)
             {
-                parent.AddComponent<SkinnedMeshRenderer>().sharedMesh = plane;
+                parent.AddComponent<LineRenderer>();
+            }
+            else if (skinned)
+            {
+                var bone = new GameObject("Bone").transform;
+                bone.SetParent(parent.transform, false);
+                plane.boneWeights = Enumerable.Repeat(new BoneWeight { weight0 = 1 }, plane.vertexCount).ToArray();
+                plane.bindposes = new[] { Matrix4x4.identity };
+                var skinnedMeshRenderer = parent.AddComponent<SkinnedMeshRenderer>();
+                skinnedMeshRenderer.bones = new[] { bone };
+                skinnedMeshRenderer.rootBone = rootBone ? bone : null;
+                skinnedMeshRenderer.sharedMesh = plane;
             }
             else
             {
@@ -182,7 +205,11 @@ namespace PLUME.Tests
         }
 
         // Adds the first frame only, held 10 ns, from the look down analysis' point of view.
-        private void AddFirstFrame(LookResult result, float amount)
+        private void AddFirstFrame(LookResult result, float amount) => AddFirstFrame(result,
+            (projection, frame) => projection.Add(frame, LookDownAnalysis.PointOfView, amount));
+
+        // Adds the first frame only, as add does.
+        private void AddFirstFrame(LookResult result, Action<HeatmapProjection, HeldFrame> add)
         {
             _result = result;
             using var projection = new HeatmapProjection();
@@ -194,10 +221,23 @@ namespace PLUME.Tests
             {
                 if (added)
                     return;
-                projection.Add(frame, LookDownAnalysis.PointOfView, amount);
+                add(projection, frame);
                 added = true;
             }));
             projection.End();
+        }
+
+        // The values at the vertices of the plane once the first frame is added, for 1.
+        private (Vector3 Position, float Value)[] FirstFrameVertexValues()
+        {
+            var result = new LookResult(HeatmapSamplePoints.MeshVertices);
+            AddFirstFrame(result, 1);
+            var points = result.MeshValues.Values.Single().ReadPoints();
+
+            LogAssert.Expect(LogType.Error, ReplayTests.EditModeDestroy);
+            result.Dispose();
+            _result = null;
+            return points;
         }
 
         [Test]
@@ -285,19 +325,127 @@ namespace PLUME.Tests
             }));
         }
 
-        [Test]
-        public void ASkinnedReceiverWhosePoseNoLongerMatches_IsSkipped_AndWarnedOfOnce()
+        // Makes the plane a grid of 9 by 9 vertices 0.1 above the parent, under the point of view.
+        private void UseGrid()
         {
+            var vertices = new List<Vector3>();
+            var triangles = new List<int>();
+            for (var row = 0; row < 9; row++)
+            for (var column = 0; column < 9; column++)
+            {
+                vertices.Add(new Vector3(column / 8f - 0.5f, 0.1f, row / 8f - 0.5f));
+                if (row == 8 || column == 8)
+                    continue;
+
+                var corner = row * 9 + column;
+                triangles.AddRange(new[] { corner, corner + 9, corner + 10, corner, corner + 10, corner + 1 });
+            }
+
+            _plane.SetVertices(vertices);
+            _plane.SetTriangles(triangles, 0);
+        }
+
+        // What a point of the world in view of the look down analysis gets for 1, as SurfaceSamples.cginc adds it: the
+        // falloff at its distance from the centre of the image, none at the edge of its 4 sigmas.
+        private static float ExpectedValue(Vector3 world)
+        {
+            var pointOfView = LookDownAnalysis.PointOfView;
+            var view = Matrix4x4.Scale(new Vector3(1, 1, -1)) *
+                       Matrix4x4.TRS(pointOfView.position, pointOfView.rotation, Vector3.one).inverse;
+            var clip = LookDownAnalysis.Lens * view * new Vector4(world.x, world.y, world.z, 1);
+            var image = new Vector2(clip.x, clip.y) / clip.w;
+            if (Mathf.Abs(image.x) > 1 || Mathf.Abs(image.y) > 1)
+                return 0;
+
+            var u = Mathf.Min(image.magnitude, 1) * 4;
+            var falloff = Mathf.Exp(-0.5f * u * u);
+            return falloff / Mathf.Sqrt(2 * Mathf.PI) <= 0.0009f ? 0 : falloff;
+        }
+
+        [Test]
+        public void AMeshReceiver_GetsAtEachVertexTheFalloffAtItsPlaceInTheImage()
+        {
+            UseGrid();
+
+            var values = FirstFrameVertexValues();
+
+            // The parent at the origin, scaled by 2.
+            Assert.That(values.Count(point => point.Value > 0), Is.GreaterThan(1));
+            Assert.That(values.Select(point => point.Value),
+                Is.EqualTo(values.Select(point => ExpectedValue(point.Position * 2))).Within(1e-4));
+        }
+
+        [Test]
+        public void ALineRendererReceiver_IsWarnedOf_AsUnityRebuildsItAtEveryFrame()
+        {
+            _planes.line = true;
+
+            var result = Position(Vector3.up);
+
+            Assert.That(result.Warnings, Is.EqualTo(new[]
+            {
+                "'Parent' got no heat: its LineRenderer is rebuilt at every frame, so values cannot stay on it.",
+                NoHeat
+            }));
+        }
+
+        // The grid's depth changes with the parent's scale: a pose or a draw that scales it twice puts it at another
+        // depth, which hides it.
+        [TestCase(false, 2, 2, 2)]
+        [TestCase(true, 2, 2, 2)]
+        [TestCase(false, 1, 0.5f, 0.5f)]
+        [TestCase(true, 1, 0.5f, 0.5f)]
+        public void AScaledSkinnedReceiver_GetsTheValuesOfThePlaneNotSkinned(bool rootBone, float x, float y, float z)
+        {
+            UseGrid();
+            _planes.scale = new Vector3(x, y, z);
+            _planes.rootBone = rootBone;
+
+            var notSkinned = FirstFrameVertexValues();
             _planes.skinned = true;
+            var skinned = FirstFrameVertexValues();
+
+            Assert.That(notSkinned.Count(point => point.Value > 0), Is.GreaterThan(1));
+            Assert.That(skinned.Select(point => point.Value),
+                Is.EqualTo(notSkinned.Select(point => point.Value)).Within(1e-5));
+        }
+
+        [Test]
+        public void ASkinnedReceiver_IsProjectedOnInItsPoseAtTheAdd()
+        {
+            // A vertex at the centre of the plane, under the point of view once its bone is back at its place.
+            _plane.vertices = _plane.vertices.Append(Vector3.zero).ToArray();
+            _plane.triangles = new[] { 0, 1, 4, 1, 2, 4, 2, 3, 4, 3, 0, 4 };
+            _planes.skinned = true;
+            var result = new LookResult(HeatmapSamplePoints.MeshVertices);
+
+            AddFirstFrame(result, (projection, frame) =>
+            {
+                // Drawn once with the bone moved: a pose left from that draw has no vertex at the centre.
+                var bone = frame.ObjectOf(RecordQueriesTests.Parent).transform.Find("Bone");
+                bone.localPosition = new Vector3(0.1f, 0, 0);
+                projection.Add(frame, LookDownAnalysis.PointOfView, 0);
+                bone.localPosition = Vector3.zero;
+                projection.Add(frame, LookDownAnalysis.PointOfView, 0.5f);
+            });
+
+            Assert.That(result.MaxValue, Is.EqualTo(0.5).Within(1e-6));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void AReceiverWhoseVerticesNoLongerMatch_IsSkipped_AndWarnedOfOnce(bool skinned)
+        {
+            _planes.skinned = skinned;
+            _planes.growing = true;
             var skipped = new List<string>();
             void Collect(string message, string stackTrace, LogType type)
             {
-                if (type == LogType.Warning && message.Contains("Skinned receiver"))
+                if (type == LogType.Warning && message.Contains("was skipped for the rest of the generation"))
                     skipped.Add(message);
             }
 
-            // Unity stops drawing a skinned mesh changed under its renderer, and says so; and edit mode does not allow
-            // destroying its baked pose at the end of the frame.
+            // Unity stops drawing a skinned mesh changed under its renderer, and says so.
             LogAssert.ignoreFailingMessages = true;
             Application.logMessageReceived += Collect;
             PositionHeatmapAnalysisResult result;
@@ -311,7 +459,7 @@ namespace PLUME.Tests
             }
 
             Assert.That(skipped, Has.Count.EqualTo(1));
-            StringAssert.Contains("'Parent' was skipped for the rest of the generation: its baked pose does not match",
+            StringAssert.Contains("'Parent' was skipped for the rest of the generation: its vertices no longer match",
                 skipped[0]);
             // Projected on at the first frame only, held 10 ns.
             Assert.That(result.MaxValue, Is.GreaterThan(0).And.LessThan(1e-6));

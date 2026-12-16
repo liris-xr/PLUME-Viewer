@@ -120,12 +120,7 @@ namespace PLUME.Viewer.Analysis
             if (create != null && PerObject)
                 throw new InvalidOperationException("These values are per object, not over meshes.");
 
-            var mesh = renderer switch
-            {
-                SkinnedMeshRenderer smr => smr.sharedMesh,
-                _ => renderer.TryGetComponent<MeshFilter>(out var meshFilter) ? meshFilter.sharedMesh : null
-            };
-
+            var mesh = RendererGeometry.MeshOf(renderer);
             if (mesh == null)
                 return null;
 

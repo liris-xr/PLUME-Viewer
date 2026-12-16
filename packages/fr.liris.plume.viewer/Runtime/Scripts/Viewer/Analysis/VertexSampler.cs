@@ -33,10 +33,10 @@ namespace PLUME.Viewer.Analysis
             return values;
         }
 
-        internal override void Project(ComputeBuffer values, GraphicsBuffer pose, int posePositionOffset)
+        internal override void Project(ComputeBuffer values, RendererGeometry geometry)
         {
             var (shader, kernel) = ProjectionKernel;
-            BindVertices(pose, posePositionOffset);
+            BindVertices(geometry);
             shader.SetInt("n_vertices", SampleCount);
             shader.SetBuffer(kernel, "vertex_value_buffer", values);
             shader.GetKernelThreadGroupSizes(kernel, out var threadGroupSizeX, out _, out _);

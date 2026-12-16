@@ -76,6 +76,11 @@ view**, drawing and exporting them. A grid over each triangle for a density (`Tr
 vertices (`VertexSampler`). It holds no values: each **Result** keeps its own, one per sample. A whole object needs
 none: it is its one sample.
 
+**Receiver geometry** (`RendererGeometry`):
+A receiver's vertices as Unity draws them, with the matrix placing them in the world, both from the same native
+source: a mesh renderer's mesh, a skinned mesh renderer's pose skinned on the GPU. Only renderers whose vertices stay
+the same from frame to frame have one; a line, trail, particle or billboard renderer is warned of, never projected on.
+
 **Granularity** (`EyeGazeGranularity`):
 The sample points of the Eye Gaze heatmap's **Spatial values**: each object as a whole, or the samples of a
 **Sampler**, mesh vertices or points over surfaces.
