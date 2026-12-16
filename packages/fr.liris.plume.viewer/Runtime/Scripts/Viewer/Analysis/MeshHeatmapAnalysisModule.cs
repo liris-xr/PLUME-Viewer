@@ -1,5 +1,4 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using PLUME.Viewer.Pickers;
@@ -124,29 +123,15 @@ namespace PLUME.Viewer.Analysis
         }
 
         /// <summary>
-        /// Tells, in the result and the log, what its projection left out: receivers absent from the time range,
-        /// children not looked up, meshes too large to sample, receivers projected on without heat, and no heat at all.
+        /// Tells, in the result and the log, what its projection left out: receivers absent from the time range, meshes
+        /// too large to sample, receivers projected on without heat, and no heat at all.
         /// </summary>
+        /// <param name="receivers">The record identifiers of the receivers asked for.</param>
         /// <param name="noHeatAdvice">What to check when no receiver got heat.</param>
-        protected void WarnOfSkipped(T result, int receiversCount, IReadOnlyCollection<Guid> neverResolved,
-            int unresolvedChildLookups, string noHeatAdvice)
+        protected void WarnOfSkipped(T result, Guid[] receivers, string noHeatAdvice)
         {
-            if (neverResolved.Count > 0)
-            {
-                Debug.LogWarning($"{LogTag} {neverResolved.Count} of {receiversCount} projection receivers never " +
-                                 $"appeared in the time range and received nothing: {string.Join(", ", neverResolved)}");
-                result.AddWarning($"{neverResolved.Count} of {receiversCount} receivers aren't in the scene during " +
-                                  "this range and got no heat.");
-            }
-
-            if (unresolvedChildLookups > 0)
-            {
-                Debug.LogWarning($"{LogTag} {unresolvedChildLookups} receiver lookup(s) resolved to something that is " +
-                                 "not a GameObject, so their children were skipped. The receiver identifiers are " +
-                                 "probably transform, component or asset identifiers rather than GameObject ones.");
-                result.AddWarning($"Children of {unresolvedChildLookups} receivers couldn't be included. Pick the " +
-                                  "GameObjects, not their components.");
-            }
+            if (Queries.Missing("receiver", receivers) is { } missing)
+                result.AddWarning(missing);
 
             if (UnsampleableMeshes.Count > 0)
             {
@@ -169,38 +154,23 @@ namespace PLUME.Viewer.Analysis
         }
 
         /// <summary>
-        /// The replayed receivers of the generation, also their children with a renderer if asked, without duplicates.
+        /// The receivers replayed at the frame, also their children with a renderer if asked, without duplicates.
         /// </summary>
-        /// <param name="neverResolved">The receivers not replayed yet, of which those replayed now are removed.</param>
-        /// <param name="unresolvedChildLookups">Incremented for each receiver whose children could not be looked up.
-        /// </param>
-        protected GameObject[] ResolveReceivers(IEnumerable<Guid> receiversIdentifiers, bool includeChildren,
-            HashSet<Guid> neverResolved, ref int unresolvedChildLookups)
+        protected GameObject[] ResolveReceivers(HeldFrame frame, IEnumerable<Guid> receiversIdentifiers,
+            bool includeChildren)
         {
             _receiverIds.Clear();
             _receiverIdSet.Clear();
 
             foreach (var receiversIdentifier in receiversIdentifiers)
             {
-                var replayId = GenerationReplay.Context.GetReplayInstanceId(receiversIdentifier);
-                if (!replayId.HasValue) continue;
+                var go = frame.ObjectOf(receiversIdentifier);
+                if (go == null) continue;
 
-                neverResolved.Remove(receiversIdentifier);
-
-                if (_receiverIdSet.Add(replayId.Value))
-                    _receiverIds.Add(replayId.Value);
+                if (_receiverIdSet.Add(go.GetInstanceID()))
+                    _receiverIds.Add(go.GetInstanceID());
 
                 if (!includeChildren) continue;
-
-                var go = GenerationReplay.Context.FindGameObjectByInstanceId(replayId.Value);
-
-                // Identifiers of transforms, components and assets share the same map, so the id may not resolve
-                // to a GameObject.
-                if (go == null)
-                {
-                    unresolvedChildLookups++;
-                    continue;
-                }
 
                 go.GetComponentsInChildren(_renderers);
                 foreach (var childRenderer in _renderers)
@@ -211,40 +181,17 @@ namespace PLUME.Viewer.Analysis
                 }
             }
 
+            // Recorded GameObjects only, not those the player modules make under them.
             var receivers = _receiverIds
-                .Select(replayId => GenerationReplay.Context.FindGameObjectByInstanceId(replayId))
+                .Select(replayId => frame.Context.FindGameObjectByInstanceId(replayId))
                 .Where(t => t != null)
                 .Select(t => t.gameObject)
                 .ToArray();
 
             foreach (var go in receivers)
-                GeneratingResult?.Receivers.Add(GenerationReplay.Context.GetRecordIdentifier(go.GetInstanceID()));
+                GeneratingResult?.Receivers.Add(frame.Context.GetRecordIdentifier(go.GetInstanceID()));
 
             return receivers;
-        }
-
-        /// <summary>
-        /// Replays the frames holding [<paramref name="start"/>, <paramref name="end"/>] in
-        /// <see cref="AnalysisModuleWithResults{T}.GenerationReplay"/>, and calls <paramref name="project"/> on the state
-        /// of each frame held for some time in it, with the frame's timestamp and the nanoseconds it is held (see
-        /// <see cref="HeldFrames"/>). The range's start holds the state of the last frame before it.
-        /// </summary>
-        protected IEnumerator ReplayHeldFrames(Record record, ulong start, ulong end, Action<ulong, ulong> project)
-        {
-            var timestamps = HeldFrames.Timestamps(record, start, end);
-            var weights = HeldFrames.Weights(timestamps, start, end);
-            var heldTotal = 0UL;
-
-            yield return GenerationReplay.PlayThrough(timestamps, i =>
-            {
-                heldTotal += weights[i];
-                if (weights[i] > 0)
-                    project(timestamps[i], weights[i]);
-                GenerationProgress = (float)i / timestamps.Count;
-            });
-
-            Debug.Log($"{LogTag} {timestamps.Count} frames held {heldTotal} ns of the {end - start} ns of " +
-                      $"[{start}, {end}].");
         }
 
         /// <summary>

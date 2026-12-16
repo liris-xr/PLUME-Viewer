@@ -1,0 +1,333 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Xml.Linq;
+using PLUME.Sample.LSL;
+using PLUME.Sample.Unity.XRITK;
+using PLUME.Viewer.Player;
+using UnityEngine;
+
+namespace PLUME.Viewer.Analysis
+{
+    /// <summary>
+    /// What the analyses ask of a record: the frames holding a time range, each with how long it is held and the
+    /// objects replayed then, found by record identifier (see <see cref="HeldFrames"/>); which of the objects asked for
+    /// were never there (see <see cref="Missing"/>); the interactions; the channels of the LSL streams. The replay, the
+    /// waits for the frames to be decoded, the time slicing and the record's identifiers stay behind it. One time-range
+    /// rule for every analysis: the range's start holds the state of the last frame before it.
+    /// </summary>
+    public sealed class RecordQueries : IDisposable
+    {
+        private readonly Record _record;
+        private readonly RecordAssetBundle _assets;
+        private readonly Transform _playerModulesRoot;
+        private readonly Action<float> _progress;
+
+        // The record identifiers found as objects in the frames held so far.
+        private readonly HashSet<Guid> _found = new();
+
+        private Replay _replay;
+        private ulong _start;
+        private ulong _end;
+
+        /// <param name="playerModulesRoot">The player modules, of which the replay of the frames held plays with
+        /// copies (see <see cref="Replay"/>).</param>
+        /// <param name="progress">Told how much of the frames held is replayed, from 0 to 1.</param>
+        internal RecordQueries(Record record, RecordAssetBundle assets, Transform playerModulesRoot,
+            Action<float> progress = null)
+        {
+            _record = record;
+            _assets = assets;
+            _playerModulesRoot = playerModulesRoot;
+            _progress = progress;
+        }
+
+        /// <summary>
+        /// Replays the frames holding [<paramref name="start"/>, <paramref name="end"/>], the last frame before the
+        /// range's start then the frames in it (see <see cref="Analysis.HeldFrames"/>), and calls
+        /// <paramref name="held"/> with each one held for some time in the range, once replayed: their times held sum
+        /// to the range's length, unless it starts before the record's first frame. Run as a coroutine, e.g. yielded by
+        /// a generation: it waits for the frames to be decoded, and yields every 33 ms not to freeze the viewer.
+        /// </summary>
+        public IEnumerator HeldFrames(ulong start, ulong end, Action<HeldFrame> held)
+        {
+            _start = start;
+            _end = end;
+            // Opened once frames are asked for: the other queries replay nothing.
+            _replay ??= new Replay(_record, _assets, _playerModulesRoot, false);
+
+            var timestamps = Analysis.HeldFrames.Timestamps(_record, start, end);
+            var weights = Analysis.HeldFrames.Weights(timestamps, start, end);
+
+            yield return _replay.PlayThrough(timestamps, i =>
+            {
+                if (weights[i] > 0)
+                    held(new HeldFrame(_replay.Context, _found, timestamps[i], weights[i]));
+                _progress?.Invoke((float)i / timestamps.Count);
+            });
+
+            _progress?.Invoke(1);
+        }
+
+        /// <summary>
+        /// What to tell the user of the objects of <paramref name="ids"/> that no frame held so far had (see
+        /// <see cref="HeldFrame.ObjectOf"/>), logged with their identifiers, or null when every one was there: the
+        /// analyses' one message for missing objects, e.g. "The caster isn't in the scene between 0:00:01.000 and
+        /// 0:00:05.000. Choose another object or widen the time range." for one, "2 of 5 receivers aren't in the scene
+        /// between 0:00:01.000 and 0:00:05.000." for several.
+        /// </summary>
+        /// <param name="what">What an object is to the analysis, e.g. "caster".</param>
+        public string Missing(string what, params Guid[] ids)
+        {
+            var missing = ids.Where(id => !_found.Contains(id)).ToList();
+            if (missing.Count == 0)
+                return null;
+
+            var between = AnalysisModule.Between(_start, _end);
+            var message = ids.Length == 1
+                ? $"The {what} isn't in the scene {between}. Choose another object or widen the time range."
+                : $"{missing.Count} of {ids.Length} {what}s aren't in the scene {between}.";
+            Debug.LogWarning($"{message} Not found: {string.Join(", ", missing)}");
+            return message;
+        }
+
+        /// <summary>
+        /// The interactions of XR interactors with interactables in [<paramref name="start"/>, <paramref name="end"/>],
+        /// in time order.
+        /// </summary>
+        public List<InteractionEvent> Interactions(ulong start, ulong end)
+        {
+            var ids = _record.Ids;
+            var interactions = new List<InteractionEvent>();
+
+            foreach (var sample in _record.ObjectSamples.GetInTimeRange(start, end))
+            {
+                if (sample.Payload is XRITKInteraction interaction)
+                    interactions.Add(new InteractionEvent(sample.Timestamp, interaction.Type,
+                        ids.GetGuid(ids.GetGameObject(interaction.Interactor)),
+                        ids.GetGuid(ids.GetGameObject(interaction.Interactable))));
+            }
+
+            return interactions;
+        }
+
+        /// <summary>
+        /// The channels of the record's numeric LSL streams, stream after stream in the order they opened, with their
+        /// samples: a stream opened again (e.g. the recorder reconnected to it) keeps its channels, and the string
+        /// streams are left out.
+        /// </summary>
+        public List<LslChannel> LslChannels()
+        {
+            var streams = new Dictionary<string, LslChannel[]>();
+            var channels = new List<LslChannel>();
+
+            foreach (var s in _record.LslStreamOpenSamples)
+            {
+                var streamOpen = s.Payload;
+                var xmlInfo = XElement.Parse(streamOpen.XmlHeader);
+                var streamName = xmlInfo.Element("name")!.Value;
+                var channelFormat = xmlInfo.Element("channel_format")!.Value;
+                var channelCount = int.Parse(xmlInfo.Element("channel_count")!.Value, CultureInfo.InvariantCulture);
+                var nominalSamplingRate =
+                    float.Parse(xmlInfo.Element("nominal_srate")!.Value, CultureInfo.InvariantCulture);
+
+                if (channelFormat == "string" || streams.ContainsKey(streamOpen.StreamId))
+                    continue;
+
+                var streamChannels = new LslChannel[channelCount];
+                for (var channelIdx = 0; channelIdx < channelCount; channelIdx++)
+                    streamChannels[channelIdx] = new LslChannel(streamName, nominalSamplingRate, channelIdx);
+
+                streams.Add(streamOpen.StreamId, streamChannels);
+                channels.AddRange(streamChannels);
+            }
+
+            foreach (var streamSamples in _record.LslStreamSamples.GroupBy(s => s.Payload.StreamId))
+            {
+                if (!streams.TryGetValue(streamSamples.Key, out var streamChannels))
+                    continue;
+
+                // The samples of every channel in a single pass over those of the stream, sorted by time.
+                var times = new List<double>[streamChannels.Length];
+                var values = new List<float>[streamChannels.Length];
+
+                for (var channelIdx = 0; channelIdx < streamChannels.Length; ++channelIdx)
+                {
+                    times[channelIdx] = new List<double>();
+                    values[channelIdx] = new List<float>();
+                }
+
+                foreach (var sample in streamSamples)
+                {
+                    for (var channelIdx = 0; channelIdx < streamChannels.Length; ++channelIdx)
+                    {
+                        if (!TryGetChannelValue(sample.Payload, channelIdx, out var value))
+                            continue;
+
+                        times[channelIdx].Add(sample.Timestamp);
+                        values[channelIdx].Add(value);
+                    }
+                }
+
+                for (var channelIdx = 0; channelIdx < streamChannels.Length; ++channelIdx)
+                {
+                    streamChannels[channelIdx].Times = times[channelIdx].ToArray();
+                    streamChannels[channelIdx].Values = values[channelIdx].ToArray();
+                }
+            }
+
+            return channels;
+        }
+
+        // False for a channel the sample lacks, a NaN or a non-numeric sample.
+        private static bool TryGetChannelValue(StreamSample sample, int channel, out float value)
+        {
+            value = sample.ValuesCase switch
+            {
+                StreamSample.ValuesOneofCase.FloatValues when channel < sample.FloatValues.Value.Count =>
+                    sample.FloatValues.Value[channel],
+                StreamSample.ValuesOneofCase.DoubleValues when channel < sample.DoubleValues.Value.Count =>
+                    (float)sample.DoubleValues.Value[channel],
+                StreamSample.ValuesOneofCase.Int8Values when channel < sample.Int8Values.Value.Count =>
+                    sample.Int8Values.Value[channel],
+                StreamSample.ValuesOneofCase.Int16Values when channel < sample.Int16Values.Value.Count =>
+                    sample.Int16Values.Value[channel],
+                StreamSample.ValuesOneofCase.Int32Values when channel < sample.Int32Values.Value.Count =>
+                    sample.Int32Values.Value[channel],
+                StreamSample.ValuesOneofCase.Int64Values when channel < sample.Int64Values.Value.Count =>
+                    sample.Int64Values.Value[channel],
+                _ => float.NaN
+            };
+
+            return !float.IsNaN(value);
+        }
+
+        /// <summary>Disposes the replay of the frames held, if any, which hands the scene back to the main replay.
+        /// </summary>
+        public void Dispose()
+        {
+            _replay?.Dispose();
+            _replay = null;
+        }
+    }
+
+    /// <summary>
+    /// A frame holding part of a time range, replayed: valid while <see cref="RecordQueries.HeldFrames"/> calls back
+    /// with it, the replay then playing on.
+    /// </summary>
+    public readonly struct HeldFrame
+    {
+        // The record identifiers found as objects so far, of which RecordQueries.Missing tells the others.
+        private readonly HashSet<Guid> _found;
+
+        internal HeldFrame(PlayerContext context, HashSet<Guid> found, ulong timestamp, ulong held)
+        {
+            Context = context;
+            _found = found;
+            Timestamp = timestamp;
+            Held = held;
+        }
+
+        /// <summary>The frame's timestamp, before the range's start for the frame holding it.</summary>
+        public ulong Timestamp { get; }
+
+        /// <summary>The nanoseconds it is held in the range: from its timestamp, or the range's start, to the next
+        /// frame, or the range's end.</summary>
+        public ulong Held { get; }
+
+        /// <summary>The objects replayed, with their record identifiers, e.g. for a plot brick (see
+        /// <see cref="MeshValuesResult"/>).</summary>
+        public PlayerContext Context { get; }
+
+        /// <summary>
+        /// The replayed GameObject of a record identifier, that of a GameObject or of its Transform, or null while the
+        /// frame has none: one the record has not created yet or destroyed, or not an object (e.g. another component
+        /// or an asset).
+        /// </summary>
+        public GameObject ObjectOf(Guid id)
+        {
+            var instanceId = Context.GetReplayInstanceId(id);
+            // Identifiers of transforms, components and assets share the same map.
+            var transform = instanceId.HasValue ? Context.FindTransformOf(instanceId.Value) : null;
+
+            if (transform == null)
+                return null;
+
+            _found.Add(id);
+            return transform.gameObject;
+        }
+
+        /// <summary>The pose of the object of a record identifier (see <see cref="ObjectOf"/>), or null while the
+        /// frame has none.</summary>
+        public ObjectPose? PoseOf(Guid id)
+        {
+            var go = ObjectOf(id);
+            if (go == null)
+                return null;
+            return new ObjectPose(go.transform);
+        }
+    }
+
+    /// <summary>
+    /// Where a replayed object is at a held frame: its world position and rotation, and its local to world matrix,
+    /// its parents' scale included.
+    /// </summary>
+    public readonly struct ObjectPose
+    {
+        internal ObjectPose(Transform transform)
+        {
+            Position = transform.position;
+            Rotation = transform.rotation;
+            LocalToWorld = transform.localToWorldMatrix;
+        }
+
+        public Vector3 Position { get; }
+        public Quaternion Rotation { get; }
+        public Matrix4x4 LocalToWorld { get; }
+    }
+
+    /// <summary>An interaction of an XR interactor with an interactable, by the record identifiers of their
+    /// GameObjects.</summary>
+    public readonly struct InteractionEvent
+    {
+        internal InteractionEvent(ulong time, XRITKInteractionType type, Guid interactor, Guid interactable)
+        {
+            Time = time;
+            Type = type;
+            Interactor = interactor;
+            Interactable = interactable;
+        }
+
+        public ulong Time { get; }
+        public XRITKInteractionType Type { get; }
+        public Guid Interactor { get; }
+        public Guid Interactable { get; }
+    }
+
+    /// <summary>
+    /// A channel of an LSL stream of the record, with its samples: their times, in nanoseconds (as doubles, as the
+    /// timeline draws them), and their values.
+    /// </summary>
+    public sealed class LslChannel
+    {
+        internal LslChannel(string streamName, float nominalSamplingRate, int index)
+        {
+            StreamName = streamName;
+            NominalSamplingRate = nominalSamplingRate;
+            Index = index;
+        }
+
+        public string StreamName { get; }
+
+        /// <summary>The stream's, in Hz.</summary>
+        public float NominalSamplingRate { get; }
+
+        /// <summary>The channel's index in its stream.</summary>
+        public int Index { get; }
+
+        public double[] Times { get; internal set; } = Array.Empty<double>();
+        public float[] Values { get; internal set; } = Array.Empty<float>();
+    }
+}

@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Collections;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using PLUME.Viewer.Pickers;
@@ -64,8 +63,7 @@ namespace PLUME.Viewer.Analysis.Position
         }
 
         /// <summary>Generates a heatmap: run with <see cref="AnalysisModuleWithResults{T}.Generate"/>.</summary>
-        public IEnumerator GenerateHeatmap(Record record, RecordAssetBundle assets,
-            PositionHeatmapAnalysisModuleParameters parameters)
+        public IEnumerator GenerateHeatmap(Record record, PositionHeatmapAnalysisModuleParameters parameters)
         {
             var inputsFailure = parameters.MissingInput(record) ??
                                 CheckProjectionSupport(HeatmapSamplePoints.UniformOverSurfaces);
@@ -82,52 +80,32 @@ namespace PLUME.Viewer.Analysis.Position
             var result = new PositionHeatmapAnalysisResult(parameters);
             BeginResult(result);
 
-            OpenReplay(record, assets);
-
             var projectionKernel = PrepareProjectionShader(result, nSigmas);
 
             var stopwatch = Stopwatch.StartNew();
 
-            var projectionCasterNeverFound = true;
-            var receiversNeverResolved = new HashSet<Guid>(parameters.ReceiversIdentifiers);
-            var unresolvedChildLookups = 0;
-
-            yield return ReplayHeldFrames(record, parameters.StartTime, parameters.EndTime, (_, held) =>
+            yield return Queries.HeldFrames(parameters.StartTime, parameters.EndTime, frame =>
             {
-                var replayProjectionCasterId =
-                    GenerationReplay.Context.GetReplayInstanceId(parameters.CasterIdentifier);
-                var receivers = ResolveReceivers(parameters.ReceiversIdentifiers,
-                    parameters.IncludeReceiversChildren, receiversNeverResolved, ref unresolvedChildLookups);
+                var projectionCaster = frame.PoseOf(parameters.CasterIdentifier);
+                var receivers = ResolveReceivers(frame, parameters.ReceiversIdentifiers,
+                    parameters.IncludeReceiversChildren);
 
-                if (replayProjectionCasterId.HasValue)
+                if (projectionCaster is { } caster && receivers.Length > 0)
                 {
-                    projectionCasterNeverFound = false;
-
-                    var projectionCaster = receivers.Length > 0
-                        ? GenerationReplay.Context.FindTransformOf(replayProjectionCasterId.Value)
-                        : null;
-
-                    if (projectionCaster != null)
-                    {
-                        ProjectionCamera.transform.SetPositionAndRotation(
-                            projectionCaster.position + parameters.CasterOffset, Quaternion.Euler(90, 0, 0));
-                        Project(GenerationReplay.Context, receivers, result, projectionKernel, samplesPerSquareMeter,
-                            held);
-                    }
+                    ProjectionCamera.transform.SetPositionAndRotation(caster.Position + parameters.CasterOffset,
+                        Quaternion.Euler(90, 0, 0));
+                    Project(frame.Context, receivers, result, projectionKernel, samplesPerSquareMeter, frame.Held);
                 }
             });
 
-            GenerationProgress = 1;
-
-            if (projectionCasterNeverFound)
+            if (Queries.Missing("caster", parameters.CasterIdentifier) is { } missing)
             {
-                FailGeneration($"The caster isn't in the scene {Between(parameters.StartTime, parameters.EndTime)}. " +
-                               "Choose another object or widen the time range.");
+                FailGeneration(missing);
                 yield break;
             }
 
-            WarnOfSkipped(result, parameters.ReceiversIdentifiers.Length, receiversNeverResolved,
-                unresolvedChildLookups, "The caster may never be above them: check the caster and its offset.");
+            WarnOfSkipped(result, parameters.ReceiversIdentifiers,
+                "The caster may never be above them: check the caster and its offset.");
 
             Debug.Log($"[PositionHeatmap] Generated {result.MeshValues.Count} mesh heatmap(s) " +
                       $"in {stopwatch.ElapsedMilliseconds} ms.");
@@ -160,7 +138,7 @@ namespace PLUME.Viewer.Analysis.Position
             base.MissingInput(parameters) ?? CheckProjectionSupport(HeatmapSamplePoints.UniformOverSurfaces);
 
         protected internal override IEnumerator GenerationOf(PositionHeatmapAnalysisModuleParameters parameters) =>
-            GenerateHeatmap(player.Record, player.RecordAssetBundle, parameters);
+            GenerateHeatmap(player.Record, parameters);
 
         protected internal override ResultCard CardOf(PositionHeatmapAnalysisResult result,
             Func<Guid, string> nameOf) => result.Parameters.Describe(result.MaxValue, nameOf);

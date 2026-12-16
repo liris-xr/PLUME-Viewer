@@ -1,6 +1,5 @@
 using System;
 using System.Collections;
-using System.Diagnostics;
 using System.Linq;
 using PLUME.Sample.Unity.XRITK;
 using PLUME.Viewer.Pickers;
@@ -42,23 +41,8 @@ namespace PLUME.Viewer.Analysis.Interaction
             var result = new InteractionHeatmapAnalysisResult(parameters);
             BeginResult(result);
 
-            var samples = record.ObjectSamples.GetInTimeRange(parameters.StartTime, parameters.EndTime);
-
-            // The time sliced in this viewer frame, restarted after each yield, as the mesh heatmaps'.
-            var slice = Stopwatch.StartNew();
-
-            for (var i = 0; i < samples.Count; i++)
+            foreach (var interaction in Queries.Interactions(parameters.StartTime, parameters.EndTime))
             {
-                if (slice.ElapsedMilliseconds > 33)
-                {
-                    yield return null;
-                    slice.Restart();
-                }
-
-                GenerationProgress = (float)i / samples.Count;
-                if (samples[i].Payload is not XRITKInteraction interaction)
-                    continue;
-
                 if (parameters.InteractionType == InteractionType.Hover &&
                     interaction.Type != XRITKInteractionType.HoverEnter)
                     continue;
@@ -69,19 +53,13 @@ namespace PLUME.Viewer.Analysis.Interaction
                     interaction.Type != XRITKInteractionType.ActivateEnter)
                     continue;
 
-                var interactorGameObjectGuid = record.Ids.GetGuid(record.Ids.GetGameObject(interaction.Interactor));
-                var interactableGameObjectGuid =
-                    record.Ids.GetGuid(record.Ids.GetGameObject(interaction.Interactable));
-
-                if (!parameters.InteractorsIds.Contains(interactorGameObjectGuid)) continue;
+                if (!parameters.InteractorsIds.Contains(interaction.Interactor)) continue;
 
                 if (parameters.InteractablesIds.Length > 0 &&
-                    !parameters.InteractablesIds.Contains(interactableGameObjectGuid)) continue;
+                    !parameters.InteractablesIds.Contains(interaction.Interactable)) continue;
 
-                result.Add(interactableGameObjectGuid, 1);
+                result.Add(interaction.Interactable, 1);
             }
-
-            GenerationProgress = 1;
 
             if (result.Total.Value == 0)
             {

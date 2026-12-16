@@ -2,7 +2,6 @@
 using System.Collections;
 using System.Collections.Generic;
 using PLUME.UI.Element;
-using PLUME.Viewer.Player;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -21,6 +20,10 @@ namespace PLUME.Viewer.Analysis
         {
             GenerationMessage = null;
         }
+
+        /// <summary>A time range for the user, e.g. "between 0:00:01.000 and 0:00:05.000".</summary>
+        protected internal static string Between(ulong startTime, ulong endTime) =>
+            $"between {TimeFieldElement.Format(startTime, true)} and {TimeFieldElement.Format(endTime, true)}";
     }
 
     public abstract class AnalysisModuleWithResults<T> : AnalysisModule where T : AnalysisModuleResult
@@ -51,18 +54,20 @@ namespace PLUME.Viewer.Analysis
         /// <summary>The result being generated, shown as it fills; null while none is.</summary>
         public T GeneratingResult { get; private set; }
 
-        /// <summary>The replay the generation running opened with <see cref="OpenReplay"/>, null while none is.
+        private RecordQueries _queries;
+
+        /// <summary>
+        /// What the generation running asks of the record, e.g. the frames holding its time range, which set
+        /// <see cref="GenerationProgress"/> as they are replayed: their replay, opened once they are asked for, is
+        /// disposed once the generation ends, however it ends, which hands the scene back to the main replay.
         /// </summary>
-        protected Replay GenerationReplay { get; private set; }
+        protected RecordQueries Queries => _queries ??= new RecordQueries(player.Record, player.RecordAssetBundle,
+            player.playerModulesRoot, progress => GenerationProgress = progress);
 
         /// <summary>Raised once a generation started filling <see cref="GeneratingResult"/>, and once it ended: the
         /// result is then added to its <see cref="AnalysisResults{T}"/> if it completed (see
         /// <see cref="AnalysisModule.LastGenerationCompleted"/>), else discarded right after.</summary>
         public event Action GeneratingResultChanged;
-
-        /// <summary>A time range for the user, e.g. "between 0:00:01.000 and 0:00:05.000".</summary>
-        protected static string Between(ulong startTime, ulong endTime) =>
-            $"between {TimeFieldElement.Format(startTime, true)} and {TimeFieldElement.Format(endTime, true)}";
 
         /// <summary>Starts a generation of the module, e.g. its GenerateHeatmap: see <see cref="RunGeneration"/>.
         /// </summary>
@@ -100,15 +105,6 @@ namespace PLUME.Viewer.Analysis
             GeneratingResult = result;
             result.Progress = GenerationProgress;
             GeneratingResultChanged?.Invoke();
-        }
-
-        /// <summary>
-        /// Opens <see cref="GenerationReplay"/>, a replay of the record of its own for the generation running: it is
-        /// disposed once the generation ends, however it ends, which hands the scene back to the main replay.
-        /// </summary>
-        protected void OpenReplay(Record record, RecordAssetBundle assets)
-        {
-            GenerationReplay = new Replay(record, assets, player.playerModulesRoot, false);
         }
 
         /// <summary>
@@ -184,7 +180,7 @@ namespace PLUME.Viewer.Analysis
 
             try
             {
-                GenerationReplay?.Dispose();
+                _queries?.Dispose();
                 OnGenerationEnded(completed);
             }
             catch (Exception e)
@@ -192,7 +188,7 @@ namespace PLUME.Viewer.Analysis
                 Debug.LogWarning($"{GetType().Name}: releasing the generation failed (internal error).\n{e}");
             }
 
-            GenerationReplay = null;
+            _queries = null;
             IsGenerating = false;
             LastGenerationCompleted = completed;
             GenerationMessage = completed ? null : _failure;
