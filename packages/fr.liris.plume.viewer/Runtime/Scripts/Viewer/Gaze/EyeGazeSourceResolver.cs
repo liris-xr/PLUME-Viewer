@@ -8,9 +8,9 @@ using PLUME.Sample.Unity.XR;
 using PLUME.Viewer.Pickers;
 using InputDevice = PLUME.Sample.Unity.InputDevice;
 
-namespace PLUME.Viewer.Gaze
+namespace PLUME.Viewer
 {
-    public enum EyeGazeSourceVerdict
+    internal enum EyeGazeSourceVerdict
     {
         /// <summary>An OpenXR eye gaze pose, in the XR tracking space of the camera's rig.</summary>
         Guaranteed,
@@ -25,7 +25,7 @@ namespace PLUME.Viewer.Gaze
         NoMetadata
     }
 
-    public readonly struct EyeGazeSource
+    internal readonly struct EyeGazeSource
     {
         public readonly EyeGazeSourceVerdict Verdict;
 
@@ -68,7 +68,7 @@ namespace PLUME.Viewer.Gaze
     /// a switch of that base (a mode change or a recenter), one frame's gaze is still located in the old one: the
     /// samples of the frame of a change, and of the next, are not guaranteed.
     /// </summary>
-    public sealed class EyeGazeSourceResolver
+    internal sealed class EyeGazeSourceResolver
     {
         public const string HmdPositionPath = "<XRHMD>/centerEyePosition";
         public const string HmdRotationPath = "<XRHMD>/centerEyeRotation";

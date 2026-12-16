@@ -5,7 +5,6 @@ using System.Linq;
 using NUnit.Framework;
 using PLUME.Sample;
 using PLUME.Sample.Unity;
-using PLUME.Viewer.Gaze;
 using PLUME.Viewer.Pickers;
 using PLUME.Viewer.Player;
 using PLUME.Viewer.Player.Module.Unity.UI;
@@ -58,7 +57,7 @@ namespace PLUME.Tests
 
         private static readonly Quaternion Down = Quaternion.Euler(90, 0, 0);
         private static readonly Guid Panel = Guid.NewGuid();
-        private static readonly Matrix4x4 Lens = GazeOverTime.Lens(2.5f, 0.3f);
+        private static readonly Matrix4x4 Lens = GazeSource.Lens(2.5f, 0.3f);
 
         private string _path;
         private Record _record;
@@ -94,7 +93,7 @@ namespace PLUME.Tests
             var planes = _modules.AddComponent<RecordedPlanesPlayerModule>();
             planes.plane = _plane;
             planes.renderers = new uint[] { 10, 11 };
-            _hits = new VisibilityBuffer(GazeOverTime.Resolution);
+            _hits = new VisibilityBuffer(GazeSource.Resolution);
             _raysCast = false;
         }
 
@@ -145,7 +144,7 @@ namespace PLUME.Tests
             int cullingMask = ~0)
         {
             _raysCast = true;
-            var gaze = new GazeOverTime(_record, RecordQueriesTests.Child, GazePosition, GazeRotation,
+            var gaze = new GazeSource(_record, RecordQueriesTests.Child, GazePosition, GazeRotation,
                 EyeGazeCoordinateSystem.World);
             var hits = new List<PickHit?>();
             var queries = Queries(start, end);
@@ -157,7 +156,7 @@ namespace PLUME.Tests
                 camera.nearClipPlane = near;
                 camera.cullingMask = cullingMask;
                 setUp?.Invoke(frame);
-                hits.Add(gaze.HitAt(frame));
+                hits.Add(gaze.At(frame) is { } eye ? gaze.Pick(frame, eye.Pose) : null);
             }));
             return hits;
         }

@@ -1,6 +1,6 @@
 using UnityEngine.UIElements;
 
-namespace PLUME.Viewer.Gaze
+namespace PLUME.Viewer
 {
     /// <summary>
     /// How much of the gaze is usable, in an Info box, unfolding to why the rest is left out, by reason and by span:

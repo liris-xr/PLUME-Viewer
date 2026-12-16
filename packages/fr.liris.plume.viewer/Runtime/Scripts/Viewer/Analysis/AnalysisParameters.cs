@@ -14,7 +14,8 @@ namespace PLUME.Viewer
     /// The panel shows a field for each, labelled from its name (<c>XRCamera</c> → "XR camera"), starting at its
     /// initializer, the only default; the card of each result lists them. A <see cref="RecordedObject{T}"/>, a
     /// <see cref="RecordedInputAction{T}"/>, a string or an array left empty, or a <see cref="RecordedObjectSet{T}"/> of
-    /// only no object, disables Generate with "Choose the …", unless <see cref="AllowEmptyAttribute"/>. A <see cref="Record"/> left empty takes the viewer's
+    /// only no object, disables Generate with "Choose the …", unless <see cref="AllowEmptyAttribute"/>; a
+    /// <see cref="GazeSource"/> disables it until it can be read. A <see cref="Record"/> left empty takes the viewer's
     /// record, a <see cref="TimeRange"/> left empty the whole record, its bounds: the first time range is the one
     /// analysed. A required object absent from the record or the time range fails the generation. Attributes only
     /// describe them: Unity's <see cref="HeaderAttribute"/>, <see cref="TooltipAttribute"/> and
@@ -40,12 +41,18 @@ namespace PLUME.Viewer
             try
             {
                 OnValidate();
-                return null;
             }
             catch (ParameterException rejected)
             {
                 return rejected;
             }
+
+            // A gaze source tells what it lacks, e.g. the frame to read it in.
+            return AnalysisParameter.Of(GetType())
+                .Select(parameter => parameter.Field.GetValue(this) is GazeSource { Missing: { } missing }
+                    ? new ParameterException(parameter.Name, missing)
+                    : null)
+                .FirstOrDefault(rejected => rejected != null);
         }
 
         /// <summary>
@@ -174,7 +181,8 @@ namespace PLUME.Viewer
 
             var allowEmpty = field.GetCustomAttribute<AllowEmptyAttribute>();
             IsRequired = allowEmpty == null && (RecordedType != null || Type == typeof(string) || Type.IsArray ||
-                                                typeof(IRecordedInputAction).IsAssignableFrom(Type));
+                                                typeof(IRecordedInputAction).IsAssignableFrom(Type) ||
+                                                Type == typeof(GazeSource));
             EmptyText = allowEmpty?.Text ?? (IsRequired ? "required" : "None");
             // "XR camera" stays as it is, "Caster" becomes "caster".
             Noun = label.Length > 1 && char.IsUpper(label[1]) ? label : char.ToLowerInvariant(label[0]) + label[1..];
@@ -259,6 +267,7 @@ namespace PLUME.Viewer
             IRecordedObjectSet { Scope: RecordedObjectScope.AllExcept } set when set.Guids.Any() =>
                 new ResultParameter($"{Label} (all except)", set.Guids.ToList()),
             IRecordedObjectSet => new ResultParameter(Label, "All", true),
+            GazeSource gaze => new ResultParameter(Label, new[] { gaze.Camera.Guid }),
             Array { Length: > 0 } array when RecordedType != null =>
                 new ResultParameter(Label, array.Cast<IRecordedObject>().Select(recorded => recorded.Guid).ToList()),
             string[] { Length: > 0 } texts => new ResultParameter(Label, string.Join(", ", texts)),

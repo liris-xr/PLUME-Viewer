@@ -9,7 +9,6 @@ using PLUME.Viewer.Analysis.EyeGaze;
 using PLUME.Viewer.Analysis.Interaction;
 using PLUME.Viewer.Analysis.Position;
 using PLUME.Viewer.Analysis.Trajectory;
-using PLUME.Viewer.Gaze;
 using PLUME.Viewer.Pickers;
 using PLUME.Viewer.Visualizers;
 using PLUME.Viewer;
@@ -197,10 +196,10 @@ namespace PLUME.Tests
             Assert.That(kit.MissingInput(), Is.Null);
 
             var gaze = new EyeGazeAnalysisModuleParameters();
+            Assert.That(gaze.MissingInput(), Is.EqualTo("Choose the gaze to generate."));
+            gaze.Gaze = new GazeSource(GazeRecord(), Guid.Empty, GazePosition, GazeRotation);
             Assert.That(gaze.MissingInput(), Is.EqualTo("Choose the XR camera to generate."));
-            gaze.XRCamera = new RecordedObject<Camera>(Main);
-            gaze.PositionAction = GazePosition;
-            gaze.RotationAction = GazeRotation;
+            gaze.Gaze = new GazeSource(GazeRecord(), Main, GazePosition, GazeRotation);
             gaze.Receivers = RecordedObjectSet.Only<Renderer>();
             Assert.That(gaze.MissingInput(), Is.EqualTo("Choose the receivers to generate."));
             gaze.Granularity = EyeGazeGranularity.Object;
@@ -340,19 +339,19 @@ namespace PLUME.Tests
         {
             var actions = GazeRecord().InputActions;
 
-            Assert.That(EyeGazeDiagnostics.MissingSamples(actions, "Missing", GazeRotation), Is.EqualTo(
+            Assert.That(GazeSource.MissingSamples(actions, "Missing", GazeRotation), Is.EqualTo(
                 "No gaze position samples for this action. \"Missing\" isn't in this record. Vector3 actions in " +
                 $"this record: {GazePosition}."));
-            Assert.That(EyeGazeDiagnostics.MissingSamples(actions, GazePosition, GazePosition), Is.EqualTo(
+            Assert.That(GazeSource.MissingSamples(actions, GazePosition, GazePosition), Is.EqualTo(
                 $"No gaze rotation samples for this action. \"{GazePosition}\" records Vector3 values, and this " +
                 "needs Quaternion. Are position and rotation swapped? Quaternion actions in this record: " +
                 $"{GazeRotation}."));
-            Assert.That(EyeGazeDiagnostics.MissingSamples(actions, GazePosition, GazeRotation), Is.Null);
+            Assert.That(GazeSource.MissingSamples(actions, GazePosition, GazeRotation), Is.Null);
         }
 
         private static EyeGazeAnalysisModuleParameters EyeGaze(EyeGazeGranularity granularity) => new()
         {
-            XRCamera = new RecordedObject<Camera>(Main), PositionAction = GazePosition, RotationAction = GazeRotation,
+            Gaze = new GazeSource(GazeRecord(), Main, GazePosition, GazeRotation),
             Receivers = Renderers(Ground, Wall, Main), Granularity = granularity
         };
 
@@ -405,9 +404,7 @@ namespace PLUME.Tests
                 Assert.That(card.OutcomeTooltip, Does.StartWith("Accumulated gaze duration"));
                 Assert.That(Rows(card.Parameters), Is.EqualTo(new[]
                 {
-                    "XR camera: [Main]",
-                    $"Position action: {GazePosition}",
-                    $"Rotation action: {GazeRotation}",
+                    "Gaze: [Main]",
                     "Granularity: Surface",
                     "Receivers: [Ground, Wall, Main]",
                     "Ignored: _None_",
@@ -434,9 +431,7 @@ namespace PLUME.Tests
             Assert.That(card.Source, Is.EqualTo("Main"));
             Assert.That(Rows(card.Parameters), Is.EqualTo(new[]
             {
-                "XR camera: [Main]",
-                $"Position action: {GazePosition}",
-                $"Rotation action: {GazeRotation}",
+                "Gaze: [Main]",
                 "Granularity: Object",
                 "Ignored: _None_"
             }));

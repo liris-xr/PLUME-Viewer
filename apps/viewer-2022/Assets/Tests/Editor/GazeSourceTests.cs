@@ -7,7 +7,6 @@ using PLUME.Sample;
 using PLUME.Sample.Unity;
 using PLUME.Sample.Unity.Settings;
 using PLUME.Sample.Unity.XR;
-using PLUME.Viewer.Gaze;
 using PLUME.Viewer;
 using UnityEngine;
 using InputDevice = PLUME.Sample.Unity.InputDevice;
@@ -15,8 +14,8 @@ using Object = UnityEngine.Object;
 
 namespace PLUME.Tests
 {
-    // The gaze of a record over time, asked as the eye gaze heatmap, the gaze visualizer and the frame field ask it.
-    public class GazeOverTimeTests
+    // The gaze of a record over time, asked as the eye gaze heatmap, the gaze visualizer and the source field ask it.
+    public class GazeSourceTests
     {
         // One action for the gaze position and rotation, told apart by their value type.
         private const string Action = "XRI Head/Eye Gaze";
@@ -144,7 +143,7 @@ namespace PLUME.Tests
 
         private static readonly ulong[] GazeFrom15Ms = { 15 * Ms };
 
-        private static GazeOverTime Gaze(Record record, EyeGazeCoordinateSystem? frameChoice = null,
+        private static GazeSource Gaze(Record record, EyeGazeCoordinateSystem? frameChoice = null,
             bool headPoseAccepted = false) => new(record, CameraId, Action, Action, frameChoice, headPoseAccepted);
 
         [Test]
@@ -318,18 +317,45 @@ namespace PLUME.Tests
             var record = NewRecord(StandardRig(true), new[] { 15 * Ms, 5500 * Ms },
                 (5 * Second, new InputDeviceTrackingState { Device = EyeTracker, Position = true, Rotation = false }));
             // A frame chosen beforehand, as the gaze source settings share it.
-            var analysis = new EyeGazeFrameField { ChoiceIndex = (int)EyeGazeCoordinateSystem.World };
-            var visualizer = new EyeGazeFrameField { ChoiceIndex = (int)EyeGazeCoordinateSystem.World };
+            var analysis = new GazeSourceField("Gaze")
+            {
+                ChoiceIndex = (int)EyeGazeCoordinateSystem.World,
+                RangeOf = _ => TimeRange.FromNanoseconds(6 * Second, 9 * Second)
+            };
+            var visualizer = new GazeSourceField("Gaze") { ChoiceIndex = (int)EyeGazeCoordinateSystem.World };
 
-            analysis.Refresh(record, CameraId, Action, Action, TimeRange.FromNanoseconds(6 * Second, 9 * Second));
-            visualizer.Refresh(record, CameraId, Action, Action, record.FullRange);
+            analysis.Refresh(record, CameraId, Action, Action);
+            visualizer.Refresh(record, CameraId, Action, Action);
 
             foreach (var field in new[] { analysis, visualizer })
             {
                 Assert.AreEqual(EyeGazeFrameState.Recorded, field.Gaze.FrameState);
-                Assert.IsNull(field.ChosenFrame);
-                Assert.IsNull(field.MissingInput);
+                Assert.IsNull(field.Gaze.ChosenFrame);
+                Assert.IsNull(field.Gaze.Missing);
             }
         }
+
+        // Samples every 10 ms looking ahead for 200 ms, then 20° aside for 50 ms.
+        [Test]
+        public void Fixations_AreSamplesHoldingStill_LongEnough()
+        {
+            var samples = Enumerable.Range(0, 20).Select(i => Sample(i * 0.01, 0))
+                .Concat(Enumerable.Range(20, 5).Select(i => Sample(i * 0.01, 20))).ToList();
+
+            var fixation = GazeSource.Fixations(samples).Single();
+
+            Assert.AreEqual(0, fixation.Start, 1e-9);
+            Assert.AreEqual(0.19, fixation.End, 1e-9);
+            Assert.AreEqual(0, fixation.FirstSample);
+            Assert.AreEqual(20, fixation.SampleCount);
+            AssertClose(Vector3.forward, fixation.Pose.forward);
+            // A gap in the samples ends a fixation: two of 90 ms, one second apart.
+            var gapped = samples.Take(10).Concat(samples.Skip(10).Take(10).Select(s => Sample(s.Time + 1, 0)))
+                .ToList();
+            Assert.AreEqual(2, GazeSource.Fixations(gapped, minDuration: 0.05).Count);
+        }
+
+        private static GazeSample Sample(double time, float yaw) =>
+            new(time, new Pose(Vector3.zero, Quaternion.Euler(0, yaw, 0)));
     }
 }

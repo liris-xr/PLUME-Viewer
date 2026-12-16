@@ -1,12 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using PLUME.Viewer.Gaze;
 using PLUME.Viewer.Pickers;
 using PLUME.Viewer.Player;
 using UnityEngine;
 using UnityEngine.Rendering;
-using UnityEngine.UIElements;
 using Object = UnityEngine.Object;
 
 namespace PLUME.Viewer.Visualizers.EyeGaze
@@ -14,18 +12,7 @@ namespace PLUME.Viewer.Visualizers.EyeGaze
     [ParametersLayout("eye_gaze_visualizer_options")]
     public class EyeGazeVisualizerParameters : AnalysisParameters
     {
-        // The XR camera the viewer suggested by default, that of the record it was set up for: other records do not
-        // have it, the hint falling back to the main camera.
-        private const string DefaultXRCameraId = "33b60d91957b471caf8b05fbcfd37d5d";
-
-        [Hint(DefaultXRCameraId, Tag = "MainCamera")]
-        public RecordedObject<Camera> XRCamera;
-
-        [Hint("<EyeGaze>/pose/position")]
-        public string PositionAction;
-
-        [Hint("<EyeGaze>/pose/rotation")]
-        public string RotationAction;
+        public GazeSource Gaze;
 
         /// <summary>Between the optical axis of the eye and the fovea boundary: the footprint's radius.</summary>
         [Unit("°")]
@@ -44,17 +31,12 @@ namespace PLUME.Viewer.Visualizers.EyeGaze
         [Unit("σ")]
         [Tooltip("Gaussian footprint width, in standard deviations")]
         public float Spread = 4;
-
-        // The frame chosen in the gaze frame field, for a new choice to update the visualizer (see EyeGazeFrameField).
-        internal EyeGazeCoordinateSystem? ChosenFrame;
-        internal bool UseHeadPose;
     }
 
     /// <summary>
     /// The eye gaze at the current frame, drawn in every viewport: its footprint on the surfaces, weighted as the eye
-    /// gaze heatmap weights the sample with the foveal angle and spread they share (see
-    /// <see cref="EyeGazeSourceSettings"/>), a ray to the surface it lands on and, looking through the XR camera, a
-    /// circle of the foveal angle; and the foveal cone, from the eye to that surface. Its status names the object it
+    /// gaze heatmap weights the sample with its foveal angle and spread, a ray to the surface it lands on and, looking
+    /// through the XR camera, a circle of the foveal angle; and the foveal cone, from the eye to that surface. Its status names the object it
     /// looks at (see <see cref="VisibilityBuffer"/>).
     /// </summary>
     public class EyeGazeVisualizer : Visualizer<EyeGazeVisualizerParameters>
@@ -78,15 +60,6 @@ namespace PLUME.Viewer.Visualizers.EyeGaze
         private static readonly int ObjectIdProperty = Shader.PropertyToID("_PlumeObjectId");
         private static readonly int FarProperty = Shader.PropertyToID("_PlumeFar");
         private static readonly int ColormapProperty = Shader.PropertyToID("_PlumeColormap");
-
-        // The fields shared with the gaze analyses, and the gaze frame field, which reads the gaze of the source.
-        private ObjectPickerField _xrCameraField;
-        private InputActionField _positionActionField;
-        private InputActionField _rotationActionField;
-        private EyeGazeFrameField _gazeFrameField;
-        private FloatField _fovealAngleField;
-        private FloatField _spreadField;
-        private Record _sourceRecord;
 
         // The world pose of the gaze at the current frame, looking along +Z; null when none is shown, and why.
         private Pose? _gaze;
@@ -114,48 +87,22 @@ namespace PLUME.Viewer.Visualizers.EyeGaze
 
         protected internal override string Status => _gaze == null ? _hiddenReason : StatusOf(_hit, NameOf);
 
-        protected internal override void SetUpOptions(VisualElement options)
-        {
-            _xrCameraField = options.Q<ObjectPickerField>(nameof(EyeGazeVisualizerParameters.XRCamera));
-            _positionActionField = options.Q<InputActionField>(nameof(EyeGazeVisualizerParameters.PositionAction));
-            _rotationActionField = options.Q<InputActionField>(nameof(EyeGazeVisualizerParameters.RotationAction));
-            _gazeFrameField = options.Q<EyeGazeFrameField>("gaze-frame");
-            _fovealAngleField = options.Q<FloatField>(nameof(EyeGazeVisualizerParameters.FovealAngle));
-            _spreadField = options.Q<FloatField>(nameof(EyeGazeVisualizerParameters.Spread));
-        }
-
-        protected internal override void RefreshOptions()
-        {
-            // One gaze source per record, shared with the gaze analyses.
-            if (_sourceRecord != Record)
-            {
-                _sourceRecord = Record;
-                EyeGazeSourceSettings.For(Record).Bind(_xrCameraField, _positionActionField, _rotationActionField,
-                    _gazeFrameField, _fovealAngleField, _spreadField);
-            }
-
-            _gazeFrameField.Refresh(Record, Parameters.XRCamera.Guid, Parameters.PositionAction,
-                Parameters.RotationAction, Record.FullRange);
-            Parameters.ChosenFrame = _gazeFrameField.ChosenFrame;
-            Parameters.UseHeadPose = _gazeFrameField.UseHeadPose;
-        }
-
         protected internal override void OnReplayUpdate(Frame frame)
         {
             _gaze = null;
             _hiddenReason = null;
-            if (_gazeFrameField.Gaze is not { } source)
+            if (Parameters.Gaze is not { } source)
                 return;
 
-            var gaze = source.At(frame);
+            var gaze = source.WorldGazeAt(frame);
             if (gaze.Pose is not { } pose)
             {
                 _hiddenReason = gaze.Reason;
                 return;
             }
 
-            // The gaze sees what the XR camera draws: At finds none without its Camera.
-            _xrCamera = frame.Find(Parameters.XRCamera);
+            // The gaze sees what the XR camera draws: WorldGazeAt finds none without its Camera.
+            _xrCamera = frame.Find(source.Camera);
             _gaze = pose;
             DrawGazeView(frame.Context);
             Draw.Custom(DrawFootprint);
@@ -184,8 +131,8 @@ namespace PLUME.Viewer.Visualizers.EyeGaze
             {
                 _material = new Material(Resources.Load<Shader>("Shaders/EyeGaze"))
                     { hideFlags = HideFlags.HideAndDontSave };
-                _hits = new VisibilityBuffer(GazeOverTime.Resolution);
-                _material.SetFloat(FarProperty, GazeOverTime.Far);
+                _hits = new VisibilityBuffer(GazeSource.Resolution);
+                _material.SetFloat(FarProperty, GazeSource.Far);
                 _material.SetTexture(GazeDepthProperty, _hits.Image);
                 _ray = new Mesh { name = "EyeGazeRay", hideFlags = HideFlags.HideAndDontSave };
                 _ray.vertices = new[] { Vector3.zero, Vector3.forward };
@@ -196,7 +143,7 @@ namespace PLUME.Viewer.Visualizers.EyeGaze
             }
 
             // From the XR camera's near plane on, as the eye gaze heatmap.
-            var projection = GazeOverTime.Lens(Parameters.FovealAngle, _xrCamera.nearClipPlane);
+            var projection = GazeSource.Lens(Parameters.FovealAngle, _xrCamera.nearClipPlane);
             _hits.Draw(replay, _xrCamera.cullingMask, _gaze.Value, projection, _hitReadPending ? null : OnHit,
                 VisibilityBuffer.HiddenOf(replay, Parameters.Ignored.Select(ignored => ignored.Guid)));
             _hitReadPending = true;
@@ -251,7 +198,7 @@ namespace PLUME.Viewer.Visualizers.EyeGaze
             var looksThrough = Vector3.Distance(camera.transform.position, xrCamera.position) < 0.001f &&
                                Quaternion.Angle(camera.transform.rotation, xrCamera.rotation) < 0.1f;
             if (looksThrough)
-                target.Annotations.AddRing(gaze.position + gaze.forward * (_hit?.Distance ?? GazeOverTime.Far),
+                target.Annotations.AddRing(gaze.position + gaze.forward * (_hit?.Distance ?? GazeSource.Far),
                     Parameters.FovealAngle);
         }
 
@@ -262,7 +209,7 @@ namespace PLUME.Viewer.Visualizers.EyeGaze
         /// <param name="nameOf">The name of an object, by its record identifier.</param>
         public static string StatusOf(PickHit? hit, Func<Guid, string> nameOf) => hit is { } h
             ? $"Looking at: {nameOf(h.Object.Guid)}"
-            : $"The gaze hits no surface within {GazeOverTime.Far:0} m.";
+            : $"The gaze hits no surface within {GazeSource.Far:0} m.";
 
         /// <summary>
         /// The side of a cone, its apex at the origin and its base the unit circle at z = 1, its faces outwards. Open:

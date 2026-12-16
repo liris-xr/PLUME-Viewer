@@ -6,7 +6,7 @@ using NUnit.Framework;
 using PLUME.Sample.Unity;
 using PLUME.Sample.Unity.Settings;
 using PLUME.Sample.Unity.XR;
-using PLUME.Viewer.Gaze;
+using PLUME.Viewer;
 using InputDevice = PLUME.Sample.Unity.InputDevice;
 
 namespace PLUME.Tests

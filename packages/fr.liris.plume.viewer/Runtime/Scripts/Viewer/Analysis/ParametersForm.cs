@@ -172,6 +172,8 @@ namespace PLUME.Viewer
             }
 
             control ??= ControlOf(parameter, parameter.Field.GetValue(Parameters));
+            if (control is GazeSourceField gaze)
+                gaze.RangeOf = Parameters.RangeIn;
             var binding = control == null ? null : BindingOf(control, parameter.Type);
             if (binding == null)
             {
@@ -226,6 +228,7 @@ namespace PLUME.Viewer
                 : type == typeof(string[]) ? new MarkerPickerField(label)
                 : typeof(IRecordedInputAction).IsAssignableFrom(type) ? new InputActionField(label)
                     { ValueType = ((IRecordedInputAction)value).ValueType }
+                : type == typeof(GazeSource) ? new GazeSourceField(parameter.Label)
                 : type == typeof(TimeRange) ? TimeRangeFieldOf(parameter.Label)
                 // shortcut: shows the record analysed; a picker of several once the viewer loads more than one.
                 : type == typeof(Record) ? new TextField(label) { isReadOnly = true }
@@ -301,6 +304,8 @@ namespace PLUME.Viewer
             _ when typeof(IRecordedObjectSet).IsAssignableFrom(type) => BindSet(control, type),
             InputActionField action when typeof(IRecordedInputAction).IsAssignableFrom(type) => Bind(action,
                 value => Activator.CreateInstance(type, value), value => ((IRecordedInputAction)value).Name),
+            GazeSourceField gaze when type == typeof(GazeSource) => new Binding(gaze.Read,
+                value => gaze.Show((GazeSource)value)),
             _ when type == typeof(TimeRange) && control.Q<TimeRangeField>() is { } range => new Binding(
                 () => range.value, value => range.SetValueWithoutNotify((TimeRange)value)),
             TextField record when type == typeof(Record) => BindRecord(record),

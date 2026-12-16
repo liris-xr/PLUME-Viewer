@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using PLUME.UI.Element;
 
-namespace PLUME.Viewer.Gaze
+namespace PLUME.Viewer
 {
     public enum EyeGazeFrameProvenance
     {
@@ -36,7 +36,7 @@ namespace PLUME.Viewer.Gaze
 
         public override string ToString()
         {
-            var frame = EyeGazeFrameField.FrameNames[(int)Frame];
+            var frame = GazeSourceField.FrameNames[(int)Frame];
             var provenance = Provenance switch
             {
                 EyeGazeFrameProvenance.Recorded => "recorded (OpenXR eye gaze)",
@@ -79,7 +79,7 @@ namespace PLUME.Viewer.Gaze
         /// <param name="time">When the gaze starts being held.</param>
         /// <param name="held">How long it is held, in nanoseconds.</param>
         /// <param name="useHeadPose">Whether head pose samples are used as the gaze rather than left out.</param>
-        public void Add(ulong time, ulong held, EyeGazeSource source, bool useHeadPose)
+        internal void Add(ulong time, ulong held, EyeGazeSource source, bool useHeadPose)
         {
             WithGaze += held;
             if (source.Verdict == EyeGazeSourceVerdict.Guaranteed) Guaranteed += held;

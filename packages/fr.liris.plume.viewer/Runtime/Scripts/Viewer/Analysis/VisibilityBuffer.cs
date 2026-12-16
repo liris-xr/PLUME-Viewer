@@ -108,7 +108,7 @@ namespace PLUME.Viewer
         /// <param name="layerMask">The layers drawn, e.g. a camera's culling mask.</param>
         /// <param name="pointOfView">Looking along +Z.</param>
         /// <param name="lens">Its frustum, in OpenGL convention, e.g. the gaze's (see
-        /// <see cref="Gaze.GazeOverTime.Lens"/>) or a projection's.</param>
+        /// <see cref="GazeSource.Lens"/>) or a projection's.</param>
         /// <param name="centre">Called with what it sees at its centre, or null, a few frames later, or at once by
         /// <see cref="AsyncGPUReadback.WaitAllRequests"/>: a synchronous read stalls the frame on the GPU. Null not to
         /// read it.</param>
