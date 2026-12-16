@@ -2,6 +2,7 @@
     <plume:ParameterField name="Gaze"/>
     <ui:VisualElement class="module-section__header">
         <ui:Label text="Display" class="module-section__title"/>
+        <ui:Label text="Foveal angle and spread shared with the Eye Gaze Heatmap" class="module-section__hint"/>
     </ui:VisualElement>
     <plume:ParameterField name="FovealAngle"/>
     <plume:ParameterField name="ColorMap"/>

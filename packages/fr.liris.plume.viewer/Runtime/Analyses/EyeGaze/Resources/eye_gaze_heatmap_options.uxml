@@ -6,6 +6,7 @@
     <plume:ParameterGroup display-if="IsProjected">
         <ui:VisualElement class="module-section__header">
             <ui:Label text="Settings" class="module-section__title"/>
+            <ui:Label text="Foveal angle and spread shared with the Eye Gaze visualizer" class="module-section__hint"/>
         </ui:VisualElement>
         <plume:ParameterField name="FovealAngle"/>
         <ui:Foldout text="Advanced" value="false" class="module-advanced">

@@ -101,6 +101,11 @@ namespace PLUME.Viewer
                 Fill(field, parameter, control);
             }
 
+            // The gaze panels share the foveal angle and spread of the gaze's footprint, as its source.
+            if (Root.Q<GazeSourceField>() is { } gaze)
+                gaze.Footprint = (Root.Q<ParameterField>("FovealAngle")?.Q<FloatField>(),
+                    Root.Q<ParameterField>("Spread")?.Q<FloatField>());
+
             foreach (var unknown in placed)
                 unknown.Add(new HelpBox($"Unknown parameter '{unknown.name}' in ParametersLayout.",
                     HelpBoxMessageType.Warning));

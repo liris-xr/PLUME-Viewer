@@ -124,6 +124,10 @@ namespace PLUME.Viewer
         /// </summary>
         public Func<Record, TimeRange> RangeOf { get; set; } = record => record.FullRange;
 
+        /// <summary>The fields of the gaze's foveal angle and spread in its panel, shared as the source; null for
+        /// none.</summary>
+        public (FloatField FovealAngle, FloatField Spread) Footprint { get; set; }
+
         /// <summary>Raised when the user changes <see cref="ChoiceIndex"/> or <see cref="HeadPoseAccepted"/>.
         /// </summary>
         public event Action changed;
@@ -148,7 +152,8 @@ namespace PLUME.Viewer
             if (record != _boundRecord)
             {
                 _boundRecord = record;
-                EyeGazeSourceSettings.For(record).Bind(_camera, _position, _rotation, this);
+                EyeGazeSourceSettings.For(record).Bind(_camera, _position, _rotation, this, Footprint.FovealAngle,
+                    Footprint.Spread);
             }
 
             Refresh(record, GuidList.Parse(_camera.value).FirstOrDefault(), _position.ActionName, _rotation.ActionName);
