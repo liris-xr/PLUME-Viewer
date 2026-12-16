@@ -1,6 +1,9 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using PLUME.Sample.Unity;
+using UnityEngine;
 
 namespace PLUME.Viewer.Pickers
 {
@@ -34,9 +37,93 @@ namespace PLUME.Viewer.Pickers
         }
     }
 
-    /// <summary>The input actions of a record, listed once per record.</summary>
+    /// <summary>The input actions of a record, listed once per record, and their values read over time.</summary>
     public static class RecordInputActions
     {
+        // The samples of each action, by name and value type, filtered once per record.
+        private static readonly ConditionalWeakTable<Record,
+            Dictionary<(string, InputAction.ValueOneofCase), IReadOnlySamplesSortedList<RawSample<InputAction>>>>
+            SamplesPerRecord = new();
+
+        /// <summary>The type of the values of a <see cref="RecordedInputAction{T}"/>.</summary>
+        /// <exception cref="NotSupportedException">T is not a type an input action records.</exception>
+        internal static InputAction.ValueOneofCase ValueTypeOf<T>() where T : struct =>
+            typeof(T) == typeof(bool) ? InputAction.ValueOneofCase.Boolean
+            : typeof(T) == typeof(int) ? InputAction.ValueOneofCase.Integer
+            : typeof(T) == typeof(float) ? InputAction.ValueOneofCase.Float
+            : typeof(T) == typeof(double) ? InputAction.ValueOneofCase.Double
+            : typeof(T) == typeof(Vector2) ? InputAction.ValueOneofCase.Vector2
+            : typeof(T) == typeof(Vector3) ? InputAction.ValueOneofCase.Vector3
+            : typeof(T) == typeof(Quaternion) ? InputAction.ValueOneofCase.Quaternion
+            : throw new NotSupportedException($"An input action records no {typeof(T).Name} values.");
+
+        /// <summary>The value of an action held at <paramref name="time"/> (see <see cref="HeldAt"/>), or null.
+        /// </summary>
+        internal static T? ValueAt<T>(Record record, string action, ulong time) where T : struct
+        {
+            var sample = HeldAt(SamplesOf(record, action, ValueTypeOf<T>()), time)?.Payload;
+            return sample?.ValueCase switch
+            {
+                null => null,
+                InputAction.ValueOneofCase.Boolean => (T)(object)sample.Boolean,
+                InputAction.ValueOneofCase.Integer => (T)(object)sample.Integer,
+                InputAction.ValueOneofCase.Float => (T)(object)sample.Float,
+                InputAction.ValueOneofCase.Double => (T)(object)sample.Double,
+                InputAction.ValueOneofCase.Vector2 => (T)(object)sample.Vector2.ToEngineType(),
+                InputAction.ValueOneofCase.Vector3 => (T)(object)sample.Vector3.ToEngineType(),
+                _ => (T)(object)sample.Quaternion.ToEngineType()
+            };
+        }
+
+        /// <summary>The samples of the record's action with values of this type, filtered once per record.</summary>
+        internal static IReadOnlySamplesSortedList<RawSample<InputAction>> SamplesOf(Record record, string action,
+            InputAction.ValueOneofCase valueType)
+        {
+            var perAction = SamplesPerRecord.GetValue(record, _ => new());
+            lock (perAction)
+            {
+                if (!perAction.TryGetValue((action, valueType), out var samples))
+                    perAction[(action, valueType)] = samples = SamplesOf(record.InputActions, action, valueType);
+                return samples;
+            }
+        }
+
+        /// <summary>The samples of the action with values of this type, e.g. Vector3 for a gaze position.</summary>
+        internal static IReadOnlySamplesSortedList<RawSample<InputAction>> SamplesOf(
+            IReadOnlySamplesSortedList<RawSample<InputAction>> inputActions, string action,
+            InputAction.ValueOneofCase valueType) =>
+            inputActions?.Where(s => s.Payload.Name == action && s.Payload.ValueCase == valueType);
+
+        /// <summary>
+        /// The sample in effect at a time: the last one before it, which holds until the next one since a value action
+        /// only reports changes (e.g. a constant gaze origin is recorded once). Null when there is none, or when the
+        /// action was canceled (e.g. a button released, tracking lost), whose value is a default one.
+        /// </summary>
+        internal static RawSample<InputAction> HeldAt(IReadOnlySamplesSortedList<RawSample<InputAction>> samples,
+            ulong time)
+        {
+            var idx = samples.FirstIndexBeforeTimestamp(time);
+            if (idx < 0)
+                return null;
+
+            var sample = samples[idx];
+            return sample.Payload.Phase == InputActionPhase.Canceled ? null : sample;
+        }
+
+        /// <summary>
+        /// The controls whose values an action reads, of those it is bound to: as the fallback composite of the XR
+        /// Interaction Toolkit, its first part when bound to a control, even untracked, else its second part
+        /// (<paramref name="isFallback"/>); or the controls of a binding outside a composite.
+        /// </summary>
+        internal static List<InputActionControl> SourceControls(InputActionControls controls, out bool isFallback)
+        {
+            var source = controls.Controls.Where(c => c.Part == "first").ToList();
+            isFallback = source.Count == 0 && controls.Controls.Any(c => c.Part == "second");
+            if (isFallback)
+                return controls.Controls.Where(c => c.Part == "second").ToList();
+            return source.Count > 0 ? source : controls.Controls.Where(c => c.Part == "").ToList();
+        }
+
         private static Record _record;
         private static IReadOnlyList<RecordInputAction> _actions;
 

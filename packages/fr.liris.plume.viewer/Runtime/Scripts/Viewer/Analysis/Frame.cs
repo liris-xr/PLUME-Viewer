@@ -95,6 +95,14 @@ namespace PLUME.Viewer
             return new Pose(transform.position, transform.rotation);
         }
 
+        /// <summary>The value of an input action at this frame: its last sample before it, held until the next one;
+        /// null before its first, or once canceled, e.g. a button released or tracking lost.</summary>
+        public T? Read<T>(RecordedInputAction<T> action) where T : struct
+        {
+            CheckValid();
+            return Pickers.RecordInputActions.ValueAt<T>(Record, action.Name, Timestamp);
+        }
+
         /// <summary>
         /// The first surface a ray hits in this frame, against the scene as drawn, not colliders, or null for none
         /// within <see cref="VisibilityBuffer.MaxPickDistance"/> of its origin: what <see cref="VisibilityBuffer"/>

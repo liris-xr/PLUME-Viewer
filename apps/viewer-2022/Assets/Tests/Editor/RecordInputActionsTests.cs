@@ -2,7 +2,7 @@ using System.Linq;
 using NUnit.Framework;
 using PLUME.Sample.Common;
 using PLUME.Sample.Unity;
-using PLUME.Viewer.Gaze;
+using PLUME.Viewer;
 using PLUME.Viewer.Pickers;
 
 namespace PLUME.Tests
@@ -59,7 +59,7 @@ namespace PLUME.Tests
         [Test]
         public void PickingTheGazeAction_TakesOnlyItsSamples_ThoughItSharesAPathWithTheHead()
         {
-            var gaze = GazeOverTime.SamplesOf(Samples().AsReadOnly(), GazePosition, InputAction.ValueOneofCase.Vector3);
+            var gaze = RecordInputActions.SamplesOf(Samples().AsReadOnly(), GazePosition, InputAction.ValueOneofCase.Vector3);
 
             Assert.AreEqual(5, gaze.Count);
             Assert.IsTrue(gaze.All(s => s.Payload.Name == GazePosition));
@@ -87,6 +87,35 @@ namespace PLUME.Tests
 
             Assert.AreEqual(GazePosition, InputActionHints.BoundTo("<EyeGaze>/pose/position")(actions)?.Name);
             Assert.IsNull(InputActionHints.BoundTo("<EyeGaze>/pose/rotation")(actions));
+        }
+
+        [Test]
+        public void FallbackComposite_ReadsItsFirstPart_ElseItsSecond()
+        {
+            var both = GazeControls();
+            var headOnly = new InputActionControls { Action = GazePosition, Controls = { both.Controls[1] } };
+
+            CollectionAssert.AreEqual(new[] { "first" },
+                RecordInputActions.SourceControls(both, out var fallback).Select(c => c.Part));
+            Assert.IsFalse(fallback);
+            CollectionAssert.AreEqual(new[] { "second" },
+                RecordInputActions.SourceControls(headOnly, out fallback).Select(c => c.Part));
+            Assert.IsTrue(fallback);
+        }
+
+        [Test]
+        public void AValue_IsHeldUntilTheNextSample_AndNoneOnceCanceled()
+        {
+            var record = new Record(null);
+            record.AddInputActionSample(new RawSample<InputAction>(10, new InputAction
+                { Name = "Move", Phase = InputActionPhase.Performed, Vector2 = new Vector2 { X = 1 } }));
+            record.AddInputActionSample(new RawSample<InputAction>(20, new InputAction
+                { Name = "Move", Phase = InputActionPhase.Canceled, Vector2 = new Vector2() }));
+
+            Assert.IsNull(RecordInputActions.ValueAt<UnityEngine.Vector2>(record, "Move", 10));
+            Assert.AreEqual(new UnityEngine.Vector2(1, 0),
+                RecordInputActions.ValueAt<UnityEngine.Vector2>(record, "Move", 15));
+            Assert.IsNull(RecordInputActions.ValueAt<UnityEngine.Vector2>(record, "Move", 25));
         }
 
         [Test]

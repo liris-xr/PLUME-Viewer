@@ -12,9 +12,9 @@ namespace PLUME.Viewer
     /// <summary>
     /// The parameters of an analysis: every value a generation depends on, as public fields, in the order declared.
     /// The panel shows a field for each, labelled from its name (<c>XRCamera</c> → "XR camera"), starting at its
-    /// initializer, the only default; the card of each result lists them. A <see cref="RecordedObject{T}"/>, a string
-    /// or an array left empty, or a <see cref="RecordedObjectSet{T}"/> of only no object, disables Generate with
-    /// "Choose the …", unless <see cref="AllowEmptyAttribute"/>. A <see cref="Record"/> left empty takes the viewer's
+    /// initializer, the only default; the card of each result lists them. A <see cref="RecordedObject{T}"/>, a
+    /// <see cref="RecordedInputAction{T}"/>, a string or an array left empty, or a <see cref="RecordedObjectSet{T}"/> of
+    /// only no object, disables Generate with "Choose the …", unless <see cref="AllowEmptyAttribute"/>. A <see cref="Record"/> left empty takes the viewer's
     /// record, a <see cref="TimeRange"/> left empty the whole record, its bounds: the first time range is the one
     /// analysed. A required object absent from the record or the time range fails the generation. Attributes only
     /// describe them: Unity's <see cref="HeaderAttribute"/>, <see cref="TooltipAttribute"/> and
@@ -173,7 +173,8 @@ namespace PLUME.Viewer
                                      : RecordedTypeNames(RecordedType));
 
             var allowEmpty = field.GetCustomAttribute<AllowEmptyAttribute>();
-            IsRequired = allowEmpty == null && (RecordedType != null || Type == typeof(string) || Type.IsArray);
+            IsRequired = allowEmpty == null && (RecordedType != null || Type == typeof(string) || Type.IsArray ||
+                                                typeof(IRecordedInputAction).IsAssignableFrom(Type));
             EmptyText = allowEmpty?.Text ?? (IsRequired ? "required" : "None");
             // "XR camera" stays as it is, "Caster" becomes "caster".
             Noun = label.Length > 1 && char.IsUpper(label[1]) ? label : char.ToLowerInvariant(label[0]) + label[1..];
@@ -244,6 +245,7 @@ namespace PLUME.Viewer
                 null => true,
                 IRecordedObject recorded => recorded.Guid == Guid.Empty,
                 IRecordedObjectSet set => set.Scope == RecordedObjectScope.Only && !set.Guids.Any(),
+                IRecordedInputAction action => action.Name.Length == 0,
                 string text => text.Length == 0,
                 Array array => array.Length == 0,
                 _ => false

@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using PLUME.Sample.Unity;
 using PLUME.Sample.Unity.Settings;
 using PLUME.Sample.Unity.XR;
+using PLUME.Viewer.Pickers;
 using InputDevice = PLUME.Sample.Unity.InputDevice;
 
 namespace PLUME.Viewer.Gaze
@@ -216,15 +217,7 @@ namespace PLUME.Viewer.Gaze
             if (controls == null)
                 return EyeGazeSource.NotGuaranteed("controls not recorded", "its bound controls weren't recorded");
 
-            // As the fallback composite of the XR Interaction Toolkit: its first part when bound to a control, even
-            // untracked, else its second part; or the controls of a binding outside a composite.
-            var source = controls.Controls.Where(c => c.Part == "first").ToList();
-            var fallback = source.Count == 0 && controls.Controls.Any(c => c.Part == "second");
-            if (fallback)
-                source = controls.Controls.Where(c => c.Part == "second").ToList();
-            else if (source.Count == 0)
-                source = controls.Controls.Where(c => c.Part == "").ToList();
-
+            var source = RecordInputActions.SourceControls(controls, out var fallback);
             if (source.Count == 0)
                 return EyeGazeSource.NotGuaranteed("no control bound", "the action has no bound control");
 
