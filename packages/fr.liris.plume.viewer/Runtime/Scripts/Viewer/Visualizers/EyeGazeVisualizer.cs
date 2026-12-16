@@ -9,10 +9,10 @@ using UnityEngine.Rendering;
 namespace PLUME.Viewer.Visualizers
 {
     /// <summary>
-    /// The eye gaze at the current time, drawn in every preview by an <see cref="EyeGazeOverlay"/>: its footprint on
-    /// the surfaces, weighted as the eye gaze heatmap weights the sample with the foveal angle and spread they share
-    /// (see <see cref="EyeGazeSourceSettings"/>), a ray to the surface it lands on and, looking through the XR camera,
-    /// a circle of the foveal angle. Its status names the object it looks at (see <see cref="GazeHits"/>).
+    /// The eye gaze at the current time, drawn in every viewport as its <see cref="Annotations"/>, over the view: its
+    /// footprint on the surfaces, weighted as the eye gaze heatmap weights the sample with the foveal angle and spread
+    /// they share (see <see cref="EyeGazeSourceSettings"/>), a ray to the surface it lands on and, looking through the
+    /// XR camera, a circle of the foveal angle. Its status names the object it looks at (see <see cref="GazeHits"/>).
     /// </summary>
     public class EyeGazeVisualizer : Visualizer
     {
@@ -25,9 +25,6 @@ namespace PLUME.Viewer.Visualizers
         private static readonly int ObjectToWorldProperty = Shader.PropertyToID("_PlumeObjectToWorld");
         private static readonly int ObjectIdProperty = Shader.PropertyToID("_PlumeObjectId");
         private static readonly int FarProperty = Shader.PropertyToID("_PlumeFar");
-
-        /// <summary>The visualizer the previews show, null when there is none.</summary>
-        public static EyeGazeVisualizer Instance { get; private set; }
 
         // The gaze of the source the user chose, null while there is no record.
         [NonSerialized] public GazeOverTime gazeOverTime;
@@ -67,14 +64,12 @@ namespace PLUME.Viewer.Visualizers
 
         private void Awake()
         {
-            Instance = this;
+            Annotations.EveryViewport += Annotate;
         }
 
         private void OnDestroy()
         {
-            if (Instance == this)
-                Instance = null;
-
+            Annotations.EveryViewport -= Annotate;
             Destroy(_material);
             Destroy(_ray);
             _hits?.Dispose();
@@ -108,6 +103,20 @@ namespace PLUME.Viewer.Visualizers
             XrCamera = xrCamera.transform;
             Gaze = gaze.Pose;
             return null;
+        }
+
+        // Over the view of a viewport: the footprint and the ray its camera sees and, when it looks through the XR
+        // camera, the circle of the foveal angle around where the gaze lands.
+        private void Annotate(Annotations annotations, Camera camera)
+        {
+            if (Gaze is not { } gaze)
+                return;
+
+            annotations.DrawImage(target => DrawOverlay(target, camera));
+            var looksThrough = Vector3.Distance(camera.transform.position, XrCamera.position) < 0.001f &&
+                               Quaternion.Angle(camera.transform.rotation, XrCamera.rotation) < 0.1f;
+            if (looksThrough)
+                annotations.AddRing(gaze.position + gaze.forward * (HitDistance ?? GazeOverTime.Far), halfAngleDeg);
         }
 
         /// <summary>

@@ -68,7 +68,6 @@ namespace PLUME.Tests
                 ShownState = savedState;
                 Owned.Add(slots.Own(new Disposable()));
                 slots.Overlay.Add(new VisualElement());
-                slots.Labels.Add(new Label("Marker"));
                 slots.Opacity = 0.5f;
                 slots.AfterRender = (_, _) => { };
                 slots.Settings = new VisualElement();
@@ -90,7 +89,7 @@ namespace PLUME.Tests
 
         private ViewportViews _views;
         private FakeView _view;
-        private (VisualElement Overlay, VisualElement Labels) _layers;
+        private (VisualElement Overlay, Annotations Annotations) _layers;
         private ViewportViewHost _host;
         private int _closings;
 
@@ -107,18 +106,17 @@ namespace PLUME.Tests
         [TearDown]
         public void TearDown() => _host.Dispose();
 
-        private (ViewportViewHost Host, (VisualElement Overlay, VisualElement Labels) Layers) NewHost()
+        private (ViewportViewHost Host, (VisualElement Overlay, Annotations Annotations) Layers) NewHost()
         {
-            var layers = (new VisualElement(), new VisualElement());
+            var layers = (new VisualElement(), new Annotations());
             return (new ViewportViewHost(_views, layers.Item1, layers.Item2, null), layers);
         }
 
         private static ViewportFrame Frame => new(null, 0, Vector2Int.zero, 0, null);
 
-        private static void AssertEmpty(ViewportSlots slots, (VisualElement Overlay, VisualElement Labels) layers)
+        private static void AssertEmpty(ViewportSlots slots, (VisualElement Overlay, Annotations Annotations) layers)
         {
             Assert.That(layers.Overlay.childCount, Is.Zero);
-            Assert.That(layers.Labels.childCount, Is.Zero);
             Assert.That(slots.Layer, Is.Null);
             Assert.That(slots.Opacity, Is.EqualTo(1));
             Assert.That(slots.AfterRender, Is.Null);

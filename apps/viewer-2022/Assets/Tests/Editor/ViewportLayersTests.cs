@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Cysharp.Threading.Tasks;
 using NUnit.Framework;
 using PLUME.Viewer;
@@ -10,7 +11,7 @@ using UnityEngine.UIElements;
 namespace PLUME.Tests
 {
     // What a viewport draws over its render and what its screenshots draw, without a GPU: the screenshots' draws are
-    // recorded, and the views are stand-ins filling the slots as each kind of view does.
+    // recorded, the views are stand-ins filling the slots as each kind of view does, and their camera renders nothing.
     public class ViewportLayersTests
     {
         public enum ViewKind
@@ -61,6 +62,7 @@ namespace PLUME.Tests
         private VisualElement _render;
         private ViewportLayers _layers;
         private ViewportSlots _slots;
+        private Camera _camera;
 
         [SetUp]
         public void SetUp()
@@ -68,13 +70,16 @@ namespace PLUME.Tests
             _render = new VisualElement();
             _layers = new ViewportLayers(_render, Texture("render"), () => null, new VisualElement(),
                 new VisualElement());
-            _slots = new ViewportSlots(_layers.Overlay, _layers.Labels, null);
+            _slots = new ViewportSlots(_layers.Overlay, _layers.Annotations, null);
+            _camera = new GameObject("Camera").AddComponent<Camera>();
+            _camera.targetTexture = Texture("camera");
         }
 
         [TearDown]
         public void TearDown()
         {
             _layers.Dispose();
+            Object.DestroyImmediate(_camera.gameObject);
             foreach (var texture in _textures)
                 Object.DestroyImmediate(texture);
             _textures.Clear();
@@ -87,8 +92,8 @@ namespace PLUME.Tests
             return texture;
         }
 
-        // As each kind fills its slots: a buffer view at half opacity, with its tooltip; a heatmap at full opacity;
-        // a trajectory's marker labels, one of them left out where it overlaps another.
+        // As each kind fills its slots in a frame: a buffer view at half opacity, with its tooltip; a heatmap at full
+        // opacity; a trajectory's marker labels, one of them behind the camera left out.
         private void FillSlotsAs(ViewKind kind)
         {
             switch (kind)
@@ -108,16 +113,18 @@ namespace PLUME.Tests
                     _slots.Caption = "Position Heatmap 1";
                     break;
                 case ViewKind.Trajectory:
-                    _slots.Labels.Add(Pinned("Start", 25, 40));
-                    _slots.Labels.Add(Pinned("Overlapped", 26, 40, DisplayStyle.None));
-                    _slots.Labels.Add(Pinned("End", 75, 60));
+                    _slots.Annotations.AddLabel(PointAt(0.25f, 0.4f), "Start");
+                    _slots.Annotations.AddLabel(-_camera.transform.forward, "Behind");
+                    _slots.Annotations.AddLabel(PointAt(0.75f, 0.6f), "End");
                     _slots.Caption = "Trajectory 1";
                     break;
             }
+
+            _layers.Annotations.Draw(_camera);
         }
 
-        private static Label Pinned(string text, float left, float top, DisplayStyle display = DisplayStyle.Flex) =>
-            new(text) { style = { left = Length.Percent(left), top = Length.Percent(top), display = display } };
+        // In front of the camera, at that point of the render from its top left.
+        private Vector3 PointAt(float x, float y) => _camera.ViewportToWorldPoint(new Vector3(x, 1 - y, 5));
 
         private List<string> Screenshot()
         {
@@ -180,15 +187,27 @@ namespace PLUME.Tests
         }
 
         [Test]
-        public void TheGazeIsAboveTheViewLayer_OnScreenAndInTheScreenshot()
+        public void TheAnnotations_OfTheViewAndOfEveryViewport_AreAboveTheViewLayer_OnScreenAndInTheScreenshot()
         {
             FillSlotsAs(ViewKind.Heatmap);
-            // As a frame of gaze draws it, its circle not shown.
-            _layers.Gaze.style.backgroundImage = Background.FromRenderTexture(Texture("gaze"));
-            _layers.Gaze[0].style.display = DisplayStyle.None;
+            _slots.Annotations.AddLabel(PointAt(0.5f, 0.5f), "Marker");
+            // As the eye gaze draws its footprint and ray in every viewport.
+            var drawn = 0;
+            void Gaze(Annotations annotations, Camera camera) => annotations.DrawImage(_ => drawn++);
+            Annotations.EveryViewport += Gaze;
+            try
+            {
+                _layers.Annotations.Draw(_camera);
+            }
+            finally
+            {
+                Annotations.EveryViewport -= Gaze;
+            }
+
             _layers.Show(_slots, false, null);
 
-            var expected = new[] { "render", "heatmap", "gaze", "Position Heatmap 1" };
+            var expected = new[] { "render", "heatmap", "PLUME annotations image", "Marker", "Position Heatmap 1" };
+            Assert.That(drawn, Is.EqualTo(1));
             Assert.That(Screen(), Is.EqualTo(expected));
             Assert.That(Screenshot(), Is.EqualTo(expected));
         }
@@ -226,7 +245,7 @@ namespace PLUME.Tests
 
             _layers.Compose(canvas);
 
-            Assert.That(canvas.Labels, Is.EqualTo(new[]
+            Assert.That(canvas.Labels.Select(label => (label.Text, Rounded(label.Pin), label.Pivot)), Is.EqualTo(new[]
             {
                 ("Start", new Vector2(0.25f, 0.4f), new Vector2(0.5f, 1)),
                 ("End", new Vector2(0.75f, 0.6f), new Vector2(0.5f, 1)),
@@ -235,6 +254,10 @@ namespace PLUME.Tests
             Assert.That(_layers.CameraRenders, Is.True);
             Assert.That(_layers.OutlineHidden, Is.False);
         }
+
+        // To a ten thousandth: the points went through the camera's matrices.
+        private static Vector2 Rounded(Vector2 pin) =>
+            new(Mathf.Round(pin.x * 1e4f) / 1e4f, Mathf.Round(pin.y * 1e4f) / 1e4f);
 
         [Test]
         public void CancellingTheSave_FreesTheImageOnce([Values] bool imageReadFirst)

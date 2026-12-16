@@ -85,7 +85,7 @@ namespace PLUME.Tests
 
         private ViewportViewModel Viewport(string state = null)
         {
-            var host = new ViewportViewHost(_views, new VisualElement(), new VisualElement(), null);
+            var host = new ViewportViewHost(_views, new VisualElement(), new Annotations(), null);
             var viewport = new ViewportViewModel(_views, host, state);
             _viewports.Add(viewport);
             return viewport;

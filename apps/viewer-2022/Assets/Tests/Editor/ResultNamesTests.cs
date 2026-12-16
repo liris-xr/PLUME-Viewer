@@ -66,7 +66,7 @@ namespace PLUME.Tests
         {
             var view = new CaptionedView();
             var host = new ViewportViewHost(new ViewportViews(new IViewportView[] { view }), new VisualElement(),
-                new VisualElement(), null);
+                new Annotations(), null);
             try
             {
                 host.Show(view, null);
