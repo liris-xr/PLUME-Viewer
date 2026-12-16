@@ -66,9 +66,9 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             if (queries.Missing("XR camera", parameters.XRCamera) is { } missing)
                 FailGeneration(missing);
 
-            var report = gaze.Report(result.StartTime, result.EndTime);
+            var report = gaze.Report(result.TimeRange);
             if (report.Tally.WithGaze > 0 && report.Tally.Used == 0)
-                FailGeneration($"No usable gaze {RecordQueries.Between(result.StartTime, result.EndTime)}. Most of " +
+                FailGeneration($"No usable gaze {RecordQueries.Between(result.TimeRange)}. Most of " +
                                $"it is excluded because {report.Tally.MainReason}.\n" +
                                string.Join("\n", report.Tally.DescribeExclusionsByLine()));
 
@@ -85,8 +85,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             _spreadField = options.Q<FloatField>(nameof(EyeGazeAnalysisModuleParameters.Spread));
         }
 
-        protected override void RefreshOptions(EyeGazeAnalysisModuleParameters parameters, ulong startTime,
-            ulong endTime)
+        protected override void RefreshOptions(EyeGazeAnalysisModuleParameters parameters, TimeRange timeRange)
         {
             if (Record == null)
                 return;
@@ -100,7 +99,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             }
 
             _gazeFrameField.Refresh(Record, parameters.XRCamera, parameters.PositionAction, parameters.RotationAction,
-                startTime, endTime);
+                timeRange);
             parameters.ChosenFrame = _gazeFrameField.ChosenFrame;
             parameters.UseHeadPose = _gazeFrameField.UseHeadPose;
         }

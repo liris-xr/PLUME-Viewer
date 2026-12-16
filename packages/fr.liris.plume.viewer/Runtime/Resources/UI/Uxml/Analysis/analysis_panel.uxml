@@ -3,7 +3,7 @@
     <ui:VisualElement>
         <ui:VisualElement name="options"/>
         <ui:Label text="Time range" class="module-section__title"/>
-        <PLUME.UI.Element.TimeRangeElement name="time-range"/>
+        <PLUME.UI.Element.TimeRangeField name="time-range"/>
         <ui:Button text="Generate" display-tooltip-when-elided="true" name="generate-btn"/>
         <ui:VisualElement name="generating" style="flex-grow: 1; display: none;">
             <ui:ProgressBar value="0" title="Generating..." name="progress-bar" high-value="1"/>

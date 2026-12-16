@@ -34,7 +34,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
                 : queries.Markers().Where(sample => parameters.Markers.Contains(sample.Payload.Label)).ToList();
             var nextMarker = 0;
 
-            void AddPoint(ulong time, ObjectPose pose)
+            void AddPoint(double time, ObjectPose pose)
             {
                 // TODO: if frame contains a teleportation sample, add a new segment, instead of using a threshold
 
@@ -47,7 +47,8 @@ namespace PLUME.Viewer.Analysis.Trajectory
                     result.Segments.Add(new List<TrajectorySegmentPoint>());
                 }
 
-                for (; nextMarker < markers.Count && markers[nextMarker].Timestamp <= point.Time; nextMarker++)
+                for (; nextMarker < markers.Count && TimeRange.ToSeconds(markers[nextMarker].Timestamp) <= point.Time;
+                     nextMarker++)
                 {
                     point.Marker = markers[nextMarker].Payload;
                     markersIndices.Add(points.Count);
@@ -64,12 +65,12 @@ namespace PLUME.Viewer.Analysis.Trajectory
                 lastPose = frame.PoseOf(parameters.Object);
                 // The frame holding the range's start is its first point, at the start.
                 if (lastPose is { } pose)
-                    AddPoint(Math.Max(frame.Timestamp, result.StartTime), pose);
+                    AddPoint(Math.Max(TimeRange.ToSeconds(frame.Timestamp), result.TimeRange.Start), pose);
             });
 
             // And the last frame held holds the range's end, its last point.
             if (lastPose is { } endPose)
-                AddPoint(result.EndTime, endPose);
+                AddPoint(result.TimeRange.End, endPose);
 
             if (queries.Missing("object", parameters.Object) is { } missing)
                 FailGeneration(missing);

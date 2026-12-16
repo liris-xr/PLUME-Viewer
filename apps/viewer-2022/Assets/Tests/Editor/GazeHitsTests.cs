@@ -105,7 +105,7 @@ namespace PLUME.Tests
 
         private RecordQueries Queries(ulong start, ulong end)
         {
-            var queries = new RecordQueries(_record, null, _modules.transform, start, end);
+            var queries = new RecordQueries(_record, null, _modules.transform, TimeRange.FromNanoseconds(start, end));
             _queries.Add(queries);
             return queries;
         }

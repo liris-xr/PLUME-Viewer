@@ -137,9 +137,9 @@ namespace PLUME.Viewer.Analysis
                     },
                     new PickerColumn<AnalysisResultView>
                     {
-                        Title = "Time range", Width = 120, Text = result => result.Description.TimeRange,
-                        Lifespan = result => (result.Description.StartTime, result.Description.EndTime),
-                        SortKey = result => result.Description.StartTime
+                        Title = "Time range", Width = 120, Text = result => result.Description.TimeRangeText,
+                        Lifespan = result => result.Description.TimeRange,
+                        SortKey = result => result.Description.TimeRange.Start
                     },
                     new PickerColumn<AnalysisResultView>
                     {
@@ -153,7 +153,7 @@ namespace PLUME.Viewer.Analysis
                     }
                 },
                 Tooltip = result => result.Caption,
-                Duration = () => _results.Select(result => result.Description.EndTime).DefaultIfEmpty().Max(),
+                Duration = () => _results.Select(result => result.Description.TimeRange.End).DefaultIfEmpty().Max(),
                 EmptyText = "No results. Generate one from Window ▸ Analysis.",
                 Selection = new[] { value },
                 Toolbar = search,

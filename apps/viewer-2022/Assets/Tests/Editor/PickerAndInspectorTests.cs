@@ -74,14 +74,14 @@ namespace PLUME.Tests
         {
             var filter = new TimeSpanFilter { Start = 10, End = 20 };
 
-            Assert.IsTrue(filter.Accepts(0, 100));
-            Assert.IsTrue(filter.Accepts(15, 15));
-            Assert.IsTrue(filter.Accepts(20, 30));
-            Assert.IsFalse(filter.Accepts(0, 9));
-            Assert.IsFalse(filter.Accepts(21, 30));
+            Assert.IsTrue(filter.Accepts(new TimeRange(0, 100)));
+            Assert.IsTrue(filter.Accepts(new TimeRange(15, 15)));
+            Assert.IsTrue(filter.Accepts(new TimeRange(20, 30)));
+            Assert.IsFalse(filter.Accepts(new TimeRange(0, 9)));
+            Assert.IsFalse(filter.Accepts(new TimeRange(21, 30)));
 
             filter.End = null;
-            Assert.IsTrue(filter.Accepts(50, 60));
+            Assert.IsTrue(filter.Accepts(new TimeRange(50, 60)));
 
             filter.Clear();
             Assert.IsFalse(filter.IsActive);
@@ -147,8 +147,8 @@ namespace PLUME.Tests
         public void ResultFieldListsTheResultsWhileInAPanel()
         {
             var views = new ViewportViews(Array.Empty<IViewportView>());
-            var first = new AnalysisResultView(new FillingResult(), new ResultDescription("Test", 1, "", 0, 0));
-            var second = new AnalysisResultView(new FillingResult(), new ResultDescription("Test", 2, "", 0, 0));
+            var first = new AnalysisResultView(new FillingResult(), new ResultDescription("Test", 1, "", default));
+            var second = new AnalysisResultView(new FillingResult(), new ResultDescription("Test", 2, "", default));
             views.Add(first);
             var field = new ResultPickerField("Result:", views) { value = second.Id };
             string Shown() => field.Q<PickerBox>().Q<Label>().text;

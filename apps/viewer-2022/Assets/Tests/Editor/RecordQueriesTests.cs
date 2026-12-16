@@ -123,7 +123,7 @@ namespace PLUME.Tests
 
         private RecordQueries Queries(ulong start, ulong end)
         {
-            var queries = new RecordQueries(_record, null, _modules.transform, start, end);
+            var queries = new RecordQueries(_record, null, _modules.transform, TimeRange.FromNanoseconds(start, end));
             _queries.Add(queries);
             return queries;
         }
@@ -148,7 +148,7 @@ namespace PLUME.Tests
             TParameters parameters, Record record, GameObject modules, ulong start, ulong end)
             where TParameters : AnalysisParameters, new() where TResult : AnalysisModuleResult
         {
-            using var queries = new RecordQueries(record, null, modules.transform, start, end);
+            using var queries = new RecordQueries(record, null, modules.transform, TimeRange.FromNanoseconds(start, end));
             parameters.Queries = queries;
             var generating = analysis.Generate(parameters);
             Run(queries, generating);
@@ -209,12 +209,12 @@ namespace PLUME.Tests
                 }));
 
                 Assert.That(queries.Missing("object", Late), Is.EqualTo(
-                    $"The object isn't in the scene {RecordQueries.Between(0, 15)}. Choose another object or " +
+                    $"The object isn't in the scene {RecordQueries.Between(TimeRange.FromNanoseconds(0, 15))}. Choose another object or " +
                     "widen the time range."));
                 Assert.That(warnings, Is.EqualTo(1));
                 Assert.That(queries.Missing("object", Parent), Is.Null);
                 Assert.That(queries.Missing("receiver", Parent, Late),
-                    Is.EqualTo($"1 of 2 receivers aren't in the scene {RecordQueries.Between(0, 15)}."));
+                    Is.EqualTo($"1 of 2 receivers aren't in the scene {RecordQueries.Between(TimeRange.FromNanoseconds(0, 15))}."));
             }
             finally
             {

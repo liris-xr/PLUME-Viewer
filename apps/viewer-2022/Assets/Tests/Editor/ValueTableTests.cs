@@ -57,12 +57,12 @@ namespace PLUME.Tests
         public void ATrajectoryTellsItsDurationLengthAndSpeed_TeleportationsLeftOut()
         {
             var result = new TrajectoryAnalysisModuleResult();
-            result.Segments[0].Add(new TrajectorySegmentPoint(1_000_000_000, Vector3.zero, null, null));
-            result.Segments[0].Add(new TrajectorySegmentPoint(2_000_000_000, new Vector3(3, 4, 0), null, null));
+            result.Segments[0].Add(new TrajectorySegmentPoint(1, Vector3.zero, null, null));
+            result.Segments[0].Add(new TrajectorySegmentPoint(2, new Vector3(3, 4, 0), null, null));
             result.Segments.Add(new List<TrajectorySegmentPoint>
             {
-                new(3_000_000_000, new Vector3(100, 0, 0), null, null),
-                new(5_000_000_000, new Vector3(101, 0, 0), null, null)
+                new(3, new Vector3(100, 0, 0), null, null),
+                new(5, new Vector3(101, 0, 0), null, null)
             });
 
             Assert.That(result.TableOf(_ => "").ToTsv(), Is.EqualTo(

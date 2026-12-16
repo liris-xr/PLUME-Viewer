@@ -27,9 +27,8 @@ namespace PLUME.Viewer.Analysis
         /// <summary>Its analysis' title, the kind of its dock panel.</summary>
         public abstract string Title { get; }
 
-        /// <summary>Sets the time range and the options up for the record loaded, of this duration in nanoseconds.
-        /// </summary>
-        public abstract void Open(ulong duration);
+        /// <summary>Sets the time range and the options up for the record loaded, of this full range.</summary>
+        public abstract void Open(TimeRange fullRange);
 
         /// <summary>Offers Generate or tells what it waits for, or shows the progress of the generation: every fixed
         /// frame, once open.</summary>
@@ -61,7 +60,7 @@ namespace PLUME.Viewer.Analysis
 
         private readonly TParameters _parameters = new();
         private readonly ParametersForm _options;
-        private readonly TimeRangeElement _timeRange;
+        private readonly TimeRangeField _timeRange;
         private readonly VisualTreeAsset _resultCardTemplate;
         private readonly Button _generateButton;
 
@@ -106,7 +105,7 @@ namespace PLUME.Viewer.Analysis
             _generatingPanel = template.Q("generating");
             _cancelButton = _generatingPanel.Q<Button>("cancel-btn");
             _generationProgressBar = _generatingPanel.Q<ProgressBar>("progress-bar");
-            _timeRange = template.Q<TimeRangeElement>("time-range");
+            _timeRange = template.Q<TimeRangeField>("time-range");
 
             _generationMessage = new HelpBox { name = "generation-message" };
             _generationMessage.style.display = DisplayStyle.None;
@@ -123,8 +122,8 @@ namespace PLUME.Viewer.Analysis
             _cancelButton.clicked += analysis.CancelGeneration;
 
             _results = new AnalysisResults<TParameters, TResult>(analysis, _player.Views, (result, number) =>
-                new ResultDescription(analysis.Title, number, analysis.CardOf(result, NameOf).Source, result.StartTime,
-                    result.EndTime));
+                new ResultDescription(analysis.Title, number, analysis.CardOf(result, NameOf).Source,
+                    result.TimeRange));
             _results.Changed += DrawResults;
             _player.Views.Changed += RefreshShownIn;
             DrawResults();
@@ -132,11 +131,9 @@ namespace PLUME.Viewer.Analysis
 
         public override string Title => _analysis.Title;
 
-        public override void Open(ulong duration)
+        public override void Open(TimeRange fullRange)
         {
-            _timeRange.LowLimit = 0u;
-            _timeRange.HighLimit = duration;
-            _timeRange.Reset();
+            _timeRange.value = fullRange;
             _analysis.SetUpOptions(_options.Root);
         }
 
@@ -194,7 +191,7 @@ namespace PLUME.Viewer.Analysis
             if (generating)
                 _generationProgressBar.value = _analysis.Progress;
 
-            _analysis.RefreshOptions(_parameters, _timeRange.StartTime, _timeRange.EndTime);
+            _analysis.RefreshOptions(_parameters, _timeRange.value);
         }
 
         // With a copy of the parameters, which the fields no longer change, over the time range: one generation at a
@@ -206,7 +203,7 @@ namespace PLUME.Viewer.Analysis
                 return;
 
             _ = _analysis.Run((TParameters)_parameters.Copy(), new RecordQueries(_player.Record,
-                _player.RecordAssetBundle, _player.playerModulesRoot, _timeRange.StartTime, _timeRange.EndTime,
+                _player.RecordAssetBundle, _player.playerModulesRoot, _timeRange.value,
                 progress => _analysis.Progress = progress));
         }
 
@@ -245,7 +242,7 @@ namespace PLUME.Viewer.Analysis
                 }
 
                 var parameters = resultEntry.Q("result-parameters");
-                AddParameter(parameters, new ResultParameter("Time range", view.Description.TimeRange));
+                AddParameter(parameters, new ResultParameter("Time range", view.Description.TimeRangeText));
                 foreach (var parameter in card.Parameters)
                     AddParameter(parameters, parameter);
 

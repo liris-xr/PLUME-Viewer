@@ -85,25 +85,26 @@ namespace PLUME.Viewer.Pickers
             search.Focus();
         }
 
-        /// <param name="duration">End of the record, the span being chosen within it.</param>
+        /// <param name="duration">End of the record, in seconds, the span being chosen within it.</param>
         public static void ShowTimeSpan(VisualElement host, VisualElement anchor, TimeSpanFilter filter,
-            ulong duration, Action changed)
+            double duration, Action changed)
         {
-            var range = new TimeRangeElement { HighLimit = duration };
-            range.EndTime = filter.End ?? duration;
-            range.StartTime = filter.Start ?? 0;
+            var whole = new TimeRange(0, duration);
+            var bounds = whole.ClampedTo(whole);
+            var range = new TimeRangeField
+                { value = new TimeRange(filter.Start ?? bounds.Start, filter.End ?? bounds.End).ClampedTo(bounds) };
             // A bound at the limit of the record leaves the span open on that side.
-            range.rangeChanged += () =>
+            range.RegisterValueChangedCallback(evt =>
             {
-                filter.Start = range.StartTime > 0 ? range.StartTime : null;
-                filter.End = range.EndTime < duration ? range.EndTime : null;
+                filter.Start = evt.newValue.Start > bounds.Start ? evt.newValue.Start : null;
+                filter.End = evt.newValue.End < bounds.End ? evt.newValue.End : null;
                 changed();
-            };
+            });
 
             var popup = new ColumnFilterPopup("Exists during", changed, () =>
             {
                 filter.Clear();
-                range.Reset();
+                range.SetValueWithoutNotify(bounds);
             });
             popup.AddToClassList("picker-window__filter-popup--wide");
             popup.Add(range);

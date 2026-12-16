@@ -7,10 +7,8 @@ namespace PLUME.Viewer.Analysis
     {
         private readonly List<string> _warnings = new();
 
-        /// <summary>The time range analysed, in nanoseconds of the record, set as its generation starts.</summary>
-        public ulong StartTime { get; internal set; }
-
-        public ulong EndTime { get; internal set; }
+        /// <summary>The time range analysed, set as its generation starts.</summary>
+        public TimeRange TimeRange { get; internal set; }
 
         /// <summary>What to know of the result before using it, e.g. why it is empty, for the user: told by its
         /// analysis as it generates, and shown by its card, its views and the files exported of it.</summary>

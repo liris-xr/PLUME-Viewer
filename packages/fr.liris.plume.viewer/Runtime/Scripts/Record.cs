@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Google.Protobuf.Reflection;
 using PLUME.Sample;
 using PLUME.Sample.Common;
@@ -25,6 +26,16 @@ namespace PLUME
 
         /// Duration in nanoseconds
         public ulong Duration { get; private set; }
+
+        /// <summary>From its start to its end, in seconds, bounded by itself.</summary>
+        public TimeRange FullRange
+        {
+            get
+            {
+                var full = TimeRange.FromNanoseconds(0, Duration);
+                return full.ClampedTo(full);
+            }
+        }
 
         public readonly IReadOnlySamplesSortedList<FrameSample> Frames;
         public readonly IReadOnlySamplesSortedList<FrameSample> Keyframes;
@@ -163,7 +174,8 @@ namespace PLUME
         }
 
         /// <summary>The time ranges whose frames are decoded.</summary>
-        public IReadOnlyList<(ulong Start, ulong End)> DecodedRanges() => _decoder.DecodedRanges();
+        public IReadOnlyList<TimeRange> DecodedRanges() =>
+            _decoder.DecodedRanges().Select(range => TimeRange.FromNanoseconds(range.Start, range.End)).ToList();
 
         /// <summary>Changes when <see cref="DecodedRanges"/> may have changed.</summary>
         public int DecodedChanges => _decoder.DecodedChanges;

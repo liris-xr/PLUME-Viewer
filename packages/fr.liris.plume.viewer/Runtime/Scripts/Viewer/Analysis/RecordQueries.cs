@@ -40,27 +40,23 @@ namespace PLUME.Viewer.Analysis
 
         /// <param name="playerModulesRoot">The player modules, of which the replay of the frames held plays with
         /// copies (see <see cref="Replay"/>).</param>
-        /// <param name="start">The start of the time range asked about, in nanoseconds of the record.</param>
-        /// <param name="end">Its end.</param>
+        /// <param name="timeRange">The time range asked about.</param>
         /// <param name="progress">Told how much of the frames held is replayed, from 0 to 1.</param>
-        internal RecordQueries(Record record, RecordAssetBundle assets, Transform playerModulesRoot, ulong start,
-            ulong end, Action<float> progress = null)
+        internal RecordQueries(Record record, RecordAssetBundle assets, Transform playerModulesRoot,
+            TimeRange timeRange, Action<float> progress = null)
         {
             Record = record;
             _assets = assets;
             _playerModulesRoot = playerModulesRoot;
-            Start = start;
-            End = end;
+            TimeRange = timeRange;
             _progress = progress;
         }
 
         /// <summary>The record asked about.</summary>
         public Record Record { get; }
 
-        /// <summary>The time range asked about, in nanoseconds of the record.</summary>
-        internal ulong Start { get; }
-
-        internal ulong End { get; }
+        /// <summary>The time range asked about.</summary>
+        public TimeRange TimeRange { get; }
 
         /// <summary>
         /// Replays the frames holding the time range, the last frame before its start then the frames in it (see
@@ -74,8 +70,9 @@ namespace PLUME.Viewer.Analysis
             // Opened once frames are asked for: the other queries replay nothing.
             _replay ??= new Replay(Record, _assets, _playerModulesRoot, false);
 
-            var timestamps = Analysis.HeldFrames.Timestamps(Record, Start, End);
-            var weights = Analysis.HeldFrames.Weights(timestamps, Start, End);
+            var (start, end) = (TimeRange.StartNanoseconds, TimeRange.EndNanoseconds);
+            var timestamps = Analysis.HeldFrames.Timestamps(Record, start, end);
+            var weights = Analysis.HeldFrames.Weights(timestamps, start, end);
 
             var playing = _replay.PlayThrough(timestamps, i =>
             {
@@ -124,7 +121,7 @@ namespace PLUME.Viewer.Analysis
             if (missing.Count == 0)
                 return null;
 
-            var between = Between(Start, End);
+            var between = Between(TimeRange);
             var message = ids.Length == 1
                 ? $"The {what} isn't in the scene {between}. Choose another object or widen the time range."
                 : $"{missing.Count} of {ids.Length} {what}s aren't in the scene {between}.";
@@ -138,7 +135,8 @@ namespace PLUME.Viewer.Analysis
             var ids = Record.Ids;
             var interactions = new List<InteractionEvent>();
 
-            foreach (var sample in Record.ObjectSamples.GetInTimeRange(Start, End))
+            var samples = Record.ObjectSamples.GetInTimeRange(TimeRange.StartNanoseconds, TimeRange.EndNanoseconds);
+            foreach (var sample in samples)
             {
                 if (sample.Payload is XRITKInteraction interaction)
                     interactions.Add(new InteractionEvent(sample.Timestamp, interaction.Type,
@@ -150,7 +148,8 @@ namespace PLUME.Viewer.Analysis
         }
 
         /// <summary>The markers in the time range, in time order.</summary>
-        public IReadOnlyList<RawSample<Marker>> Markers() => Record.Markers.GetInTimeRange(Start, End);
+        public IReadOnlyList<RawSample<Marker>> Markers() =>
+            Record.Markers.GetInTimeRange(TimeRange.StartNanoseconds, TimeRange.EndNanoseconds);
 
         /// <summary>
         /// The channels of the record's numeric LSL streams, whatever the time range, stream after stream in the order
@@ -244,8 +243,9 @@ namespace PLUME.Viewer.Analysis
         }
 
         /// <summary>A time range for the user, e.g. "between 0:00:01.000 and 0:00:05.000".</summary>
-        public static string Between(ulong startTime, ulong endTime) =>
-            $"between {TimeFieldElement.Format(startTime, true)} and {TimeFieldElement.Format(endTime, true)}";
+        public static string Between(TimeRange timeRange) =>
+            $"between {TimeFieldElement.Format(timeRange.StartNanoseconds, true)} and " +
+            $"{TimeFieldElement.Format(timeRange.EndNanoseconds, true)}";
 
         /// <summary>Disposes the replay of the frames held, if any, which hands the scene back to the main replay.
         /// </summary>

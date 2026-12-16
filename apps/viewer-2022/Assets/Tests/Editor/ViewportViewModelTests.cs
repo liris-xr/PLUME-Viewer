@@ -60,7 +60,7 @@ namespace PLUME.Tests
         }
 
         private static readonly ResultDescription Position =
-            new("Position Heatmap", 3, "Main → PB Ground", 0, 19_700_000_000);
+            new("Position Heatmap", 3, "Main → PB Ground", new TimeRange(0, 19.7));
 
         private ViewportViews _views;
         private FakeView _depth;

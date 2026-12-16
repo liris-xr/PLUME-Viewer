@@ -93,7 +93,7 @@ namespace PLUME.Tests
         {
             _analysis.Result = _result;
             _analysis.Frames = 2;
-            using var queries = new RecordQueries(null, null, null, 0, 0);
+            using var queries = new RecordQueries(null, null, null, default);
 
             var generating = _analysis.Generate(new NoParameters { Queries = queries });
             RecordQueriesTests.Run(queries, generating);
@@ -135,8 +135,9 @@ namespace PLUME.Tests
                 _record, _modules, 15, 35);
 
             var points = result.Segments.Single();
-            Assert.That((points[0].Time, points[0].Position), Is.EqualTo((15UL, new Vector3(4, 0, 0))));
-            Assert.That((points[^1].Time, points[^1].Position), Is.EqualTo((35UL, new Vector3(8, 0, 0))));
+            Assert.That((points[0].Time, points[0].Position), Is.EqualTo((TimeRange.ToSeconds(15), new Vector3(4, 0, 0))));
+            Assert.That((points[^1].Time, points[^1].Position),
+                Is.EqualTo((TimeRange.ToSeconds(35), new Vector3(8, 0, 0))));
         }
 
         [Test]

@@ -110,7 +110,7 @@ namespace PLUME.Viewer.Analysis
         /// <summary>Updates its options every fixed frame once the record is loaded, after Generate is enabled or not,
         /// e.g. a field telling what the time range holds, or the parameters a control of its own sets.</summary>
         /// <param name="parameters">Those the panel's fields are set to.</param>
-        protected internal virtual void RefreshOptions(TParameters parameters, ulong startTime, ulong endTime)
+        protected internal virtual void RefreshOptions(TParameters parameters, TimeRange timeRange)
         {
         }
 
@@ -137,8 +137,7 @@ namespace PLUME.Viewer.Analysis
         private async Task<TResult> Generate(TParameters parameters, Action<TResult> begun)
         {
             var result = NewResult(parameters);
-            result.StartTime = parameters.Queries.Start;
-            result.EndTime = parameters.Queries.End;
+            result.TimeRange = parameters.Queries.TimeRange;
             begun?.Invoke(result);
 
             await Fill(result, parameters);

@@ -363,7 +363,7 @@ namespace PLUME.Viewer
             _mainWindowUI.RefreshPhysiologicalTracks();
 
             // By default, show the first minute of the record in the timeline
-            _mainWindowUI.Timeline.ShowTimePeriod(0, 60_000_000_000);
+            _mainWindowUI.Timeline.ShowTimePeriod(new TimeRange(0, 60));
             _mainWindowUI.Timeline.Focus();
 
             analysisModulesUI.SetActive(true);

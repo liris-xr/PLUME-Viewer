@@ -213,7 +213,7 @@ namespace PLUME.Tests
         {
             _result = result;
             using var projection = new HeatmapProjection();
-            using var queries = new RecordQueries(_record, null, _modules.transform, 0, 1_000_000_000);
+            using var queries = new RecordQueries(_record, null, _modules.transform, new TimeRange(0, 1));
             var added = false;
 
             projection.Begin(result, queries, new[] { RecordQueriesTests.Parent }, false, LookDownAnalysis.Lens);

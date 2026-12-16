@@ -28,7 +28,7 @@ namespace PLUME.Tests
                 new TestViewport(_views, ViewportViews.Analysis)
             };
             _results = new AnalysisResults<NoParameters, FillingResult>(_analysis, _views,
-                (_, number) => new ResultDescription("Test", number, "", 0, 0));
+                (_, number) => new ResultDescription("Test", number, "", default));
             _result.IsShown = () =>
                 Array.Exists(_viewports, viewport => (viewport.View as AnalysisResultView)?.Result == _result);
         }

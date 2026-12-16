@@ -41,7 +41,7 @@ namespace PLUME.Viewer.Analysis
         public void Refresh()
         {
             if (!_opened && _player.IsRecordLoaded)
-                Open(_player.Record.Duration);
+                Open(_player.Record.FullRange);
 
             if (!_opened)
                 return;
@@ -51,11 +51,11 @@ namespace PLUME.Viewer.Analysis
         }
 
         /// <summary>Sets the panels up for the record loaded, of this duration in nanoseconds.</summary>
-        internal void Open(ulong duration)
+        internal void Open(TimeRange fullRange)
         {
             _opened = true;
             foreach (var panel in _panels)
-                panel.Open(duration);
+                panel.Open(fullRange);
         }
 
         /// <summary>Cancels the generation running, if any, and releases the results, e.g. once the viewer closes.

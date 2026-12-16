@@ -212,9 +212,9 @@ namespace PLUME.Tests
 
             var colors = ColormapField.Texture(Colormap.Viridis);
             var comparer = new ColorEqualityComparer(1e-3f);
-            Assert.That(view.ColorAt(result.StartTime),
+            Assert.That(view.ColorAt(result.TimeRange.Start),
                 Is.EqualTo(WithAlpha(colors.GetPixel(0, 0), 0.5f)).Using(comparer));
-            Assert.That(view.ColorAt(result.EndTime),
+            Assert.That(view.ColorAt(result.TimeRange.End),
                 Is.EqualTo(WithAlpha(colors.GetPixel(colors.width - 1, 0), 0.5f)).Using(comparer));
             var legend = slots.Legend.Value;
             Assert.That((legend.Title, legend.Gradient, legend.Min, legend.Max, legend.Unit),
@@ -222,7 +222,7 @@ namespace PLUME.Tests
         }
 
         private static TrajectoryAnalysisModuleResult Trajectory() =>
-            new(new TrajectoryAnalysisModuleParameters()) { StartTime = 2_000_000_000, EndTime = 12_000_000_000 };
+            new(new TrajectoryAnalysisModuleParameters()) { TimeRange = new TimeRange(2, 12) };
 
         private static Color WithAlpha(Color color, float alpha) => new(color.r, color.g, color.b, alpha);
 
@@ -257,7 +257,7 @@ namespace PLUME.Tests
             try
             {
                 Assert.That(ColorsOf<HeatmapDisplaySettings>(new AnalysisResultView(heatmap,
-                    new ResultDescription("Position Heatmap", 1, "", 0, 10_000_000_000))), Is.EqualTo(Remembered));
+                    new ResultDescription("Position Heatmap", 1, "", new TimeRange(0, 10)))), Is.EqualTo(Remembered));
                 using (var trajectory = new TrajectoryViewInstance(Trajectory(), Slots(), null))
                     Assert.That(ColorsOf<TrajectoryDisplaySettings>(trajectory), Is.EqualTo(Remembered));
                 Assert.That(ColorsOf<BufferViewSettings>(new BufferViewportView(BufferView.Depth)),
@@ -318,9 +318,9 @@ namespace PLUME.Tests
         public void AHeatmapInTwoViewports_KeepsSettingsPerViewport_AndClosesInBothWhenDeleted()
         {
             var result = new PositionHeatmapAnalysisResult(new PositionHeatmapAnalysisModuleParameters())
-                { EndTime = 10_000_000_000 };
+                { TimeRange = new TimeRange(0, 10) };
             var view = new AnalysisResultView(result,
-                new ResultDescription("Position Heatmap", 1, "", 0, 10_000_000_000));
+                new ResultDescription("Position Heatmap", 1, "", new TimeRange(0, 10)));
             var views = new ViewportViews(new IViewportView[] { view });
             var overlays = new[] { new VisualElement(), new VisualElement() };
             var hosts = new[]

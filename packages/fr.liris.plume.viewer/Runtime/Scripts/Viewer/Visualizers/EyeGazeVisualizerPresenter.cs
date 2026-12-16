@@ -42,8 +42,8 @@ namespace PLUME.Viewer.Visualizers
                 }
 
                 ui.GazeFrameField.Refresh(module.player.Record, ui.XrCameraField.References.FirstOrDefault(),
-                    ui.GazePositionActionField.ActionName, ui.GazeRotationActionField.ActionName, 0,
-                    module.player.Record.Duration);
+                    ui.GazePositionActionField.ActionName, ui.GazeRotationActionField.ActionName,
+                    module.player.Record.FullRange);
             }
             module.gazeOverTime = ui.GazeFrameField.Gaze;
             module.halfAngleDeg = ui.FovealAngleField.value;

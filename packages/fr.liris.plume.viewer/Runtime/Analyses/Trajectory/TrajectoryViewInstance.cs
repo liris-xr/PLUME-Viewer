@@ -69,7 +69,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
 
         public void Update(in ViewportFrame frame)
         {
-            _slots.Legend = _scale.Legend("Time", _result.StartTime / 1e9f, _result.EndTime / 1e9f, "s");
+            _slots.Legend = _scale.Legend("Time", (float)_result.TimeRange.Start, (float)_result.TimeRange.End, "s");
 
             // At most once a frame while the result fills.
             var builtFor = (_settingsVersion, _result.Version);
@@ -151,10 +151,11 @@ namespace PLUME.Viewer.Analysis.Trajectory
 
         /// <summary>The color of <paramref name="time"/> on the trajectory's color scale, as its legend shows it: the
         /// first of its color map at the start, the last at the end, at its opacity.</summary>
-        public Color ColorAt(ulong time)
+        public Color ColorAt(double time)
         {
-            var duration = _result.EndTime - Math.Min(_result.StartTime, _result.EndTime);
-            return _scale.ColorAt(duration == 0 ? 0 : (time - Math.Min(_result.StartTime, time)) / (float)duration);
+            var range = _result.TimeRange;
+            var elapsed = Math.Max(time, range.Start) - range.Start;
+            return _scale.ColorAt(range.Duration == 0 ? 0 : (float)(elapsed / range.Duration));
         }
 
         // The colors, then what is drawn, applied as they change and remembered for the next trajectories.

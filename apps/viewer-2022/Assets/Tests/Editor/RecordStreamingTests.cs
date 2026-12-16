@@ -111,7 +111,7 @@ namespace PLUME.Tests
 
             Assert.AreEqual("20", ((Marker)record.FrameDataAt(20)[0].Payload).Label);
             Assert.IsEmpty(record.FrameDataAt(25));
-            Assert.IsFalse(record.DecodedRanges().Any(range => range.Start == 10));
+            Assert.IsFalse(record.DecodedRanges().Any(range => range.StartNanoseconds == 10));
         }
 
         [Test]

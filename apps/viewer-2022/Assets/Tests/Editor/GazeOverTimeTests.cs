@@ -192,7 +192,7 @@ namespace PLUME.Tests
             Assert.IsNull(gaze.ChosenFrame);
             Assert.IsFalse(gaze.UseHeadPose);
             Assert.IsNull(gaze.MissingChoice);
-            Assert.AreEqual("XR rig, recorded (OpenXR eye gaze)", gaze.Report(0, Second).ToString());
+            Assert.AreEqual("XR rig, recorded (OpenXR eye gaze)", gaze.Report(new TimeRange(0, 1)).ToString());
         }
 
         [Test]
@@ -207,7 +207,7 @@ namespace PLUME.Tests
             Assert.AreEqual(EyeGazeCoordinateSystem.World, chosen.ChosenFrame);
             Assert.IsFalse(chosen.UseHeadPose);
             Assert.IsNull(chosen.MissingChoice);
-            Assert.AreEqual("World, chosen by the user", chosen.Report(0, Second).ToString());
+            Assert.AreEqual("World, chosen by the user", chosen.Report(new TimeRange(0, 1)).ToString());
         }
 
         [Test]
@@ -221,7 +221,7 @@ namespace PLUME.Tests
             Assert.IsNull(accepted.ChosenFrame);
             Assert.IsTrue(accepted.UseHeadPose);
             Assert.IsNull(accepted.MissingChoice);
-            Assert.AreEqual("XR rig, head pose used as gaze", accepted.Report(0, Second).ToString());
+            Assert.AreEqual("XR rig, head pose used as gaze", accepted.Report(new TimeRange(0, 1)).ToString());
         }
 
         [Test]
@@ -272,7 +272,7 @@ namespace PLUME.Tests
         public void Tally_LeavesOutGazeSampledBeforeTheFirstFrame()
         {
             // Sampled at 4 ms, before the first frame (10 ms), then at 15 ms.
-            var tally = Gaze(NewRecord(StandardRig(true), new[] { 4 * Ms, 15 * Ms })).Tally(10 * Ms, 100 * Ms);
+            var tally = Gaze(NewRecord(StandardRig(true), new[] { 4 * Ms, 15 * Ms })).Tally(TimeRange.FromNanoseconds(10 * Ms, 100 * Ms));
 
             // The frame at 10 ms holds the 4 ms sample: its 10 ms are left out, of the 90 ms of the range.
             Assert.AreEqual(90 * Ms, tally.Total);
@@ -285,7 +285,7 @@ namespace PLUME.Tests
         public void Tally_JudgesTheGazeHeldAtEachFrame_FromTheFirstSample()
         {
             // A single sample: held from the frame after it to the end; none at the frame before it.
-            var tally = Gaze(NewRecord(StandardRig(true), GazeFrom15Ms)).Tally(10 * Ms, 100 * Ms);
+            var tally = Gaze(NewRecord(StandardRig(true), GazeFrom15Ms)).Tally(TimeRange.FromNanoseconds(10 * Ms, 100 * Ms));
 
             Assert.AreEqual(90 * Ms, tally.Total);
             Assert.AreEqual(80 * Ms, tally.WithGaze);
@@ -302,7 +302,7 @@ namespace PLUME.Tests
             var record = NewRecord(StandardRig(true), samples,
                 (100 * Ms, new InputDeviceTrackingState { Device = EyeTracker, Position = true, Rotation = false }));
 
-            var tally = Gaze(record).Tally(10 * Ms, 400 * Ms);
+            var tally = Gaze(record).Tally(TimeRange.FromNanoseconds(10 * Ms, 400 * Ms));
 
             // The 290 ms the frames from 110 ms hold it, of the 390 ms of the range, not 1 of the 10 samples.
             Assert.AreEqual(390 * Ms, tally.Total);
@@ -320,8 +320,8 @@ namespace PLUME.Tests
             var analysis = new EyeGazeFrameField { ChoiceIndex = (int)EyeGazeCoordinateSystem.World };
             var visualizer = new EyeGazeFrameField { ChoiceIndex = (int)EyeGazeCoordinateSystem.World };
 
-            analysis.Refresh(record, CameraId, Action, Action, 6 * Second, 9 * Second);
-            visualizer.Refresh(record, CameraId, Action, Action, 0, record.Duration);
+            analysis.Refresh(record, CameraId, Action, Action, TimeRange.FromNanoseconds(6 * Second, 9 * Second));
+            visualizer.Refresh(record, CameraId, Action, Action, record.FullRange);
 
             foreach (var field in new[] { analysis, visualizer })
             {

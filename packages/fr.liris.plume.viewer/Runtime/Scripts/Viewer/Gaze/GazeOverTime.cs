@@ -171,20 +171,21 @@ namespace PLUME.Viewer.Gaze
         public WorldGaze At(HeldFrame frame) => At(frame.Timestamp, frame.ObjectOf(Camera)?.transform);
 
         /// <summary>
-        /// How much of [<paramref name="start"/>, <paramref name="end"/>] has gaze used, and why the rest is left out:
+        /// How much of <paramref name="timeRange"/> has gaze used, and why the rest is left out:
         /// the gaze at each frame holding it, judged as <see cref="At"/> judges it, for the time the frame is held
         /// (see <see cref="RecordQueries.HeldFrames"/>).
         /// </summary>
-        public EyeGazeSourceTally Tally(ulong start, ulong end) => TallyOf(start, end, ChosenFrame, UseHeadPose);
+        public EyeGazeSourceTally Tally(TimeRange timeRange) =>
+            TallyOf(timeRange.StartNanoseconds, timeRange.EndNanoseconds, ChosenFrame, UseHeadPose);
 
         /// <summary>The frame the gaze is read in, where it comes from, and the <see cref="Tally"/> over
-        /// [<paramref name="start"/>, <paramref name="end"/>]: what a result tells of its gaze.</summary>
-        public EyeGazeFrameReport Report(ulong start, ulong end) => new(
+        /// <paramref name="timeRange"/>: what a result tells of its gaze.</summary>
+        public EyeGazeFrameReport Report(TimeRange timeRange) => new(
             ChosenFrame ?? EyeGazeCoordinateSystem.TrackingSpace,
             ChosenFrame != null ? EyeGazeFrameProvenance.ChosenByUser
             : UseHeadPose ? EyeGazeFrameProvenance.HeadPose
             : EyeGazeFrameProvenance.Recorded,
-            Tally(start, end));
+            Tally(timeRange));
 
         /// <summary>The samples of the action with values of this type, e.g. Vector3 for a gaze position.</summary>
         public static IReadOnlySamplesSortedList<RawSample<InputAction>> SamplesOf(

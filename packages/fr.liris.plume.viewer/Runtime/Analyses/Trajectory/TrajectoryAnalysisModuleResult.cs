@@ -10,12 +10,13 @@ namespace PLUME.Viewer.Analysis.Trajectory
 {
     public class TrajectorySegmentPoint
     {
-        public ulong Time;
+        /// <summary>In seconds from the record's start.</summary>
+        public double Time;
         public Vector3 Position;
         [CanBeNull] public Quaternion? Rotation;
         [CanBeNull] public Marker Marker;
 
-        public TrajectorySegmentPoint(ulong time, Vector3 position, Quaternion? rotation, [CanBeNull] Marker marker)
+        public TrajectorySegmentPoint(double time, Vector3 position, Quaternion? rotation, [CanBeNull] Marker marker)
         {
             Time = time;
             Position = position;
@@ -52,7 +53,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
         {
             var points = Segments.SelectMany(segment => segment).ToList();
             var duration = points.Count > 0
-                ? (points.Max(point => point.Time) - points.Min(point => point.Time)) / 1e9
+                ? points.Max(point => point.Time) - points.Min(point => point.Time)
                 : 0;
             var length = Segments.Sum(segment => Enumerable.Range(1, Math.Max(0, segment.Count - 1))
                 .Sum(i => (double)Vector3.Distance(segment[i - 1].Position, segment[i].Position)));

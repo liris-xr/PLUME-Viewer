@@ -88,7 +88,7 @@ namespace PLUME.Viewer.Pickers
                     {
                         Title = "Lifetime", Width = 175,
                         Text = e => $"{FormatTime(e.GameObject.FirstSeenTime)} – {FormatTime(e.GameObject.LastSeenTime)}",
-                        Lifespan = e => (e.GameObject.FirstSeenTime, e.GameObject.LastSeenTime),
+                        Lifespan = e => TimeRange.FromNanoseconds(e.GameObject.FirstSeenTime, e.GameObject.LastSeenTime),
                         SortKey = e => e.GameObject.FirstSeenTime
                     }
                 },
@@ -99,7 +99,7 @@ namespace PLUME.Viewer.Pickers
                 CurrentTime = currentTime,
                 // The latest disappearance is the end of the record, for the objects living until then.
                 Duration = () => catalog.IsBuilt && catalog.Objects.Count > 0
-                    ? catalog.Objects.Max(info => info.LastSeenTime)
+                    ? TimeRange.ToSeconds(catalog.Objects.Max(info => info.LastSeenTime))
                     : 0,
                 EmptyText = "No object to choose from",
                 Selection = request.Selection.Select(guid => guid.ToString("N")),

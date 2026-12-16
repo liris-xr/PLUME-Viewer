@@ -121,6 +121,9 @@ namespace PLUME.Tests
     // The analyses as the main window lists and shows them, found wherever they are declared, e.g. by an addon.
     public class AnalysesTests
     {
+        // The full range of a record of 10 s.
+        private static readonly TimeRange TenSeconds = new TimeRange(0, 10).ClampedTo(new TimeRange(0, 10));
+
         private GameObject _host;
         private Viewer.Player.Player _player;
         private Analyses _analyses;
@@ -176,7 +179,7 @@ namespace PLUME.Tests
         [Test]
         public void Generate_WaitsForTheMissingInput_ThenAddsAResult()
         {
-            _analyses.Open(10_000_000_000);
+            _analyses.Open(TenSeconds);
             var panel = _analyses.PanelOf("Word");
             var generate = panel.Root.Q<Button>("generate-btn");
             var message = panel.Root.Q<HelpBox>("generation-message");
@@ -202,7 +205,7 @@ namespace PLUME.Tests
         [Test]
         public void InputsGoneMissingOnceGenerateWasOffered_FailTheGenerationWithTheAnalysisOwnMessage()
         {
-            _analyses.Open(10_000_000_000);
+            _analyses.Open(TenSeconds);
             var panel = _analyses.PanelOf("Word");
             panel.Root.Q<TextField>("Word").value = "plume";
             _analyses.Refresh();
@@ -225,7 +228,7 @@ namespace PLUME.Tests
         {
             var analyses = new Analyses(_player, new[] { typeof(FillingAnalysis) });
             using var viewport = new TestViewport(_player.Views, ViewportViews.Analysis);
-            analyses.Open(10_000_000_000);
+            analyses.Open(TenSeconds);
             var generate = analyses.PanelOf("Filling").Root.Q<Button>("generate-btn");
 
             analyses.PanelOf("Filling").Generate();
@@ -241,11 +244,9 @@ namespace PLUME.Tests
         [Test]
         public void AResultsCard_TellsTheTimeRangeOfThePanel()
         {
-            _analyses.Open(10_000_000_000);
+            _analyses.Open(TenSeconds);
             var panel = _analyses.PanelOf("Word");
-            var timeRange = panel.Root.Q<TimeRangeElement>("time-range");
-            timeRange.StartTime = 2_000_000_000;
-            timeRange.EndTime = 7_500_000_000;
+            panel.Root.Q<TimeRangeField>("time-range").value = new TimeRange(2, 7.5).ClampedTo(TenSeconds);
             panel.Root.Q<TextField>("Word").value = "plume";
 
             panel.Generate();
@@ -265,7 +266,7 @@ namespace PLUME.Tests
 
             try
             {
-                analyses.Open(10_000_000_000);
+                analyses.Open(TenSeconds);
                 foreach (var title in titles)
                 {
                     var panel = analyses.PanelOf(title);
@@ -293,7 +294,7 @@ namespace PLUME.Tests
             using var analyses = new Analyses(_player, new[] { typeof(MarksAnalysis) });
             using var viewport = new TestViewport(_player.Views, ViewportViews.Analysis);
 
-            analyses.Open(10_000_000_000);
+            analyses.Open(TenSeconds);
             analyses.PanelOf("Marks").Generate();
             viewport.Host.Update(new ViewportFrame(null, 0, Vector2Int.zero, 0, null));
 
@@ -314,7 +315,7 @@ namespace PLUME.Tests
 
             try
             {
-                analyses.Open(10_000_000_000);
+                analyses.Open(TenSeconds);
                 analyses.PanelOf("Dwell").Generate();
                 analyses.PanelOf("Wear").Generate();
 

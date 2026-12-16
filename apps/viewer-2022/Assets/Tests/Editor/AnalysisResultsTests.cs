@@ -69,7 +69,7 @@ namespace PLUME.Tests
         {
             Result = result;
             Frames = frames;
-            return Run(new NoParameters(), new RecordQueries(null, null, null, 0, 0));
+            return Run(new NoParameters(), new RecordQueries(null, null, null, default));
         }
 
         // As the viewer does once per frame.
@@ -126,7 +126,7 @@ namespace PLUME.Tests
             _analysis = new FillingAnalysis();
             _views = new ViewportViews(Array.Empty<IViewportView>()) { openNewViewport = _opened.Add };
             _results = new AnalysisResults<NoParameters, FillingResult>(_analysis, _views,
-                (_, number) => new ResultDescription("Test", number, "", 0, 0));
+                (_, number) => new ResultDescription("Test", number, "", default));
         }
 
         [TearDown]

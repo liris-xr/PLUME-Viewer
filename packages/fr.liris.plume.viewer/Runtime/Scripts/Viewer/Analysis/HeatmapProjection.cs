@@ -36,8 +36,7 @@ namespace PLUME.Viewer.Analysis
             SamplesPerSquareMeter = samplesPerSquareMeter;
         }
 
-        public override (string Name, float Value) Total =>
-            ("the duration analysed", (EndTime - Math.Min(StartTime, EndTime)) / 1e9f);
+        public override (string Name, float Value) Total => ("the duration analysed", (float)TimeRange.Duration);
     }
 
     /// <summary>

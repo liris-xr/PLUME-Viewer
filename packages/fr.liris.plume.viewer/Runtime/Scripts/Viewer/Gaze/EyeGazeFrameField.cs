@@ -114,10 +114,10 @@ namespace PLUME.Viewer.Gaze
         /// over the whole record as in every panel, and the gaze the time range leaves out.
         /// </summary>
         public void Refresh(Record record, Guid camera, string positionAction, string rotationAction,
-            ulong startTime, ulong endTime)
+            TimeRange timeRange)
         {
             var source = $"{record?.GetHashCode()}|{camera}|{positionAction}|{rotationAction}";
-            var inputs = $"{source}|{startTime}|{endTime}";
+            var inputs = $"{source}|{timeRange.Start}|{timeRange.End}";
             if (inputs == _shownInputs)
                 return;
 
@@ -143,7 +143,7 @@ namespace PLUME.Viewer.Gaze
                       "reports.",
                 _ => ""
             };
-            _exclusions.Show(State == EyeGazeFrameState.Recorded ? Gaze.Tally(startTime, endTime) : null);
+            _exclusions.Show(State == EyeGazeFrameState.Recorded ? Gaze.Tally(timeRange) : null);
             ShowState();
         }
 

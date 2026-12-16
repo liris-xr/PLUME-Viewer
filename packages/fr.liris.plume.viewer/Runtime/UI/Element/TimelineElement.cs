@@ -137,12 +137,10 @@ namespace PLUME.UI.Element
             evt.StopPropagation();
         }
 
-        public void ShowTimePeriod(ulong from, ulong to)
+        public void ShowTimePeriod(TimeRange period)
         {
-            if (to < from)
-                throw new Exception($"{nameof(from)} can't be greater or equal to {nameof(to)}");
-            _timelineScroller.minValue = from / (float)_duration;
-            _timelineScroller.maxValue = to / (float)_duration;
+            _timelineScroller.minValue = period.StartNanoseconds / (float)_duration;
+            _timelineScroller.maxValue = period.EndNanoseconds / (float)_duration;
         }
 
         public void AddMarker(TimelineMarkerElement markerElement)
@@ -287,7 +285,7 @@ namespace PLUME.UI.Element
         }
 
         /// <summary>The time ranges whose frames are decoded, shown along the time scale.</summary>
-        public void SetDecodedRanges(IReadOnlyList<(ulong Start, ulong End)> ranges)
+        public void SetDecodedRanges(IReadOnlyList<TimeRange> ranges)
         {
             _timeScale.SetDecodedRanges(ranges);
         }
