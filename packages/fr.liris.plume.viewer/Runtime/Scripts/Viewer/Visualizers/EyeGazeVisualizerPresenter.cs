@@ -51,6 +51,7 @@ namespace PLUME.Viewer.Visualizers
             module.halfAngleDeg = ui.FovealAngleField.value;
             module.nSigmas = ui.NSigmasField.value;
             module.colormap = ui.ColormapField.value;
+            module.showCone = ui.ShowConeToggle.value;
             module.ignored = ui.IgnoredField.References;
             // A slot kept while enabled, hidden but laid out without a status, for playback not to shift the panel.
             ui.StatusBox.text = module.Status ?? "";

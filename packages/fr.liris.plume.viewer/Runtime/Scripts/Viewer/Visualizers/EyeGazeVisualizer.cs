@@ -13,11 +13,17 @@ namespace PLUME.Viewer.Visualizers
     /// The eye gaze at the current time, drawn in every viewport as its <see cref="Annotations"/>, over the view: its
     /// footprint on the surfaces, weighted as the eye gaze heatmap weights the sample with the foveal angle and spread
     /// they share (see <see cref="EyeGazeSourceSettings"/>), a ray to the surface it lands on and, looking through the
-    /// XR camera, a circle of the foveal angle. Its status names the object it looks at (see <see cref="SceneHits"/>).
+    /// XR camera, a circle of the foveal angle; and the foveal cone, from the eye to that surface. Its status names the
+    /// object it looks at (see <see cref="SceneHits"/>).
     /// </summary>
     public class EyeGazeVisualizer : Visualizer
     {
         private static readonly Color RayColor = new(1f, 0.85f, 0.2f);
+        private const float ConeOpacity = 0.25f;
+
+        // As far as the cone goes, past it the gaze's surface or none: at the far plane, it would hide the view.
+        private const float ConeMaxLength = 10f;
+        private const int ConeSegments = 32;
 
         private static readonly int GazeViewProperty = Shader.PropertyToID("_PlumeGazeView");
         private static readonly int GazeProjectionProperty = Shader.PropertyToID("_PlumeGazeProjection");
@@ -34,6 +40,8 @@ namespace PLUME.Viewer.Visualizers
 
         // Of the footprint, from its edge to its center.
         [NonSerialized] public Colormap colormap = Colormap.Turbo;
+
+        [NonSerialized] public bool showCone = true;
 
         // Objects the gaze passes through, with their children, e.g. a vignette in front of the XR camera.
         [NonSerialized] public IReadOnlyList<Guid> ignored = Array.Empty<Guid>();
@@ -61,6 +69,8 @@ namespace PLUME.Viewer.Visualizers
         private SceneHits _hits;
         private bool _hitReadPending;
         private Mesh _ray;
+        private Mesh _cone;
+        private MaterialPropertyBlock _coneProperties;
         private Matrix4x4 _projection;
         private int _renderedFrame = -1;
 
@@ -79,6 +89,7 @@ namespace PLUME.Viewer.Visualizers
             Annotations.EveryViewport -= Annotate;
             Destroy(_material);
             Destroy(_ray);
+            Destroy(_cone);
             _hits?.Dispose();
         }
 
@@ -155,6 +166,12 @@ namespace PLUME.Viewer.Visualizers
             cmd.SetRenderTarget(target);
             cmd.SetGlobalVector(ObjectIdProperty, color);
             cmd.DrawMesh(_ray, Matrix4x4.TRS(gaze.position, gaze.rotation, Vector3.one), _material, 0, 2);
+            if (showCone)
+            {
+                cmd.SetGlobalVector(ObjectIdProperty, new Color(color.r, color.g, color.b, ConeOpacity));
+                cmd.DrawMesh(_cone, ConeMatrix(gaze, halfAngleDeg), _material, 0, 3, _coneProperties);
+            }
+
             Graphics.ExecuteCommandBuffer(cmd);
             cmd.Release();
         }
@@ -178,6 +195,9 @@ namespace PLUME.Viewer.Visualizers
                 _ray = new Mesh { name = "EyeGazeRay", hideFlags = HideFlags.HideAndDontSave };
                 _ray.vertices = new[] { Vector3.zero, Vector3.forward };
                 _ray.SetIndices(new[] { 0, 1 }, MeshTopology.Lines, 0);
+                _cone = ConeMesh(ConeSegments);
+                _coneProperties = new MaterialPropertyBlock();
+                _coneProperties.SetFloat(FarProperty, ConeMaxLength);
             }
 
             // From the XR camera's near plane on, as the eye gaze heatmap.
@@ -233,6 +253,37 @@ namespace PLUME.Viewer.Visualizers
         public static string StatusOf(SceneHit? hit, Func<Guid, string> nameOf) => hit is { } h
             ? $"Looking at: {nameOf(h.Object.Guid)}"
             : $"The gaze hits no surface within {GazeOverTime.Far:0} m.";
+
+        /// <summary>
+        /// The side of a cone, its apex at the origin and its base the unit circle at z = 1, its faces outwards. Open:
+        /// the footprint shows its end.
+        /// </summary>
+        public static Mesh ConeMesh(int segments)
+        {
+            var vertices = new Vector3[segments + 1];
+            var triangles = new int[segments * 3];
+            for (var i = 0; i < segments; i++)
+            {
+                var angle = 2 * Mathf.PI * i / segments;
+                vertices[i + 1] = new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 1);
+                // Clockwise seen from outside, as Unity's front faces.
+                triangles[i * 3 + 1] = (i + 1) % segments + 1;
+                triangles[i * 3 + 2] = i + 1;
+            }
+
+            var mesh = new Mesh { name = "EyeGazeCone", hideFlags = HideFlags.HideAndDontSave };
+            mesh.vertices = vertices;
+            mesh.triangles = triangles;
+            return mesh;
+        }
+
+        /// <summary>Places the <see cref="ConeMesh"/> at the eye along <paramref name="gaze"/>, opening at the foveal
+        /// angle; the shader sets its length.</summary>
+        public static Matrix4x4 ConeMatrix(Pose gaze, float halfAngleDeg)
+        {
+            var radius = Mathf.Tan(halfAngleDeg * Mathf.Deg2Rad);
+            return Matrix4x4.TRS(gaze.position, gaze.rotation, new Vector3(radius, radius, 1));
+        }
 
         // As the per-object heatmap's table names it.
         private static string NameOf(Guid gameObject) =>

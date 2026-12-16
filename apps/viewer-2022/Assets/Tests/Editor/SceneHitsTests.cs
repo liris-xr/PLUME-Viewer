@@ -290,6 +290,26 @@ namespace PLUME.Tests
         }
 
         [Test]
+        public void TheVisualizersCone_OpensAtTheFovealAngleFromTheEye_ItsFacesOutwards()
+        {
+            var gaze = new Pose(new Vector3(1, 2, 3), Quaternion.Euler(10, 40, 0));
+            var cone = EyeGazeVisualizer.ConeMesh(16);
+            cone.RecalculateNormals();
+            var matrix = EyeGazeVisualizer.ConeMatrix(gaze, 2.5f);
+
+            Assert.That(matrix.MultiplyPoint3x4(cone.vertices[0]), Is.EqualTo(gaze.position));
+            for (var i = 1; i < cone.vertexCount; i++)
+            {
+                var rim = matrix.MultiplyPoint3x4(cone.vertices[i]) - gaze.position;
+                Assert.That(Vector3.Angle(gaze.forward, rim), Is.EqualTo(2.5f).Within(0.01f));
+                var local = cone.vertices[i];
+                Assert.That(Vector2.Dot(cone.normals[i], new Vector2(local.x, local.y)), Is.GreaterThan(0));
+            }
+
+            Object.DestroyImmediate(cone);
+        }
+
+        [Test]
         public void ARay_HitsTheFirstSurfaceAlongIt_OrNothing()
         {
             // The child's plane 0.5 m above the parent's: a ray down at 45° through both, one up, and one down from

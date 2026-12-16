@@ -14,6 +14,7 @@ namespace PLUME.Viewer.Visualizers
         public FloatField FovealAngleField { get; private set; }
         public FloatField NSigmasField { get; private set; }
         public ColormapField ColormapField { get; private set; }
+        public Toggle ShowConeToggle { get; private set; }
         public ObjectPickerField IgnoredField { get; private set; }
 
         /// <summary>Why no gaze is shown, or that it lands on no surface.</summary>
@@ -31,6 +32,7 @@ namespace PLUME.Viewer.Visualizers
             FovealAngleField = Options.Q<FloatField>("foveal-angle");
             NSigmasField = Options.Q<FloatField>("n-sigmas");
             ColormapField = Options.Q<ColormapField>("colormap");
+            ShowConeToggle = Options.Q<Toggle>("show-cone");
             IgnoredField = Options.Q<ObjectPickerField>("ignored");
             StatusBox = Options.Q<HelpBox>("status");
         }
