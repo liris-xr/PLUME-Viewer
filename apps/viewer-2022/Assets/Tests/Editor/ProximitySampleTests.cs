@@ -64,7 +64,7 @@ namespace PLUME.Tests
                 new RecordQueries(_record, null, _modules.transform, 0, 35))));
 
             Assert.That(analysis.LastGenerationCompleted, Is.True);
-            var row = result.Table.Rows.Single();
+            var row = result.TableOf(_ => "").Rows.Single();
             Assert.That(row[1], Is.EqualTo(RecordQueriesTests.Late.ToString("N")));
             Assert.That((float)row[2], Is.EqualTo(15e-9f).Within(1e-12f), "held from 20 to 35 ns, in seconds");
         }

@@ -39,7 +39,8 @@ What the analysis panel shows of a **Result**: what it was generated from, its o
 
 **Plot brick**:
 A **Result** the viewer already shows and exports, so that an analysis only adds values: **values per object**
-(`ObjectValuesResult`) or **values over meshes** (`MeshValuesResult`), at the samples of a **Sampler**.
+(`ObjectValuesResult`) or **values over meshes** (`MeshValuesResult`), at the samples of a **Sampler**. It holds its
+values only: a **Heatmap drawing** shows them.
 
 **Projection heatmap** (`HeatmapProjection`):
 Values projected onto the samples of receivers' meshes (see **Sampler**): its analysis replays the **Held frames** and
@@ -76,6 +77,10 @@ A pane of the main window showing the **Replay**, with a camera of its own.
 
 **View** (`IViewportView`):
 What a **Viewport** shows instead of its plain render: a buffer, or a **Result**.
+
+**Heatmap drawing** (`HeatmapDrawing`):
+How a heatmap **View** draws the values of a **Plot brick** on the objects of the **Replay** its **Viewport** shows:
+a whole object in the value of the nearest object up from it, a receiver's submeshes with materials of their own.
 
 **Layer stack** (`ViewportLayers`):
 The one order a **Viewport** draws over its render, on screen and in screenshots: the **View**'s layer,

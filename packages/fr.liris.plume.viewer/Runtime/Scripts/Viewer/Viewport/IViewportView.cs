@@ -73,17 +73,22 @@ namespace PLUME.Viewer
         /// <see cref="Player.PlayerContext.SamplesVersion"/>.</summary>
         public int ReplayVersion { get; }
 
+        /// <summary>The replay the viewport shows, whose objects a view draws; null in tests.</summary>
+        public Player.PlayerContext Replay { get; }
+
         /// <summary>The pointer over the render, in its viewport coordinates, (0, 0) at bottom left; null when not
         /// over it.</summary>
         public Vector2? Pointer { get; }
 
-        public ViewportFrame(Camera camera, ulong timeNs, Vector2Int size, int replayVersion, Vector2? pointer)
+        public ViewportFrame(Camera camera, ulong timeNs, Vector2Int size, int replayVersion, Vector2? pointer,
+            Player.PlayerContext replay = null)
         {
             Camera = camera;
             TimeNs = timeNs;
             Size = size;
             ReplayVersion = replayVersion;
             Pointer = pointer;
+            Replay = replay;
         }
     }
 

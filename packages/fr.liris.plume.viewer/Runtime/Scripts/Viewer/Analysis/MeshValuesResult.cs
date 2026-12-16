@@ -10,9 +10,9 @@ namespace PLUME.Viewer.Analysis
 {
     /// <summary>
     /// A result of values over the meshes of objects, e.g. how long each point of a receiver was looked at: viewports
-    /// draw them on those meshes as a heatmap, and its card exports them as point clouds (see
-    /// <see cref="MeshHeatmapExport"/>). An analysis sets them per vertex (<see cref="SetVertexValues"/>), or adds to
-    /// them with a compute shader (<see cref="ValuesOf"/> and <see cref="BindRange"/>).
+    /// draw them on those meshes as a heatmap (see <see cref="HeatmapDrawing"/>), and its card exports them as point
+    /// clouds (see <see cref="MeshHeatmapExport"/>). An analysis sets them per vertex (<see cref="SetVertexValues"/>),
+    /// or adds to them with a compute shader (<see cref="ValuesOf"/> and <see cref="BindRange"/>).
     /// </summary>
     public class MeshValuesResult : AnalysisModuleResult, IHeatmapSource, IDisposable
     {
@@ -21,9 +21,6 @@ namespace PLUME.Viewer.Analysis
 
         // The values on the mesh of each object, by the record identifiers of both (see ValuesOf).
         private readonly Dictionary<int, MeshHeatmapValues> _meshValues = new();
-
-        // The material of each submesh with values.
-        private readonly Dictionary<(MeshHeatmapValues Values, int SubMesh), Material> _materials = new();
 
         // The lowest and highest values, the bits of floats in uints for the kernels' atomics.
         private readonly ComputeBuffer _minValueBuffer = new(1, Marshal.SizeOf(typeof(uint)));
@@ -65,9 +62,9 @@ namespace PLUME.Viewer.Analysis
         internal IReadOnlyDictionary<int, MeshHeatmapValues> MeshValues => _meshValues;
 
         /// <summary>
-        /// The values on the mesh of a renderer of <paramref name="replay"/> (e.g. the generation's or the main one),
-        /// those of its object and mesh in the record, whichever replays them: null for a renderer without a mesh, or
-        /// one the record does not identify.
+        /// The values on the mesh of a renderer of <paramref name="replay"/> (e.g. the generation's or the one a
+        /// viewport shows), those of its object and mesh in the record, whichever replays them: null for a renderer
+        /// without a mesh, or one the record does not identify.
         /// </summary>
         /// <param name="create">Samples the mesh when it has no values yet, e.g. at its vertices with
         /// <see cref="VertexSampler.Of"/>, for a kernel to add to; null to only look them up.</param>
@@ -232,37 +229,8 @@ namespace PLUME.Viewer.Analysis
             _sortedValues = _valuesRead;
         }
 
-        // A mesh gets its values once first set or added to.
-        public int MaterialsVersion => _meshValues.Count;
-
-        // The values are on the meshes' surfaces only.
-        public float ValueOf(Component drawn) => 0;
-
-        /// <summary>
-        /// The material drawing the values of a submesh of a renderer the main replay shows in a viewport's redraw
-        /// (see <c>MeshHeatmap.cginc</c>), null for an object without: the colors are the viewport's, set globally
-        /// when it draws.
-        /// </summary>
-        public Material MaterialOf(Component drawn, int subMesh)
-        {
-            if (drawn is not Renderer r || ValuesOf(Player.Player.Instance.GetMainPlayerContext(), r) is not { } values)
-                return null;
-
-            if (_materials.TryGetValue((values, subMesh), out var material))
-                return material;
-
-            material = new Material(HeatmapViewInstance.Shader) { hideFlags = HideFlags.HideAndDontSave };
-            values.Sampler.SetValues(material, subMesh, values.ValuesBuffer);
-            _materials.Add((values, subMesh), material);
-            return material;
-        }
-
         public void Dispose()
         {
-            foreach (var material in _materials.Values)
-                UnityEngine.Object.Destroy(material);
-            _materials.Clear();
-
             foreach (var meshValues in _meshValues.Values)
                 meshValues.Dispose();
 

@@ -315,9 +315,10 @@ namespace PLUME.Viewer
             if (!IsVisible || camera == null)
                 return;
 
-            var replayVersion = _player.GetMainPlayerContext()?.SamplesVersion ?? 0;
+            var replay = _player.GetMainPlayerContext();
+            var replayVersion = replay?.SamplesVersion ?? 0;
             ViewModel.Update(new ViewportFrame(camera, _player.GetCurrentPlayTimeInNanoseconds(),
-                new Vector2Int(camera.pixelWidth, camera.pixelHeight), replayVersion, _pointer));
+                new Vector2Int(camera.pixelWidth, camera.pixelHeight), replayVersion, _pointer, replay));
             // What the view drew for this frame.
             Layers.Annotations.Draw(camera);
             Layers.Show(_host.Slots, ViewModel.ShowsNoView, _host.View?.Name);

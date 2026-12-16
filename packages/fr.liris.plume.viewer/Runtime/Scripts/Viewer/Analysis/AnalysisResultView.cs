@@ -62,7 +62,7 @@ namespace PLUME.Viewer.Analysis
         public IReadOnlyList<string> Warnings => Result.Warnings;
 
         /// <summary>Whether a viewport can show <paramref name="result"/>, rather than its values only (see
-        /// <see cref="AnalysisModuleResult.Table"/>): its view is then listed and offered in "Show in".</summary>
+        /// <see cref="AnalysisModuleResult.TableOf"/>): its view is then listed and offered in "Show in".</summary>
         public static bool CanShow(AnalysisModuleResult result) =>
             result is IHeatmapSource or IShownInViewports;
 

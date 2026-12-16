@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using PLUME.Viewer.Pickers;
+using PLUME.Viewer.Player;
 using PLUME.Viewer.Visualizers;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -10,9 +11,10 @@ namespace PLUME.Viewer.Analysis
 {
     /// <summary>
     /// A heatmap shown in one viewport, with display settings of its own: what the viewport's camera sees, drawn
-    /// again (see <see cref="ViewportRedraw"/>) in the colors of the values of its source, the objects without at the
-    /// value 0, and the no surface style behind them. Without post-processing: the colors are the color map's, lit
-    /// from the camera. Covers the render at full opacity, mixed with it otherwise (see <see cref="LayerComposite"/>).
+    /// again (see <see cref="ViewportRedraw"/>) in the colors of the values of its source (see
+    /// <see cref="HeatmapDrawing"/>), the objects without at the value 0, and the no surface style behind them. Without
+    /// post-processing: the colors are the color map's, lit from the camera. Covers the render at full opacity, mixed
+    /// with it otherwise (see <see cref="LayerComposite"/>).
     /// </summary>
     public sealed class HeatmapViewInstance : IViewportViewInstance
     {
@@ -30,6 +32,7 @@ namespace PLUME.Viewer.Analysis
 
         private static readonly List<string> RangeChoices = new() { "Auto", "Manual" };
         private readonly IHeatmapSource _source;
+        private readonly HeatmapDrawing _drawing;
         private readonly ViewportSlots _slots;
         private readonly ColorScale<HeatmapDisplaySettings> _scale;
         private readonly HeatmapDisplaySettings _settings;
@@ -52,6 +55,7 @@ namespace PLUME.Viewer.Analysis
         public HeatmapViewInstance(IHeatmapSource source, ViewportSlots slots, string savedState)
         {
             _source = source;
+            _drawing = new HeatmapDrawing(source);
             _slots = slots;
             // The settings last used are remembered for each kind of heatmap.
             _scale = new ColorScale<HeatmapDisplaySettings>(slots, savedState,
@@ -73,6 +77,7 @@ namespace PLUME.Viewer.Analysis
         public void Update(in ViewportFrame frame)
         {
             var camera = frame.Camera;
+            var replay = frame.Replay;
             var range = _source.Range;
             var result = _source as AnalysisModuleResult;
             _slots.Message = range is { y: <= 0 } && result?.Progress == null
@@ -100,8 +105,9 @@ namespace PLUME.Viewer.Analysis
             // While the result fills, only the values and the range change: the draws are executed again, unrecorded.
             var imageVersion = HashCode.Combine(_mapping.ShaderParameters, _settings.opacity, _settings.colormap,
                 _source.Version);
-            _redraw.Draw(target, camera, frame.ReplayVersion, _source.MaterialsVersion,
-                (cmd, drawn) => Record(cmd, target, camera, drawn), cmd => SetParameters(cmd, camera), imageVersion);
+            _redraw.Draw(target, camera, frame.ReplayVersion, _drawing.Version,
+                (cmd, drawn) => Record(cmd, target, camera, replay, drawn), cmd => SetParameters(cmd, camera),
+                imageVersion);
             _slots.Layer = target;
         }
 
@@ -112,6 +118,7 @@ namespace PLUME.Viewer.Analysis
         public void Dispose()
         {
             _redraw.Dispose();
+            _drawing.Dispose();
             CoreUtils.Destroy(_objectValues);
             if (_target == null)
                 return;
@@ -133,13 +140,14 @@ namespace PLUME.Viewer.Analysis
             cmd.SetGlobalTexture(ColormapProperty, _settings.ColormapTexture);
         }
 
-        // The objects with their values, then the no surface style behind them.
-        private void Record(CommandBuffer cmd, RenderTexture target, Camera camera, IReadOnlyList<Component> drawn)
+        // The objects of the replay with their values, then the no surface style behind them.
+        private void Record(CommandBuffer cmd, RenderTexture target, Camera camera, PlayerContext replay,
+            IReadOnlyList<Component> drawn)
         {
             // The value of each draw is the object's, as MeshHeatmap.cginc reads it.
             ObjectIdRenderer.Record(cmd, target, camera.worldToCameraMatrix, camera.projectionMatrix, drawn,
-                i => new Vector4(_source.ValueOf(drawn[i]), 0, 0, 0), _objectValues, ValuesPass,
-                materialOf: _source.MaterialOf);
+                i => new Vector4(_drawing.ValueOf(replay, drawn[i]), 0, 0, 0), _objectValues, ValuesPass,
+                materialOf: (component, subMesh) => _drawing.MaterialOf(replay, component, subMesh));
 
             // Where no surface was drawn, the depth the clear left.
             cmd.SetRenderTarget(target);

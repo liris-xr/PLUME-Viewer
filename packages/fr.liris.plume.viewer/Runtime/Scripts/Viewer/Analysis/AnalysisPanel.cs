@@ -228,7 +228,7 @@ namespace PLUME.Viewer.Analysis
                 foreach (var parameter in card.Parameters)
                     AddParameter(parameters, parameter);
 
-                if (result.Table is { } table)
+                if (result.TableOf(NameOf) is { } table)
                     parameters.parent.Insert(parameters.parent.IndexOf(parameters),
                         new ValueTableElement(table, () => ExportTable(result, table)));
 
