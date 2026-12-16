@@ -71,7 +71,7 @@ namespace PLUME.Tests
         [Test]
         public void ValuesSetPerVertex_AreThoseOfTheRendererOnly()
         {
-            Assert.That(_result.ValuesOf(_replay, _wall)?.NVertices, Is.EqualTo(Vertices.Length));
+            Assert.That(_result.ValuesOf(_replay, _wall)?.Sampler.SampleCount, Is.EqualTo(Vertices.Length));
             Assert.That(_result.ValuesOf(_replay, Replayed("Other wall", Guid.NewGuid())), Is.Null,
                 "another object of the same mesh");
             Assert.That(_result.ValuesOf(_replay, Replayed("Made by the viewer", Guid.Empty)), Is.Null);

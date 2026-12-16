@@ -69,10 +69,10 @@ namespace PLUME.Viewer.Analysis
         /// those of its object and mesh in the record, whichever replays them: null for a renderer without a mesh, or
         /// one the record does not identify.
         /// </summary>
-        /// <param name="create">Creates values on the mesh when it has none yet, e.g. at its vertices with
-        /// <see cref="MeshVertexValues.Of"/>, for a kernel to add to; null to only look them up.</param>
+        /// <param name="create">Samples the mesh when it has no values yet, e.g. at its vertices with
+        /// <see cref="VertexSampler.Of"/>, for a kernel to add to; null to only look them up.</param>
         public MeshHeatmapValues ValuesOf(PlayerContext replay, Renderer renderer,
-            Func<Mesh, MeshHeatmapValues> create = null)
+            Func<Mesh, SurfaceSampler> create = null)
         {
             var mesh = renderer switch
             {
@@ -94,7 +94,7 @@ namespace PLUME.Viewer.Analysis
             if (_meshValues.TryGetValue(key, out var values) || create == null)
                 return values;
 
-            values = create(mesh);
+            values = new MeshHeatmapValues(create(mesh));
             values.Name = renderer.gameObject.name + "_" + (uint)key;
             _meshValues.Add(key, values);
             return values;
@@ -108,11 +108,11 @@ namespace PLUME.Viewer.Analysis
         /// <exception cref="ArgumentException">Not one value per vertex.</exception>
         public void SetVertexValues(PlayerContext replay, Renderer renderer, float[] values)
         {
-            if (ValuesOf(replay, renderer, MeshVertexValues.Of) is not { } meshValues)
+            if (ValuesOf(replay, renderer, VertexSampler.Of) is not { } meshValues)
                 return;
 
-            if (values.Length != meshValues.NVertices)
-                throw new ArgumentException($"'{renderer.name}' has {meshValues.NVertices} vertices, not " +
+            if (values.Length != meshValues.Sampler.VertexCount)
+                throw new ArgumentException($"'{renderer.name}' has {meshValues.Sampler.VertexCount} vertices, not " +
                                             $"{values.Length} values.", nameof(values));
 
             meshValues.ValuesBuffer.SetData(values);
@@ -125,7 +125,7 @@ namespace PLUME.Viewer.Analysis
         /// <summary>
         /// Binds the range of the values to a kernel adding to them, which keeps it with InterlockedMin and
         /// InterlockedMax of their bits into <c>samples_min_value</c> and <c>samples_max_value</c> (see
-        /// <c>StdNormalDistributionProjection.compute</c>); a kernel tracking no minimum leaves it at 0.
+        /// <c>TriangleGridSampler.compute</c>); a kernel tracking no minimum leaves it at 0.
         /// </summary>
         public void BindRange(ComputeShader shader, int kernel)
         {
@@ -252,7 +252,7 @@ namespace PLUME.Viewer.Analysis
                 return material;
 
             material = new Material(HeatmapViewInstance.Shader) { hideFlags = HideFlags.HideAndDontSave };
-            values.SetValues(material, subMesh);
+            values.Sampler.SetValues(material, subMesh, values.ValuesBuffer);
             _materials.Add((values, subMesh), material);
             return material;
         }

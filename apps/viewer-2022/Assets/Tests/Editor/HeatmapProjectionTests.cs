@@ -60,7 +60,8 @@ namespace PLUME.Tests
 
     internal sealed class LookResult : MeshHeatmapResult
     {
-        public LookResult() : base("Look time", HeatmapSamplePoints.UniformOverSurfaces, 4, 1000)
+        public LookResult(HeatmapSamplePoints samplePoints = HeatmapSamplePoints.UniformOverSurfaces)
+            : base("Look time", samplePoints, 4, 1000)
         {
         }
     }
@@ -200,28 +201,49 @@ namespace PLUME.Tests
             Assert.That(result.Warnings, Is.Empty);
         }
 
-        [Test]
-        public void OneFrameAdded_GetsItsAmountAtTheCentre()
+        // Adds the first frame only, held 10 ns, from the look down analysis' point of view.
+        private void AddFirstFrame(LookResult result, float amount)
         {
-            var result = new LookResult();
             _result = result;
             var projection = new HeatmapProjection(_host);
             var queries = new RecordQueries(_record, null, _modules.transform, 0, 1_000_000_000);
             var added = false;
 
-            // The first frame only, held 10 ns: the amount added, not the time held, is what the centre gets.
             projection.Begin(result, queries, new[] { RecordQueriesTests.Parent }, false, LookDownAnalysis.Lens);
             RecordQueriesTests.Run(queries.HeldFrames(frame =>
             {
                 if (added)
                     return;
-                projection.Add(frame, LookDownAnalysis.PointOfView, 0.5f);
+                projection.Add(frame, LookDownAnalysis.PointOfView, amount);
                 added = true;
             }));
             projection.End();
             queries.Dispose();
+        }
+
+        [Test]
+        public void OneFrameAdded_GetsItsAmountAtTheCentre()
+        {
+            var result = new LookResult();
+
+            // The amount added, not the time held, is what the centre gets.
+            AddFirstFrame(result, 0.5f);
 
             Assert.That(result.MaxValue, Is.EqualTo(0.5).Within(5).Percent);
+            Assert.That(result.Warnings, Is.Empty);
+        }
+
+        [Test]
+        public void OneFrameAddedAtTheVertices_GivesTheCentreVertexItsAmount()
+        {
+            // A vertex at the centre of the plane, under the point of view, which does not see the corners.
+            _plane.vertices = _plane.vertices.Append(Vector3.zero).ToArray();
+            _plane.triangles = new[] { 0, 1, 4, 1, 2, 4, 2, 3, 4, 3, 0, 4 };
+            var result = new LookResult(HeatmapSamplePoints.MeshVertices);
+
+            AddFirstFrame(result, 0.5f);
+
+            Assert.That(result.MaxValue, Is.EqualTo(0.5).Within(1e-6));
             Assert.That(result.Warnings, Is.Empty);
         }
 

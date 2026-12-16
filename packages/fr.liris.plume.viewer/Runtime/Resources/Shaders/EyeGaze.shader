@@ -1,6 +1,6 @@
 // The live eye gaze, drawn like ObjectId with explicit matrices so that it works with any render pipeline. Its footprint
 // on the surfaces is the weight the eye gaze heatmap gives them for the current gaze sample, see
-// StdNormalDistributionProjection.compute: φ(min(r, 1)·nSigmas) in the square frustum around the gaze, where the
+// SurfaceSamples.cginc: φ(min(r, 1)·nSigmas) in the square frustum around the gaze, where the
 // surface is the one the gaze depth (pass 0) sees.
 Shader "Hidden/PLUME/EyeGaze"
 {
