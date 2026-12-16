@@ -209,22 +209,22 @@ namespace PLUME.Viewer.Analysis
         private void WarnOfSkipped(MeshHeatmapResult result, RecordQueries queries, RecordedObject<GameObject>[] receivers)
         {
             if (queries.Missing("receiver", receivers) is { } missing)
-                result.AddWarning(missing);
+                result.Warn(missing);
 
             if (_unsampleableMeshes.Count > 0)
             {
                 Debug.LogWarning($"{LogTag} {_unsampleableMeshes.Count} receiver mesh(es) could not be sampled and " +
                                  "got no heatmap. See the earlier warnings for which ones.");
-                result.AddWarning($"{_unsampleableMeshes.Count} receivers were skipped: their mesh is too large to " +
+                result.Warn($"{_unsampleableMeshes.Count} receivers were skipped: their mesh is too large to " +
                                   $"sample. {SamplingAdvice}");
             }
 
             foreach (var (name, reason) in _receiversWithoutHeat.Values)
                 Debug.LogWarning($"{LogTag} Receiver '{name}' was projected on but got no heat: {reason}.");
             foreach (var (name, reason) in _receiversWithoutHeat.Values.Take(ReceiversWithoutHeatShown))
-                result.AddWarning($"'{name}' got no heat: {reason}.");
+                result.Warn($"'{name}' got no heat: {reason}.");
             if (_receiversWithoutHeat.Count > ReceiversWithoutHeatShown)
-                result.AddWarning($"{_receiversWithoutHeat.Count - ReceiversWithoutHeatShown} more receivers got " +
+                result.Warn($"{_receiversWithoutHeat.Count - ReceiversWithoutHeatShown} more receivers got " +
                                   "no heat, listed in the log.");
         }
 

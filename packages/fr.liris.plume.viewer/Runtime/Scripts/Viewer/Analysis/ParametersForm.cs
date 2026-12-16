@@ -224,6 +224,9 @@ namespace PLUME.Viewer.Analysis
                     EmptyText = parameter.EmptyText
                 }
                 : type == typeof(string[]) ? new MarkerPickerField(label)
+                : type == typeof(TimeRange) ? TimeRangeFieldOf(parameter.Label)
+                // shortcut: shows the record analysed; a picker of several once the viewer loads more than one.
+                : type == typeof(Record) ? new TextField(label) { isReadOnly = true }
                 : null;
 
             if (control != null)
@@ -236,6 +239,17 @@ namespace PLUME.Viewer.Analysis
             var field = new FittedEnumField { label = label };
             field.Init(value);
             return field;
+        }
+
+        // A time range has no label of its own: titled as a section, as its panel always showed it.
+        private static VisualElement TimeRangeFieldOf(string label)
+        {
+            var range = new VisualElement();
+            var title = new Label(label);
+            title.AddToClassList(HeaderClass);
+            range.Add(title);
+            range.Add(new TimeRangeField());
+            return range;
         }
 
         // The choice of a set's scope, then a picker of its objects (see BindSet).
@@ -283,6 +297,9 @@ namespace PLUME.Viewer.Analysis
                     value => GuidList.Format(((IEnumerable)value ?? Array.Empty<object>()).Cast<IRecordedObject>()
                         .Select(recorded => recorded.Guid))),
             _ when typeof(IRecordedObjectSet).IsAssignableFrom(type) => BindSet(control, type),
+            _ when type == typeof(TimeRange) && control.Q<TimeRangeField>() is { } range => new Binding(
+                () => range.value, value => range.SetValueWithoutNotify((TimeRange)value)),
+            TextField record when type == typeof(Record) => BindRecord(record),
             MarkerPickerField markers when type == typeof(string[]) => Bind(markers,
                 value => (value ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries),
                 value => string.Join("\n", (string[])value ?? Array.Empty<string>())),
@@ -321,6 +338,17 @@ namespace PLUME.Viewer.Analysis
                 scope.SetValueWithoutNotify(shown.Scope);
                 objects.SetValueWithoutNotify(GuidList.Format(shown.Guids));
                 objects.style.display = Display(shown.Scope != RecordedObjectScope.All);
+            });
+        }
+
+        // The record shown by its name, read as it was last shown: it is set by the viewer, not edited.
+        private static Binding BindRecord(TextField field)
+        {
+            Record shown = null;
+            return new Binding(() => shown, value =>
+            {
+                shown = (Record)value;
+                field.SetValueWithoutNotify(shown?.metadata?.Name ?? "");
             });
         }
 

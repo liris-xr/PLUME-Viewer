@@ -157,7 +157,7 @@ namespace PLUME.Viewer.Analysis
         /// between 0:00:01.000 and 0:00:05.000." for several.
         /// </summary>
         /// <param name="what">What an object is to the analysis, e.g. "caster".</param>
-        public string Missing<T>(string what, params RecordedObject<T>[] objects) where T : Object
+        internal string Missing<T>(string what, params RecordedObject<T>[] objects) where T : Object
         {
             var missing = objects.Select(recorded => recorded.Guid).Where(id => !_found.Contains(id)).ToList();
             if (missing.Count == 0)

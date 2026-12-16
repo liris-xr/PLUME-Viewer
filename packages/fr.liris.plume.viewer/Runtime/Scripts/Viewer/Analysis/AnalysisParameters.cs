@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using System.Text.RegularExpressions;
+using PLUME.Viewer.Pickers;
 using UnityEngine;
 
 namespace PLUME.Viewer.Analysis
@@ -13,7 +14,9 @@ namespace PLUME.Viewer.Analysis
     /// The panel shows a field for each, labelled from its name (<c>XRCamera</c> → "XR camera"), starting at its
     /// initializer, the only default; the card of each result lists them. A <see cref="RecordedObject{T}"/>, a string
     /// or an array left empty, or a <see cref="RecordedObjectSet{T}"/> of only no object, disables Generate with
-    /// "Choose the …", unless <see cref="AllowEmptyAttribute"/>. Attributes only
+    /// "Choose the …", unless <see cref="AllowEmptyAttribute"/>. A <see cref="Record"/> left empty takes the viewer's
+    /// record, a <see cref="TimeRange"/> left empty the whole record, its bounds: the first time range is the one
+    /// analysed. A required object absent from the record or the time range fails the generation. Attributes only
     /// describe them: Unity's <see cref="HeaderAttribute"/>, <see cref="TooltipAttribute"/> and
     /// <see cref="RangeAttribute"/>, <see cref="UnitAttribute"/>, <see cref="HintAttribute"/>,
     /// <see cref="RequiredComponentsAttribute"/>, <see cref="AllowEmptyAttribute"/> and
@@ -55,6 +58,73 @@ namespace PLUME.Viewer.Analysis
         /// </summary>
         internal string MissingInput() => Validate()?.Message ?? AnalysisParameter.Of(GetType())
             .FirstOrDefault(parameter => parameter.IsMissing(this))?.MissingMessage;
+
+        /// <summary>Fills the parameters left empty: each <see cref="Record"/> with <paramref name="record"/>, each
+        /// <see cref="TimeRange"/> with its full range, bounds included.</summary>
+        internal void FillEmpty(Record record)
+        {
+            foreach (var parameter in AnalysisParameter.Of(GetType()))
+            {
+                var value = parameter.Field.GetValue(this);
+                if (parameter.Type == typeof(Record) && value == null)
+                    parameter.Field.SetValue(this, record);
+                else if (parameter.Type == typeof(TimeRange) && value.Equals(default(TimeRange)))
+                    parameter.Field.SetValue(this, record.FullRange);
+            }
+        }
+
+        /// <summary>The time range a generation analyses: its first <see cref="TimeRange"/> parameter, filled (see
+        /// <see cref="FillEmpty"/>), else the whole record.</summary>
+        internal TimeRange RangeIn(Record record)
+        {
+            var range = AnalysisParameter.Of(GetType()).FirstOrDefault(parameter => parameter.Type == typeof(TimeRange));
+            var value = range == null ? default : (TimeRange)range.Field.GetValue(this);
+            return value.Equals(default(TimeRange)) ? record.FullRange : value;
+        }
+
+        /// <summary>
+        /// The first required object chosen that <paramref name="record"/> lacks, or never has in
+        /// <paramref name="range"/>, for the user, or null: an array fails only once it lacks all of its objects. Null
+        /// while the record's objects are still being listed.
+        /// </summary>
+        internal string AbsentObject(Record record, TimeRange range)
+        {
+            var catalog = RecordObjectCatalog.For(record);
+            if (!catalog.IsBuilt)
+                return null;
+
+            var (start, end) = (range.StartNanoseconds, range.EndNanoseconds);
+            foreach (var parameter in AnalysisParameter.Of(GetType()))
+            {
+                if (!parameter.IsRequired || !parameter.IsRelevant(this))
+                    continue;
+
+                var guids = parameter.Field.GetValue(this) switch
+                {
+                    IRecordedObject recorded => new[] { recorded.Guid },
+                    Array array when parameter.RecordedType != null =>
+                        array.Cast<IRecordedObject>().Select(recorded => recorded.Guid).ToArray(),
+                    _ => Array.Empty<Guid>()
+                };
+                if (guids.Length == 0)
+                    continue;
+
+                var infos = guids.Select(guid => catalog.TryGetEntity(guid, out var entity) ? entity.GameObject : null)
+                    .ToList();
+                var scalar = !parameter.Type.IsArray;
+                if (infos.All(info => info == null))
+                    return scalar
+                        ? $"The {parameter.Noun} isn't in this record. Choose another object."
+                        : $"None of the {parameter.Noun} is in this record. Choose other objects.";
+                if (infos.All(info => info == null || info.LastSeenTime < start || info.FirstSeenTime > end))
+                    return scalar
+                        ? $"The {parameter.Noun} isn't in the scene {RecordQueries.Between(range)}. Choose another " +
+                          "object or widen the time range."
+                        : $"None of the {parameter.Noun} is in the scene {RecordQueries.Between(range)}.";
+            }
+
+            return null;
+        }
 
         /// <summary>A copy of the values, e.g. those a generation runs with, whatever the panel's fields become: it is
         /// validated again as the generation starts (see <see cref="MissingInput"/>).</summary>
@@ -112,8 +182,8 @@ namespace PLUME.Viewer.Analysis
             IsRequired = allowEmpty == null && (RecordedType != null || Type == typeof(string) || Type.IsArray);
             EmptyText = allowEmpty?.Text ?? (IsRequired ? "required" : "None");
             // "XR camera" stays as it is, "Caster" becomes "caster".
-            var noun = label.Length > 1 && char.IsUpper(label[1]) ? label : char.ToLowerInvariant(label[0]) + label[1..];
-            MissingMessage = $"Choose the {noun} to generate.";
+            Noun = label.Length > 1 && char.IsUpper(label[1]) ? label : char.ToLowerInvariant(label[0]) + label[1..];
+            MissingMessage = $"Choose the {Noun} to generate.";
 
             if (field.GetCustomAttribute<RelevantIfAttribute>() is { } relevantIf)
                 _isRelevant = ConditionOf(parametersType, relevantIf.Member) ?? throw new InvalidOperationException(
@@ -151,6 +221,9 @@ namespace PLUME.Viewer.Analysis
 
         /// <summary>What an empty value means, e.g. "All", or "required".</summary>
         public string EmptyText { get; }
+
+        /// <summary>Its label as a noun in a sentence, e.g. "caster", "XR camera".</summary>
+        public string Noun { get; }
 
         /// <summary>E.g. "Choose the caster to generate."</summary>
         public string MissingMessage { get; }

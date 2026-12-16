@@ -33,8 +33,12 @@ namespace PLUME.Viewer.Analysis
         /// its analysis.</summary>
         public virtual bool IsEmpty => false;
 
-        /// <summary>Adds to its <see cref="Warnings"/>, as its analysis generates it.</summary>
-        public void AddWarning(string warning) => _warnings.Add(warning);
+        /// <summary>Adds to its <see cref="Warnings"/>, as its analysis generates it: shown on its card.</summary>
+        public void Warn(string warning) => _warnings.Add(warning);
+
+        /// <summary>The copy of the parameters it was generated with, set by the viewer as its generation ends; its
+        /// card is built from them.</summary>
+        internal AnalysisParameters GeneratedWith { get; set; }
 
         /// <summary>Tells the views of the result that values were added to it.</summary>
         internal void NotifyValuesAdded() => Version++;

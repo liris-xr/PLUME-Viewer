@@ -2,8 +2,6 @@
     <Style src="project://database/Packages/fr.liris.plume.viewer/Runtime/Resources/UI/Styles/analysis_module.uss?fileID=7433441132597879392&amp;guid=5bdf89c930640cf429376d6e120cb9e3&amp;type=3#analysis_module"/>
     <ui:VisualElement>
         <ui:VisualElement name="options"/>
-        <ui:Label text="Time range" class="module-section__title"/>
-        <PLUME.UI.Element.TimeRangeField name="time-range"/>
         <ui:Button text="Generate" display-tooltip-when-elided="true" name="generate-btn"/>
         <ui:VisualElement name="generating" style="flex-grow: 1; display: none;">
             <ui:ProgressBar value="0" title="Generating..." name="progress-bar" high-value="1"/>
