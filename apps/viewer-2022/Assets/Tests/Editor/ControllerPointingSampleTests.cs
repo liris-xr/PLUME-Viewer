@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using NUnit.Framework;
 using PLUME.Sample.Unity;
+using PLUME.Viewer.Analysis;
 using PLUME.Viewer.Player;
 using PLUME.Viewer.Samples.ControllerPointing;
 using UnityEngine;
