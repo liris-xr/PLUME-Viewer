@@ -38,6 +38,9 @@ namespace PLUME.Viewer.Analysis
 
         private Replay _replay;
 
+        // Made at the first ray a frame held casts (see Rays).
+        private SceneHits _rays;
+
         // The generation waiting for the next frame, which Resume goes on with, and whether it was cancelled.
         private Action _waitingForFrame;
         private bool _cancelled;
@@ -83,7 +86,7 @@ namespace PLUME.Viewer.Analysis
                 if (weights[i] > 0)
                 {
                     _hidden.Clear();
-                    held(new HeldFrame(_replay.Context, _found, _hidden, timestamps[i], weights[i]));
+                    held(new HeldFrame(this, _replay.Context, _found, _hidden, timestamps[i], weights[i]));
                 }
                 _progress?.Invoke((float)i / timestamps.Count);
             });
@@ -254,12 +257,18 @@ namespace PLUME.Viewer.Analysis
             $"between {TimeFieldElement.Format(timeRange.StartNanoseconds, true)} and " +
             $"{TimeFieldElement.Format(timeRange.EndNanoseconds, true)}";
 
+        /// <summary>Casts the rays of the frames held (see <see cref="HeldFrame.Raycast"/>), each the single texel of
+        /// its image.</summary>
+        internal SceneHits Rays => _rays ??= new SceneHits(1);
+
         /// <summary>Disposes the replay of the frames held, if any, which hands the scene back to the main replay.
         /// </summary>
         public void Dispose()
         {
             _replay?.Dispose();
             _replay = null;
+            _rays?.Dispose();
+            _rays = null;
         }
 
         /// <summary>What awaits the next frame: see <see cref="NextFrame"/>.</summary>
@@ -289,15 +298,19 @@ namespace PLUME.Viewer.Analysis
     /// </summary>
     public readonly struct HeldFrame
     {
+        // What it is held for, which casts its rays.
+        private readonly RecordQueries _queries;
+
         // The record identifiers found as objects so far, of which RecordQueries.Missing tells the others.
         private readonly HashSet<Guid> _found;
 
         // The GameObjects hidden in this frame so far, by instance id: emptied at every frame.
         private readonly HashSet<int> _hidden;
 
-        internal HeldFrame(PlayerContext context, HashSet<Guid> found, HashSet<int> hidden, ulong timestamp,
-            ulong held)
+        internal HeldFrame(RecordQueries queries, PlayerContext context, HashSet<Guid> found, HashSet<int> hidden,
+            ulong timestamp, ulong held)
         {
+            _queries = queries;
             Context = context;
             _found = found;
             _hidden = hidden;
@@ -351,9 +364,19 @@ namespace PLUME.Viewer.Analysis
         }
 
         /// <summary>
+        /// The first surface a ray hits in this frame, or null for none within <see cref="SceneHits.MaxRayDistance"/>
+        /// of its origin: the scene as Unity draws it, without colliders (see <see cref="SceneHits"/>), the renderers
+        /// on any layer, each LOD group at its finest level, faces seen from the front only, through the objects
+        /// hidden so far (see <see cref="Hide{T}(RecordedObject{T})"/>); not terrains nor UI graphics. Exact: it
+        /// draws the ray and waits for the GPU, one round trip per call: about 0.13 ms over a test scene of two
+        /// renderers, plus about 0.4 µs per renderer of the replay, culled at each call.
+        /// </summary>
+        public SceneHit? Raycast(Ray ray) => _queries.Rays.Raycast(Context, ray, IsHidden);
+
+        /// <summary>
         /// Leaves a recorded object and its children out of this frame's geometry, for its analysis only: the
         /// <see cref="HeatmapProjection.Add"/>s after it neither draw it in front of their receivers nor give it
-        /// values, and the gaze hits drawn after it see through it (see
+        /// values, and the rays cast (see <see cref="Raycast"/>) and gaze hits drawn after it see through it (see
         /// <see cref="PLUME.Viewer.Gaze.GazeOverTime.AddTimeToObjectHit"/>), e.g. for a position heatmap not to be
         /// shadowed by the body under its caster. <see cref="ObjectOf{T}"/> and <see cref="PoseOf{T}"/> still find
         /// it: no object is changed, and the next frame shows it again. Nothing while the frame has none. Not for

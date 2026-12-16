@@ -384,6 +384,13 @@ namespace PLUME.Tests
             Run(tests.SetUp, tests.TheGaze_HitsTheObjectAtItsCentre_OrNothing, tests.TearDown);
         }
 
+        [Test]
+        public void Raycast_HitsTheFirstSurfaceAlongARay()
+        {
+            var tests = new SceneHitsTests();
+            Run(tests.SetUp, tests.ARay_HitsTheFirstSurfaceAlongIt_OrNothing, tests.TearDown);
+        }
+
         // Drawn as a heatmap view records it; its redraw culls the main replay's objects, which needs a player.
         [Test]
         public void HeatmapDisplay_DrawsTheValuesOfAReceiver()

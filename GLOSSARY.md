@@ -20,8 +20,9 @@ The record keeps nanoseconds: they become seconds only there.
 
 **Held frame** (`HeldFrame`):
 A frame of the record, at its time, with the seconds it holds in a **Time range**, until the next frame
-(`Duration`). The range's start holds the last frame before it. An **Analysis** can hide objects in it (`Hide`): they
-and their children are left out of its projections and gaze hits in that frame only.
+(`Duration`). The range's start holds the last frame before it. An **Analysis** casts rays in it (`Raycast`), each
+hitting a **Scene hit** or nothing, and can hide objects in it (`Hide`): they and their children are left out of its
+projections, rays and gaze hits in that frame only.
 
 **Recorded object** (`RecordedObject<T>`):
 A GameObject of the recorded scene with a T, e.g. a `Transform` or a `Camera`, by its record identifier: what

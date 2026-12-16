@@ -7,6 +7,7 @@ using PLUME.Sample;
 using PLUME.Sample.Unity;
 using PLUME.Viewer.Analysis;
 using PLUME.Viewer.Gaze;
+using PLUME.Viewer.Pickers;
 using PLUME.Viewer.Player;
 using PLUME.Viewer.Visualizers;
 using UnityEngine;
@@ -60,6 +61,9 @@ namespace PLUME.Tests
         private SceneHits _hits;
         private readonly List<RecordQueries> _queries = new();
 
+        // Whether the test cast rays, whose texture and material its queries hold.
+        private bool _raysCast;
+
         [SetUp]
         public void SetUp()
         {
@@ -85,14 +89,16 @@ namespace PLUME.Tests
             planes.plane = _plane;
             planes.renderers = new uint[] { 10, 11 };
             _hits = new SceneHits(GazeOverTime.Resolution);
+            _raysCast = false;
         }
 
         [TearDown]
         public void TearDown()
         {
-            // Its texture and material are destroyed at the end of the frame, which edit mode does not allow.
-            LogAssert.Expect(LogType.Error, ReplayTests.EditModeDestroy);
-            LogAssert.Expect(LogType.Error, ReplayTests.EditModeDestroy);
+            // Its texture and material are destroyed at the end of the frame, which edit mode does not allow, and so
+            // are those of the rays cast.
+            for (var i = 0; i < (_raysCast ? 4 : 2); i++)
+                LogAssert.Expect(LogType.Error, ReplayTests.EditModeDestroy);
             _hits.Dispose();
 
             foreach (var queries in _queries)
@@ -125,6 +131,17 @@ namespace PLUME.Tests
                 Quaternion = new PLUME.Sample.Common.Quaternion
                     { X = rotation.x, Y = rotation.y, Z = rotation.z, W = rotation.w }
             }));
+        }
+
+        // What the rays each frame held in [start, end] casts hit, in order, read while it is held.
+        private List<SceneHit?> Raycasts(ulong start, ulong end, Action<HeldFrame, Action<Ray>> cast)
+        {
+            _raysCast = true;
+            var hits = new List<SceneHit?>();
+            var queries = Queries(start, end);
+            RecordQueriesTests.Run(queries,
+                queries.HeldFrames(frame => cast(frame, ray => hits.Add(frame.Raycast(ray)))));
+            return hits;
         }
 
         [Test]
@@ -207,5 +224,97 @@ namespace PLUME.Tests
             Assert.That(EyeGazeVisualizer.StatusOf(null, NameOf),
                 Is.EqualTo("The gaze hits no surface within 1000 m."));
         }
+
+        [Test]
+        public void ARay_HitsTheFirstSurfaceAlongIt_OrNothing()
+        {
+            // The child's plane 0.5 m above the parent's: a ray down at 45° through both, one up, and one down from
+            // between them.
+            var hits = Raycasts(0, 5, (frame, cast) =>
+            {
+                frame.ObjectOf(RecordQueriesTests.ChildObject).transform.position = new Vector3(0, 0.5f, 0);
+                cast(new Ray(new Vector3(0.25f, 1.5f, -1.25f), new Vector3(0, -1, 1)));
+                cast(new Ray(new Vector3(0.25f, 1.5f, -1.25f), Vector3.up));
+                cast(new Ray(new Vector3(0.25f, 0.25f, 0.1f), Vector3.down));
+            });
+
+            var slanted = hits[0].Value;
+            Assert.That(slanted.Object.Guid, Is.EqualTo(RecordQueriesTests.Child));
+            Assert.That(slanted.Renderer.name, Is.EqualTo("Child"));
+            Assert.That(slanted.Distance, Is.EqualTo(Mathf.Sqrt(2)).Within(1e-3));
+            Assert.That(Vector3.Distance(slanted.Point, new Vector3(0.25f, 0.5f, -0.25f)), Is.LessThan(1e-3));
+            Assert.That(Vector3.Distance(slanted.Normal, Vector3.up), Is.LessThan(1e-3));
+            Assert.That(hits[1], Is.Null);
+            Assert.That(hits[2]?.Renderer.name, Is.EqualTo("Parent"));
+            Assert.That(hits[2]?.Distance, Is.EqualTo(0.25f).Within(1e-3));
+        }
+
+        [Test]
+        public void ARay_HitsTheSceneOfTheFrameItIsCastIn()
+        {
+            // Down at 4 along x, where the child is from the frame at 10 on.
+            var hits = Raycasts(0, 15, (_, cast) => cast(new Ray(new Vector3(4.25f, 1, 0.1f), Vector3.down)));
+
+            Assert.That(hits.Select(hit => hit?.Object.Guid),
+                Is.EqualTo(new Guid?[] { null, RecordQueriesTests.Child }));
+        }
+
+        [Test]
+        public void ARay_SeesThroughAnObjectHiddenBeforeIt()
+        {
+            // Down on the child's plane, 0.5 m above the parent's, then on the parent's once the child is hidden.
+            var hits = Raycasts(0, 5, (frame, cast) =>
+            {
+                frame.ObjectOf(RecordQueriesTests.ChildObject).transform.position = new Vector3(0, 0.5f, 0);
+                var down = new Ray(new Vector3(0.25f, 1, 0.1f), Vector3.down);
+                cast(down);
+                frame.Hide(RecordQueriesTests.ChildObject);
+                cast(down);
+            });
+
+            Assert.That(hits.Select(hit => hit?.Renderer.name), Is.EqualTo(new[] { "Child", "Parent" }));
+        }
+
+        [Test]
+        public void ARay_HitsWhatUnityDraws_AndOnlyThat([Values] PipelineSmokeTests.Hiding hiding)
+        {
+            _modules.GetComponent<RecordedPlanesPlayerModule>().hiding = hiding;
+            var drawn = false;
+
+            var hits = Raycasts(0, 5, (frame, cast) =>
+            {
+                drawn = ObjectIdRenderer.IsDrawn(RendererOf(frame, RecordQueriesTests.ParentObject), ~0);
+                cast(new Ray(new Vector3(0.25f, 1, 0.1f), Vector3.down));
+            });
+
+            Assert.That(hits.Single() != null, Is.EqualTo(drawn));
+        }
+
+        [Test]
+        public void ARay_HitsTheFinestLevelOfALodGroup_AsTheGroupsObject()
+        {
+            // A LOD group on the parent: the child's plane, at 2 along x, its finest level, the parent's its coarsest.
+            _record.Ids.Declare(new ComponentDeclaration
+                { Id = 12, Guid = Guid.NewGuid().ToString(), GameObject = new GameObjectIdentifier { Id = 1 } });
+
+            var hits = Raycasts(0, 5, (frame, cast) =>
+            {
+                frame.Context.GetOrCreateComponentByIdentifier<LODGroup>(new ComponentIdentifier { Id = 12 }).SetLODs(
+                    new[]
+                    {
+                        new UnityEngine.LOD(0.5f, new[] { RendererOf(frame, RecordQueriesTests.ChildObject) }),
+                        new UnityEngine.LOD(0.01f, new[] { RendererOf(frame, RecordQueriesTests.ParentObject) })
+                    });
+                cast(new Ray(new Vector3(2.25f, 1, 0.1f), Vector3.down));
+                cast(new Ray(new Vector3(0.25f, 1, 0.1f), Vector3.down));
+            });
+
+            Assert.That(hits[0]?.Object.Guid, Is.EqualTo(RecordQueriesTests.Parent));
+            Assert.That(hits[0]?.Renderer.name, Is.EqualTo("Child"));
+            Assert.That(hits[1], Is.Null);
+        }
+
+        private static Renderer RendererOf(HeldFrame frame, RecordedObject<GameObject> recordedObject) =>
+            frame.ObjectOf(recordedObject).GetComponent<MeshRenderer>();
     }
 }

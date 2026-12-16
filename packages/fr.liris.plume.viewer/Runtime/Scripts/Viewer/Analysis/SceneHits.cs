@@ -44,11 +44,20 @@ namespace PLUME.Viewer.Analysis
     /// back from the GPU (see <see cref="Draw"/>). The renderers are those a camera draws (see
     /// <see cref="ObjectIdRenderer.IsDrawn(Renderer,int,Predicate{GameObject})"/>), at the level of their LOD group it
     /// shows, their faces seen from the front. The gaze visualizer and the eye gaze heatmap per object draw what the
-    /// gaze sees (see <see cref="Gaze.GazeOverTime.AddTimeToObjectHit"/>).
+    /// gaze sees (see <see cref="Gaze.GazeOverTime.AddTimeToObjectHit"/>); an analysis' frame casts rays (see
+    /// <see cref="Raycast"/>).
     /// </summary>
     public sealed class SceneHits : IDisposable
     {
+        /// <summary>No surface further from a ray's origin is hit (see <see cref="Raycast"/>), in metres.</summary>
+        public const float MaxRayDistance = 1000;
+
         private static readonly int GazeViewProperty = Shader.PropertyToID("_PlumeGazeView");
+
+        // A ray's lens: a square 1 cm wide around it, from its origin on, the ray at its centre. Wide enough for the
+        // derivatives of the normal, narrow enough to cull most renderers, and LOD groups then show their finest level.
+        private static readonly Matrix4x4 RayLens =
+            Matrix4x4.Ortho(-0.005f, 0.005f, -0.005f, 0.005f, 0, MaxRayDistance);
 
         private readonly Material _material;
 
@@ -118,6 +127,26 @@ namespace PLUME.Viewer.Analysis
             ReadCentre(request => hit(hitAtCentre(request)));
         }
 
+        /// <summary>
+        /// The first surface along <paramref name="ray"/> in <paramref name="replay"/> as it is now, within
+        /// <see cref="MaxRayDistance"/> of its origin, or null: the renderers drawn on any layer, each LOD group at its
+        /// finest level, read back at once, which stalls on the GPU.
+        /// </summary>
+        /// <param name="hidden">Whether a renderer is hidden from the ray; none when null.</param>
+        public SceneHit? Raycast(PlayerContext replay, Ray ray, Predicate<Renderer> hidden = null)
+        {
+            // A ray of no direction, which Ray keeps for a zero one.
+            if (ray.direction == Vector3.zero)
+                return null;
+
+            var pointOfView = new Pose(ray.origin, Quaternion.LookRotation(ray.direction));
+            Draw(replay, null, pointOfView, RayLens, hidden: hidden);
+            var hitAtCentre = HitAtCentre(replay, pointOfView);
+            var request = ReadCentre();
+            request.WaitForCompletion();
+            return hitAtCentre(request);
+        }
+
         // What the texel read at the centre shows, of what is drawn now: the replay may move on, or destroy them,
         // before the read.
         private Func<AsyncGPUReadbackRequest, SceneHit?> HitAtCentre(PlayerContext replay, Pose pointOfView)
@@ -164,7 +193,12 @@ namespace PLUME.Viewer.Analysis
             foreach (var component in replay.GetAllComponents())
             {
                 if (component is Renderer r)
+                {
+                    // Drawn as in the frame replayed: a generation replays many frames per rendered frame.
+                    if (!replay.IsMain)
+                        RendererGeometry.Prepare(r);
                     _renderers.Add(r);
+                }
                 else if (component is LODGroup lodGroup)
                     _lodGroups.Add(lodGroup);
             }
