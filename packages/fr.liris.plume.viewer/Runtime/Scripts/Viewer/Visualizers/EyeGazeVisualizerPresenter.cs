@@ -11,6 +11,7 @@ namespace PLUME.Viewer.Visualizers
         public string defaultXrCameraId = "";
         public float defaultFovealAngleDeg = 2.5f;
         public float defaultNSigmas = 4f;
+        public Colormap defaultColormap = Colormap.Turbo;
 
         public EyeGazeVisualizer module;
         public EyeGazeVisualizerUI ui;
@@ -23,6 +24,7 @@ namespace PLUME.Viewer.Visualizers
             ui.GazeRotationActionField.Hint = InputActionHints.BoundTo("<EyeGaze>/pose/rotation");
             ui.FovealAngleField.value = defaultFovealAngleDeg;
             ui.NSigmasField.value = defaultNSigmas;
+            ui.ColormapField.value = defaultColormap;
         }
 
         private Record _sourceRecord;
@@ -48,6 +50,7 @@ namespace PLUME.Viewer.Visualizers
             module.gazeOverTime = ui.GazeFrameField.Gaze;
             module.halfAngleDeg = ui.FovealAngleField.value;
             module.nSigmas = ui.NSigmasField.value;
+            module.colormap = ui.ColormapField.value;
             module.ignored = ui.IgnoredField.References;
             // A slot kept while enabled, hidden but laid out without a status, for playback not to shift the panel.
             ui.StatusBox.text = module.Status ?? "";

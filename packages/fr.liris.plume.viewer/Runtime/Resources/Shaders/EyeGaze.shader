@@ -70,7 +70,7 @@ Shader "Hidden/PLUME/EyeGaze"
             ENDCG
         }
 
-        // 1: the footprint, in the heatmap's colors, over the surfaces seen by a preview.
+        // 1: the footprint, in the colors of a color map, over the surfaces seen by a preview.
         Pass
         {
             Cull Off
@@ -80,6 +80,9 @@ Shader "Hidden/PLUME/EyeGaze"
             CGPROGRAM
             #pragma vertex vert
             #pragma fragment frag
+
+            Texture2D<float4> _PlumeColormap;
+            SamplerState sampler_linear_clamp;
 
             float4 frag(v2f i) : SV_Target
             {
@@ -106,12 +109,8 @@ Shader "Hidden/PLUME/EyeGaze"
                 if (weight <= 0.0009)
                     return 0;
 
-                // The heatmap's blue to red, of the weight relative to the gaze's center.
-                float h = 0.66 - 0.66 * weight * 2.50662827;
-                float3 color = saturate(float3(abs(h * 6 - 3) - 1, 2 - abs(h * 6 - 2), 2 - abs(h * 6 - 4)));
-                #ifndef UNITY_COLORSPACE_GAMMA
-                color = GammaToLinearSpace(color);
-                #endif
+                // On the color map, of the weight relative to the gaze's center; its sRGB texture reads in the color space.
+                float3 color = _PlumeColormap.SampleLevel(sampler_linear_clamp, float2(weight * 2.50662827, 0.5), 0).rgb;
                 return float4(color, 0.6);
             }
             ENDCG

@@ -25,11 +25,15 @@ namespace PLUME.Viewer.Visualizers
         private static readonly int GazeDepthProperty = Shader.PropertyToID("_PlumeGazeDepth");
         private static readonly int ObjectIdProperty = Shader.PropertyToID("_PlumeObjectId");
         private static readonly int FarProperty = Shader.PropertyToID("_PlumeFar");
+        private static readonly int ColormapProperty = Shader.PropertyToID("_PlumeColormap");
 
         // The gaze of the source the user chose, null while there is no record.
         [NonSerialized] public GazeOverTime gazeOverTime;
         [NonSerialized] public float halfAngleDeg = 2.5f;
         [NonSerialized] public float nSigmas = 4f;
+
+        // Of the footprint, from its edge to its center.
+        [NonSerialized] public Colormap colormap = Colormap.Turbo;
 
         // Objects the gaze passes through, with their children, e.g. a vignette in front of the XR camera.
         [NonSerialized] public IReadOnlyList<Guid> ignored = Array.Empty<Guid>();
@@ -185,6 +189,7 @@ namespace PLUME.Viewer.Visualizers
             _material.SetMatrix(GazeViewProperty, _hits.View);
             _material.SetMatrix(GazeProjectionProperty, _projection);
             _material.SetFloat(NSigmasProperty, nSigmas);
+            _material.SetTexture(ColormapProperty, ColormapField.Texture(colormap));
 
             _renderers.Clear();
             _renderers.AddRange(ReplayObjects.Renderers);
