@@ -1,0 +1,314 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using PLUME.Viewer.Pickers;
+using PLUME.Viewer.Player;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.UI;
+using Object = UnityEngine.Object;
+
+namespace PLUME.Viewer.Analysis
+{
+    /// <summary>The surface a ray hits first, in the scene as drawn (see <see cref="Frame.Pick"/>).</summary>
+    public readonly struct PickHit
+    {
+        internal PickHit(RecordedObject<GameObject> gameObject, Renderer renderer, Vector3 point, Vector3 normal,
+            float distance)
+        {
+            Object = gameObject;
+            Renderer = renderer;
+            Point = point;
+            Normal = normal;
+            Distance = distance;
+        }
+
+        /// <summary>The GameObject hit, that of its LOD group for a level of detail, as the pickers take it; empty for
+        /// one the record does not identify.</summary>
+        public RecordedObject<GameObject> Object { get; }
+
+        /// <summary>The renderer hit; null for a terrain or a UI graphic, which are no renderers.</summary>
+        public Renderer Renderer { get; }
+
+        /// <summary>Where it is hit, in the world.</summary>
+        public Vector3 Point { get; }
+
+        /// <summary>The normal of the face hit, in the world, towards the point of view.</summary>
+        public Vector3 Normal { get; }
+
+        /// <summary>From the point of view to the surface hit, along its forward, in metres.</summary>
+        public float Distance { get; }
+    }
+
+    /// <summary>
+    /// What a point of view sees of a replay, as Unity draws it, without colliders and whatever the render pipeline:
+    /// the one place deciding what is drawn (see <see cref="Collect"/>) for every view of the scene that is not Unity's
+    /// own render, i.e. the heatmap projections, the picks of an analysis' frame, the gaze, the viewports' object
+    /// picking and redraws. Drawn are the renderers a camera draws (see
+    /// <see cref="ObjectIdRenderer.IsDrawn(Renderer,int,Predicate{GameObject})"/>), at the level of their LOD group it
+    /// shows; the terrains, as their heightmap; the UI graphics of world space canvases, as rectangles, which in an
+    /// analysis' replay are also those recorded on a camera, where they were (see
+    /// <see cref="PLUME.Viewer.Player.Module.Unity.UI.CanvasPlayerModule"/>), and for a viewport's camera those of its
+    /// own screen space canvases; never what is hidden. Overlay canvases, drawn over the screen, are not in the scene.
+    /// Its <see cref="Image"/> holds, for each texel, the depth, the id and the normal of what is seen, front faces
+    /// only.
+    /// </summary>
+    internal sealed class VisibilityBuffer : IDisposable
+    {
+        /// <summary>No surface further from a ray's origin is picked (see <see cref="Pick"/>), in metres.</summary>
+        public const float MaxPickDistance = 1000;
+
+        private static readonly int ViewProperty = Shader.PropertyToID("_PlumeView");
+
+        // A ray's lens: a square 1 cm wide around it, from its origin on, the ray at its centre. Wide enough for the
+        // derivatives of the normal, narrow enough to cull most renderers, and LOD groups then show their finest level.
+        private static readonly Matrix4x4 RayLens =
+            Matrix4x4.Ortho(-0.005f, 0.005f, -0.005f, 0.005f, 0, MaxPickDistance);
+
+        // Every pick draws its ray into the single texel of this one, on the main thread, waiting for it.
+        private static VisibilityBuffer _picks;
+
+        // Each replay's renderers, LOD groups, terrains and UI graphics, listed again only when its components change.
+        private static readonly ConditionalWeakTable<PlayerContext, Components> Listed = new();
+
+        // Reused by Collect, on the main thread.
+        private static readonly List<Renderer> Seen = new();
+
+        private readonly Material _material;
+
+        // The components drawn last, each with its index + 1 as its id.
+        private readonly List<Component> _drawn = new();
+        private readonly Dictionary<Component, int> _ids = new();
+
+        /// <param name="resolution">The width and height of <see cref="Image"/>.</param>
+        public VisibilityBuffer(int resolution)
+        {
+            _material = new Material(Resources.Load<Shader>("Shaders/Visibility"))
+                { hideFlags = HideFlags.HideAndDontSave };
+            Image = new RenderTexture(resolution, resolution, 24, RenderTextureFormat.ARGBFloat)
+                { filterMode = FilterMode.Point, hideFlags = HideFlags.HideAndDontSave };
+        }
+
+        /// <summary>What the point of view last drawn sees: in each texel, x the distance from it along its forward,
+        /// linear whatever its lens, y the id of the component seen (see <see cref="IdOf"/>), 0 for none, z and w the x
+        /// and y of the normal of the face seen in its view (see <see cref="View"/>), whose z, towards it, follows.
+        /// </summary>
+        public RenderTexture Image { get; }
+
+        /// <summary>World to the view of the point of view last drawn, looking along -Z.</summary>
+        public Matrix4x4 View { get; private set; }
+
+        /// <summary>The id of a component in <see cref="Image"/>, 0 for one the point of view did not see.</summary>
+        public int IdOf(Component component) => _ids.TryGetValue(component, out var id) ? id : 0;
+
+        /// <summary>
+        /// Draws in <see cref="Image"/> what a point of view sees of <paramref name="replay"/> (see
+        /// <see cref="Collect"/>), and reads back what it sees at its centre.
+        /// </summary>
+        /// <param name="layerMask">The layers drawn, e.g. a camera's culling mask.</param>
+        /// <param name="pointOfView">Looking along +Z.</param>
+        /// <param name="lens">Its frustum, in OpenGL convention, e.g. the gaze's (see
+        /// <see cref="Gaze.GazeOverTime.Lens"/>) or a projection's.</param>
+        /// <param name="centre">Called with what it sees at its centre, or null, a few frames later, or at once by
+        /// <see cref="AsyncGPUReadback.WaitAllRequests"/>: a synchronous read stalls the frame on the GPU. Null not to
+        /// read it.</param>
+        /// <param name="hidden">Whether a component is hidden from the point of view, e.g. in the frame replayed (see
+        /// <see cref="Frame.Hide{T}(RecordedObject{T})"/>); none when null.</param>
+        public void Draw(PlayerContext replay, int layerMask, Pose pointOfView, Matrix4x4 lens,
+            Action<PickHit?> centre = null, Predicate<Component> hidden = null)
+        {
+            View = Matrix4x4.Scale(new Vector3(1, 1, -1)) *
+                   Matrix4x4.TRS(pointOfView.position, pointOfView.rotation, Vector3.one).inverse;
+            _material.SetMatrix(ViewProperty, View);
+
+            Collect(replay, View, lens, layerMask, hidden, _drawn);
+            _ids.Clear();
+            for (var i = 0; i < _drawn.Count; i++)
+                _ids[_drawn[i]] = i + 1;
+
+            ObjectIdRenderer.Draw(Image, View, lens, _drawn, index => new Vector4(index + 1, 0, 0, 0), _material, 0);
+
+            if (centre == null)
+                return;
+
+            var hitAtCentre = HitAtCentre(replay, pointOfView);
+            ReadCentre(request => centre(hitAtCentre(request)));
+        }
+
+        /// <summary>
+        /// The first surface along <paramref name="ray"/> in <paramref name="replay"/> as it is now, within
+        /// <see cref="MaxPickDistance"/> of its origin, or null: what <see cref="Collect"/> draws on the layers of
+        /// <paramref name="layerMask"/>, each LOD group at its finest level, read back at once, which stalls on the
+        /// GPU.
+        /// </summary>
+        /// <param name="hidden">Whether a component is hidden from the ray; none when null.</param>
+        internal static PickHit? Pick(PlayerContext replay, Ray ray, int layerMask, Predicate<Component> hidden = null)
+        {
+            // A ray of no direction, which Ray keeps for a zero one.
+            if (ray.direction == Vector3.zero)
+                return null;
+
+            if (_picks == null || _picks.Image == null)
+                _picks = new VisibilityBuffer(1);
+            var pointOfView = new Pose(ray.origin, Quaternion.LookRotation(ray.direction));
+            _picks.Draw(replay, layerMask, pointOfView, RayLens, hidden: hidden);
+            var hitAtCentre = _picks.HitAtCentre(replay, pointOfView);
+            var request = _picks.ReadCentre();
+            request.WaitForCompletion();
+            return hitAtCentre(request);
+        }
+
+        /// <summary>
+        /// Fills <paramref name="drawn"/> with the components of <paramref name="replay"/> a point of view draws: the
+        /// renderers in its frustum at the level of their LOD group it shows, the terrains and the UI graphics, on the
+        /// layers of <paramref name="layerMask"/>, as the replay shows them, also while a generation replays in place
+        /// of the main replay, whose roots are then deactivated: drawing them by explicit matrices needs them neither
+        /// enabled nor active.
+        /// </summary>
+        /// <param name="view">World to view matrix, looking along -Z.</param>
+        /// <param name="lens">Projection matrix, in OpenGL convention.</param>
+        /// <param name="hidden">Whether a component is hidden from the point of view; none when null.</param>
+        /// <param name="camera">The camera of the point of view, if any: a screen space canvas of its own is drawn
+        /// too.</param>
+        public static void Collect(PlayerContext replay, Matrix4x4 view, Matrix4x4 lens, int layerMask,
+            Predicate<Component> hidden, List<Component> drawn, Camera camera = null)
+        {
+            var components = ComponentsOf(replay);
+            Predicate<GameObject> isActive = replay.IsActiveInReplay;
+            // shortcut: culls every renderer of the replay at each draw, about 0.4 µs each; index them in space if
+            // generations over scenes of many thousand renderers get slow.
+            ObjectIdRenderer.Cull(components.Renderers, components.LodGroups, view, lens,
+                r => hidden?.Invoke(r) != true && ObjectIdRenderer.IsDrawn(r, layerMask, isActive), Seen, isActive);
+            drawn.Clear();
+            drawn.AddRange(Seen);
+
+            foreach (var terrain in components.Terrains)
+            {
+                if (hidden?.Invoke(terrain) != true && ObjectIdRenderer.IsDrawn(terrain, layerMask, isActive))
+                    drawn.Add(terrain);
+            }
+
+            // shortcut: graphics are not culled by the lens, being few; cull them if scenes of many slow the picks.
+            foreach (var graphic in components.Graphics)
+            {
+                if (hidden?.Invoke(graphic) == true)
+                    continue;
+                if (camera != null
+                        ? ObjectIdRenderer.IsDrawn(graphic, camera, isActive)
+                        : ObjectIdRenderer.IsDrawn(graphic, layerMask, isActive))
+                    drawn.Add(graphic);
+            }
+        }
+
+        /// <summary>The renderers of <paramref name="replay"/>, listed again only when its components change.</summary>
+        internal static IReadOnlyList<Renderer> RenderersOf(PlayerContext replay) => ComponentsOf(replay).Renderers;
+
+        /// <summary>
+        /// Whether a component is on one of the objects, or their children, e.g. those a gaze passes through, as a
+        /// frame hides them (see <see cref="Frame.Hide{T}(RecordedObject{T})"/>); null for none.
+        /// </summary>
+        /// <param name="objects">The record identifiers of the objects.</param>
+        internal static Predicate<Component> HiddenOf(PlayerContext replay, IEnumerable<Guid> objects)
+        {
+            var hidden = new HashSet<int>();
+            foreach (var id in objects)
+            {
+                var instanceId = replay.GetReplayInstanceId(id);
+                var go = instanceId.HasValue ? replay.FindGameObjectByInstanceId(instanceId.Value) : null;
+                if (go == null)
+                    continue;
+
+                foreach (var t in go.GetComponentsInChildren<Transform>(true))
+                    hidden.Add(t.gameObject.GetInstanceID());
+            }
+
+            return hidden.Count == 0 ? null : component => hidden.Contains(component.gameObject.GetInstanceID());
+        }
+
+        // What the texel read at the centre shows, of what is drawn now: the replay may move on, or destroy them,
+        // before the read.
+        private Func<AsyncGPUReadbackRequest, PickHit?> HitAtCentre(PlayerContext replay, Pose pointOfView)
+        {
+            var drawn = _drawn.ToArray();
+            var objects = new RecordedObject<GameObject>[drawn.Length];
+            for (var i = 0; i < drawn.Length; i++)
+            {
+                var go = drawn[i] is Renderer && drawn[i].GetComponentInParent<LODGroup>() is { } lodGroup
+                    ? lodGroup.gameObject
+                    : drawn[i].gameObject;
+                objects[i] = new RecordedObject<GameObject>(replay.GetRecordIdentifier(go.GetInstanceID()));
+            }
+
+            return request =>
+            {
+                var centre = request.hasError ? Vector4.zero : request.GetData<Vector4>()[0];
+                var index = (int)centre.y - 1;
+                if (index < 0 || index >= drawn.Length)
+                    return null;
+
+                var normal = new Vector3(centre.z, centre.w,
+                    Mathf.Sqrt(Mathf.Max(0, 1 - centre.z * centre.z - centre.w * centre.w)));
+                return new PickHit(objects[index], drawn[index] as Renderer,
+                    pointOfView.position + pointOfView.forward * centre.x,
+                    pointOfView.rotation * new Vector3(normal.x, normal.y, -normal.z), centre.x);
+            };
+        }
+
+        // The texel at the centre of Image.
+        private AsyncGPUReadbackRequest ReadCentre(Action<AsyncGPUReadbackRequest> read = null) =>
+            AsyncGPUReadback.Request(Image, 0, Image.width / 2, 1, Image.height / 2, 1, 0, 1,
+                TextureFormat.RGBAFloat, read);
+
+        private static Components ComponentsOf(PlayerContext replay)
+        {
+            var components = Listed.GetOrCreateValue(replay);
+            if (components.Version == replay.ComponentsVersion)
+                return components;
+
+            components.Version = replay.ComponentsVersion;
+            components.Renderers.Clear();
+            components.LodGroups.Clear();
+            components.Terrains.Clear();
+            components.Graphics.Clear();
+            foreach (var component in replay.GetAllComponents())
+            {
+                switch (component)
+                {
+                    case Renderer r:
+                        // Drawn as in the frame replayed: a generation replays many frames per rendered frame.
+                        if (!replay.IsMain)
+                            RendererGeometry.Prepare(r);
+                        components.Renderers.Add(r);
+                        break;
+                    case LODGroup lodGroup:
+                        components.LodGroups.Add(lodGroup);
+                        break;
+                    case Terrain terrain:
+                        components.Terrains.Add(terrain);
+                        break;
+                    case Graphic graphic:
+                        components.Graphics.Add(graphic);
+                        break;
+                }
+            }
+
+            return components;
+        }
+
+        public void Dispose()
+        {
+            Image.Release();
+            Object.Destroy(Image);
+            Object.Destroy(_material);
+        }
+
+        private sealed class Components
+        {
+            public int Version = -1;
+            public readonly List<Renderer> Renderers = new();
+            public readonly List<LODGroup> LodGroups = new();
+            public readonly List<Terrain> Terrains = new();
+            public readonly List<Graphic> Graphics = new();
+        }
+    }
+}

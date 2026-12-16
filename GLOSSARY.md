@@ -21,7 +21,7 @@ The record keeps nanoseconds: they become seconds only there.
 **Frame** (`Frame`):
 A frame of the record as an **Analysis** replays it (`Record.ReplayFramesAsync`), at its time, with the seconds it
 holds in a **Time range**, until the next frame (`Duration`). The range's start holds the last frame before it. It finds
-the objects replayed then (`Find`), casts rays (`Raycast`), each hitting a **Scene hit** or nothing, and can hide
+the objects replayed then (`Find`), picks along rays (`Pick`), each hitting a **Pick hit** or nothing, and can hide
 objects (`Hide`): they and their children are left out of its **Projections**, **Regions**, rays and gaze hits in that
 frame only, neither blocking nor receiving, e.g. a caster's body, or the objects the Position and Eye Gaze heatmaps
 ignore ("Ignored"). Valid only during its iteration.
@@ -90,10 +90,15 @@ What a **Projection** or a **Region** adds at each sample, a number or a formula
 normal, position through the projection, depth), recorded once and evaluated on the GPU, e.g. the seconds the frame is
 held times a Gaussian falloff from the centre (`Falloff.Gaussian`).
 
-**Scene hit** (`SceneHit`, `SceneHits`):
-The surface a ray sees at its centre in a **Replay**, as drawn, without colliders: the object, its
-renderer (none for UI), the point, the face's normal and the distance. Whatever is drawn is hit, opaque or transparent,
-the UI of the canvases in the scene too; not that of overlay canvases, drawn over the screen.
+**Visibility buffer** (`VisibilityBuffer`):
+What a point of view sees of a **Replay**, as drawn, without colliders: for each texel, the depth, the id and the
+normal of the surface seen. One rule set for every view of the scene that is not Unity's own render (projections, picks,
+the gaze, the viewports' picking and redraws): the renderers drawn, at the level of detail shown, the terrains and the UI
+of the canvases in the scene, not that of overlay canvases, drawn over the screen; never what is hidden.
+
+**Pick hit** (`PickHit`):
+The surface a ray sees first in a **Visibility buffer**: the object, its renderer (none for a terrain or UI), the point,
+the face's normal and the distance. Whatever is drawn is hit, opaque or transparent.
 
 **Sampler** (`SurfaceSampler`, `ObjectSampler`):
 Where a heatmap keeps its values on the mesh of one receiver, and what is done to values there: adding through a

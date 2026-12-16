@@ -1,8 +1,8 @@
 // The live eye gaze, drawn like ObjectId with explicit matrices so that it works with any render pipeline. Its footprint
 // on the surfaces is the weight the eye gaze heatmap adds for the current gaze sample, per second: φ(min(r, 1)·nSigmas)
-// in the square frustum around the gaze, where the surface is the one the gaze depth (pass 0) sees. A copy of the
-// heatmap's amount formula (Falloff.Gaussian of Saturate(Length(ProjectedPosition)) in EyeGazeAnalysisModule), to keep
-// in step with it.
+// in the square frustum around the gaze, where the surface is the one the gaze sees (see VisibilityBuffer). A copy of
+// the heatmap's amount formula (Falloff.Gaussian of Saturate(Length(ProjectedPosition)) in EyeGazeAnalysisModule), to
+// keep in step with it.
 Shader "Hidden/PLUME/EyeGaze"
 {
     CGINCLUDE
@@ -10,13 +10,14 @@ Shader "Hidden/PLUME/EyeGaze"
     #include "UnityCG.cginc"
 
     float4x4 _PlumeViewProjection;
-    // (index + 1 of the renderer, 0, 0, 0) for the depth and footprint, the color of the ray or the cone.
+    // (id of the component in what the gaze sees, 0, 0, 0) for the footprint, the color of the ray or the cone.
     float4 _PlumeObjectId;
 
     // World to the gaze's view space (looking along -Z) and its projection, in OpenGL convention as the heatmap's.
     float4x4 _PlumeGazeView;
     float4x4 _PlumeGazeProjection;
     float _PlumeNSigmas;
+    // The gaze's visibility buffer.
     Texture2D<float4> _PlumeGazeDepth;
 
     struct v2f
@@ -78,30 +79,7 @@ Shader "Hidden/PLUME/EyeGaze"
 
     SubShader
     {
-        // 0: linear eye depth from the gaze and the renderer's id, as SegmentedObjectDepth writes them, then the x and
-        // y of the face's normal in the gaze's view, towards the eye, whose z then follows.
-        Pass
-        {
-            Cull Back
-            ZWrite On
-            ZTest LEqual
-
-            CGPROGRAM
-            #pragma vertex vert
-            #pragma fragment frag
-
-            float4 frag(v2f i) : SV_Target
-            {
-                float3 view = mul(_PlumeGazeView, float4(i.world, 1)).xyz;
-                // The face's plane, whose derivatives are taken from the same triangle, even at its edges.
-                float3 normal = normalize(cross(ddx(view), ddy(view)));
-                normal = normal.z < 0 ? -normal : normal;
-                return float4(-view.z, _PlumeObjectId.x, normal.xy);
-            }
-            ENDCG
-        }
-
-        // 1: the footprint, in the colors of a color map, over the surfaces seen by a preview.
+        // 0: the footprint, in the colors of a color map, over the surfaces seen by a preview.
         Pass
         {
             Cull Off
@@ -147,7 +125,7 @@ Shader "Hidden/PLUME/EyeGaze"
             ENDCG
         }
 
-        // 2: the ray, in a flat color, hidden by the surfaces drawn before it. Its far end, at z = 1 in the gaze's
+        // 1: the ray, in a flat color, hidden by the surfaces drawn before it. Its far end, at z = 1 in the gaze's
         // space, goes to the surface at the center of the gaze depth, as the heatmap reads it, or faded to the far plane.
         Pass
         {
@@ -162,7 +140,7 @@ Shader "Hidden/PLUME/EyeGaze"
             ENDCG
         }
 
-        // 3: the foveal cone, its base at z = 1 as the ray's end; only its outside, for its color not to add up.
+        // 2: the foveal cone, its base at z = 1 as the ray's end; only its outside, for its color not to add up.
         Pass
         {
             Cull Back

@@ -64,7 +64,7 @@ namespace PLUME.Tests
         private Record _record;
         private GameObject _modules;
         private Mesh _plane;
-        private SceneHits _hits;
+        private VisibilityBuffer _hits;
         private readonly List<RecordQueries> _queries = new();
 
         // Whether the test cast rays, whose texture and material its queries hold.
@@ -94,7 +94,7 @@ namespace PLUME.Tests
             var planes = _modules.AddComponent<RecordedPlanesPlayerModule>();
             planes.plane = _plane;
             planes.renderers = new uint[] { 10, 11 };
-            _hits = new SceneHits(GazeOverTime.Resolution);
+            _hits = new VisibilityBuffer(GazeOverTime.Resolution);
             _raysCast = false;
         }
 
@@ -141,13 +141,13 @@ namespace PLUME.Tests
 
         // What the gaze hits at each frame held in [start, end], in order: its XR camera the child, with a camera
         // drawing those layers from that near plane, each frame set up first.
-        private List<SceneHit?> GazeHits(ulong start, ulong end, Action<Viewer.Analysis.Frame> setUp = null, float near = 0.3f,
+        private List<PickHit?> GazeHits(ulong start, ulong end, Action<Viewer.Analysis.Frame> setUp = null, float near = 0.3f,
             int cullingMask = ~0)
         {
             _raysCast = true;
             var gaze = new GazeOverTime(_record, RecordQueriesTests.Child, GazePosition, GazeRotation,
                 EyeGazeCoordinateSystem.World);
-            var hits = new List<SceneHit?>();
+            var hits = new List<PickHit?>();
             var queries = Queries(start, end);
             RecordQueriesTests.Run(queries, queries.HeldFrames(frame =>
             {
@@ -166,20 +166,20 @@ namespace PLUME.Tests
         private delegate void Cast(Ray ray, int layerMask = ~0);
 
         // What the rays each frame held in [start, end] casts hit, in order, read while it is held.
-        private List<SceneHit?> Raycasts(ulong start, ulong end, Action<Viewer.Analysis.Frame, Cast> cast)
+        private List<PickHit?> Raycasts(ulong start, ulong end, Action<Viewer.Analysis.Frame, Cast> cast)
         {
             _raysCast = true;
-            var hits = new List<SceneHit?>();
+            var hits = new List<PickHit?>();
             var queries = Queries(start, end);
             RecordQueriesTests.Run(queries,
-                queries.HeldFrames(frame => cast(frame, (ray, layerMask) => hits.Add(frame.Raycast(ray, layerMask)))));
+                queries.HeldFrames(frame => cast(frame, (ray, layerMask) => hits.Add(frame.Pick(ray, layerMask)))));
             return hits;
         }
 
         [Test]
         public void TheGaze_HitsTheObjectAtItsCentre_OrNothing()
         {
-            var hits = new List<SceneHit?>();
+            var hits = new List<PickHit?>();
 
             // At the frame at 0, 1 m above the parent's plane.
             var queries = Queries(0, 5);
@@ -259,7 +259,7 @@ namespace PLUME.Tests
         [Test]
         public void TheVisualizersGaze_PassesThroughTheObjectsIgnored_AndTheirChildren()
         {
-            var hits = new List<SceneHit?>();
+            var hits = new List<PickHit?>();
 
             // Down on the child's plane, 0.5 m above the parent's: ignoring the child, then the parent and so its child.
             var queries = Queries(10, 15);
@@ -268,9 +268,9 @@ namespace PLUME.Tests
                 frame.ObjectOf(RecordQueriesTests.ChildObject).transform.position = new Vector3(0, 0.5f, 0);
                 var pose = new Pose(new Vector3(0.25f, 1, 0.1f), Down);
                 _hits.Draw(frame.Context, ~0, pose, Lens, hits.Add,
-                    EyeGazeVisualizer.HiddenOf(frame.Context, new[] { RecordQueriesTests.Child }));
+                    VisibilityBuffer.HiddenOf(frame.Context, new[] { RecordQueriesTests.Child }));
                 _hits.Draw(frame.Context, ~0, pose, Lens, hits.Add,
-                    EyeGazeVisualizer.HiddenOf(frame.Context, new[] { RecordQueriesTests.Parent }));
+                    VisibilityBuffer.HiddenOf(frame.Context, new[] { RecordQueriesTests.Parent }));
             }));
             AsyncGPUReadback.WaitAllRequests();
 
@@ -282,7 +282,7 @@ namespace PLUME.Tests
         [Test]
         public void TheVisualizersStatus_NamesTheObjectTheGazeHits()
         {
-            var table = new SceneHit(RecordQueriesTests.ParentObject, null, Vector3.zero, Vector3.up, 1.5f);
+            var table = new PickHit(RecordQueriesTests.ParentObject, null, Vector3.zero, Vector3.up, 1.5f);
             string NameOf(Guid gameObject) => gameObject == RecordQueriesTests.Parent ? "Table" : "?";
 
             Assert.That(EyeGazeVisualizer.StatusOf(table, NameOf), Is.EqualTo("Looking at: Table"));

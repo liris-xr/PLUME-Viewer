@@ -56,7 +56,7 @@ namespace PLUME.Viewer.Visualizers.EyeGaze
     /// gaze heatmap weights the sample with the foveal angle and spread they share (see
     /// <see cref="EyeGazeSourceSettings"/>), a ray to the surface it lands on and, looking through the XR camera, a
     /// circle of the foveal angle; and the foveal cone, from the eye to that surface. Its status names the object it
-    /// looks at (see <see cref="SceneHits"/>).
+    /// looks at (see <see cref="VisibilityBuffer"/>).
     /// </summary>
     public class EyeGazeVisualizer : Visualizer<EyeGazeVisualizerParameters>
     {
@@ -66,6 +66,11 @@ namespace PLUME.Viewer.Visualizers.EyeGaze
         // As far as the cone goes, past it the gaze's surface or none: at the far plane, it would hide the view.
         private const float ConeMaxLength = 10f;
         private const int ConeSegments = 32;
+
+        // Hidden/PLUME/EyeGaze's passes.
+        private const int FootprintPass = 0;
+        private const int RayPass = 1;
+        private const int ConePass = 2;
 
         private static readonly int GazeViewProperty = Shader.PropertyToID("_PlumeGazeView");
         private static readonly int GazeProjectionProperty = Shader.PropertyToID("_PlumeGazeProjection");
@@ -90,27 +95,27 @@ namespace PLUME.Viewer.Visualizers.EyeGaze
         private Camera _xrCamera;
 
         // What the gaze hit at the last read.
-        private SceneHit? _hit;
+        private PickHit? _hit;
 
         private Material _material;
-        private SceneHits _hits;
+        private VisibilityBuffer _hits;
         private bool _hitReadPending;
         private Mesh _ray;
         private Mesh _cone;
         private MaterialPropertyBlock _coneProperties;
 
-        // The replayed renderers, those a viewport draws getting the id they have in the gaze depth.
-        private readonly List<Renderer> _renderers = new();
-        private readonly List<Renderer> _drawn = new();
+        // The replay, and what a viewport draws of it, each with the id it has in what the gaze sees.
+        private PlayerContext _replay;
+        private readonly List<Component> _drawn = new();
         private readonly List<int> _drawnIds = new();
 
         public override string Title => "Eye Gaze";
 
-        protected override int Order => 0;
+        protected internal override int Order => 0;
 
-        protected override string Status => _gaze == null ? _hiddenReason : StatusOf(_hit, NameOf);
+        protected internal override string Status => _gaze == null ? _hiddenReason : StatusOf(_hit, NameOf);
 
-        protected override void SetUpOptions(VisualElement options)
+        protected internal override void SetUpOptions(VisualElement options)
         {
             _xrCameraField = options.Q<ObjectPickerField>(nameof(EyeGazeVisualizerParameters.XRCamera));
             _positionActionField = options.Q<InputActionField>(nameof(EyeGazeVisualizerParameters.PositionAction));
@@ -120,7 +125,7 @@ namespace PLUME.Viewer.Visualizers.EyeGaze
             _spreadField = options.Q<FloatField>(nameof(EyeGazeVisualizerParameters.Spread));
         }
 
-        protected override void RefreshOptions()
+        protected internal override void RefreshOptions()
         {
             // One gaze source per record, shared with the gaze analyses.
             if (_sourceRecord != Record)
@@ -136,7 +141,7 @@ namespace PLUME.Viewer.Visualizers.EyeGaze
             Parameters.UseHeadPose = _gazeFrameField.UseHeadPose;
         }
 
-        protected override void OnReplayUpdate(Frame frame)
+        protected internal override void OnReplayUpdate(Frame frame)
         {
             _gaze = null;
             _hiddenReason = null;
@@ -153,11 +158,11 @@ namespace PLUME.Viewer.Visualizers.EyeGaze
             // The gaze sees what the XR camera draws: At finds none without its Camera.
             _xrCamera = frame.Find(Parameters.XRCamera);
             _gaze = pose;
-            RenderGazeDepth(frame.Context);
+            DrawGazeView(frame.Context);
             Draw.Custom(DrawFootprint);
         }
 
-        protected override void OnStop()
+        protected internal override void OnStop()
         {
             _gaze = null;
             _hit = null;
@@ -173,17 +178,16 @@ namespace PLUME.Viewer.Visualizers.EyeGaze
             _hits = null;
         }
 
-        // The depth the gaze sees, as the heatmap renders it, and what it hits at its center, read once the last read
-        // is done.
-        private void RenderGazeDepth(PlayerContext replay)
+        // What the gaze sees, as the heatmap draws it, and what it hits at its center, read once the last read is done.
+        private void DrawGazeView(PlayerContext replay)
         {
             if (_material == null)
             {
                 _material = new Material(Resources.Load<Shader>("Shaders/EyeGaze"))
                     { hideFlags = HideFlags.HideAndDontSave };
-                _hits = new SceneHits(GazeOverTime.Resolution);
+                _hits = new VisibilityBuffer(GazeOverTime.Resolution);
                 _material.SetFloat(FarProperty, GazeOverTime.Far);
-                _material.SetTexture(GazeDepthProperty, _hits.Depth);
+                _material.SetTexture(GazeDepthProperty, _hits.Image);
                 _ray = new Mesh { name = "EyeGazeRay", hideFlags = HideFlags.HideAndDontSave };
                 _ray.vertices = new[] { Vector3.zero, Vector3.forward };
                 _ray.SetIndices(new[] { 0, 1 }, MeshTopology.Lines, 0);
@@ -195,18 +199,16 @@ namespace PLUME.Viewer.Visualizers.EyeGaze
             // From the XR camera's near plane on, as the eye gaze heatmap.
             var projection = GazeOverTime.Lens(Parameters.FovealAngle, _xrCamera.nearClipPlane);
             _hits.Draw(replay, _xrCamera.cullingMask, _gaze.Value, projection, _hitReadPending ? null : OnHit,
-                HiddenOf(replay, Parameters.Ignored.Select(ignored => ignored.Guid)));
+                VisibilityBuffer.HiddenOf(replay, Parameters.Ignored.Select(ignored => ignored.Guid)));
             _hitReadPending = true;
             _material.SetMatrix(GazeViewProperty, _hits.View);
             _material.SetMatrix(GazeProjectionProperty, projection);
             _material.SetFloat(NSigmasProperty, Parameters.Spread);
             _material.SetTexture(ColormapProperty, ColormapField.Texture(Parameters.ColorMap));
-
-            _renderers.Clear();
-            _renderers.AddRange(ReplayObjects.Renderers);
+            _replay = replay;
         }
 
-        private void OnHit(SceneHit? hit)
+        private void OnHit(PickHit? hit)
         {
             _hitReadPending = false;
             if (_hits != null)
@@ -220,15 +222,15 @@ namespace PLUME.Viewer.Visualizers.EyeGaze
             var camera = target.Camera;
             var gaze = _gaze.Value;
 
-            // Every renderer the camera sees hides the gaze behind it, and gets its footprint if the gaze sees it.
-            ObjectIdRenderer.Cull(_renderers, ReplayObjects.LodGroups, camera.worldToCameraMatrix,
-                camera.projectionMatrix, r => ObjectIdRenderer.IsDrawn(r, camera.cullingMask), _drawn);
+            // Everything the camera sees hides the gaze behind it, and gets its footprint if the gaze sees it.
+            VisibilityBuffer.Collect(_replay, camera.worldToCameraMatrix, camera.projectionMatrix, camera.cullingMask,
+                null, _drawn, camera);
             _drawnIds.Clear();
-            foreach (var r in _drawn)
-                _drawnIds.Add(_hits.IdOf(r));
+            foreach (var component in _drawn)
+                _drawnIds.Add(_hits.IdOf(component));
 
             ObjectIdRenderer.Draw(target.Image, camera.worldToCameraMatrix, camera.projectionMatrix, _drawn,
-                index => new Vector4(_drawnIds[index], 0, 0, 0), _material, 1);
+                index => new Vector4(_drawnIds[index], 0, 0, 0), _material, FootprintPass);
 
             var color = QualitySettings.activeColorSpace == ColorSpace.Linear ? RayColor.linear : RayColor;
 
@@ -236,11 +238,11 @@ namespace PLUME.Viewer.Visualizers.EyeGaze
             var cmd = new CommandBuffer { name = "PLUME eye gaze ray" };
             cmd.SetRenderTarget(target.Image);
             cmd.SetGlobalVector(ObjectIdProperty, color);
-            cmd.DrawMesh(_ray, Matrix4x4.TRS(gaze.position, gaze.rotation, Vector3.one), _material, 0, 2);
+            cmd.DrawMesh(_ray, Matrix4x4.TRS(gaze.position, gaze.rotation, Vector3.one), _material, 0, RayPass);
             if (Parameters.ShowCone)
             {
                 cmd.SetGlobalVector(ObjectIdProperty, new Color(color.r, color.g, color.b, ConeOpacity));
-                cmd.DrawMesh(_cone, ConeMatrix(gaze, Parameters.FovealAngle), _material, 0, 3, _coneProperties);
+                cmd.DrawMesh(_cone, ConeMatrix(gaze, Parameters.FovealAngle), _material, 0, ConePass, _coneProperties);
             }
 
             Graphics.ExecuteCommandBuffer(cmd);
@@ -255,34 +257,11 @@ namespace PLUME.Viewer.Visualizers.EyeGaze
         }
 
         /// <summary>
-        /// Whether a renderer or graphic of the replay is one of the objects, or of their children, that the gaze
-        /// passes through, as a frame hides them from an analysis (see
-        /// <see cref="Frame.Hide{T}(RecordedObject{T})"/>).
-        /// </summary>
-        /// <param name="ignored">The record identifiers of the objects.</param>
-        public static Predicate<Component> HiddenOf(PlayerContext replay, IEnumerable<Guid> ignored)
-        {
-            var hidden = new HashSet<int>();
-            foreach (var id in ignored)
-            {
-                var instanceId = replay.GetReplayInstanceId(id);
-                var go = instanceId.HasValue ? replay.FindGameObjectByInstanceId(instanceId.Value) : null;
-                if (go == null)
-                    continue;
-
-                foreach (var t in go.GetComponentsInChildren<Transform>(true))
-                    hidden.Add(t.gameObject.GetInstanceID());
-            }
-
-            return hidden.Count == 0 ? null : component => hidden.Contains(component.gameObject.GetInstanceID());
-        }
-
-        /// <summary>
         /// What the status tells of a gaze shown, e.g. "Looking at: Table": the object at its center, or that it lands
         /// on no surface.
         /// </summary>
         /// <param name="nameOf">The name of an object, by its record identifier.</param>
-        public static string StatusOf(SceneHit? hit, Func<Guid, string> nameOf) => hit is { } h
+        public static string StatusOf(PickHit? hit, Func<Guid, string> nameOf) => hit is { } h
             ? $"Looking at: {nameOf(h.Object.Guid)}"
             : $"The gaze hits no surface within {GazeOverTime.Far:0} m.";
 

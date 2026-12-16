@@ -61,8 +61,8 @@ namespace PLUME.Viewer.Gaze
         /// <summary>The far plane of <see cref="Lens"/>: no surface is seen further.</summary>
         public const float Far = 1000f;
 
-        /// <summary>The resolution of what the gaze sees (see <see cref="SceneHits"/>): the eye gaze heatmap's depth
-        /// resolution, for the same occlusion.</summary>
+        /// <summary>The resolution of what the gaze sees (see <see cref="VisibilityBuffer"/>): the eye gaze heatmap's
+        /// depth resolution, for the same occlusion.</summary>
         public const int Resolution = 512;
 
         private readonly Record _record;
@@ -179,21 +179,21 @@ namespace PLUME.Viewer.Gaze
 
         /// <summary>
         /// The surface the centre of the gaze hits at a frame its analysis replays (see
-        /// <see cref="Frame.Raycast"/>), or null for none, or for a frame without a gaze (see
+        /// <see cref="Frame.Pick"/>), or null for none, or for a frame without a gaze (see
         /// <see cref="At(Frame)"/>): the first its XR camera draws, on the layers it draws, from its near plane on,
         /// nothing nearer being drawn for the eye, each LOD group at its finest level, through the objects hidden in
         /// the frame so far (see <see cref="Frame.Hide{T}(RecordedObject{T})"/>); its distance from the eye.
         /// </summary>
-        public SceneHit? HitAt(Frame frame)
+        public PickHit? HitAt(Frame frame)
         {
             if (At(frame).Pose is not { } eye)
                 return null;
 
             var camera = CameraAt(frame);
             var near = camera.nearClipPlane;
-            var hit = frame.Raycast(new Ray(eye.position + eye.forward * near, eye.forward), camera.cullingMask);
+            var hit = frame.Pick(new Ray(eye.position + eye.forward * near, eye.forward), camera.cullingMask);
             // Its distance from the eye, as the visualizer's.
-            return hit is { } h ? new SceneHit(h.Object, h.Renderer, h.Point, h.Normal, near + h.Distance) : null;
+            return hit is { } h ? new PickHit(h.Object, h.Renderer, h.Point, h.Normal, near + h.Distance) : null;
         }
 
         /// <summary>The frustum the gaze sees through at a frame held (see <see cref="Lens"/>), from its XR camera's

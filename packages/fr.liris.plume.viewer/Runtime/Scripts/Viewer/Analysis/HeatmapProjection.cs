@@ -5,34 +5,28 @@ using Liris.SymbolicFormulas;
 using PLUME.Viewer.Pickers;
 using PLUME.Viewer.Player;
 using UnityEngine;
-using UnityEngine.Experimental.Rendering;
-using UnityEngine.Rendering;
 using Debug = UnityEngine.Debug;
 
 namespace PLUME.Viewer.Analysis
 {
     /// <summary>
     /// Adds values to the receivers of a <see cref="SpatialValues"/> through a projection or a region, in the frame
-    /// replayed: the receivers in the frame, the camera rendering what a projection sees (the scene as replayed, without
-    /// the objects the frame hides), the receivers' geometry as Unity draws it (see <see cref="RendererGeometry"/>), the
-    /// amount formula bound to each receiver's sampler kernel (see <see cref="SurfaceSampler"/>), and the warnings of
-    /// what it left out. Made for a generation, then disposed: its camera is on a hidden GameObject of its own.
+    /// replayed: the receivers in the frame, what a projection sees (the scene as replayed, without the objects the
+    /// frame hides, see <see cref="VisibilityBuffer"/>), the receivers' geometry as Unity draws it (see
+    /// <see cref="RendererGeometry"/>), the amount formula bound to each receiver's sampler kernel (see
+    /// <see cref="SurfaceSampler"/>), and the warnings of what it left out. Made for a generation, then disposed.
     /// </summary>
     internal sealed class HeatmapProjection : IDisposable
     {
-        private static readonly int ViewProperty = Shader.PropertyToID("_PlumeView");
-        private static readonly int OrthographicProperty = Shader.PropertyToID("_PlumeOrthographic");
-
         // The kernels' inputs, as AddValues.cginc declares them.
         private static readonly int ShapeProperty = Shader.PropertyToID("shape");
-        private static readonly int DepthTextureProperty = Shader.PropertyToID("segmented_object_depth_texture");
+        private static readonly int VisibilityBufferProperty = Shader.PropertyToID("visibility_buffer");
         private static readonly int ProjectionMatrixProperty = Shader.PropertyToID("projection_mtx");
-        private static readonly int IsOrthographicProperty = Shader.PropertyToID("is_projection_orthographic");
         private static readonly int ViewMatrixProperty = Shader.PropertyToID("view_mtx");
         private static readonly int RegionMatrixProperty = Shader.PropertyToID("region_mtx");
         private static readonly int RendererToWorldProperty = Shader.PropertyToID("renderer_to_world_mtx");
         private static readonly int WorldToRendererProperty = Shader.PropertyToID("world_to_renderer_mtx");
-        private static readonly int ObjectInstanceIdProperty = Shader.PropertyToID("object_instance_id");
+        private static readonly int ObjectIdProperty = Shader.PropertyToID("object_id");
         private const string AmountName = "amount";
 
         // The strongest weight per object, as VertexSampler.compute declares it.
@@ -40,18 +34,14 @@ namespace PLUME.Viewer.Analysis
         private static readonly int ObjectIndexProperty = Shader.PropertyToID("object_index");
         private static readonly int VertexCountProperty = Shader.PropertyToID("n_vertices");
 
-        private const int DepthTextureResolution = 512;
+        private const int VisibilityResolution = 512;
         private const string LogTag = "[HeatmapProjection]";
 
         // What to change when a receiver mesh is too large to be sampled, which only points uniform over surfaces are.
         private const string SamplingAdvice = "Lower the density (samples/m²) or use smaller receiver meshes.";
 
-        // Renders what the projection sees, into the depth texture.
-        private readonly GameObject _cameraObject;
-        private readonly Camera _camera;
-        private readonly RenderTexture _depthTexture;
-
-        private readonly Material _segmentedObjectDepthMaterial;
+        // What the projection sees, each receiver seen with its id.
+        private readonly VisibilityBuffer _seen = new(VisibilityResolution);
 
         // The receivers' meshes the sampler rejected during the current projection, by the record identifiers of the
         // receiver and its mesh; the receivers whose geometry stopped matching their values, by instance id.
@@ -64,39 +54,16 @@ namespace PLUME.Viewer.Analysis
         // Reused for every frame of a projection.
         private readonly List<GameObject> _receiverObjects = new();
         private readonly List<Renderer> _renderers = new();
-        private readonly List<Renderer> _occluders = new();
         private readonly List<Component> _drawn = new();
 
-        // The receivers' renderers and LOD groups, and the replay's, listed again only when its components or the
-        // receivers change.
+        // The receivers' renderers, listed again only when the replay's components or the receivers change.
         private readonly HashSet<Renderer> _receiverRenderers = new();
-        private readonly HashSet<LODGroup> _lodGroups = new();
-        private readonly List<Renderer> _sceneRenderers = new();
-        private readonly List<LODGroup> _sceneLodGroups = new();
         private PlayerContext _listed;
         private int _listedVersion;
         private GameObject[] _listedReceivers = Array.Empty<GameObject>();
 
         // The strongest weight of each receiver added to per object, one uint each, grown as needed.
         private GraphicsBuffer _objectWeights;
-
-        public HeatmapProjection()
-        {
-            // Encodes the depth and the instance id of the objects seen into a RenderTexture.
-            _segmentedObjectDepthMaterial = new Material(Resources.Load<Shader>("Shaders/SegmentedObjectDepth"));
-
-            _depthTexture = new RenderTexture(DepthTextureResolution, DepthTextureResolution, 24,
-                GraphicsFormat.R32G32B32A32_SFloat, 1);
-            _depthTexture.anisoLevel = 0;
-            _depthTexture.useMipMap = false;
-            _depthTexture.Create();
-
-            _cameraObject = new GameObject(nameof(HeatmapProjection)) { hideFlags = HideFlags.HideAndDontSave };
-            _camera = _cameraObject.AddComponent<Camera>();
-            _camera.enabled = false;
-            _camera.aspect = 1;
-            _camera.targetTexture = _depthTexture;
-        }
 
         /// <summary>
         /// Adds to <paramref name="values"/>, at its receivers replayed in <paramref name="frame"/>, through a
@@ -128,11 +95,9 @@ namespace PLUME.Viewer.Analysis
             if (projection != null)
             {
                 lens = projection.Lens;
-                _camera.projectionMatrix = lens;
-                _camera.transform.SetPositionAndRotation(projection.Pose.position, projection.Pose.rotation);
-                view = _camera.worldToCameraMatrix;
+                DrawSeen(frame, projection.Pose, lens);
+                view = _seen.View;
                 regionMatrix = Matrix4x4.identity;
-                DrawSeen(frame, view, lens);
             }
             else
             {
@@ -141,21 +106,18 @@ namespace PLUME.Viewer.Analysis
                 ListInside(frame, region);
             }
 
-            // An orthographic lens keeps w at 1, a perspective one makes it the depth.
-            var orthographic = lens.m32 == 0;
             var shape = projection != null ? 0 : (int)region.Kind;
 
             void Bind(ComputeShader shader, int kernel, Renderer r)
             {
                 shader.SetInt(ShapeProperty, shape);
-                shader.SetTexture(kernel, DepthTextureProperty, _depthTexture);
+                shader.SetTexture(kernel, VisibilityBufferProperty, _seen.Image);
                 shader.SetMatrix(ProjectionMatrixProperty, lens);
-                shader.SetBool(IsOrthographicProperty, orthographic);
                 shader.SetMatrix(ViewMatrixProperty, view);
                 shader.SetMatrix(RegionMatrixProperty, regionMatrix);
                 shader.SetMatrix(RendererToWorldProperty, r.localToWorldMatrix);
                 shader.SetMatrix(WorldToRendererProperty, r.worldToLocalMatrix);
-                shader.SetInt(ObjectInstanceIdProperty, r.gameObject.GetInstanceID());
+                shader.SetInt(ObjectIdProperty, _seen.IdOf(r));
                 amount.Bind(shader, kernel, AmountName);
             }
 
@@ -166,36 +128,17 @@ namespace PLUME.Viewer.Analysis
             values.NotifyValuesAdded();
         }
 
-        // Renders the depth of what the projection sees: the receivers seen, each with its instance id, and the rest of
-        // the scene, which hides them (the replay's other renderers and the terrains), whatever the render pipeline,
-        // without the objects hidden in the frame so far. Lists the receivers drawn in _renderers.
-        private void DrawSeen(Frame frame, Matrix4x4 view, Matrix4x4 projection)
+        // Draws what the projection sees of the scene, without the objects hidden in the frame so far; lists the
+        // receivers seen in _renderers.
+        private void DrawSeen(Frame frame, Pose pose, Matrix4x4 lens)
         {
-            ObjectIdRenderer.Cull(_receiverRenderers, _lodGroups, view, projection,
-                r => !frame.IsHidden(r) && ObjectIdRenderer.IsDrawn(r, _camera.cullingMask), _renderers);
-            // shortcut: culls every renderer of the replay at each frame, about 0.4 µs each; index them in space if
-            // generations over scenes of many thousand renderers get slow.
-            ObjectIdRenderer.Cull(_sceneRenderers, _sceneLodGroups, view, projection,
-                r => !_receiverRenderers.Contains(r) && !frame.IsHidden(r) &&
-                     ObjectIdRenderer.IsDrawn(r, _camera.cullingMask), _occluders);
-
-            _segmentedObjectDepthMaterial.SetMatrix(ViewProperty, view);
-            _segmentedObjectDepthMaterial.SetFloat(OrthographicProperty, projection.m32 == 0 ? 1 : 0);
-            _drawn.Clear();
-            _drawn.AddRange(_renderers);
-            _drawn.AddRange(_occluders);
-            foreach (var terrain in Terrain.activeTerrains)
+            _seen.Draw(frame.Context, ~0, pose, lens, hidden: frame.IsHidden);
+            _renderers.Clear();
+            foreach (var r in _receiverRenderers)
             {
-                if (frame.Context.ContainsScene(terrain.gameObject.scene) && !frame.IsHidden(terrain) &&
-                    ObjectIdRenderer.IsDrawn(terrain, _camera.cullingMask))
-                    _drawn.Add(terrain);
+                if (_seen.IdOf(r) > 0)
+                    _renderers.Add(r);
             }
-
-            // The id's bits, as the projection reads them back; 0, no receiver's, for the occluders.
-            ObjectIdRenderer.Draw(_depthTexture, view, projection, _drawn,
-                index => index < _renderers.Count
-                    ? new Vector4(BitConverter.Int32BitsToSingle(_renderers[index].gameObject.GetInstanceID()), 0, 0, 0)
-                    : Vector4.zero, _segmentedObjectDepthMaterial, 0);
         }
 
         // Lists in _renderers the receivers in the region's bounds, or under its object, not hidden in the frame; then
@@ -211,7 +154,7 @@ namespace PLUME.Viewer.Analysis
             _renderers.Clear();
             foreach (var r in _receiverRenderers)
             {
-                if (frame.IsHidden(r) || !ObjectIdRenderer.IsDrawn(r, _camera.cullingMask))
+                if (frame.IsHidden(r) || !ObjectIdRenderer.IsDrawn(r, ~0))
                     continue;
                 var inside = region.Kind == Region.Shape.Object
                     ? objectInside != null && r.transform.IsChildOf(objectInside.transform)
@@ -223,8 +166,8 @@ namespace PLUME.Viewer.Analysis
             _drawn.Clear();
             _drawn.AddRange(_renderers.Where(r => r is SkinnedMeshRenderer));
             if (_drawn.Count > 0)
-                ObjectIdRenderer.Draw(_depthTexture, Matrix4x4.identity, Matrix4x4.Ortho(-1, 1, -1, 1, 0, 1), _drawn,
-                    _ => Vector4.zero, _segmentedObjectDepthMaterial, 0);
+                ObjectIdRenderer.Draw(_seen.Image, Matrix4x4.identity, Matrix4x4.Ortho(-1, 1, -1, 1, 0, 1), _drawn,
+                    _ => Vector4.zero, ObjectIdRenderer.IdMaterial, 0);
         }
 
         // Adds the amount at each sample of the receivers in _renderers, on their samplers' kernels.
@@ -328,7 +271,6 @@ namespace PLUME.Viewer.Analysis
             _listedVersion = ctx.ComponentsVersion;
             _listedReceivers = receivers.ToArray();
             _receiverRenderers.Clear();
-            _lodGroups.Clear();
             foreach (var go in receivers)
             {
                 if (!go.TryGetComponent<Renderer>(out var goRenderer))
@@ -336,25 +278,6 @@ namespace PLUME.Viewer.Analysis
 
                 RendererGeometry.Prepare(goRenderer);
                 _receiverRenderers.Add(goRenderer);
-                if (go.GetComponentInParent<LODGroup>() is { } lodGroup)
-                    _lodGroups.Add(lodGroup);
-            }
-
-            _sceneRenderers.Clear();
-            _sceneLodGroups.Clear();
-            foreach (var component in ctx.GetAllComponents())
-            {
-                // Drawn as in the frame replayed, not as Unity last drew it for a rendered frame: a generation replays
-                // many frames per rendered frame.
-                if (component is Renderer r)
-                {
-                    RendererGeometry.Prepare(r);
-                    _sceneRenderers.Add(r);
-                }
-                else if (component is LODGroup lodGroup)
-                {
-                    _sceneLodGroups.Add(lodGroup);
-                }
             }
         }
 
@@ -426,14 +349,11 @@ namespace PLUME.Viewer.Analysis
             }
         }
 
-        /// <summary>Destroys its camera and its render texture, once its generation ends.</summary>
+        /// <summary>Releases its buffers, once its generation ends.</summary>
         public void Dispose()
         {
             _objectWeights?.Release();
-            _depthTexture.Release();
-            CoreUtils.Destroy(_depthTexture);
-            CoreUtils.Destroy(_segmentedObjectDepthMaterial);
-            CoreUtils.Destroy(_cameraObject);
+            _seen.Dispose();
         }
     }
 }

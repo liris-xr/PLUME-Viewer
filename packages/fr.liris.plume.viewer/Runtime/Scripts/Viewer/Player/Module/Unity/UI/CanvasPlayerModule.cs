@@ -119,7 +119,7 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
 
                     // An analysis' replay plays with copies of the modules, which never reach LateUpdate: its
                     // canvases in the scene stay where they were recorded, as world space ones, those of a camera at
-                    // the transform the camera gave them, for the rays to hit them (see SceneHits).
+                    // the transform the camera gave them, for the rays to hit them (see VisibilityBuffer).
                     if (!ctx.IsMain)
                     {
                         var inScene = recorded.RenderMode == RenderMode.WorldSpace ||

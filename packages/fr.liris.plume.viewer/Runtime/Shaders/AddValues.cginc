@@ -23,20 +23,20 @@
 
 uint shape;
 
-// The projection: the depth and instance id of what it sees, its lens and pose. The region: the matrix from the world
-// to the unit sphere or the box centred on 0 of size 1.
-Texture2D segmented_object_depth_texture;
+// The projection: what it sees (see VisibilityBuffer.cs: x the linear depth, y the id of the object seen), its lens and
+// pose. The region: the matrix from the world to the unit sphere or the box centred on 0 of size 1.
+Texture2D visibility_buffer;
 float4x4 view_mtx;
 float4x4 projection_mtx;
-bool is_projection_orthographic;
 float4x4 region_mtx;
 
-// The receiver: the matrix placing its vertices, its renderer's own space (where LocalPosition is) and instance id.
+// The receiver: the matrix placing its vertices, its renderer's own space (where LocalPosition is) and its id in the
+// visibility buffer.
 float4x4 model_mtx;
 float4x4 model_inverse_mtx;
 float4x4 renderer_to_world_mtx;
 float4x4 world_to_renderer_mtx;
-int object_instance_id;
+int object_id;
 
 // The receiver's normals beside its positions in vertex_buffer, or -1 for none.
 int vertex_buffer_normal_offset;
@@ -62,25 +62,25 @@ float3 safe_normalize(const float3 v)
 struct parsed_embedding
 {
     float depth;
-    int object_instance_id;
+    int object_id;
 };
 
 parsed_embedding parse_embedding(const uint2 embedding_uv)
 {
     float width, height;
-    segmented_object_depth_texture.GetDimensions(width, height);
+    visibility_buffer.GetDimensions(width, height);
 
     parsed_embedding parsed;
     if (embedding_uv.x >= (uint)width || embedding_uv.y >= (uint)height)
     {
         parsed.depth = 0;
-        parsed.object_instance_id = 0;
+        parsed.object_id = 0;
     }
     else
     {
-        const float4 embedding = segmented_object_depth_texture[embedding_uv];
-        parsed.depth = embedding.r; // in range [0; far]
-        parsed.object_instance_id = asint(embedding.g);
+        const float4 embedding = visibility_buffer[embedding_uv];
+        parsed.depth = embedding.r;
+        parsed.object_id = (int)embedding.g;
     }
 
     return parsed;
@@ -89,12 +89,12 @@ parsed_embedding parse_embedding(const uint2 embedding_uv)
 // Whether the depth rendered by the projection is the sample's, on the receiver.
 bool compare_sample_depth(const float sample_depth, const parsed_embedding embedding)
 {
-    const bool matching_instance_id = embedding.object_instance_id == object_instance_id;
-    // Orthographic depth is normalized [0,1]; perspective depth is linear eye-space metres, so it
-    // needs a metric tolerance relative to the distance (a few mm, floored to handle near surfaces).
-    const float tol = is_projection_orthographic ? epsilon : max(0.001f, 0.004f * sample_depth);
+    const bool matching_id = embedding.object_id == object_id;
+    // Linear eye-space metres, whatever the lens: a metric tolerance relative to the distance (a few mm, floored to
+    // handle near surfaces).
+    const float tol = max(0.001f, 0.004f * sample_depth);
     const bool matching_depth = abs(embedding.depth - sample_depth) <= tol;
-    return matching_instance_id && matching_depth;
+    return matching_id && matching_depth;
 }
 
 // Whether the projection sees the point at world_pos, first in its image; then its projected position and depth.
@@ -109,15 +109,15 @@ bool project(const float3 world_pos, out float2 projected_position, out float de
     if (any(abs(ndc_pos) > 1))
         return false;
 
-    // As SegmentedObjectDepth.shader renders it: normalized orthographic depth, or linear eye-space metres.
-    const float sample_depth = is_projection_orthographic ? (clip_pos.z + 1) / 2.0 : depth;
+    // As the visibility buffer holds it: linear eye-space metres.
+    const float sample_depth = depth;
 
     float width, height;
-    segmented_object_depth_texture.GetDimensions(width, height);
+    visibility_buffer.GetDimensions(width, height);
     const uint2 embedding_uv = (ndc_pos.xy + 1) / 2.0 * float2(width, height);
 
     // Due to the discrete nature of the depth texture, objects edges might have some artefacts.
-    // We take a look around the central embedding to find a pixel with the same object instance id.
+    // We take a look around the central embedding to find a pixel with the same object id.
     return compare_sample_depth(sample_depth, parse_embedding(embedding_uv))
         || compare_sample_depth(sample_depth, parse_embedding(embedding_uv + uint2(1, 0)))
         || compare_sample_depth(sample_depth, parse_embedding(embedding_uv + uint2(0, 1)))
