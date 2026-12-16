@@ -31,6 +31,9 @@ namespace PLUME.Viewer.Visualizers
         [NonSerialized] public float halfAngleDeg = 2.5f;
         [NonSerialized] public float nSigmas = 4f;
 
+        // Objects the gaze passes through, with their children, e.g. a vignette in front of the XR camera.
+        [NonSerialized] public IReadOnlyList<Guid> ignored = Array.Empty<Guid>();
+
         /// <summary>The world pose of the gaze at the current time, looking along +Z; null when none is shown.
         /// </summary>
         public Pose? Gaze { get; private set; }
@@ -175,8 +178,9 @@ namespace PLUME.Viewer.Visualizers
 
             // From the XR camera's near plane on, as the eye gaze heatmap.
             _projection = GazeOverTime.Lens(halfAngleDeg, XrCamera.nearClipPlane);
-            _hits.Draw(player.GetMainPlayerContext(), XrCamera.cullingMask, Gaze.Value, _projection,
-                _hitReadPending ? null : OnHit);
+            var replay = player.GetMainPlayerContext();
+            _hits.Draw(replay, XrCamera.cullingMask, Gaze.Value, _projection, _hitReadPending ? null : OnHit,
+                HiddenOf(replay, ignored));
             _hitReadPending = true;
             _material.SetMatrix(GazeViewProperty, _hits.View);
             _material.SetMatrix(GazeProjectionProperty, _projection);
@@ -191,6 +195,29 @@ namespace PLUME.Viewer.Visualizers
             _hitReadPending = false;
             if (this != null)
                 _hit = hit;
+        }
+
+        /// <summary>
+        /// Whether a renderer or graphic of the replay is one of the objects, or of their children, that the gaze
+        /// passes through, as a frame hides them from an analysis (see
+        /// <see cref="HeldFrame.Hide{T}(RecordedObject{T})"/>).
+        /// </summary>
+        /// <param name="ignored">The record identifiers of the objects.</param>
+        public static Predicate<Component> HiddenOf(PlayerContext replay, IEnumerable<Guid> ignored)
+        {
+            var hidden = new HashSet<int>();
+            foreach (var id in ignored)
+            {
+                var instanceId = replay.GetReplayInstanceId(id);
+                var go = instanceId.HasValue ? replay.FindGameObjectByInstanceId(instanceId.Value) : null;
+                if (go == null)
+                    continue;
+
+                foreach (var t in go.GetComponentsInChildren<Transform>(true))
+                    hidden.Add(t.gameObject.GetInstanceID());
+            }
+
+            return hidden.Count == 0 ? null : component => hidden.Contains(component.gameObject.GetInstanceID());
         }
 
         /// <summary>

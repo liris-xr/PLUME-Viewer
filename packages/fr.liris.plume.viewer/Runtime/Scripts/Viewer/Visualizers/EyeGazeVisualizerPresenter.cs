@@ -48,6 +48,7 @@ namespace PLUME.Viewer.Visualizers
             module.gazeOverTime = ui.GazeFrameField.Gaze;
             module.halfAngleDeg = ui.FovealAngleField.value;
             module.nSigmas = ui.NSigmasField.value;
+            module.ignored = ui.IgnoredField.References;
             // A slot kept while enabled, hidden but laid out without a status, for playback not to shift the panel.
             ui.StatusBox.text = module.Status ?? "";
             ui.StatusBox.style.display = module.isEnabled ? DisplayStyle.Flex : DisplayStyle.None;

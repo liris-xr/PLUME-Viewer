@@ -256,6 +256,29 @@ namespace PLUME.Tests
         }
 
         [Test]
+        public void TheVisualizersGaze_PassesThroughTheObjectsIgnored_AndTheirChildren()
+        {
+            var hits = new List<SceneHit?>();
+
+            // Down on the child's plane, 0.5 m above the parent's: ignoring the child, then the parent and so its child.
+            var queries = Queries(10, 15);
+            RecordQueriesTests.Run(queries, queries.HeldFrames(frame =>
+            {
+                frame.ObjectOf(RecordQueriesTests.ChildObject).transform.position = new Vector3(0, 0.5f, 0);
+                var pose = new Pose(new Vector3(0.25f, 1, 0.1f), Down);
+                _hits.Draw(frame.Context, ~0, pose, Lens, hits.Add,
+                    EyeGazeVisualizer.HiddenOf(frame.Context, new[] { RecordQueriesTests.Child }));
+                _hits.Draw(frame.Context, ~0, pose, Lens, hits.Add,
+                    EyeGazeVisualizer.HiddenOf(frame.Context, new[] { RecordQueriesTests.Parent }));
+            }));
+            AsyncGPUReadback.WaitAllRequests();
+
+            Assert.That(hits.Count, Is.EqualTo(2));
+            Assert.That(hits[0]?.Renderer.name, Is.EqualTo("Parent"));
+            Assert.That(hits[1], Is.Null);
+        }
+
+        [Test]
         public void TheVisualizersStatus_NamesTheObjectTheGazeHits()
         {
             var table = new SceneHit(RecordQueriesTests.ParentObject, null, Vector3.zero, Vector3.up, 1.5f);
