@@ -58,21 +58,26 @@ namespace Liris.SymbolicFormulas
         public static Recording Active => active ?? throw new InvalidOperationException(
             "Symbolic values only exist inside a formula, while SymbolicFormula.Compile runs it.");
 
-        /// <summary>Runs the formula once on symbolic inputs and compiles what it records.</summary>
-        public static (Instruction[] Instructions, float[] Constants) Compile(int inputCount,
-            Func<SymbolicFloat[], SymbolicFloat> formula)
+        /// <summary>
+        /// Runs the formula once, its inputs read through <see cref="Input"/>, and compiles what it records.
+        /// </summary>
+        /// <exception cref="ArgumentException">
+        /// The formula throws, compiles to too many instructions or keeps too many values at once.
+        /// </exception>
+        public static (Instruction[] Instructions, float[] Constants, uint InputMask) Compile(
+            Func<SymbolicFloat> formula)
         {
             var recording = new Recording();
-            var inputs = new SymbolicFloat[inputCount];
-            for (var i = 0; i < inputCount; i++)
-                inputs[i] = new SymbolicFloat(recording, recording.Record(new Node(NodeKind.Input, default, i)));
-
             var previous = active;
             active = recording;
             int result;
             try
             {
-                result = formula(inputs).Node;
+                result = formula().Node;
+            }
+            catch (Exception exception)
+            {
+                throw new ArgumentException($"The formula failed while being read: {exception.Message}", exception);
             }
             finally
             {
@@ -80,6 +85,15 @@ namespace Liris.SymbolicFormulas
             }
 
             return recording.Link(result);
+        }
+
+        /// <summary>Input <paramref name="index"/> of the formula, which starts in that register.</summary>
+        public SymbolicFloat Input(int index)
+        {
+            if (index < 0 || index >= SymbolicFormula.MaxInputs)
+                throw new ArgumentOutOfRangeException(nameof(index), index,
+                    $"A formula has inputs 0 to {SymbolicFormula.MaxInputs - 1}.");
+            return new SymbolicFloat(this, Record(new Node(NodeKind.Input, default, index)));
         }
 
         // By its bits, so that 0 and -0 stay apart.
@@ -104,7 +118,7 @@ namespace Liris.SymbolicFormulas
         /// The program computing <paramref name="result"/>: the operations it needs in recording order, each into the
         /// lowest register free once its operands' last uses have freed theirs.
         /// </summary>
-        private (Instruction[], float[]) Link(int result)
+        private (Instruction[], float[], uint) Link(int result)
         {
             // Walking back from the result, the first use met is a node's last, and a node never met is not needed.
             var needed = new bool[nodes.Count];
@@ -121,10 +135,13 @@ namespace Liris.SymbolicFormulas
                 }
             }
 
-            var operands = new byte[nodes.Count];
+            // A register's index, or -1 - the index of a constant. Registers are allocated past the limit, so that
+            // the error can tell how many values the formula keeps at once.
+            var operands = new int[nodes.Count];
             var constants = new List<float>();
             var instructions = new List<Instruction>();
-            var busyRegisters = 0u;
+            var busyRegisters = new List<bool>();
+            var inputMask = 0u;
             for (var i = 0; i <= result; i++)
             {
                 if (!needed[i]) continue;
@@ -132,11 +149,13 @@ namespace Liris.SymbolicFormulas
                 switch (node.Kind)
                 {
                     case NodeKind.Input:
-                        operands[i] = (byte)node.A;
-                        busyRegisters |= 1u << node.A;
+                        operands[i] = node.A;
+                        inputMask |= 1u << node.A;
+                        while (busyRegisters.Count <= node.A) busyRegisters.Add(false);
+                        busyRegisters[node.A] = true;
                         break;
                     case NodeKind.Constant:
-                        operands[i] = (byte)(Instruction.RegisterCount + constants.Count);
+                        operands[i] = -1 - constants.Count;
                         constants.Add(BitConverter.Int32BitsToSingle(node.A));
                         break;
                     case NodeKind.Operation when node.Opcode == Opcode.Select:
@@ -147,54 +166,63 @@ namespace Liris.SymbolicFormulas
                         var destination = operands[node.A];
                         if (lastUse[node.A] != i)
                         {
-                            destination = AllocateRegister(ref busyRegisters);
-                            instructions.Add(new Instruction(Opcode.Copy, destination, operands[node.A], 0));
+                            destination = AllocateRegister(busyRegisters);
+                            instructions.Add(Emit(Opcode.Copy, destination, operands[node.A], 0));
                         }
 
-                        instructions.Add(new Instruction(Opcode.Select, destination, operands[node.B],
-                            operands[node.C]));
+                        instructions.Add(Emit(Opcode.Select, destination, operands[node.B], operands[node.C]));
                         FreeRegisters(i, node);
-                        busyRegisters |= 1u << destination;
+                        busyRegisters[destination] = true;
                         operands[i] = destination;
                         break;
                     }
                     default:
                         FreeRegisters(i, node);
-                        operands[i] = AllocateRegister(ref busyRegisters);
-                        instructions.Add(new Instruction(node.Opcode, operands[i], operands[node.A],
-                            node.B == Node.None ? (byte)0 : operands[node.B]));
+                        operands[i] = AllocateRegister(busyRegisters);
+                        instructions.Add(Emit(node.Opcode, operands[i], operands[node.A],
+                            node.B == Node.None ? 0 : operands[node.B]));
                         break;
                 }
             }
 
             // Every register is free again for the last operation, so the result lands in register 0, where the
             // interpreters read it, unless it is an input, a constant or a Select.
-            if (operands[result] != 0) instructions.Add(new Instruction(Opcode.Copy, 0, operands[result], 0));
+            if (operands[result] != 0) instructions.Add(Emit(Opcode.Copy, 0, operands[result], 0));
             if (instructions.Count > MaxInstructions)
-                throw new ArgumentException(
-                    $"The formula compiles to {instructions.Count} instructions; at most {MaxInstructions} are " +
-                    "supported.", "formula");
-            return (instructions.ToArray(), constants.ToArray());
+                throw new ArgumentException($"The formula is too long: {instructions.Count} operations, at most " +
+                                            $"{MaxInstructions}. Simplify it.");
+            if (busyRegisters.Count > Instruction.RegisterCount)
+                throw new ArgumentException($"The formula keeps too many values at once: {busyRegisters.Count}, " +
+                                            $"at most {Instruction.RegisterCount}. Simplify it.");
+            return (instructions.ToArray(), constants.ToArray(), inputMask);
 
             void FreeRegisters(int user, Node node)
             {
                 foreach (var operand in new[] { node.A, node.B, node.C })
                 {
-                    var isRegister = operand != Node.None && operands[operand] < Instruction.RegisterCount;
-                    if (isRegister && lastUse[operand] == user) busyRegisters &= ~(1u << operands[operand]);
+                    var isRegister = operand != Node.None && operands[operand] >= 0;
+                    if (isRegister && lastUse[operand] == user) busyRegisters[operands[operand]] = false;
                 }
             }
         }
 
-        private static byte AllocateRegister(ref uint busyRegisters)
+        // Past the limits the bytes wrap, but such a program is refused before it runs.
+        private static Instruction Emit(Opcode opcode, int destination, int a, int b) =>
+            new Instruction(opcode, (byte)destination, Operand(a), Operand(b));
+
+        private static byte Operand(int operand) =>
+            (byte)(operand >= 0 ? operand : Instruction.RegisterCount - 1 - operand);
+
+        private static int AllocateRegister(List<bool> busyRegisters)
         {
-            if (busyRegisters == uint.MaxValue)
-                throw new ArgumentException(
-                    $"The formula needs more than {Instruction.RegisterCount} values at once; at most " +
-                    $"{Instruction.RegisterCount} are supported.", "formula");
-            byte register = 0;
-            while ((busyRegisters & (1u << register)) != 0) register++;
-            busyRegisters |= 1u << register;
+            var register = busyRegisters.IndexOf(false);
+            if (register < 0)
+            {
+                register = busyRegisters.Count;
+                busyRegisters.Add(false);
+            }
+
+            busyRegisters[register] = true;
             return register;
         }
     }

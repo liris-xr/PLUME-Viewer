@@ -62,5 +62,33 @@ namespace Liris.SymbolicFormulas
         /// <paramref name="falseValue"/>: the formula's <c>?:</c>.</summary>
         public static SymbolicFloat Select(SymbolicBool condition, SymbolicFloat trueValue, SymbolicFloat falseValue) =>
             Recording.Active.Float(Opcode.Select, condition.Node, trueValue.Node, falseValue.Node);
+
+        public static SymbolicFloat Dot(SymbolicFloat2 a, SymbolicFloat2 b) => a.x * b.x + a.y * b.y;
+
+        public static SymbolicFloat Dot(SymbolicFloat3 a, SymbolicFloat3 b) => a.x * b.x + a.y * b.y + a.z * b.z;
+
+        public static SymbolicFloat Dot(SymbolicFloat4 a, SymbolicFloat4 b) =>
+            a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
+
+        public static SymbolicFloat Length(SymbolicFloat2 v) => Sqrt(Dot(v, v));
+
+        public static SymbolicFloat Length(SymbolicFloat3 v) => Sqrt(Dot(v, v));
+
+        public static SymbolicFloat Length(SymbolicFloat4 v) => Sqrt(Dot(v, v));
+
+        public static SymbolicFloat Distance(SymbolicFloat2 a, SymbolicFloat2 b) => Length(a - b);
+
+        public static SymbolicFloat Distance(SymbolicFloat3 a, SymbolicFloat3 b) => Length(a - b);
+
+        public static SymbolicFloat Distance(SymbolicFloat4 a, SymbolicFloat4 b) => Length(a - b);
+
+        /// <summary><paramref name="v"/> scaled to length 1: NaN for a zero vector.</summary>
+        public static SymbolicFloat2 Normalize(SymbolicFloat2 v) => v * (1 / Length(v));
+
+        /// <inheritdoc cref="Normalize(SymbolicFloat2)"/>
+        public static SymbolicFloat3 Normalize(SymbolicFloat3 v) => v * (1 / Length(v));
+
+        /// <inheritdoc cref="Normalize(SymbolicFloat2)"/>
+        public static SymbolicFloat4 Normalize(SymbolicFloat4 v) => v * (1 / Length(v));
     }
 }

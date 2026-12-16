@@ -1,0 +1,20 @@
+// A host's kernel filling a formula's named inputs, as SymbolicFormulaInputsTests binds it.
+#pragma kernel EvaluateNamedInputs
+
+#include "Packages/fr.liris.symbolic-formulas/ShaderLibrary/SymbolicFormula.hlsl"
+
+SYMBOLIC_FORMULA(amount);
+// SYMBOLIC_FORMULA_MAX_INPUTS values per element.
+StructuredBuffer<float> inputs;
+RWStructuredBuffer<float> results;
+uint count;
+
+[numthreads(64, 1, 1)]
+void EvaluateNamedInputs(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= count) return;
+    float slots[SYMBOLIC_FORMULA_MAX_INPUTS] = (float[SYMBOLIC_FORMULA_MAX_INPUTS])0;
+    for (uint k = 0; k < SYMBOLIC_FORMULA_MAX_INPUTS; k++)
+        if (SYMBOLIC_FORMULA_READS(amount, k)) slots[k] = inputs[id.x * SYMBOLIC_FORMULA_MAX_INPUTS + k];
+    results[id.x] = EVALUATE_SYMBOLIC_FORMULA_INPUTS(amount, slots);
+}
