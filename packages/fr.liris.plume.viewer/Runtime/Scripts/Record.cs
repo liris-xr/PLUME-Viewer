@@ -24,8 +24,8 @@ namespace PLUME
         /// The objects the samples refer to by id.
         public RecordIds Ids { get; } = new();
 
-        /// Duration in nanoseconds
-        public ulong Duration { get; private set; }
+        // Its duration in nanoseconds, the record format's time: addons see FullRange, in seconds.
+        internal ulong Duration { get; private set; }
 
         /// <summary>From its start to its end, in seconds, bounded by itself.</summary>
         public TimeRange FullRange
@@ -218,7 +218,7 @@ namespace PLUME
         /// Whether the frames from <paramref name="startTime"/> to <paramref name="endTime"/> are decoded, requesting
         /// their decoding if not.
         /// </summary>
-        public bool AreFramesDecoded(ulong startTime, ulong endTime)
+        internal bool AreFramesDecoded(ulong startTime, ulong endTime)
         {
             var frames = Frames.GetInTimeRange(startTime, endTime);
             return frames.Count == 0 || _decoder.AreDecoded(frames[0], frames[frames.Count - 1]);
@@ -242,7 +242,7 @@ namespace PLUME
         /// The time of the last keyframe at or before <paramref name="time"/>, which creates every object again: a
         /// replay of the time can start from it. 0 without such a keyframe.
         /// </summary>
-        public ulong KeyframeTimeAtOrBefore(ulong time)
+        internal ulong KeyframeTimeAtOrBefore(ulong time)
         {
             var index = Keyframes.FirstIndexBeforeTimestamp(time == ulong.MaxValue ? time : time + 1);
             return index < 0 ? 0 : Keyframes[index].Timestamp;
@@ -251,7 +251,7 @@ namespace PLUME
         /// <summary>
         /// The frames to replay to get the state at <paramref name="time"/>: from the last keyframe at or before it.
         /// </summary>
-        public IReadOnlySamplesSortedList<FrameSample> FramesToReplayUntil(ulong time) =>
+        internal IReadOnlySamplesSortedList<FrameSample> FramesToReplayUntil(ulong time) =>
             Frames.GetInTimeRange(KeyframeTimeAtOrBefore(time), time);
 
         public void Dispose()
