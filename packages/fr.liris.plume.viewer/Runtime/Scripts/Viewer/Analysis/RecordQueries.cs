@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Runtime.CompilerServices;
-using System.Threading.Tasks;
 using System.Xml.Linq;
 using PLUME.Sample.LSL;
 using PLUME.Sample.Unity.XRITK;
@@ -16,11 +15,11 @@ namespace PLUME.Viewer.Analysis
 {
     /// <summary>
     /// What the analyses ask of a record over a time range: the frames holding it, each with how long it is held and
-    /// the objects replayed then, found by record identifier (see <see cref="HeldFrames"/>); which of the objects asked
+    /// the objects replayed then, found by record identifier (see <see cref="Analysis.HeldFrames"/>); which of the objects asked
     /// for were never there (see <see cref="Missing"/>); the channels of the LSL streams. The replay, the waits for the frames to be decoded, the time slicing and the record's identifiers
     /// stay behind it. One time-range rule for every analysis: the range's start holds the state of the last frame
-    /// before it. The viewer makes one per generation (see <see cref="AnalysisParameters.Queries"/>), which it goes on
-    /// with at each frame and can cancel.
+    /// before it. The viewer makes one per generation, reached through the record's frames (see
+    /// <see cref="Record.ReplayFramesAsync"/>), which it goes on with at each frame and can cancel.
     /// </summary>
     public sealed class RecordQueries : IDisposable
     {
@@ -33,8 +32,6 @@ namespace PLUME.Viewer.Analysis
 
         private Replay _replay;
 
-        // Made at the first ray a frame held casts (see Rays).
-        private SceneHits _rays;
         private HeatmapProjection _projection;
 
         // The generation waiting for the next frame, which Resume goes on with, and whether it was cancelled.
@@ -60,16 +57,6 @@ namespace PLUME.Viewer.Analysis
 
         /// <summary>The time range asked about.</summary>
         public TimeRange TimeRange { get; }
-
-        /// <summary>
-        /// Replays the frames holding the time range (see <see cref="ReplayFrames"/>) and calls
-        /// <paramref name="held"/> with each one.
-        /// </summary>
-        internal async Task HeldFrames(Action<Frame> held)
-        {
-            await foreach (var frame in ReplayFrames(TimeRange))
-                held(frame);
-        }
 
         /// <summary>Whether any frame was replayed so far, for the objects never found in them to be told.</summary>
         internal bool HasReplayed { get; private set; }
@@ -113,8 +100,7 @@ namespace PLUME.Viewer.Analysis
                     continue;
 
                 HasReplayed = true;
-                var frame = new Frame(_replay.Context, timestamps[i], weights[i], true, () => Rays, _found);
-                Replaying = frame;
+                var frame = new Frame(_replay.Context, timestamps[i], weights[i], true, _found, this);
                 try
                 {
                     yield return frame;
@@ -122,7 +108,6 @@ namespace PLUME.Viewer.Analysis
                 finally
                 {
                     frame.Pass();
-                    Replaying = null;
                 }
             }
 
@@ -268,19 +253,9 @@ namespace PLUME.Viewer.Analysis
             $"between {TimeFieldElement.Format(timeRange.StartNanoseconds, true)} and " +
             $"{TimeFieldElement.Format(timeRange.EndNanoseconds, true)}";
 
-        /// <summary>Casts the rays of the frames held (see <see cref="Frame.Raycast"/>), each the single texel of
-        /// its image.</summary>
-        internal SceneHits Rays => _rays ??= new SceneHits(1);
-
         /// <summary>What adds values through projections and regions in the frames replayed (see
-        /// <see cref="SpatialValues.Add(Projection, double)"/>).</summary>
+        /// <see cref="SpatialValues.Add(Frame, Projection, double)"/>).</summary>
         internal HeatmapProjection Projection => _projection ??= new HeatmapProjection();
-
-        /// <summary>The frame a generation is iterating, for the values added through projections and regions (see
-        /// <see cref="SpatialValues.Add(Projection, double)"/>); null between frames.</summary>
-        // shortcut: one for every generation, as their loops run one at a time on the main thread; a loop body that
-        // awaits lets another generation's frame in, so track it per record if generations ever run together.
-        internal static Frame Replaying { get; private set; }
 
         /// <summary>Disposes the replay of the frames held, if any, which hands the scene back to the main replay.
         /// </summary>
@@ -288,8 +263,6 @@ namespace PLUME.Viewer.Analysis
         {
             _replay?.Dispose();
             _replay = null;
-            _rays?.Dispose();
-            _rays = null;
             _projection?.Dispose();
             _projection = null;
         }
@@ -313,24 +286,6 @@ namespace PLUME.Viewer.Analysis
                     throw new OperationCanceledException("The generation was cancelled.");
             }
         }
-    }
-
-    /// <summary>
-    /// Where a replayed object is at a held frame: its world position and rotation, and its local to world matrix,
-    /// its parents' scale included.
-    /// </summary>
-    public readonly struct ObjectPose
-    {
-        internal ObjectPose(Transform transform)
-        {
-            Position = transform.position;
-            Rotation = transform.rotation;
-            LocalToWorld = transform.localToWorldMatrix;
-        }
-
-        public Vector3 Position { get; }
-        public Quaternion Rotation { get; }
-        public Matrix4x4 LocalToWorld { get; }
     }
 
     /// <summary>An interaction of an XR interactor with an interactable, by the record identifiers of their

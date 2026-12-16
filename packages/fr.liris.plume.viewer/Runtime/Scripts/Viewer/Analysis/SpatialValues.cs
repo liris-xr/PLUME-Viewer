@@ -12,7 +12,7 @@ namespace PLUME.Viewer.Analysis
     /// One quantity over space: a number per sample of its receivers, where its sampler keeps them (see
     /// <see cref="SurfaceSampler"/>), e.g. the seconds each point of the scene was pointed at. Values are plain numbers,
     /// in the unit of what is added, never normalised. Filled while generating: through a projection or a region in the
-    /// frame replayed (see <see cref="Add(Projection, double)"/>), then transformed point by point (see
+    /// frame replayed (see <see cref="Add(Frame, Projection, double)"/>), then transformed point by point (see
     /// <see cref="Apply(Func{SymbolicFloat, SymbolicFloat})"/>); a sample without a value, e.g. divided by 0 or given
     /// a NaN, has no value, not 0. Viewports draw them as a heatmap (see <see cref="HeatmapDrawing"/>); its card shows
     /// the values per object as a table, exported as CSV, and exports those over meshes as point clouds (see
@@ -27,7 +27,7 @@ namespace PLUME.Viewer.Analysis
     ///     if (controller == null)
     ///         continue;
     ///     var ray = Projection.Orthographic(controller.position, controller.forward, controller.up, height: 0.1f);
-    ///     pointingDuration.Add(ray, sample => frame.Duration * Falloff.Gaussian(Length(sample.ProjectedPosition)));
+    ///     pointingDuration.Add(frame, ray, sample => frame.Duration * Falloff.Gaussian(Length(sample.ProjectedPosition)));
     /// }
     /// </code>
     /// </example>
@@ -97,7 +97,7 @@ namespace PLUME.Viewer.Analysis
         }
 
         /// <summary>Values per object, without receivers: added to an object at a time (see
-        /// <see cref="Add(Guid, double)"/>), e.g. the time each object was within reach.</summary>
+        /// <see cref="Add{T}(RecordedObject{T}, double)"/>), e.g. the time each object was within reach.</summary>
         public SpatialValues(ObjectSampler sampler) : this(Array.Empty<RecordedObject<Renderer>>(), sampler)
         {
         }
@@ -147,11 +147,14 @@ namespace PLUME.Viewer.Analysis
         /// <summary>The sum of the values per object.</summary>
         protected float ObjectValuesSum => _objects?.Sum ?? 0;
 
-        /// <summary>Adds to the value of a GameObject, by its record identifier, e.g. 1 for one more interaction.
-        /// </summary>
+        /// <summary>Adds to the value of a recorded object, e.g. 1 for one more interaction.</summary>
         /// <exception cref="InvalidOperationException">The values are over meshes, not per object, or the result is
         /// complete.</exception>
-        public void Add(Guid gameObject, double value)
+        public void Add<T>(RecordedObject<T> recordedObject, double value) where T : UnityEngine.Object =>
+            Add(recordedObject.Guid, value);
+
+        // Adds to the value of a GameObject, by its record identifier.
+        internal void Add(Guid gameObject, double value)
         {
             CheckOpen();
             if (_objects == null)
@@ -162,50 +165,50 @@ namespace PLUME.Viewer.Analysis
 
         /// <summary>
         /// Adds <paramref name="amount"/> to the first visible surfaces of the receivers that
-        /// <paramref name="projection"/> reaches in the frame replayed, e.g. <c>frame.Duration</c> for seconds.
+        /// <paramref name="projection"/> reaches in <paramref name="frame"/>, e.g. <c>frame.Duration</c> for seconds.
         /// </summary>
-        /// <exception cref="InvalidOperationException">Not while replaying a record, or the result is complete.
-        /// </exception>
-        public void Add(Projection projection, double amount) => Add(projection, _ => amount);
+        /// <exception cref="InvalidOperationException">The frame is not one an analysis replays, or has passed, or the
+        /// result is complete.</exception>
+        public void Add(Frame frame, Projection projection, double amount) => Add(frame, projection, _ => amount);
 
         /// <summary>
         /// Adds a formula of each sample to the first visible surfaces of the receivers that
-        /// <paramref name="projection"/> reaches in the frame replayed: everything replayed blocks it, but the objects
+        /// <paramref name="projection"/> reaches in <paramref name="frame"/>: everything replayed blocks it, but the objects
         /// the frame hides (see <see cref="Frame.Hide{T}(RecordedObject{T})"/>). The formula runs once, recording a
         /// program evaluated on the GPU at each sample; the C# values it captures, e.g. <c>frame.Duration</c>, are
         /// read once. With an <see cref="ObjectSampler"/>, each receiver gets the strongest weight among its points.
         /// </summary>
-        /// <example><c>values.Add(ray, sample =&gt; frame.Duration * Falloff.Gaussian(Length(sample.ProjectedPosition)))</c></example>
+        /// <example><c>values.Add(frame, ray, sample =&gt; frame.Duration * Falloff.Gaussian(Length(sample.ProjectedPosition)))</c></example>
         /// <exception cref="ArgumentException">The formula is too long or failed while being read.</exception>
-        /// <exception cref="InvalidOperationException">Not while replaying a record, or the result is complete.
-        /// </exception>
-        public void Add(Projection projection, Func<ProjectionSample, SymbolicFloat> amount)
+        /// <exception cref="InvalidOperationException">The frame is not one an analysis replays, or has passed, or the
+        /// result is complete.</exception>
+        public void Add(Frame frame, Projection projection, Func<ProjectionSample, SymbolicFloat> amount)
         {
             if (projection == null)
                 throw new ArgumentNullException(nameof(projection));
-            AddThrough(projection, null, CompileAmount(amount));
+            AddThrough(frame, projection, null, CompileAmount(amount));
         }
 
         /// <summary>Adds <paramref name="amount"/> to every sample of the receivers in <paramref name="region"/>, in
-        /// the frame replayed, walls not blocking, e.g. 1 once per grab.</summary>
-        /// <exception cref="InvalidOperationException">Not while replaying a record, or the result is complete.
-        /// </exception>
-        public void Add(Region region, double amount) => Add(region, _ => amount);
+        /// <paramref name="frame"/>, walls not blocking, e.g. 1 once per grab.</summary>
+        /// <exception cref="InvalidOperationException">The frame is not one an analysis replays, or has passed, or the
+        /// result is complete.</exception>
+        public void Add(Frame frame, Region region, double amount) => Add(frame, region, _ => amount);
 
         /// <summary>
-        /// Adds a formula of each sample to every sample of the receivers in <paramref name="region"/>, in the frame
-        /// replayed, walls not blocking. See <see cref="Add(Projection, Func{ProjectionSample, SymbolicFloat})"/> for
-        /// how the formula runs.
+        /// Adds a formula of each sample to every sample of the receivers in <paramref name="region"/>, in
+        /// <paramref name="frame"/>, walls not blocking. See
+        /// <see cref="Add(Frame, Projection, Func{ProjectionSample, SymbolicFloat})"/> for how the formula runs.
         /// </summary>
-        /// <example><c>values.Add(Region.Sphere(hand, 0.3f), sample =&gt; frame.Duration * (1 - Distance(sample.WorldPosition, hand) / 0.3f))</c></example>
+        /// <example><c>values.Add(frame, Region.Sphere(hand, 0.3f), sample =&gt; frame.Duration * (1 - Distance(sample.WorldPosition, hand) / 0.3f))</c></example>
         /// <exception cref="ArgumentException">The formula is too long or failed while being read.</exception>
-        /// <exception cref="InvalidOperationException">Not while replaying a record, or the result is complete.
-        /// </exception>
-        public void Add(Region region, Func<RegionSample, SymbolicFloat> amount)
+        /// <exception cref="InvalidOperationException">The frame is not one an analysis replays, or has passed, or the
+        /// result is complete.</exception>
+        public void Add(Frame frame, Region region, Func<RegionSample, SymbolicFloat> amount)
         {
             if (region == null)
                 throw new ArgumentNullException(nameof(region));
-            AddThrough(null, region, CompileAmount(amount));
+            AddThrough(frame, null, region, CompileAmount(amount));
         }
 
         /// <summary>Adds <paramref name="other"/>'s values point by point; a receiver either lacks reads as 0.
@@ -315,8 +318,12 @@ namespace PLUME.Viewer.Analysis
         /// <summary>Ends the generation of the values: any later change throws.</summary>
         internal void Complete() => _complete = true;
 
-        /// <summary>The value of a GameObject, by its record identifier; 0 for one without.</summary>
-        public float ValueOf(Guid gameObject) => _objects?.ValueOf(gameObject) ?? 0;
+        /// <summary>The value of a recorded object; 0 for one without.</summary>
+        public float ValueOf<T>(RecordedObject<T> recordedObject) where T : UnityEngine.Object =>
+            ValueOf(recordedObject.Guid);
+
+        // The value of a GameObject, by its record identifier; 0 for one without.
+        internal float ValueOf(Guid gameObject) => _objects?.ValueOf(gameObject) ?? 0;
 
         /// <summary>The values on each mesh, by the hash of the record identifiers of its object and itself.</summary>
         internal IReadOnlyDictionary<int, MeshHeatmapValues> MeshValues => _meshValues;
@@ -490,8 +497,8 @@ namespace PLUME.Viewer.Analysis
         internal static float FromOrderedBits(uint bits) =>
             BitConverter.Int32BitsToSingle(unchecked((int)((bits & 0x80000000) != 0 ? bits & 0x7FFFFFFF : ~bits)));
 
-        // Adds through a projection or a region in the frame being replayed.
-        private void AddThrough(Projection projection, Region region, SymbolicFormula amount)
+        // Adds through a projection or a region in a frame an analysis replays.
+        private void AddThrough(Frame frame, Projection projection, Region region, SymbolicFormula amount)
         {
             using (amount)
             {
@@ -499,10 +506,11 @@ namespace PLUME.Viewer.Analysis
                 if (_receivers == null)
                     throw new InvalidOperationException("Only values made for receivers are added to through a " +
                                                         "projection or a region.");
-                var frame = RecordQueries.Replaying ?? throw new InvalidOperationException(
-                    "Add values while replaying: inside the loop over Record.ReplayFramesAsync.");
-                var generation = frame.Record.Generation ?? throw new InvalidOperationException(
-                    "Add values while replaying: inside the loop over Record.ReplayFramesAsync.");
+                if (frame == null)
+                    throw new ArgumentNullException(nameof(frame));
+                frame.CheckValid();
+                var generation = frame.Generation ?? throw new InvalidOperationException(
+                    "Add values in a frame an analysis replays: one of the loop over Record.ReplayFramesAsync.");
                 generation.Projection.Add(frame, this, _receivers, projection, region, amount);
             }
         }

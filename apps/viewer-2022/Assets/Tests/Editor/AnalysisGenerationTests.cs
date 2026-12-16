@@ -94,8 +94,9 @@ namespace PLUME.Tests
             _analysis.Result = _result;
             _analysis.Frames = 2;
             using var queries = new RecordQueries(null, null, null, default);
+            _analysis.Queries = queries;
 
-            var generating = _analysis.Generate(new NoParameters { Queries = queries });
+            var generating = _analysis.Generate(new NoParameters());
             RecordQueriesTests.Run(queries, generating);
 
             Assert.That(generating.Result, Is.SameAs(_result));

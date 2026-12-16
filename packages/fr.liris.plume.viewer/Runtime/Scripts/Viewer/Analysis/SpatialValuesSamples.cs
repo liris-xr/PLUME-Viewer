@@ -5,7 +5,7 @@ namespace PLUME.Viewer.Analysis
 {
     /// <summary>
     /// A sample a projection reaches, as an amount formula reads it (see
-    /// <see cref="SpatialValues.Add(Projection, System.Func{ProjectionSample, SymbolicFloat})"/>): each property is a
+    /// <see cref="SpatialValues.Add(Frame, Projection, System.Func{ProjectionSample, SymbolicFloat})"/>): each property is a
     /// number per sample, computed only when the formula reads it. The projection's own values (its origin, its
     /// direction) are captured C# values, not inputs.
     /// </summary>
@@ -37,7 +37,7 @@ namespace PLUME.Viewer.Analysis
 
     /// <summary>
     /// A sample in a region, as an amount formula reads it (see
-    /// <see cref="SpatialValues.Add(Region, System.Func{RegionSample, SymbolicFloat})"/>): each property is a number
+    /// <see cref="SpatialValues.Add(Frame, Region, System.Func{RegionSample, SymbolicFloat})"/>): each property is a number
     /// per sample, computed only when the formula reads it. The region's own values (a sphere's centre and radius) are
     /// captured C# values, not inputs.
     /// </summary>

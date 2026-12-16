@@ -24,10 +24,6 @@ namespace PLUME.Viewer.Analysis
     /// </summary>
     public abstract class AnalysisParameters
     {
-        // What a generation asks of the record over its time range: set by the viewer on the copy it generates with,
-        // null in the panel's.
-        internal RecordQueries Queries { get; set; }
-
         /// <summary>
         /// The rules between the parameters: may fix values, or reject one by throwing a
         /// <see cref="ParameterException"/>. Called when the panel opens, after every edit and before each run, so it

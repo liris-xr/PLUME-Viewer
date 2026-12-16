@@ -68,7 +68,7 @@ namespace PLUME.Viewer.Analysis
         /// <summary>
         /// Adds to <paramref name="values"/>, at its receivers replayed in <paramref name="frame"/>, through a
         /// projection or a region, the amount formula at each sample reached (see
-        /// <see cref="SpatialValues.Add(Projection, double)"/>).
+        /// <see cref="SpatialValues.Add(Frame, Projection, double)"/>).
         /// </summary>
         internal void Add(Frame frame, SpatialValues values, IReadOnlyList<RecordedObject<Renderer>> receivers,
             Projection projection, Region region, SymbolicFormula amount)

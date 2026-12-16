@@ -30,7 +30,7 @@ namespace PLUME.Viewer.Analysis.Interaction
 
                 if (!parameters.Interactables.Contains(interaction.Interactable)) continue;
 
-                interactions.Add(interaction.Interactable.Guid, 1);
+                interactions.Add(interaction.Interactable, 1);
             }
 
             return Task.FromResult(new InteractionHeatmapAnalysisResult(interactions));

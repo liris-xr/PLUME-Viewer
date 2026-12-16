@@ -132,7 +132,6 @@ namespace PLUME.Viewer.Analysis
                      (record != null ? parameters.AbsentObject(record, queries.TimeRange) : null)) is { } missing)
                     throw new AddonException(missing);
 
-                parameters.Queries = queries;
                 if (record != null)
                     record.Generation = queries;
                 var generating = Generate(parameters);

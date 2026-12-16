@@ -173,7 +173,7 @@ namespace PLUME.Viewer.Gaze
         }
 
         /// <summary>The gaze in the world at a frame held, with its XR camera then (see
-        /// <see cref="RecordQueries.HeldFrames"/>), or why there is none.</summary>
+        /// <see cref="HeldFrames"/>), or why there is none.</summary>
         public WorldGaze At(Frame frame) =>
             At(frame.Timestamp, CameraAt(frame) is { } camera ? camera.transform : null);
 
@@ -209,7 +209,7 @@ namespace PLUME.Viewer.Gaze
         /// <summary>
         /// How much of <paramref name="timeRange"/> has gaze used, and why the rest is left out:
         /// the gaze at each frame holding it, judged as <see cref="At"/> judges it, for the time the frame is held
-        /// (see <see cref="RecordQueries.HeldFrames"/>).
+        /// (see <see cref="HeldFrames"/>).
         /// </summary>
         public EyeGazeSourceTally Tally(TimeRange timeRange) =>
             TallyOf(timeRange.StartNanoseconds, timeRange.EndNanoseconds, ChosenFrame, UseHeadPose);

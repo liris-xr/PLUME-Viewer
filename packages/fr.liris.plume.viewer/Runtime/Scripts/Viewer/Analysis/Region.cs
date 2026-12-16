@@ -6,7 +6,7 @@ namespace PLUME.Viewer.Analysis
 {
     /// <summary>
     /// Where values are added in space: every sample inside gets them, walls not blocking, e.g. a sphere at a hand
-    /// (see <see cref="SpatialValues.Add(Region, Func{RegionSample, Liris.SymbolicFormulas.SymbolicFloat})"/>).
+    /// (see <see cref="SpatialValues.Add(Frame, Region, Func{RegionSample, Liris.SymbolicFormulas.SymbolicFloat})"/>).
     /// </summary>
     public sealed class Region
     {

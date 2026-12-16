@@ -123,7 +123,7 @@ namespace PLUME.Tests
         {
             var lookDuration = OnParent();
             await foreach (var frame in parameters.Record.ReplayFramesAsync(parameters.Range))
-                lookDuration.Add(LookingDown, Amount(frame.Duration));
+                lookDuration.Add(frame, LookingDown, Amount(frame.Duration));
             return new LookResult(lookDuration);
         }
     }
@@ -220,7 +220,7 @@ namespace PLUME.Tests
 
         // Adds the first frame only, held 10 ns, from the look down analysis' point of view.
         private void AddFirstFrame(SpatialValues values, float amount) => AddFirstFrame(values,
-            _ => values.Add(LookDownAnalysis.LookingDown, LookDownAnalysis.Amount(amount)));
+            frame => values.Add(frame, LookDownAnalysis.LookingDown, LookDownAnalysis.Amount(amount)));
 
         // Adds the first frame only, as add does, as a generation replaying the record.
         private void AddFirstFrame(SpatialValues values, Action<Viewer.Analysis.Frame> add)
@@ -329,7 +329,7 @@ namespace PLUME.Tests
             {
                 if (hiddenInFrame)
                     frame.Hide(RecordQueriesTests.ChildObject);
-                result.Add(LookDownAnalysis.LookingDown, LookDownAnalysis.Amount(0.5f));
+                result.Add(frame, LookDownAnalysis.LookingDown, LookDownAnalysis.Amount(0.5f));
             });
 
             Object.DestroyImmediate(wall);
@@ -344,7 +344,7 @@ namespace PLUME.Tests
             AddFirstFrame(result, frame =>
             {
                 frame.Hide(RecordQueriesTests.ParentObject);
-                result.Add(LookDownAnalysis.LookingDown, LookDownAnalysis.Amount(0.5f));
+                result.Add(frame, LookDownAnalysis.LookingDown, LookDownAnalysis.Amount(0.5f));
             });
 
             Assert.That(result.MeshValues, Is.Empty);
@@ -504,9 +504,9 @@ namespace PLUME.Tests
                 // Drawn once with the bone moved: a pose left from that draw has no vertex at the centre.
                 var bone = frame.ObjectOf(RecordQueriesTests.Parent).transform.Find("Bone");
                 bone.localPosition = new Vector3(0.1f, 0, 0);
-                result.Add(LookDownAnalysis.LookingDown, LookDownAnalysis.Amount(0));
+                result.Add(frame, LookDownAnalysis.LookingDown, LookDownAnalysis.Amount(0));
                 bone.localPosition = Vector3.zero;
-                result.Add(LookDownAnalysis.LookingDown, LookDownAnalysis.Amount(0.5f));
+                result.Add(frame, LookDownAnalysis.LookingDown, LookDownAnalysis.Amount(0.5f));
             });
 
             Assert.That(result.MaxValue, Is.EqualTo(0.5).Within(1e-6));

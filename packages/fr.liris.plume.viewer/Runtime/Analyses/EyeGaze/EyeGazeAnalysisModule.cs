@@ -1,5 +1,4 @@
-﻿using System;
-using System.Threading.Tasks;
+﻿using System.Threading.Tasks;
 using PLUME.Viewer.Gaze;
 using PLUME.Viewer.Pickers;
 using UnityEngine.UIElements;
@@ -51,8 +50,8 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                 frame.Hide(parameters.Ignored);
                 if (perObject)
                 {
-                    if (gaze.HitAt(frame) is { } hit && hit.Object.Guid != Guid.Empty)
-                        gazeDuration.Add(hit.Object.Guid, frame.Duration);
+                    if (gaze.HitAt(frame) is { } hit && !hit.Object.IsEmpty)
+                        gazeDuration.Add(hit.Object, frame.Duration);
                     continue;
                 }
 
@@ -62,7 +61,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
                 var foveal = Projection.Perspective(eye.position, eye.forward, eye.up, parameters.FovealAngle * 2,
                     near: xrCamera.nearClipPlane, far: GazeOverTime.Far);
-                gazeDuration.Add(foveal, sample =>
+                gazeDuration.Add(frame, foveal, sample =>
                     frame.Duration * Falloff.Gaussian(Saturate(Length(sample.ProjectedPosition)), spread));
             }
 

@@ -11,7 +11,7 @@ namespace PLUME.Viewer.Analysis
     /// </summary>
     /// <typeparam name="T">A component type, e.g. <see cref="Transform"/> or <see cref="Camera"/>, or
     /// <see cref="GameObject"/> for any object.</typeparam>
-    public readonly struct RecordedObject<T> : IRecordedObject where T : Object
+    public readonly struct RecordedObject<T> : IRecordedObject, IEquatable<RecordedObject<T>> where T : Object
     {
         public RecordedObject(Guid guid)
         {
@@ -20,6 +20,22 @@ namespace PLUME.Viewer.Analysis
 
         /// <summary>The record identifier of its GameObject, empty for none.</summary>
         public Guid Guid { get; }
+
+        /// <summary>Whether it names no object, e.g. a parameter not chosen yet, or a hit on an unrecorded object.
+        /// </summary>
+        public bool IsEmpty => Guid == Guid.Empty;
+
+        public bool Equals(RecordedObject<T> other) => Guid == other.Guid;
+
+        public override bool Equals(object obj) => obj is RecordedObject<T> other && Equals(other);
+
+        public override int GetHashCode() => Guid.GetHashCode();
+
+        public static bool operator ==(RecordedObject<T> left, RecordedObject<T> right) => left.Equals(right);
+
+        public static bool operator !=(RecordedObject<T> left, RecordedObject<T> right) => !left.Equals(right);
+
+        public override string ToString() => Guid.ToString("N");
     }
 
     /// <summary>A <see cref="RecordedObject{T}"/> whatever its T, as the parameters' fields and cards read it.</summary>

@@ -1,4 +1,3 @@
-using System;
 using System.Threading.Tasks;
 using PLUME.Viewer.Analysis;
 using UnityEngine;
@@ -70,13 +69,13 @@ namespace PLUME.Viewer.Samples.ControllerPointing
                     {
                         var ray = Projection.Orthographic(controllerTransform.position, controllerTransform.forward,
                             controllerTransform.up, height: parameters.RayWidth);
-                        pointingDuration.Add(ray,
+                        pointingDuration.Add(frame, ray,
                             sample => frame.Duration * Falloff.Gaussian(Length(sample.ProjectedPosition)));
                     }
-                    else if (frame.Raycast(new Ray(controllerTransform.position, controllerTransform.forward)) is
-                             { } hit && hit.Object.Guid != Guid.Empty)
+                    else if (frame.Pick(new Ray(controllerTransform.position, controllerTransform.forward)) is
+                             { } hit && !hit.Object.IsEmpty)
                     {
-                        pointingDuration.Add(hit.Object.Guid, frame.Duration);
+                        pointingDuration.Add(hit.Object, frame.Duration);
                     }
                 }
             }

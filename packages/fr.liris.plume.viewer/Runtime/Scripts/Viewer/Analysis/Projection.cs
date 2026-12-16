@@ -6,7 +6,7 @@ namespace PLUME.Viewer.Analysis
     /// <summary>
     /// Where values are added from a point, as through a lens: the first visible surface of the scene from its origin
     /// in its frustum gets them, everything replayed in the frame blocking (see <see cref="Frame.Hide{T}"/>), e.g. a
-    /// controller's ray or the eye gaze (see <see cref="SpatialValues.Add(Projection, Func{ProjectionSample, Liris.SymbolicFormulas.SymbolicFloat})"/>).
+    /// controller's ray or the eye gaze (see <see cref="SpatialValues.Add(Frame, Projection, Func{ProjectionSample, Liris.SymbolicFormulas.SymbolicFloat})"/>).
     /// Its parameters are the graphics standard's, as Unity's <see cref="Camera"/>.
     /// </summary>
     public sealed class Projection

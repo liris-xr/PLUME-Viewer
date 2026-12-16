@@ -34,12 +34,12 @@ namespace PLUME.Viewer.Analysis.Trajectory
                         parameters.Markers.Contains(sample.Payload.Label)).ToList();
             var nextMarker = 0;
 
-            void AddPoint(double time, ObjectPose pose)
+            void AddPoint(double time, Pose pose)
             {
                 // TODO: if frame contains a teleportation sample, add a new segment, instead of using a threshold
 
-                Quaternion? rotation = parameters.IncludeRotations ? pose.Rotation : null;
-                var point = new TrajectorySegmentPoint(time, pose.Position, rotation, null);
+                Quaternion? rotation = parameters.IncludeRotations ? pose.rotation : null;
+                var point = new TrajectorySegmentPoint(time, pose.position, rotation, null);
 
                 if (points.Count > 0 && (points[^1].Position - point.Position).sqrMagnitude >= teleportationToleranceSq)
                 {
@@ -59,7 +59,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
             }
 
             // Where the object is in the last frame held, null while it is not there.
-            ObjectPose? lastPose = null;
+            Pose? lastPose = null;
             await foreach (var frame in parameters.Record.ReplayFramesAsync(range))
             {
                 lastPose = frame.PoseOf(parameters.Object);

@@ -189,7 +189,7 @@ namespace PLUME.Tests
 
             var queries = Queries(15, 35);
             Run(queries, queries.HeldFrames(
-                frame => held.Add((frame.Time, frame.Duration, frame.PoseOf(ChildObject).Value.Position))));
+                frame => held.Add((frame.Time, frame.Duration, frame.PoseOf(ChildObject).Value.position))));
 
             // The frame at 10 holds [15, 20), the child then at 2 in its parent scaled by 2.
             Assert.That(held.Select(frame => (TimeRange.ToNanoseconds(frame.Time),
@@ -198,20 +198,6 @@ namespace PLUME.Tests
                 (10UL, 5UL, new Vector3(4, 0, 0)), (20UL, 10UL, new Vector3(6, 0, 0)), (30UL, 5UL, new Vector3(8, 0, 0))
             }));
             Assert.That(held.Sum(frame => frame.Duration), Is.EqualTo(TimeRange.ToSeconds(35 - 15)).Within(1e-15));
-        }
-
-        [Test]
-        public void APose_HasTheLocalToWorldMatrix_ItsParentsScaleIncluded()
-        {
-            var poses = new List<ObjectPose>();
-
-            var queries = Queries(0, 5);
-            Run(queries, queries.HeldFrames(frame => poses.Add(frame.PoseOf(ChildObject).Value)));
-
-            var pose = poses.Single();
-            Assert.That(pose.Position, Is.EqualTo(new Vector3(2, 0, 0)));
-            Assert.That(pose.LocalToWorld.lossyScale, Is.EqualTo(new Vector3(2, 2, 2)));
-            Assert.That(pose.LocalToWorld.MultiplyPoint3x4(Vector3.right), Is.EqualTo(new Vector3(4, 0, 0)));
         }
 
         [Test]
@@ -313,6 +299,17 @@ namespace PLUME.Tests
             {
                 CultureInfo.CurrentCulture = culture;
             }
+        }
+    }
+
+    internal static class RecordQueriesExtensions
+    {
+        // Replays the frames holding the queries' time range and calls held with each one, as an analysis' loop over
+        // Record.ReplayFramesAsync does.
+        internal static async Task HeldFrames(this RecordQueries queries, Action<Viewer.Analysis.Frame> held)
+        {
+            await foreach (var frame in queries.ReplayFrames(queries.TimeRange))
+                held(frame);
         }
     }
 }

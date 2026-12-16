@@ -35,7 +35,7 @@ namespace PLUME.Viewer.Analysis.Position
 
                 var fromAbove = Projection.Orthographic(caster.position + parameters.CasterOffset, Vector3.down,
                     Vector3.forward, height: 2 * parameters.Radius, near: 0.3f);
-                presenceDuration.Add(fromAbove, sample =>
+                presenceDuration.Add(frame, fromAbove, sample =>
                     frame.Duration * Falloff.Gaussian(Saturate(Length(sample.ProjectedPosition)), spread));
             }
 
