@@ -114,6 +114,9 @@ namespace PLUME.Viewer
         /// the first and the last added are kept, then the others in order: along a path, its ends first.</summary>
         public void AddLabel(Vector3 point, string text) => _labels.Add((point, text));
 
+        /// <summary>The labels added for this frame so far, e.g. for tests.</summary>
+        internal IReadOnlyList<(Vector3 Point, string Text)> Labels => _labels;
+
         /// <summary>Adds, for this frame, a white ring around <paramref name="center"/>, its radius the angle
         /// <paramref name="angularRadius"/>, in degrees, as the camera sees it at the centre of its view; e.g. the
         /// foveal angle around where the gaze lands.</summary>

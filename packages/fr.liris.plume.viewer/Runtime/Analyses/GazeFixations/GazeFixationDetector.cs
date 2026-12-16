@@ -1,0 +1,396 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+
+namespace PLUME.Viewer.Analyses.GazeFixations
+{
+    /// <summary>What a gaze fixation is anchored to.</summary>
+    public enum FixationTarget
+    {
+        /// <summary>A recorded object: the spot looked at follows it as it moves.</summary>
+        Object,
+
+        /// <summary>Geometry the record does not identify, taken as static.</summary>
+        Unidentified,
+
+        /// <summary>Nothing hit: a point at infinity along the gaze, static in the world.</summary>
+        Sky
+    }
+
+    /// <summary>Gaze samples in a row that stay on one spot of what they look at (see
+    /// <see cref="GazeFixationDetector"/>).</summary>
+    public sealed class GazeFixation
+    {
+        internal GazeFixation(double start, double end, FixationTarget target, RecordedObject<GameObject> obj,
+            Vector3 localCentroid, Vector3 localNormal, Vector3? worldCentroid, Vector3 eye, float distance,
+            float dispersion, int sampleCount)
+        {
+            Start = start;
+            End = end;
+            Target = target;
+            Object = obj;
+            LocalCentroid = localCentroid;
+            LocalNormal = localNormal;
+            WorldCentroid = worldCentroid;
+            Eye = eye;
+            Distance = distance;
+            Dispersion = dispersion;
+            SampleCount = sampleCount;
+        }
+
+        /// <summary>Its first sample's time, in seconds from the record's start.</summary>
+        public double Start { get; }
+
+        /// <summary>Its last sample's time, in seconds from the record's start.</summary>
+        public double End { get; }
+
+        /// <summary>In seconds.</summary>
+        public double Duration => End - Start;
+
+        /// <summary>What most of its samples hit.</summary>
+        public FixationTarget Target { get; }
+
+        /// <summary>The object most of its samples hit; empty unless <see cref="Target"/> is an object.</summary>
+        public RecordedObject<GameObject> Object { get; }
+
+        /// <summary>The spot looked at, in metres in the object's frame (in the world for unidentified geometry);
+        /// for the sky, the mean gaze direction.</summary>
+        public Vector3 LocalCentroid { get; }
+
+        /// <summary>The mean normal of the surface at the spot, towards the eye, in the frame of
+        /// <see cref="LocalCentroid"/>; for the sky, towards the eye.</summary>
+        public Vector3 LocalNormal { get; }
+
+        /// <summary>The spot looked at in the world, its mean over the fixation as the object moved; null for the
+        /// sky.</summary>
+        public Vector3? WorldCentroid { get; }
+
+        /// <summary>The mean position of the eye, in the world.</summary>
+        public Vector3 Eye { get; }
+
+        /// <summary>The mean distance from the eye to the spot, in metres; infinity for the sky.</summary>
+        public float Distance { get; }
+
+        /// <summary>The largest angle, in degrees, between a sample's gaze and the spot, from that sample's eye.
+        /// </summary>
+        public float Dispersion { get; }
+
+        /// <summary>The radius of the area looked at around the spot, in metres: its dispersion seen at its distance,
+        /// at least 0.5°, about the accuracy of VR eye trackers; infinity for the sky.</summary>
+        public float Radius => Distance * Mathf.Tan(Mathf.Max(Dispersion, 0.5f) * Mathf.Deg2Rad);
+
+        public int SampleCount { get; }
+    }
+
+    /// <summary>
+    /// Finds gaze fixations by object-anchored dispersion threshold (I-DT, Salvucci and Goldberg 2000), fed the gaze
+    /// samples in time order with what each hits. Each hit is kept in the frame of the object hit; a window of samples
+    /// grows while the angle between the gaze and the window's spot, re-placed where its object is now, stays within
+    /// <see cref="Dispersion"/> from the current eye. Head motion, eye counter-rotation (VOR) and the motion of the
+    /// object looked at cancel out: following a spot of a moving object is one fixation. The window ends after more
+    /// than <see cref="MaxOutliers"/> samples in a row outside it, a gap over <see cref="MaxGap"/>, or once its object
+    /// is gone. Consecutive windows on the same spot are merged (Tobii's merge step), then those shorter than
+    /// <see cref="MinDuration"/> dropped. A fixation goes to the object most of its samples hit, so samples flipping
+    /// to the background at an edge stay in it. What a sample hits is the first surface drawn along its gaze: an
+    /// object passing in front of the spot is hit instead, counted as an edge sample while the spot stays the same.
+    /// </summary>
+    public sealed class GazeFixationDetector
+    {
+        private readonly List<Landing> _held = new();
+        private readonly List<GazeFixation> _fixations = new();
+        private Window _window;
+        // The last windows merged, kept until a window that cannot merge with them, at least as long as the shortest
+        // fixation, replaces them.
+        private Window _pending;
+        private double _lastTime = double.NegativeInfinity;
+
+        /// <param name="dispersion">In degrees.</param>
+        /// <param name="minDuration">In seconds.</param>
+        /// <param name="maxGap">In seconds.</param>
+        /// <param name="mergeGap">In seconds.</param>
+        /// <param name="mergeAngle">In degrees.</param>
+        public GazeFixationDetector(float dispersion = 1, double minDuration = 0.1, double maxGap = 0.075,
+            int maxOutliers = 1, double mergeGap = 0.075, float mergeAngle = 0.5f)
+        {
+            Dispersion = dispersion;
+            MinDuration = minDuration;
+            MaxGap = maxGap;
+            MaxOutliers = maxOutliers;
+            MergeGap = mergeGap;
+            MergeAngle = mergeAngle;
+        }
+
+        /// <summary>The largest angle between a sample's gaze and the fixation's spot, in degrees.</summary>
+        public float Dispersion { get; }
+
+        /// <summary>The shortest fixation kept, in seconds.</summary>
+        public double MinDuration { get; }
+
+        /// <summary>The longest time without samples within a fixation, in seconds, e.g. a short loss of tracking.
+        /// </summary>
+        public double MaxGap { get; }
+
+        /// <summary>How many samples in a row may stray from a fixation without ending it.</summary>
+        public int MaxOutliers { get; }
+
+        /// <summary>The longest gap between two fixations on the same spot that merges them, in seconds.</summary>
+        public double MergeGap { get; }
+
+        /// <summary>The largest angle between the spots of two fixations that merges them, in degrees.</summary>
+        public float MergeAngle { get; }
+
+        /// <summary>Adds the next gaze sample.</summary>
+        /// <param name="hit">What its gaze hits (see <see cref="GazeSource.Pick"/>), null for nothing.</param>
+        /// <param name="poseOf">The world pose of a recorded object at the sample's time, null while it is gone, e.g.
+        /// <c>frame.PoseOf</c>.</param>
+        public void Add(GazeSample sample, PickHit? hit, Func<RecordedObject<GameObject>, Pose?> poseOf)
+        {
+            if (_window != null && sample.Time - _lastTime > MaxGap)
+                Close();
+            _lastTime = sample.Time;
+            Step(Land(sample, hit, poseOf), poseOf);
+        }
+
+        /// <summary>The fixations found, in time order, once the last sample is added.</summary>
+        public IReadOnlyList<GazeFixation> Finish()
+        {
+            Close();
+            Flush();
+            return _fixations;
+        }
+
+        // Keeps the pending fixation if it lasts long enough.
+        private void Flush()
+        {
+            if (_pending != null && _pending.Duration >= MinDuration)
+                _fixations.Add(_pending.ToFixation());
+            _pending = null;
+        }
+
+        // The angle from the eye between its gaze and the centroid of an anchor posed there.
+        private static float Offset(Pose eye, Anchor anchor, Vector3 centroid, Pose anchorPose) =>
+            Vector3.Angle(eye.forward, anchor.Target == FixationTarget.Sky
+                ? centroid
+                : Place(anchorPose, centroid) - eye.position);
+
+        private static Vector3 Place(Pose pose, Vector3 local) => pose.position + pose.rotation * local;
+
+        private static Landing Land(GazeSample sample, PickHit? hit, Func<RecordedObject<GameObject>, Pose?> poseOf)
+        {
+            if (hit is not { } h)
+                return new Landing(sample, new Anchor(FixationTarget.Sky, default), sample.Pose.forward,
+                    -sample.Pose.forward, Pose.identity);
+            if (!h.Object.IsEmpty && poseOf(h.Object) is { } pose)
+            {
+                var toLocal = Quaternion.Inverse(pose.rotation);
+                return new Landing(sample, new Anchor(FixationTarget.Object, h.Object),
+                    toLocal * (h.Point - pose.position), toLocal * h.Normal, pose);
+            }
+
+            return new Landing(sample, new Anchor(FixationTarget.Unidentified, default), h.Point, h.Normal,
+                Pose.identity);
+        }
+
+        private void Step(Landing landing, Func<RecordedObject<GameObject>, Pose?> poseOf)
+        {
+            if (_window == null)
+            {
+                _window = new Window(landing);
+                return;
+            }
+
+            var anchor = _window.Majority;
+            Pose? anchorPose = anchor == landing.Own ? landing.OwnPose
+                : anchor.Target != FixationTarget.Object ? Pose.identity
+                : poseOf(anchor.Object);
+            if (anchorPose is not { } now)
+            {
+                // Its object is gone.
+                Close();
+                _window = new Window(landing);
+                return;
+            }
+
+            landing = landing.Against(anchor, now);
+            if (Offset(landing.Sample.Pose, anchor, _window.Centroid(anchor), now) <= Dispersion)
+            {
+                _window.Add(landing);
+                _held.Clear();
+                return;
+            }
+
+            if (_held.Count < MaxOutliers)
+            {
+                _held.Add(landing);
+                return;
+            }
+
+            // The gaze moved on: the outliers held start the next window.
+            var next = _held.Append(landing).ToList();
+            Close();
+            foreach (var held in next)
+                Step(held, poseOf);
+        }
+
+        // Ends the window, outliers held at its tail dropped, merging it with the pending fixation or keeping it.
+        private void Close()
+        {
+            _held.Clear();
+            var window = _window;
+            _window = null;
+            if (window == null)
+                return;
+
+            if (_pending != null && CanMerge(_pending, window))
+            {
+                _pending.Merge(window);
+                return;
+            }
+
+            // A short window between two on the same spot, e.g. a glitch, doesn't keep them apart.
+            if (window.Duration < MinDuration && _pending != null)
+                return;
+
+            Flush();
+            _pending = window;
+        }
+
+        // Whether two windows in a row look at the same spot, close enough in time: from the later's first eye.
+        private bool CanMerge(Window earlier, Window later)
+        {
+            var anchor = later.Majority;
+            if (earlier.Majority != anchor || later.Start - earlier.End > MergeGap)
+                return false;
+
+            var first = later.Samples.First(sample => sample.PoseFor(anchor) != null);
+            var pose = first.PoseFor(anchor).Value;
+            var eye = first.Sample.Pose;
+            var direction = anchor.Target == FixationTarget.Sky
+                ? earlier.Centroid(anchor)
+                : Place(pose, earlier.Centroid(anchor)) - eye.position;
+            var otherDirection = anchor.Target == FixationTarget.Sky
+                ? later.Centroid(anchor)
+                : Place(pose, later.Centroid(anchor)) - eye.position;
+            return Vector3.Angle(direction, otherDirection) <= MergeAngle;
+        }
+
+        // What a sample's gaze lands on: an object, unidentified geometry or the sky.
+        private readonly struct Anchor : IEquatable<Anchor>
+        {
+            public Anchor(FixationTarget target, RecordedObject<GameObject> obj)
+            {
+                Target = target;
+                Object = obj;
+            }
+
+            public FixationTarget Target { get; }
+            public RecordedObject<GameObject> Object { get; }
+
+            public bool Equals(Anchor other) => Target == other.Target && Object == other.Object;
+            public override bool Equals(object obj) => obj is Anchor other && Equals(other);
+            public override int GetHashCode() => (int)Target * 397 ^ Object.GetHashCode();
+            public static bool operator ==(Anchor left, Anchor right) => left.Equals(right);
+            public static bool operator !=(Anchor left, Anchor right) => !left.Equals(right);
+        }
+
+        // A sample, where its gaze lands in the frame of what it hits, and the window's anchor it was measured
+        // against, posed then: frames pass, so poses are kept.
+        private readonly struct Landing
+        {
+            public Landing(GazeSample sample, Anchor own, Vector3 local, Vector3 normal, Pose ownPose,
+                Anchor? measuredAgainst = null, Pose anchorPose = default)
+            {
+                Sample = sample;
+                Own = own;
+                Local = local;
+                Normal = normal;
+                OwnPose = ownPose;
+                MeasuredAgainst = measuredAgainst;
+                AnchorPose = anchorPose;
+            }
+
+            public GazeSample Sample { get; }
+            public Anchor Own { get; }
+            public Vector3 Local { get; }
+            public Vector3 Normal { get; }
+            public Pose OwnPose { get; }
+            public Anchor? MeasuredAgainst { get; }
+            public Pose AnchorPose { get; }
+
+            public Landing Against(Anchor anchor, Pose pose) => new(Sample, Own, Local, Normal, OwnPose, anchor, pose);
+
+            // The pose of an anchor at its time, if it was read.
+            public Pose? PoseFor(Anchor anchor) =>
+                Own == anchor ? OwnPose : MeasuredAgainst == anchor ? AnchorPose : null;
+        }
+
+        // Samples in a row, and the sum of where they land on each anchor, in the order first hit.
+        private sealed class Window
+        {
+            private readonly List<(Anchor Anchor, int Count, Vector3 Sum, Vector3 Normals)> _landings = new();
+
+            public Window(Landing first) => Add(first);
+
+            public List<Landing> Samples { get; } = new();
+
+            public double Start => Samples[0].Sample.Time;
+            public double End => Samples[^1].Sample.Time;
+            public double Duration => End - Start;
+
+            // The anchor most samples hit, the first hit on a tie.
+            public Anchor Majority => _landings.Aggregate((best, next) => next.Count > best.Count ? next : best).Anchor;
+
+            public Vector3 Centroid(Anchor anchor)
+            {
+                var landing = _landings.First(entry => entry.Anchor == anchor);
+                return landing.Sum / landing.Count;
+            }
+
+            public void Add(Landing landing)
+            {
+                Samples.Add(landing);
+                Count(landing.Own, 1, landing.Local, landing.Normal);
+            }
+
+            public void Merge(Window later)
+            {
+                Samples.AddRange(later.Samples);
+                foreach (var (anchor, count, sum, normals) in later._landings)
+                    Count(anchor, count, sum, normals);
+            }
+
+            // The spot of the majority anchor, re-placed at each sample its pose was read at.
+            public GazeFixation ToFixation()
+            {
+                var anchor = Majority;
+                var centroid = Centroid(anchor);
+                var posed = Samples.Where(sample => sample.PoseFor(anchor) != null)
+                    .Select(sample => (Eye: sample.Sample.Pose, Pose: sample.PoseFor(anchor).Value)).ToList();
+                var sky = anchor.Target == FixationTarget.Sky;
+                Vector3? world = sky
+                    ? null
+                    : posed.Aggregate(Vector3.zero, (sum, sample) => sum + Place(sample.Pose, centroid)) / posed.Count;
+                var distance = sky
+                    ? float.PositiveInfinity
+                    : posed.Average(sample => Vector3.Distance(sample.Eye.position, Place(sample.Pose, centroid)));
+                var dispersion = posed.Max(sample => Offset(sample.Eye, anchor, centroid, sample.Pose));
+                var normal = _landings.First(entry => entry.Anchor == anchor).Normals.normalized;
+                var eye = Samples.Aggregate(Vector3.zero, (sum, sample) => sum + sample.Sample.Pose.position) /
+                          Samples.Count;
+                return new GazeFixation(Start, End, anchor.Target, anchor.Object,
+                    sky ? centroid.normalized : centroid, normal, world, eye, distance, dispersion, Samples.Count);
+            }
+
+            private void Count(Anchor anchor, int count, Vector3 sum, Vector3 normals)
+            {
+                var index = _landings.FindIndex(entry => entry.Anchor == anchor);
+                if (index < 0)
+                    _landings.Add((anchor, count, sum, normals));
+                else
+                    _landings[index] = (anchor, _landings[index].Count + count, _landings[index].Sum + sum,
+                        _landings[index].Normals + normals);
+            }
+        }
+    }
+}

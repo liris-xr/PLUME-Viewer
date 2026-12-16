@@ -1,0 +1,234 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using NUnit.Framework;
+using PLUME.Sample.Unity;
+using PLUME.Viewer;
+using PLUME.Viewer.Analyses.GazeFixations;
+using PLUME.Viewer.Player;
+using UnityEngine;
+using Random = System.Random;
+
+namespace PLUME.Tests
+{
+    // The object-anchored fixations of synthetic gaze at 120 Hz, whose ground truth is known: what each sample looks at,
+    // where the objects are.
+    public class GazeFixationsTests
+    {
+        private const double Rate = 120;
+
+        private static readonly RecordedObject<GameObject> CubeA = new(Guid.NewGuid());
+        private static readonly RecordedObject<GameObject> CubeB = new(Guid.NewGuid());
+        private static readonly Pose PoseA = new(new Vector3(0.3f, 1.5f, 2), Quaternion.Euler(0, 30, 0));
+        private static readonly Pose PoseB = new(new Vector3(-0.3f, 1.5f, 2), Quaternion.identity);
+        private static readonly Vector3 SpotA = new(0.05f, 0.1f, -0.25f);
+        private static readonly Vector3 SpotB = new(0, -0.1f, -0.25f);
+        private static readonly Vector3 Eye = new(0, 1.6f, 0);
+
+        // A static scene: cube A and cube B where they are.
+        private static Pose? Static(double time, RecordedObject<GameObject> obj) =>
+            obj == CubeA ? PoseA : obj == CubeB ? PoseB : null;
+
+        private static Vector3 Place(Pose pose, Vector3 local) => pose.position + pose.rotation * local;
+
+        // The sample times in [from, to), at the eye tracker's rate.
+        private static IEnumerable<double> Times(double from, double to)
+        {
+            for (var i = 0; from + i / Rate < to - 1e-9; i++)
+                yield return from + i / Rate;
+        }
+
+        // The gaze from the eye at that time, looking at a point of an object, hit there.
+        private static (GazeSample, PickHit?) Looking(double time, Vector3 eye, RecordedObject<GameObject> obj,
+            Vector3 point) =>
+            (new GazeSample(time, new Pose(eye, Quaternion.LookRotation(point - eye))),
+                new PickHit(obj, null, point, eye - point, Vector3.Distance(eye, point)));
+
+        // The gaze from the eye at that time, looking along a direction at nothing.
+        private static (GazeSample, PickHit?) LookingAtTheSky(double time, Vector3 eye, Vector3 direction) =>
+            (new GazeSample(time, new Pose(eye, Quaternion.LookRotation(direction))), null);
+
+        private static IReadOnlyList<GazeFixation> Detect(IEnumerable<(GazeSample Sample, PickHit? Hit)> samples,
+            Func<double, RecordedObject<GameObject>, Pose?> poseAt)
+        {
+            var detector = new GazeFixationDetector();
+            foreach (var (sample, hit) in samples)
+                detector.Add(sample, hit, obj => poseAt(sample.Time, obj));
+            return detector.Finish();
+        }
+
+        [Test]
+        public void AStaticGaze_IsOneFixation_AtItsSpotInTheObjectsFrame()
+        {
+            var fixations = Detect(Times(0, 0.5).Select(t => Looking(t, Eye, CubeA, Place(PoseA, SpotA))), Static);
+
+            Assert.That(fixations, Has.Count.EqualTo(1));
+            Assert.That(fixations[0].Target, Is.EqualTo(FixationTarget.Object));
+            Assert.That(fixations[0].Object, Is.EqualTo(CubeA));
+            Assert.That(fixations[0].Start, Is.EqualTo(0));
+            Assert.That(fixations[0].Duration, Is.EqualTo(0.5).Within(1 / Rate + 1e-9));
+            Assert.That(Vector3.Distance(fixations[0].LocalCentroid, SpotA), Is.LessThan(0.001f));
+            Assert.That(Vector3.Distance(fixations[0].WorldCentroid!.Value, Place(PoseA, SpotA)), Is.LessThan(0.001f));
+            Assert.That(fixations[0].Dispersion, Is.LessThan(0.05f), "acos is coarse near 0");
+        }
+
+        [Test]
+        public void ASaccadeBetweenTwoObjects_EndsTheFirstFixation_AndStartsTheSecond()
+        {
+            var a = Place(PoseA, SpotA);
+            var b = Place(PoseB, SpotB);
+            // 500 ms on A, a 30 ms saccade over the gap between them, then 300 ms on B.
+            var samples = Times(0, 0.5).Select(t => Looking(t, Eye, CubeA, a))
+                .Concat(Times(0.5, 0.53).Select(t =>
+                    LookingAtTheSky(t, Eye, Vector3.Lerp(a, b, (float)((t - 0.5) / 0.03)) - Eye + Vector3.up)))
+                .Concat(Times(0.53, 0.83).Select(t => Looking(t, Eye, CubeB, b)));
+
+            var fixations = Detect(samples, Static);
+
+            Assert.That(fixations.Select(fixation => fixation.Object), Is.EqualTo(new[] { CubeA, CubeB }));
+            Assert.That(fixations[0].Start, Is.EqualTo(0));
+            Assert.That(fixations[0].End, Is.EqualTo(0.5).Within(1 / Rate + 1e-9));
+            Assert.That(fixations[1].Start, Is.EqualTo(0.53).Within(1 / Rate + 1e-9));
+            Assert.That(Vector3.Distance(fixations[1].LocalCentroid, SpotB), Is.LessThan(0.001f));
+        }
+
+        [Test]
+        public void FollowingASpotOfAMovingObject_IsOneFixation()
+        {
+            // Cube A moves at 1 m/s and spins at 90°/s, 2 m from the eye: about 30°/s, a saccade to I-VT in the world.
+            Pose? Moving(double time, RecordedObject<GameObject> obj) => obj == CubeA
+                ? new Pose(PoseA.position + Vector3.right * (float)(time - 0.5), Quaternion.Euler(0, 90 * (float)time, 0))
+                : null;
+
+            var fixations = Detect(
+                Times(0, 1).Select(t => Looking(t, Eye, CubeA, Place(Moving(t, CubeA)!.Value, SpotA))), Moving);
+
+            Assert.That(fixations, Has.Count.EqualTo(1));
+            Assert.That(fixations[0].Object, Is.EqualTo(CubeA));
+            Assert.That(fixations[0].Duration, Is.EqualTo(1).Within(1 / Rate + 1e-9));
+            Assert.That(Vector3.Distance(fixations[0].LocalCentroid, SpotA), Is.LessThan(0.001f));
+        }
+
+        [Test]
+        public void AHeadTurningWhileTheEyesHoldASpot_IsOneFixation()
+        {
+            // The head yaws at 60°/s and moves at 0.5 m/s, the eyes counter-rotating on the spot (VOR).
+            var spot = Place(PoseA, SpotA);
+            var samples = Times(0, 1).Select(t =>
+            {
+                var eye = Eye + Vector3.right * 0.5f * (float)t;
+                var head = Quaternion.Euler(0, 60 * (float)t - 30, 0);
+                var gaze = Quaternion.LookRotation(spot - eye);
+                // The eye's rotation in the head, as the tracker reports it, placed back in the world.
+                var inHead = Quaternion.Inverse(head) * gaze;
+                return (new GazeSample(t, new Pose(eye, head * inHead)),
+                    (PickHit?)new PickHit(CubeA, null, spot, eye - spot, Vector3.Distance(eye, spot)));
+            });
+
+            var fixations = Detect(samples, Static);
+
+            Assert.That(fixations, Has.Count.EqualTo(1));
+            Assert.That(fixations[0].Duration, Is.EqualTo(1).Within(1 / Rate + 1e-9));
+        }
+
+        [TestCase(0.05, 1)]
+        [TestCase(0.15, 2)]
+        public void AGapInTheGaze_IsBridged_UpTo75Ms(double gap, int expected)
+        {
+            var spot = Place(PoseA, SpotA);
+            var samples = Times(0, 0.3).Concat(Times(0.3 + gap, 0.6 + gap)).Select(t => Looking(t, Eye, CubeA, spot));
+
+            Assert.That(Detect(samples, Static), Has.Count.EqualTo(expected));
+        }
+
+        [Test]
+        public void TwoStraySamples_DoNotSplitAFixation()
+        {
+            var spot = Place(PoseA, SpotA);
+            var times = Times(0, 0.6).ToList();
+            // Two samples in a row 10° off, e.g. a tracking glitch.
+            var samples = times.Select((t, i) => i is 30 or 31
+                ? LookingAtTheSky(t, Eye, Quaternion.Euler(0, 10, 0) * (spot - Eye))
+                : Looking(t, Eye, CubeA, spot));
+
+            var fixations = Detect(samples, Static);
+
+            Assert.That(fixations, Has.Count.EqualTo(1));
+            Assert.That(fixations[0].Duration, Is.EqualTo(times[^1]).Within(1e-9));
+        }
+
+        [Test]
+        public void AFixationAtAnEdge_GoesToTheObjectMostSamplesHit()
+        {
+            // A spot at A's silhouette, 0.3° of noise: 2 samples in 5 miss it for B, 3 m behind.
+            var spot = Place(PoseA, SpotA);
+            var random = new Random(1);
+            var samples = Times(0, 0.5).Select((t, i) =>
+            {
+                var noise = Quaternion.Euler((float)(random.NextDouble() - 0.5) * 0.6f,
+                    (float)(random.NextDouble() - 0.5) * 0.6f, 0);
+                var direction = noise * (spot - Eye);
+                var onA = i % 5 >= 2;
+                var point = Eye + direction.normalized * (Vector3.Distance(Eye, spot) + (onA ? 0 : 3));
+                return (new GazeSample(t, new Pose(Eye, Quaternion.LookRotation(direction))),
+                    (PickHit?)new PickHit(onA ? CubeA : CubeB, null, point, -direction, Vector3.Distance(Eye, point)));
+            });
+
+            var fixations = Detect(samples, Static);
+
+            Assert.That(fixations, Has.Count.EqualTo(1));
+            Assert.That(fixations[0].Object, Is.EqualTo(CubeA));
+            Assert.That(fixations[0].SampleCount, Is.EqualTo(60));
+        }
+
+        [Test]
+        public void AFixationShorterThan100Ms_IsDropped()
+        {
+            var a = Place(PoseA, SpotA);
+            var samples = Times(0, 0.08).Select(t => Looking(t, Eye, CubeA, a))
+                // Then sweeping the sky at 200°/s.
+                .Concat(Times(0.08, 0.3)
+                    .Select(t => LookingAtTheSky(t, Eye, Quaternion.Euler(0, 200 * (float)t, 0) * Vector3.forward)));
+
+            Assert.That(Detect(samples, Static), Is.Empty);
+        }
+    
+        [Test]
+        public void AFixationOnAnObjectThatMovesLater_IsDrawnWhereTheObjectIsAtTheReplayedTime()
+        {
+            var fixations = Detect(Times(0, 0.5).Select(t => Looking(t, Eye, CubeA, Place(PoseA, SpotA))), Static);
+            var scanpath = new Scanpath();
+            scanpath.Bind(new GazeFixationsResult(null, null, null, null, null, fixations));
+
+            // Cube A replayed, as the record declares it.
+            var record = new Record(null);
+            record.Ids.Declare(new GameObjectDeclaration
+                { Id = 1, Guid = CubeA.ToString(), TransformGuid = Guid.NewGuid().ToString() });
+            var replay = PlayerContext.CreatePlayerContext(record, null, false);
+            try
+            {
+                var cube = replay.GetOrCreateGameObjectByIdentifier(new GameObjectIdentifier { Id = 1 });
+                scanpath.OnStart();
+                Vector3 DrawnAt(Pose pose)
+                {
+                    cube.transform.SetPositionAndRotation(pose.position, pose.rotation);
+                    scanpath.Draw.Clear();
+                    scanpath.OnReplayUpdate(new Viewer.Frame(replay, 2_000_000_000, 10_000_000, true));
+                    using var annotations = new Annotations();
+                    scanpath.Draw.Annotate(annotations);
+                    return annotations.Labels.Single(label => label.Text == "1").Point;
+                }
+
+                Assert.That(Vector3.Distance(DrawnAt(PoseA), Place(PoseA, SpotA)), Is.LessThan(0.001f));
+                // Later, the cube moved and turned.
+                var moved = new Pose(PoseA.position + new Vector3(2, 0.5f, -1), Quaternion.Euler(20, 150, 0));
+                Assert.That(Vector3.Distance(DrawnAt(moved), Place(moved, SpotA)), Is.LessThan(0.001f));
+            }
+            finally
+            {
+                scanpath.OnStop();
+                PlayerContext.Destroy(replay);
+            }
+        }
+    }
+}

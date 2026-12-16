@@ -1,0 +1,8 @@
+{
+    "name": "PLUME.Viewer.Analyses.GazeFixations",
+    "rootNamespace": "PLUME.Viewer.Analyses.GazeFixations",
+    "references": [
+        "Liris.SymbolicFormulas",
+        "PLUME.Viewer"
+    ]
+}

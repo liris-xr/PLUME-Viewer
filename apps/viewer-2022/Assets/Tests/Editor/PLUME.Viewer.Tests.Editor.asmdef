@@ -5,6 +5,7 @@
         "Liris.SymbolicFormulas",
         "PLUME.Viewer",
         "PLUME.Viewer.Analyses.EyeGaze",
+        "PLUME.Viewer.Analyses.GazeFixations",
         "PLUME.Viewer.Analyses.Interaction",
         "PLUME.Viewer.Analyses.Position",
         "PLUME.Viewer.Analyses.Trajectory",
