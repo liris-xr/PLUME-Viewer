@@ -10,10 +10,11 @@ namespace PLUME.Viewer.Analysis
 {
     /// <summary>
     /// A result of values at places, at its sample points (see <see cref="SamplePoints"/>): one value per object, the
-    /// object as a whole, e.g. how many times each was interacted with (see <see cref="Add"/>), or values over the
-    /// meshes of objects, e.g. how long each point of a receiver was looked at (see <see cref="ValuesOf"/>). Viewports
-    /// draw them as a heatmap (see <see cref="HeatmapDrawing"/>); its card shows the values per object as a table,
-    /// exported as CSV, and exports those over meshes as point clouds (see <see cref="MeshHeatmapExport"/>).
+    /// object as a whole (see <see cref="ObjectSampler"/>), e.g. how many times each was interacted with (see
+    /// <see cref="Add"/>), or values over the meshes of objects, e.g. how long each point of a receiver was looked at
+    /// (see <see cref="ValuesOf"/>). Viewports draw them as a heatmap (see <see cref="HeatmapDrawing"/>); its card shows
+    /// the values per object as a table, exported as CSV, and exports those over meshes as point clouds (see
+    /// <see cref="MeshHeatmapExport"/>).
     /// </summary>
     public class SpatialValues : AnalysisModuleResult, IHeatmapSource, IDisposable
     {
@@ -22,11 +23,8 @@ namespace PLUME.Viewer.Analysis
 
         private readonly string _totalName;
 
-        // The value of each object, by its record identifier, and their highest; their values above 0 in increasing
-        // order once asked for.
-        private readonly Dictionary<Guid, float> _objectValues = new();
-        private float _objectsMaxValue;
-        private List<float> _sortedObjectValues;
+        // The values per object, null over meshes.
+        private readonly ObjectSampler _objects;
 
         // The values on the mesh of each object, by the record identifiers of both (see ValuesOf).
         private readonly Dictionary<int, MeshHeatmapValues> _meshValues = new();
@@ -64,7 +62,10 @@ namespace PLUME.Viewer.Analysis
             _totalName = totalName;
             SamplePoints = samplePoints;
             if (samplePoints == HeatmapSamplePoints.Objects)
+            {
+                _objects = new ObjectSampler();
                 return;
+            }
 
             _minValueBuffer = new ComputeBuffer(1, Marshal.SizeOf(typeof(uint)));
             _maxValueBuffer = new ComputeBuffer(1, Marshal.SizeOf(typeof(uint)));
@@ -76,32 +77,27 @@ namespace PLUME.Viewer.Analysis
         public string Unit { get; }
         public HeatmapSamplePoints SamplePoints { get; }
 
-        private bool PerObject => SamplePoints == HeatmapSamplePoints.Objects;
-
         /// <summary>What a relative value is a share of, and its total in <see cref="Unit"/>: the sum of the values per
         /// object; 0, none, over meshes, unless a result tells it, e.g. the duration analysed.</summary>
         public virtual (string Name, float Value) Total => (_totalName, ObjectValuesSum);
 
         /// <summary>The sum of the values per object.</summary>
-        protected float ObjectValuesSum { get; private set; }
+        protected float ObjectValuesSum => _objects?.Sum ?? 0;
 
         /// <summary>Adds to the value of a GameObject, by its record identifier, e.g. 1 for one more interaction.
         /// </summary>
         /// <exception cref="InvalidOperationException">The values are over meshes, not per object.</exception>
         public void Add(Guid gameObject, double value)
         {
-            if (!PerObject)
+            if (_objects == null)
                 throw new InvalidOperationException("These values are over meshes, not per object.");
 
-            var sum = _objectValues[gameObject] = _objectValues.GetValueOrDefault(gameObject) + (float)value;
-            _objectsMaxValue = Mathf.Max(_objectsMaxValue, sum);
-            ObjectValuesSum += (float)value;
-            _sortedObjectValues = null;
+            _objects.Add(gameObject, value);
             NotifyValuesAdded();
         }
 
         /// <summary>The value of a GameObject, by its record identifier; 0 for one without.</summary>
-        public float ValueOf(Guid gameObject) => _objectValues.GetValueOrDefault(gameObject);
+        public float ValueOf(Guid gameObject) => _objects?.ValueOf(gameObject) ?? 0;
 
         /// <summary>The values on each mesh, by the hash of the record identifiers of its object and itself.</summary>
         internal IReadOnlyDictionary<int, MeshHeatmapValues> MeshValues => _meshValues;
@@ -117,7 +113,7 @@ namespace PLUME.Viewer.Analysis
         public MeshHeatmapValues ValuesOf(PlayerContext replay, Renderer renderer,
             Func<Mesh, SurfaceSampler> create = null)
         {
-            if (create != null && PerObject)
+            if (create != null && _objects != null)
                 throw new InvalidOperationException("These values are per object, not over meshes.");
 
             var mesh = RendererGeometry.MeshOf(renderer);
@@ -184,8 +180,8 @@ namespace PLUME.Viewer.Analysis
         {
             get
             {
-                if (PerObject)
-                    return _objectsMaxValue;
+                if (_objects != null)
+                    return _objects.Max;
 
                 if (_rangeReadsPending == 0 && _rangeReadVersion == Version && _range is { } range)
                     return range.y;
@@ -214,8 +210,8 @@ namespace PLUME.Viewer.Analysis
         {
             get
             {
-                if (PerObject)
-                    return new Vector2(0, _objectsMaxValue);
+                if (_objects != null)
+                    return new Vector2(0, _objects.Max);
 
                 if (_rangeReadsPending == 0 && _rangeReadVersion != Version)
                 {
@@ -251,9 +247,8 @@ namespace PLUME.Viewer.Analysis
         {
             get
             {
-                if (PerObject)
-                    return _sortedObjectValues ??=
-                        _objectValues.Values.Where(value => value > 0).OrderBy(value => value).ToList();
+                if (_objects != null)
+                    return _objects.SortedValues;
 
                 if (Progress != null || _sortedValues != null || _valuesRead != null)
                     return _sortedValues;
@@ -288,10 +283,10 @@ namespace PLUME.Viewer.Analysis
 
         /// <summary>The value of each object, highest first, by its name and its record identifier; none over meshes,
         /// exported as point clouds instead.</summary>
-        public override ValueTable TableOf(Func<Guid, string> nameOf) => !PerObject
+        public override ValueTable TableOf(Func<Guid, string> nameOf) => _objects == null
             ? null
             : new ValueTable(new[] { "Object", "ID", $"{ValueName} ({Unit})" },
-                _objectValues.OrderByDescending(entry => entry.Value)
+                _objects.Values.OrderByDescending(entry => entry.Value)
                     .Select(entry => (IReadOnlyList<object>)new object[]
                         { nameOf(entry.Key), entry.Key.ToString("N"), entry.Value })
                     .ToList());

@@ -69,9 +69,8 @@ What the analysis panel shows of a **Result**: what it was generated from, its o
 A **Result** the viewer already shows and exports, so that an analysis only adds values: **Spatial values**.
 
 **Spatial values** (`SpatialValues`):
-A **Plot brick** of values at places, at its sample points (`HeatmapSamplePoints`): one value per object, the object
-as a whole, or values over meshes at the samples of a **Sampler**. It holds its values only: a **Heatmap drawing**
-shows them.
+A **Plot brick** of values at places, at the sample points of a **Sampler** (`HeatmapSamplePoints`): one value per
+object, the object as a whole, or values over meshes. It holds its values only: a **Heatmap drawing** shows them.
 
 **Projection heatmap** (`HeatmapProjection`):
 Values projected onto the samples of receivers' meshes (see **Sampler**): its analysis replays the **Held frames** and
@@ -82,11 +81,12 @@ Eye Gaze heatmaps do.
 Where a **Projection heatmap** is added from at a **Held frame**, e.g. above the caster or at the eye gaze; none adds
 nothing.
 
-**Sampler** (`SurfaceSampler`):
+**Sampler** (`SurfaceSampler`, `ObjectSampler`):
 Where a heatmap keeps its values on the mesh of one receiver, and what is done to values there: adding a **Point of
 view**, drawing and exporting them. A grid over each triangle for a density (`TriangleGridSampler`), or the mesh's
-vertices (`VertexSampler`). It holds no values: each **Result** keeps its own, one per sample. A whole object needs
-none: it is its one sample.
+vertices (`VertexSampler`). It holds no values: each **Result** keeps its own, one per sample. On whole objects, one
+value per object (`ObjectSampler`), added to one object at a time, e.g. one more interaction: it needs no mesh and keeps
+the values itself.
 
 **Receiver geometry** (`RendererGeometry`):
 A receiver's vertices as Unity draws them, with the matrix placing them in the world, both from the same native

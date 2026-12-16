@@ -18,8 +18,8 @@ namespace PLUME.Viewer.Analysis
         /// <summary>The mesh's own vertices: lighter, but only as fine as the mesh.</summary>
         [InspectorName("Mesh vertices")] MeshVertices,
 
-        /// <summary>One per object, the object as a whole, which needs no sampler: drawn on everything under the
-        /// object without a value of its own.</summary>
+        /// <summary>One per object, the object as a whole (see <see cref="ObjectSampler"/>): drawn on everything under
+        /// the object without a value of its own.</summary>
         [InspectorName("Whole objects")] Objects
     }
 
