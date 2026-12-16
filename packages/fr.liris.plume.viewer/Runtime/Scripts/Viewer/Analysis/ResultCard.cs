@@ -1,0 +1,87 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace PLUME.Viewer.Analysis
+{
+    /// <summary>
+    /// What the card of a result tells, as the parameters it was generated with describe it: its outcome, then its
+    /// time range and parameters, folded. What it is generated from names it in pickers and captions.
+    /// </summary>
+    public sealed class ResultCard
+    {
+        /// <summary>The time range analysed, in nanoseconds.</summary>
+        public ulong StartTime { get; }
+
+        public ulong EndTime { get; }
+
+        /// <summary>What it is generated from, e.g. "Main → PB Ground" (see <see cref="Brief"/>).</summary>
+        public string Source { get; }
+
+        /// <summary>E.g. "Peak presence time: 19.2 s".</summary>
+        public string Outcome { get; }
+
+        /// <summary>What the outcome measures, or null.</summary>
+        public string OutcomeTooltip { get; }
+
+        /// <summary>Its parameters, but its time range, in the order the card shows them.</summary>
+        public IReadOnlyList<ResultParameter> Parameters { get; }
+
+        public ResultCard(ulong startTime, ulong endTime, string source, string outcome, string outcomeTooltip,
+            IReadOnlyList<ResultParameter> parameters)
+        {
+            StartTime = startTime;
+            EndTime = endTime;
+            Source = source;
+            Outcome = outcome;
+            OutcomeTooltip = outcomeTooltip;
+            Parameters = parameters;
+        }
+
+        /// <summary>
+        /// <paramref name="objects"/> in a few words, for <see cref="Source"/>: their names up to two, else their
+        /// count, e.g. "22 receivers"; their details are in the parameters.
+        /// </summary>
+        /// <param name="nameOf">The name the hierarchy shows of an object.</param>
+        public static string Brief(IReadOnlyCollection<Guid> objects, string plural, Func<Guid, string> nameOf) =>
+            objects.Count > 2 ? $"{objects.Count} {plural}" : string.Join(", ", objects.Select(nameOf));
+    }
+
+    /// <summary>A parameter of a result, as its card shows it: a label, and a value as text or as the objects it names.
+    /// </summary>
+    public readonly struct ResultParameter
+    {
+        public string Label { get; }
+
+        /// <summary>The value, null when it is <see cref="Objects"/>.</summary>
+        public string Text { get; }
+
+        /// <summary>The objects, GameObjects or components, shown by the names the hierarchy shows; null when the value
+        /// is <see cref="Text"/>.</summary>
+        public IReadOnlyList<Guid> Objects { get; }
+
+        /// <summary>Whether <see cref="Text"/> stands for no value, e.g. "None": shown in italic.</summary>
+        public bool IsPlaceholder { get; }
+
+        public ResultParameter(string label, string text, bool isPlaceholder = false)
+        {
+            Label = label;
+            Text = text;
+            Objects = null;
+            IsPlaceholder = isPlaceholder;
+        }
+
+        public ResultParameter(string label, IReadOnlyList<Guid> objects)
+        {
+            Label = label;
+            Text = null;
+            Objects = objects;
+            IsPlaceholder = false;
+        }
+
+        /// <summary>A yes or no.</summary>
+        public ResultParameter(string label, bool value) : this(label, value ? "Yes" : "No")
+        {
+        }
+    }
+}

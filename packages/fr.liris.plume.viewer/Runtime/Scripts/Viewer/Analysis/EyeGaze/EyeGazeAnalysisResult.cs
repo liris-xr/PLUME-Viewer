@@ -13,7 +13,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         Camera
     }
 
-    public struct EyeGazeAnalysisModuleParameters
+    public struct EyeGazeAnalysisModuleParameters : IAnalysisParameters
     {
         public Guid XrCameraIdentifier;
         public Guid[] ReceiversIdentifiers;
@@ -37,10 +37,63 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
         /// <summary>Name of the input action of the gaze rotation, e.g. "XRI Head/Eye Gaze Rotation".</summary>
         public string GazeRotationAction;
+
+        public string MissingInput(Record record) =>
+            AnalysisParameters.MissingRecordOrTimeRange(record, StartTime, EndTime)
+            ?? (XrCameraIdentifier == Guid.Empty ? "Choose the XR camera to generate." : null)
+            ?? EyeGazeDiagnostics.MissingSamples(record.InputActions, GazePositionAction, GazeRotationAction)
+            ?? AnalysisParameters.MissingReceivers(ReceiversIdentifiers);
+
+        /// <summary>The card of the result generated with these parameters.</summary>
+        /// <param name="peak">Its peak gaze duration, in seconds.</param>
+        /// <param name="gazeFrame">The frame its gaze was read in, null for none.</param>
+        /// <param name="nameOf">The name the hierarchy shows of an object.</param>
+        public ResultCard Describe(float peak, EyeGazeFrameReport gazeFrame, Func<Guid, string> nameOf) => new(
+            StartTime, EndTime,
+            $"{ResultCard.Brief(new[] { XrCameraIdentifier }, "cameras", nameOf)} → " +
+            ResultCard.Brief(ReceiversIdentifiers, "receivers", nameOf),
+            $"Peak gaze duration: {peak:0.###} s",
+            "Accumulated gaze duration at the most-viewed point, Gaussian-weighted (like an absolute-duration " +
+            "heatmap, computed from raw gaze rather than fixations).",
+            new[]
+            {
+                new ResultParameter("XR camera", new[] { XrCameraIdentifier }),
+                new ResultParameter("Position action", GazePositionAction),
+                new ResultParameter("Rotation action", GazeRotationAction),
+                new ResultParameter("Gaze relative to", gazeFrame?.ToString() ?? ""),
+                new ResultParameter("Receivers", ReceiversIdentifiers),
+                new ResultParameter("Include children", IncludeReceiversChildren),
+                new ResultParameter("Foveal angle (°)", $"{FovealVisionOpticalAxisAngle:0.##}°"),
+                new ResultParameter("Spread (σ)", $"{NSigmas:0.##}"),
+                new ResultParameter("Sample points", SamplePoints == HeatmapSamplePoints.UniformOverSurfaces
+                    ? $"Uniform over surfaces ({SamplesPerSquareMeter:0.##}/m²)"
+                    : "Mesh vertices")
+            });
     }
 
     public static class EyeGazeDiagnostics
     {
+        // A record's samples are many: they are read again only once the record or the actions change.
+        private static (object InputActions, string Position, string Rotation, string Missing) _lastMissingSamples;
+
+        /// <summary>Why the record has no gaze samples of these actions, for the user, or null if it has some.
+        /// </summary>
+        /// <param name="inputActions">The input action samples of the record.</param>
+        public static string MissingSamples(IReadOnlySamplesSortedList<RawSample<InputAction>> inputActions,
+            string positionAction, string rotationAction)
+        {
+            var last = _lastMissingSamples;
+            if (last.InputActions == inputActions && last.Position == positionAction && last.Rotation == rotationAction)
+                return last.Missing;
+
+            var missing = DescribeMissingSamples(inputActions,
+                EyeGazeSamples.Of(inputActions, positionAction, InputAction.ValueOneofCase.Vector3), positionAction,
+                EyeGazeSamples.Of(inputActions, rotationAction, InputAction.ValueOneofCase.Quaternion),
+                rotationAction);
+            _lastMissingSamples = (inputActions, positionAction, rotationAction, missing);
+            return missing;
+        }
+
         /// <summary>Why the record has no gaze samples of these actions, for the user, or null if it has some.
         /// </summary>
         public static string DescribeMissingSamples(IEnumerable<RawSample<InputAction>> inputActionSamples,

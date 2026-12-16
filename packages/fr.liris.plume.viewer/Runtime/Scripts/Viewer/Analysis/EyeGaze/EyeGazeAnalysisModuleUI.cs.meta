@@ -8,7 +8,6 @@ MonoImporter:
   - modulesListUI: {instanceID: 0}
   - optionsTemplate: {fileID: 9197481963319205126, guid: f37ad0d84c5ed0a4787aefab661380c1, type: 3}
   - player: {instanceID: 0}
-  - resultEntryTemplate: {fileID: 9197481963319205126, guid: 85e58189d5b29a243b91eecb52241ba1, type: 3}
   executionOrder: 0
   icon: {instanceID: 0}
   userData: 
