@@ -77,7 +77,8 @@ namespace PLUME.Tests
             {
                 // The values' readable copies of the mesh are destroyed at the end of the frame, which edit mode does
                 // not allow.
-                for (var i = 0; i < ((SampleValues)_result.PointingDuration.Store).MeshValues.Count; i++)
+                var meshes = (_result.PointingDuration.Store as SampleValues)?.MeshValues.Count ?? 0;
+                for (var i = 0; i < meshes; i++)
                     LogAssert.Expect(LogType.Error, ReplayTests.EditModeDestroy);
                 _result.Release();
             }
@@ -105,11 +106,6 @@ namespace PLUME.Tests
         [Test]
         public void PerObject_TheObjectPointedAt_GetsTheTimeItIsPointedAt()
         {
-            // The texture and material of the rays, destroyed with the generation's queries, which edit mode does not
-            // allow.
-            LogAssert.Expect(LogType.Error, ReplayTests.EditModeDestroy);
-            LogAssert.Expect(LogType.Error, ReplayTests.EditModeDestroy);
-
             var result = Generate(PointingMode.Object);
 
             Assert.That(result.PointingDuration.ValueOf(RecordQueriesTests.Parent), Is.EqualTo(1).Within(1e-6),

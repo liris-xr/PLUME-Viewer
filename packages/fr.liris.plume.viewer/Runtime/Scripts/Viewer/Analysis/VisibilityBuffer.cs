@@ -6,7 +6,6 @@ using PLUME.Viewer.Player;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.UI;
-using Object = UnityEngine.Object;
 
 namespace PLUME.Viewer
 {
@@ -298,8 +297,9 @@ namespace PLUME.Viewer
         public void Dispose()
         {
             Image.Release();
-            Object.Destroy(Image);
-            Object.Destroy(_material);
+            // At once in edit mode, which allows no deferred Destroy.
+            CoreUtils.Destroy(Image);
+            CoreUtils.Destroy(_material);
         }
 
         private sealed class Components

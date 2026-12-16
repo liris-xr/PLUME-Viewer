@@ -13,7 +13,6 @@ using PLUME.Viewer.Visualizers.EyeGaze;
 using PLUME.Viewer;
 using UnityEngine;
 using UnityEngine.Rendering;
-using UnityEngine.TestTools;
 using UnityEngine.UI;
 using CanvasUpdate = PLUME.Sample.Unity.UI.CanvasUpdate;
 using Object = UnityEngine.Object;
@@ -66,9 +65,6 @@ namespace PLUME.Tests
         private VisibilityBuffer _hits;
         private readonly List<RecordQueries> _queries = new();
 
-        // Whether the test cast rays, whose texture and material its queries hold.
-        private bool _raysCast;
-
         [SetUp]
         public void SetUp()
         {
@@ -94,16 +90,11 @@ namespace PLUME.Tests
             planes.plane = _plane;
             planes.renderers = new uint[] { 10, 11 };
             _hits = new VisibilityBuffer(GazeSource.Resolution);
-            _raysCast = false;
         }
 
         [TearDown]
         public void TearDown()
         {
-            // Its texture and material are destroyed at the end of the frame, which edit mode does not allow, and so
-            // are those of the rays cast.
-            for (var i = 0; i < (_raysCast ? 4 : 2); i++)
-                LogAssert.Expect(LogType.Error, ReplayTests.EditModeDestroy);
             _hits.Dispose();
 
             foreach (var queries in _queries)
@@ -143,7 +134,6 @@ namespace PLUME.Tests
         private List<PickHit?> GazeHits(ulong start, ulong end, Action<Viewer.Frame> setUp = null, float near = 0.3f,
             int cullingMask = ~0)
         {
-            _raysCast = true;
             var gaze = new GazeSource(_record, RecordQueriesTests.Child, GazePosition, GazeRotation,
                 EyeGazeCoordinateSystem.World);
             var hits = new List<PickHit?>();
@@ -167,7 +157,6 @@ namespace PLUME.Tests
         // What the rays each frame held in [start, end] casts hit, in order, read while it is held.
         private List<PickHit?> Raycasts(ulong start, ulong end, Action<Viewer.Frame, Cast> cast)
         {
-            _raysCast = true;
             var hits = new List<PickHit?>();
             var queries = Queries(start, end);
             RecordQueriesTests.Run(queries,

@@ -18,10 +18,14 @@ using Object = UnityEngine.Object;
 namespace PLUME.Tests
 {
     // Gives the replayed parent of RecordQueriesTests' record a plane facing up, as the mesh player modules give a
-    // recorded mesh: identified in the record, or not.
+    // recorded mesh: identified in the record, or not. Its renderer is one of the replay's components, as a recorded
+    // one is.
     internal sealed class PlanePlayerModule : PlayerModule
     {
         public static readonly Guid PlaneMesh = Guid.NewGuid();
+
+        // The parent's renderer, as the record declares it.
+        private const uint RendererId = 20;
 
         public Mesh plane;
         public bool identified = true;
@@ -80,6 +84,10 @@ namespace PLUME.Tests
                 parent.AddComponent<MeshFilter>().sharedMesh = plane;
                 parent.AddComponent<MeshRenderer>().enabled = !disabled;
             }
+
+            ctx.Ids.Declare(new ComponentDeclaration
+                { Id = RendererId, Guid = Guid.NewGuid().ToString(), GameObject = new GameObjectIdentifier { Id = 1 } });
+            ctx.GetOrCreateComponentByIdentifier(new ComponentIdentifier { Id = RendererId }, typeof(Renderer));
 
             if (identified)
                 ctx.TryAddIdentifierCorrespondence(PlaneMesh, plane.GetInstanceID());
