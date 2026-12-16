@@ -56,7 +56,7 @@ namespace PLUME.Tests
                 new ProximityParameters { Head = new RecordedObject<Transform>(RecordQueriesTests.Parent), Reach = 1 },
                 _record, _modules, 0, 35);
 
-            var row = result.TableOf(_ => "").Rows.Single();
+            var row = result.DurationWithinReach.TableOf(_ => "").Rows.Single();
             Assert.That(row[1], Is.EqualTo(RecordQueriesTests.Late.ToString("N")));
             Assert.That((float)row[2], Is.EqualTo(15e-9f).Within(1e-12f), "held from 20 to 35 ns, in seconds");
         }

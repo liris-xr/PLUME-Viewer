@@ -78,7 +78,7 @@ namespace PLUME.Viewer
         private readonly HelpBox _generationMessage;
 
         // The viewports each result card says the result is shown in.
-        private readonly List<(Label Label, AnalysisResultView View)> _shownIn = new();
+        private readonly List<(Label Label, AnalysisResultView View, string DataSetName)> _shownIn = new();
 
         // Made once the record is loaded, for the parameters left empty to take it (see Open).
         private ParametersForm _options;
@@ -243,17 +243,22 @@ namespace PLUME.Viewer
                 outcome.tooltip = card.OutcomeTooltip;
                 resultEntry.Q<Button>("delete-btn").clicked += () => _results.Delete(result);
 
+                var dataSets = result.DataSets;
                 if (AnalysisResultView.CanShow(result))
-                    AddShowIn(resultEntry, view);
+                {
+                    var views = _results.ViewsOf(result);
+                    for (var i = 0; i < views.Count; i++)
+                        AddShowIn(resultEntry, views[i], i, views.Count > 1 ? result.ShownDataSets[i].Name : null);
+                }
 
-                // Values on meshes export as point clouds, the button hidden for the other results.
-                if (result.Shown is SpatialValues { SamplePoints: not HeatmapSamplePoints.Objects } meshValues)
+                // Every data set is exported into a folder, the button hidden for results without any.
+                if (dataSets.Count > 0)
                 {
                     var exportButton = resultEntry.Q<Button>("export-btn");
                     exportButton.style.display = DisplayStyle.Flex;
                     exportButton.clicked += () => ExportToFolder(result,
-                        (folder, name) => MeshHeatmapExport.Existing(meshValues, folder, name),
-                        (folder, name) => MeshHeatmapExport.Write(meshValues, folder, name));
+                        (folder, name) => ResultExport.Existing(result, folder, name, NameOf),
+                        (folder, name) => ResultExport.Write(result, folder, name, NameOf));
                 }
 
                 var parameters = resultEntry.Q("result-parameters");
@@ -261,9 +266,23 @@ namespace PLUME.Viewer
                 foreach (var parameter in card.Parameters)
                     AddParameter(parameters, parameter);
 
-                if (result.TableOf(NameOf) is { } table)
+                // The table of each data set that has one, titled by its name when there are several.
+                foreach (var dataSet in dataSets)
+                {
+                    if (dataSet.TableOf(NameOf) is not { } table)
+                        continue;
+
+                    var tableName = dataSets.Count > 1 ? dataSet.Name : null;
+                    if (tableName != null)
+                    {
+                        var title = new Label(tableName);
+                        title.AddToClassList("value-table__title");
+                        parameters.parent.Insert(parameters.parent.IndexOf(parameters), title);
+                    }
+
                     parameters.parent.Insert(parameters.parent.IndexOf(parameters),
-                        new ValueTableElement(table, () => ExportTable(result, table)));
+                        new ValueTableElement(table, () => ExportTable(result, table, tableName)));
+                }
 
                 var notes = resultEntry.Q("result-notes");
                 _analysis.AddNotes(notes, result);
@@ -296,10 +315,15 @@ namespace PLUME.Viewer
             parameters.Add(row);
         }
 
-        // A menu of the viewports to show the result in, a new one beside them last, and where it is shown.
-        private void AddShowIn(VisualElement resultEntry, AnalysisResultView view)
+        // A menu of the viewports to show a view of the result in, a new one beside them last, and where it is shown;
+        // named after its data set when the result has several.
+        private void AddShowIn(VisualElement resultEntry, AnalysisResultView view, int index, string dataSetName)
         {
-            var showIn = new Button { text = "Show in ▾", tooltip = "Show this result in a viewport" };
+            var showIn = new Button
+            {
+                text = dataSetName == null ? "Show in ▾" : $"Show {dataSetName} in ▾",
+                tooltip = dataSetName == null ? "Show this result in a viewport" : $"Show {dataSetName} in a viewport"
+            };
             showIn.AddToClassList("result-controls__show-in");
             showIn.clicked += () =>
             {
@@ -310,23 +334,24 @@ namespace PLUME.Viewer
                 menu.AddItem("New Viewport", false, () => _player.Views.OpenNewViewport(view));
                 menu.DropDown(showIn);
             };
-            resultEntry.Q("result-controls").Insert(0, showIn);
+            resultEntry.Q("result-controls").Insert(index, showIn);
 
             var shownIn = new Label();
             shownIn.AddToClassList("result-shown-in");
             var outcome = resultEntry.Q<Label>("result-outcome");
-            outcome.parent.Insert(outcome.parent.IndexOf(outcome) + 1, shownIn);
-            _shownIn.Add((shownIn, view));
+            outcome.parent.Insert(outcome.parent.IndexOf(outcome) + 1 + index, shownIn);
+            _shownIn.Add((shownIn, view, dataSetName));
             RefreshShownIn();
         }
 
         private void RefreshShownIn()
         {
-            foreach (var (label, view) in _shownIn)
+            foreach (var (label, view, dataSetName) in _shownIn)
             {
                 var viewports = _player.Views.Viewports.Where(viewport => viewport.View == view)
                     .Select(viewport => viewport.Name).ToList();
-                label.text = viewports.Count > 0 ? $"Shown in: {string.Join(", ", viewports)}" : "Not shown";
+                var prefix = dataSetName == null ? "" : $"{dataSetName}: ";
+                label.text = prefix + (viewports.Count > 0 ? $"Shown in: {string.Join(", ", viewports)}" : "Not shown");
                 label.EnableInClassList("result-shown-in--none", viewports.Count == 0);
             }
         }
@@ -350,10 +375,10 @@ namespace PLUME.Viewer
                 }), null);
         }
 
-        // Asks where to save a result's values, named after it, and saves them there as CSV.
-        private void ExportTable(TResult result, ValueTable table)
+        // Asks where to save a table of a result, named after it and its data set, if any, and saves it there as CSV.
+        private void ExportTable(TResult result, ValueTable table, string dataSetName)
         {
-            var name = _results.ViewOf(result).Name;
+            var name = _results.ViewOf(result).Name + (dataSetName == null ? "" : $" {dataSetName}");
             FileDialog.Save(Root.panel.visualTree, $"Export {name}", FileDialog.SafeName(name, "values"),
                 new[] { "csv" }, path => _results.Export(result, path, () =>
                 {

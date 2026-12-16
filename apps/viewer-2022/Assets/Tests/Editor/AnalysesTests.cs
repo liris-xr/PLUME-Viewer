@@ -52,18 +52,14 @@ namespace PLUME.Tests
     }
 
     // Results an addon builds on the viewer's spatial values: one value per object, and values per vertex.
-    internal sealed class DwellResult : SpatialValues
+    internal sealed class DwellResult : AnalysisResult
     {
-        public DwellResult() : base("Dwell", "s", "all dwell")
-        {
-        }
+        public readonly SpatialValues Dwell = new("Dwell", "s", "all dwell");
     }
 
-    internal sealed class WearResult : SpatialValues
+    internal sealed class WearResult : AnalysisResult
     {
-        public WearResult() : base("Wear", "mm", "all wear", HeatmapSamplePoints.MeshVertices)
-        {
-        }
+        public readonly SpatialValues Wear = new("Wear", "mm", "all wear", HeatmapSamplePoints.MeshVertices);
     }
 
     // An addon's analysis of a result on a brick, generated empty.
@@ -83,31 +79,23 @@ namespace PLUME.Tests
         public override string Title => "Wear";
     }
 
-    // The viewer's trajectory result, generated empty.
-    internal sealed class PathAnalysis : BrickAnalysis<TrajectoryAnalysisModuleResult>
+    // A path over time, generated empty.
+    internal sealed class PathResult : AnalysisResult
+    {
+        public readonly PathOverTime Path = new();
+    }
+
+    internal sealed class PathAnalysis : BrickAnalysis<PathResult>
     {
         public override string Title => "Path";
     }
 
-    // A result an addon shows with a view of its own, which offers its settings once updated.
-    internal sealed class MarksResult : AnalysisResult, IShownInViewports
+    // A result of a data set of each kind.
+    internal sealed class MarksResult : AnalysisResult
     {
-        public IViewportViewInstance Show(ViewportSlots slots, string savedState) => new View(slots);
-
-        private sealed class View : IViewportViewInstance
-        {
-            private readonly ViewportSlots _slots;
-
-            public View(ViewportSlots slots) => _slots = slots;
-
-            public void Update(in ViewportFrame frame) => _slots.Settings ??= new Label("Marks");
-
-            public string SaveState() => null;
-
-            public void Dispose()
-            {
-            }
-        }
+        public readonly PathOverTime Path = new();
+        public readonly SpatialValues Dwell = new("Dwell", "s", "all dwell");
+        public readonly ValueTable Counts = ValueTable.Quantities(("Marks", 0, ""));
     }
 
     internal sealed class MarksAnalysis : BrickAnalysis<MarksResult>
@@ -288,7 +276,7 @@ namespace PLUME.Tests
         }
 
         [Test]
-        public void AnAddonsResultWithAViewOfItsOwn_IsShownInViewports()
+        public void EveryDataSetOfAResult_IsOnItsCard_AndTheViewportsShowTheirKinds()
         {
             using var analyses = new Analyses(_player, new[] { typeof(MarksAnalysis) });
             using var viewport = new TestViewport(_player.Views, ViewportViews.Analysis);
@@ -297,8 +285,14 @@ namespace PLUME.Tests
             analyses.PanelOf("Marks").Generate();
             viewport.Host.Update(new ViewportFrame(null, 0, Vector2Int.zero, 0, null));
 
-            Assert.That(((AnalysisResultView)viewport.View).Result, Is.InstanceOf<MarksResult>());
-            Assert.That(((Label)viewport.Host.Slots.Settings).text, Is.EqualTo("Marks"));
+            Assert.That(viewport.View.Name, Is.EqualTo("Marks 1"), "its first shown where new results show");
+            Assert.That(viewport.Host.Slots.Settings, Is.Not.Null, "the path's settings");
+            Assert.That(_player.Views.InCategory(ViewportViews.Analysis).Select(view => view.Name),
+                Is.EqualTo(new[] { "Marks 1", "Marks 1 · Dwell" }), "the heatmap listed, the table not");
+            var card = analyses.PanelOf("Marks").Root.Q(className: "result-entry");
+            Assert.That(card.Query<ValueTableElement>().ToList(), Has.Count.EqualTo(3), "a table each");
+            Assert.That(card.Query(className: "result-controls__show-in").ToList(), Has.Count.EqualTo(2));
+            Assert.That(card.Q<Button>("export-btn").style.display.value, Is.EqualTo(DisplayStyle.Flex));
         }
 
         [Test]

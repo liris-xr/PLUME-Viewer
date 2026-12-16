@@ -96,6 +96,13 @@
     border-radius: 3px;
 }
 
+/* The name of a data set above its table, when its result has several. */
+.value-table__title {
+    padding: 0 2px;
+    margin-top: 4px;
+    -unity-font-style: bold;
+}
+
 .value-table__row {
     flex-direction: row;
 }

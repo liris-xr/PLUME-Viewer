@@ -14,9 +14,9 @@ namespace PLUME.Viewer
     /// in the unit of what is added, never normalised. Filled while generating: through a projection or a region in the
     /// frame replayed (see <see cref="Add(Frame, Projection, double)"/>), then transformed point by point (see
     /// <see cref="Apply(Func{SymbolicFloat, SymbolicFloat})"/>); a sample without a value, e.g. divided by 0 or given
-    /// a NaN, has no value, not 0. Viewports draw them as a heatmap (see <see cref="HeatmapDrawing"/>); its card shows
-    /// the values per object as a table, exported as CSV, and exports those over meshes as point clouds (see
-    /// <see cref="MeshHeatmapExport"/>).
+    /// a NaN, has no value, not 0. A data set of a result (see <see cref="DataSet"/>): viewports draw it as a heatmap
+    /// (see <see cref="HeatmapDrawing"/>); its card shows the values per object as a table, exported as CSV, and those
+    /// over meshes are exported as point clouds (see <see cref="ResultExport"/>).
     /// </summary>
     /// <example>
     /// <code>
@@ -31,7 +31,7 @@ namespace PLUME.Viewer
     /// }
     /// </code>
     /// </example>
-    public class SpatialValues : AnalysisResult, IHeatmapSource, IDisposable
+    public class SpatialValues : DataSet, IHeatmapSource, IDisposable
     {
         private const string OperationsShaderPath = "Shaders/SpatialValues";
         private const int GroupSize = 256;
@@ -111,7 +111,7 @@ namespace PLUME.Viewer
         public SpatialValues(string valueName, string unit, string totalName,
             HeatmapSamplePoints samplePoints = HeatmapSamplePoints.Objects)
         {
-            ValueName = valueName;
+            Name = valueName;
             Unit = unit;
             _totalName = totalName;
             SamplePoints = samplePoints;
@@ -123,12 +123,8 @@ namespace PLUME.Viewer
             };
         }
 
-        /// <summary>What the values measure, e.g. "Gaze duration": from the result's field holding them.</summary>
-        public string ValueName { get; internal set; }
-
-        /// <summary>Of the values, e.g. "s": from the <see cref="UnitAttribute"/> of the result's field holding them.
-        /// </summary>
-        public string Unit { get; internal set; }
+        /// <summary>What the values measure, e.g. "Gaze duration": its <see cref="DataSet.Name"/>.</summary>
+        public string ValueName => Name;
         public HeatmapSamplePoints SamplePoints { get; }
 
         /// <summary>The template the values are kept with on each receiver.</summary>
@@ -316,7 +312,7 @@ namespace PLUME.Viewer
         }
 
         /// <summary>Ends the generation of the values: any later change throws.</summary>
-        internal void Complete() => _complete = true;
+        internal override void Complete() => _complete = true;
 
         /// <summary>The value of a recorded object; 0 for one without.</summary>
         public float ValueOf<T>(RecordedObject<T> recordedObject) where T : UnityEngine.Object =>
@@ -392,7 +388,20 @@ namespace PLUME.Viewer
             ? range.y
             : Max();
 
-        public override bool IsEmpty => !(MaxValue > 0);
+        /// <summary>Per object, whether no object got a value; over meshes, where every sample starts at 0, whether
+        /// every value is 0 (waits for the GPU). Negative values are values.</summary>
+        public override bool IsEmpty
+        {
+            get
+            {
+                if (_objects != null)
+                    return _objects.Values.Count == 0;
+
+                var range = new uint[2];
+                ComputeRange().GetData(range);
+                return !(FromOrderedBits(range[0]) < 0) && !(FromOrderedBits(range[1]) > 0);
+            }
+        }
 
         /// <summary>
         /// The range of the values that are numbers. Per object, from 0, the value of the objects without. Over
@@ -441,7 +450,7 @@ namespace PLUME.Viewer
                 if (_objects != null)
                     return _objects.SortedValues;
 
-                if (Progress != null || _sortedValues != null || _valuesRead != null)
+                if (_sortedValues != null || _valuesRead != null)
                     return _sortedValues;
 
                 _valuesRead = new List<float>();
@@ -474,7 +483,7 @@ namespace PLUME.Viewer
 
         /// <summary>The value of each object, highest first, by its name and its record identifier; none over meshes,
         /// exported as point clouds instead.</summary>
-        public override ValueTable TableOf(Func<Guid, string> nameOf) => _objects == null
+        internal override ValueTable TableOf(Func<Guid, string> nameOf) => _objects == null
             ? null
             : new ValueTable(new[] { "Object", "ID", $"{ValueName} ({Unit})" },
                 _objects.Values.OrderByDescending(entry => entry.Value)
@@ -597,6 +606,26 @@ namespace PLUME.Viewer
                 Dispatch(shader, kernel, values.ValuesBuffer, null);
             return _rangeBuffer;
         }
+
+        /// <summary>Per object, its table as CSV; over meshes, a point cloud per mesh (see <see cref="ResultExport"/>).
+        /// </summary>
+        internal override IEnumerable<(string Suffix, Action<string> Write)> ExportFiles(Func<Guid, string> nameOf)
+        {
+            if (_objects != null)
+            {
+                yield return (".csv", path => System.IO.File.WriteAllText(path, TableOf(nameOf).ToCsv()));
+                yield break;
+            }
+
+            foreach (var (key, values) in _meshValues)
+                yield return ($"_{Pickers.FileDialog.SafeName(values.Name, ((uint)key).ToString())}.ply",
+                    path => ResultExport.WritePointCloud(values, path));
+        }
+
+        internal override IViewportViewInstance Show(AnalysisResult result, ViewportSlots slots, string savedState,
+            string kind) => new HeatmapViewInstance(this, slots, savedState, kind, result);
+
+        internal override void Release() => Dispose();
 
         public void Dispose()
         {

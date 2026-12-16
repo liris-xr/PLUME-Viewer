@@ -184,7 +184,7 @@ namespace PLUME.Tests
             TParameters parameters) where TParameters : AnalysisParameters, new() where TResult : AnalysisResult
         {
             var result = RecordQueriesTests.Generate(analysis, parameters, _record, _modules, 0, 1_000_000_000);
-            _result = (SpatialValues)result.Shown;
+            _result = (SpatialValues)result.DataSets[0];
             return result;
         }
 

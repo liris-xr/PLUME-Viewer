@@ -19,7 +19,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
         public override async Task<TrajectoryAnalysisModuleResult> Generate(
             TrajectoryAnalysisModuleParameters parameters)
         {
-            var result = new TrajectoryAnalysisModuleResult(parameters);
+            var trajectory = new PathOverTime(parameters.TeleportSegments);
             var range = parameters.Range;
             var teleportationIndices = new List<int>();
             var markersIndices = new List<int>();
@@ -42,10 +42,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
                 var point = new TrajectorySegmentPoint(time, pose.position, rotation, null);
 
                 if (points.Count > 0 && (points[^1].Position - point.Position).sqrMagnitude >= teleportationToleranceSq)
-                {
                     teleportationIndices.Add(points.Count);
-                    result.Segments.Add(new List<TrajectorySegmentPoint>());
-                }
 
                 for (; nextMarker < markers.Count && TimeRange.ToSeconds(markers[nextMarker].Timestamp) <= point.Time;
                      nextMarker++)
@@ -55,7 +52,6 @@ namespace PLUME.Viewer.Analysis.Trajectory
                 }
 
                 points.Add(point);
-                result.Segments[^1].Add(point);
             }
 
             // Where the object is in the last frame held, null while it is not there.
@@ -124,13 +120,18 @@ namespace PLUME.Viewer.Analysis.Trajectory
                     .ToList();
             }
 
-            result.Segments.Clear();
-            result.Segments.AddRange(segments);
-            return result;
+            foreach (var segment in segments)
+            {
+                trajectory.Break();
+                foreach (var point in segment)
+                    trajectory.Add(new PathPoint(point.Time, point.Position, point.Rotation, point.Marker?.Label));
+            }
+
+            return new TrajectoryAnalysisModuleResult(trajectory);
         }
 
         // The segments with points: an empty trajectory has none.
         protected override void Describe(TrajectoryAnalysisModuleResult result, ResultCard card) =>
-            card.AddRow("Segments", $"{result.Segments.Count(segment => segment.Count > 0)}");
+            card.AddRow("Segments", $"{result.Trajectory.Segments.Count(segment => segment.Count > 0)}");
     }
 }

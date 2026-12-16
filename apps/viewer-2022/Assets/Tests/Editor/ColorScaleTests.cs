@@ -172,7 +172,7 @@ namespace PLUME.Tests
         public void EachViewsSettingsAreSavedWithTheirColorMapByName_AnUnknownOneReadAsItsDefault()
         {
             AssertSavedByName<HeatmapDisplaySettings>(Colormap.Turbo);
-            AssertSavedByName<TrajectoryDisplaySettings>(Colormap.Turbo);
+            AssertSavedByName<PathDisplaySettings>(Colormap.Turbo);
             AssertSavedByName<BufferViewSettings>(Colormap.Viridis);
         }
 
@@ -192,7 +192,7 @@ namespace PLUME.Tests
         [Test]
         public void ATrajectorySavedBeforeItHadColors_IsBlueToRedAndOpaque()
         {
-            var settings = JsonUtility.FromJson<TrajectoryDisplaySettings>(
+            var settings = JsonUtility.FromJson<PathDisplaySettings>(
                 "{\"lineWidth\":0.05,\"showMarkers\":false,\"showRotations\":true}");
 
             Assert.That((settings.colormap, settings.opacity, settings.lineWidth),
@@ -205,8 +205,8 @@ namespace PLUME.Tests
             var result = Trajectory();
             var slots = Slots();
             var state = JsonUtility.ToJson(
-                new TrajectoryDisplaySettings { colormap = Colormap.Viridis, opacity = 0.5f });
-            using var view = new TrajectoryViewInstance(result, slots, state);
+                new PathDisplaySettings { colormap = Colormap.Viridis, opacity = 0.5f });
+            using var view = new PathViewInstance(result, slots, state);
             view.Update(new ViewportFrame(null, 0, Vector2Int.zero, 0, null));
 
             var colors = ColormapField.Texture(Colormap.Viridis);
@@ -220,8 +220,7 @@ namespace PLUME.Tests
                 Is.EqualTo(("Time", colors, 2f, 12f, "s")));
         }
 
-        private static TrajectoryAnalysisModuleResult Trajectory() =>
-            new(new TrajectoryAnalysisModuleParameters()) { TimeRange = new TimeRange(2, 12) };
+        private static PathOverTime Trajectory() => new() { TimeRange = new TimeRange(2, 12) };
 
         private static Color WithAlpha(Color color, float alpha) => new(color.r, color.g, color.b, alpha);
 
@@ -249,7 +248,7 @@ namespace PLUME.Tests
         public void EachKindOfViews_StartsFromTheLastSettingsOfItsKind()
         {
             Remember<HeatmapDisplaySettings>("HeatmapDisplay." + nameof(PositionHeatmapAnalysisResult));
-            Remember<TrajectoryDisplaySettings>("TrajectoryDisplay");
+            Remember<PathDisplaySettings>("TrajectoryDisplay");
             Remember<BufferViewSettings>("BufferView.Depth");
             var heatmap = new PositionHeatmapAnalysisResult(new SpatialValues(Array.Empty<RecordedObject<Renderer>>(), new TriangleGridSampler()));
 
@@ -257,8 +256,8 @@ namespace PLUME.Tests
             {
                 Assert.That(ColorsOf<HeatmapDisplaySettings>(new AnalysisResultView(heatmap,
                     new ResultDescription("Position Heatmap", 1, "", new TimeRange(0, 10)))), Is.EqualTo(Remembered));
-                using (var trajectory = new TrajectoryViewInstance(Trajectory(), Slots(), null))
-                    Assert.That(ColorsOf<TrajectoryDisplaySettings>(trajectory), Is.EqualTo(Remembered));
+                using (var trajectory = new PathViewInstance(Trajectory(), Slots(), null))
+                    Assert.That(ColorsOf<PathDisplaySettings>(trajectory), Is.EqualTo(Remembered));
                 Assert.That(ColorsOf<BufferViewSettings>(new BufferViewportView(BufferView.Depth)),
                     Is.EqualTo(Remembered));
                 Assert.That(ColorsOf<BufferViewSettings>(new BufferViewportView(BufferView.Normals)),
@@ -274,11 +273,11 @@ namespace PLUME.Tests
         public void ATrajectory_RemembersItsLineWidth_SetFromItsToolbar()
         {
             var slots = Slots();
-            using (new TrajectoryViewInstance(Trajectory(), slots, null))
+            using (new PathViewInstance(Trajectory(), slots, null))
                 slots.ToolbarControl.Value.Changed(0.3f);
 
-            using var next = new TrajectoryViewInstance(Trajectory(), Slots(), null);
-            Assert.That(JsonUtility.FromJson<TrajectoryDisplaySettings>(next.SaveState()).lineWidth, Is.EqualTo(0.3f));
+            using var next = new PathViewInstance(Trajectory(), Slots(), null);
+            Assert.That(JsonUtility.FromJson<PathDisplaySettings>(next.SaveState()).lineWidth, Is.EqualTo(0.3f));
         }
 
         private static readonly (Colormap, float) Remembered = (Colormap.Magma, 0.25f);

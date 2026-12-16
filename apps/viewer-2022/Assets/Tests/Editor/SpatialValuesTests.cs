@@ -148,11 +148,12 @@ namespace PLUME.Tests
         [Test]
         public void ValuesExportAsAPointCloud_OneFilePerMesh()
         {
-            Assert.That(MeshHeatmapExport.Write(_result, _folder, "Wear 1"), Is.EqualTo(1));
-            Assert.That(MeshHeatmapExport.Existing(_result, _folder, "Wear 1"), Is.EqualTo(1));
+            var result = new Worn(_result);
+            Assert.That(ResultExport.Write(result, _folder, "Wear 1", _ => ""), Is.EqualTo(1));
+            Assert.That(ResultExport.Existing(result, _folder, "Wear 1", _ => ""), Is.EqualTo(1));
 
             var file = Directory.GetFiles(_folder).Single();
-            StringAssert.StartsWith("Wear_1_Wall_", Path.GetFileName(file));
+            StringAssert.StartsWith("Wear_1_Wear_Wall_", Path.GetFileName(file));
             var lines = File.ReadAllLines(file);
             Assert.That(lines, Does.Contain("element vertex 4"));
             var points = lines.SkipWhile(line => line != "end_header").Skip(1)
@@ -160,6 +161,14 @@ namespace PLUME.Tests
                 .ToList();
             Assert.That(points.Select(p => new Vector3(p[0], p[1], p[2])), Is.EqualTo(Vertices));
             Assert.That(points.Select(p => p[3]), Is.EqualTo(Values));
+        }
+
+        // The result holding the values, as its analysis returns it.
+        private sealed class Worn : AnalysisResult
+        {
+            public readonly SpatialValues Wear;
+
+            public Worn(SpatialValues wear) => Wear = wear;
         }
     }
 }

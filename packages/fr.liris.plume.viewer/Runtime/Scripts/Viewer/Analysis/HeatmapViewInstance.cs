@@ -32,6 +32,7 @@ namespace PLUME.Viewer
 
         private static readonly List<string> RangeChoices = new() { "Auto", "Manual" };
         private readonly IHeatmapSource _source;
+        private readonly AnalysisResult _result;
         private readonly HeatmapDrawing _drawing;
         private readonly ViewportSlots _slots;
         private readonly ColorScale<HeatmapDisplaySettings> _scale;
@@ -54,9 +55,12 @@ namespace PLUME.Viewer
         /// </param>
         /// <param name="kind">The kind of heatmap whose settings last used it starts from, e.g. the type of the result
         /// holding the values; the values' type by default.</param>
-        public HeatmapViewInstance(IHeatmapSource source, ViewportSlots slots, string savedState, string kind = null)
+        /// <param name="result">The result holding the values, telling why they are empty; null for none.</param>
+        public HeatmapViewInstance(IHeatmapSource source, ViewportSlots slots, string savedState, string kind = null,
+            AnalysisResult result = null)
         {
             _source = source;
+            _result = result;
             _drawing = new HeatmapDrawing(source);
             _slots = slots;
             // The settings last used are remembered for each kind of heatmap.
@@ -81,9 +85,8 @@ namespace PLUME.Viewer
             var camera = frame.Camera;
             var replay = frame.Replay;
             var range = _source.Range;
-            var result = _source as AnalysisResult;
-            _slots.Message = range is { y: <= 0 } && result?.Progress == null
-                ? (NoHeatMessage(result), HelpBoxMessageType.Warning)
+            _slots.Message = range is { y: <= 0 } && _result?.Progress == null
+                ? (NoHeatMessage(_result), HelpBoxMessageType.Warning)
                 : null;
             var shown = camera != null && ReplayObjects.IsAvailable && range != null;
             if (!shown)

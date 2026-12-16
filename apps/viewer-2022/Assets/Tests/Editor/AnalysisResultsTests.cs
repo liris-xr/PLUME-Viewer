@@ -11,18 +11,14 @@ using UnityEngine.UIElements;
 namespace PLUME.Tests
 {
     // A heatmap filled over steps, drawing nothing without a GPU.
-    internal sealed class FillingResult : AnalysisResult, IHeatmapSource, IDisposable
+    internal sealed class FillingResult : AnalysisResult, IDisposable
     {
+        public readonly SpatialValues Test = new("Test", "s", "the test");
+
         // Whether the viewports still showed it when it was released, once per release.
         public readonly List<bool> ShownWhenDisposed = new();
         public Func<bool> IsShown = () => false;
         public int Disposals;
-
-        public string ValueName => "Test";
-        public string Unit => "s";
-        public (string Name, float Value) Total => ("the test", 1);
-        public Vector2? Range => null;
-        public IReadOnlyList<float> SortedValues => null;
 
         public void Dispose()
         {

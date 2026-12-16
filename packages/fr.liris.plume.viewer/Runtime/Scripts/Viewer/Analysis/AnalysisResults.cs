@@ -23,6 +23,9 @@ namespace PLUME.Viewer
         // The view of each result; listed by the viewports if they can show it.
         private readonly Dictionary<TResult, AnalysisResultView> _resultViews = new();
 
+        // The views of the further data sets of each result the viewports show, after its first.
+        private readonly Dictionary<TResult, List<AnalysisResultView>> _dataSetViews = new();
+
         // Where each result was last exported, or why it was not.
         private readonly Dictionary<TResult, (string Text, string Destination, bool Failed)> _exports = new();
 
@@ -53,6 +56,12 @@ namespace PLUME.Viewer
         /// <summary>The view of a result, with its name.</summary>
         public AnalysisResultView ViewOf(TResult result) => _resultViews[result];
 
+        /// <summary>The views of a result's data sets the viewports show: its own, of the first, then one per further
+        /// data set.</summary>
+        public IReadOnlyList<AnalysisResultView> ViewsOf(TResult result) =>
+            new[] { _resultViews[result] }.Concat(_dataSetViews.GetValueOrDefault(result) ??
+                                                   Enumerable.Empty<AnalysisResultView>()).ToList();
+
         /// <summary>What the last export of a result wrote, and where, or why it failed; null before any.</summary>
         public (string Text, string Destination, bool Failed)? ExportOf(TResult result) =>
             _exports.TryGetValue(result, out var export) ? export : null;
@@ -64,8 +73,10 @@ namespace PLUME.Viewer
             if (!_results.Remove(result))
                 return;
 
-            _views.Remove(_resultViews[result]);
+            foreach (var view in ViewsOf(result))
+                _views.Remove(view);
             _resultViews.Remove(result);
+            _dataSetViews.Remove(result);
             _exports.Remove(result);
             result.Release();
             Refresh();
@@ -74,7 +85,8 @@ namespace PLUME.Viewer
         /// <param name="name">The name the user gave it; empty for the default one.</param>
         public void Rename(TResult result, string name)
         {
-            _resultViews[result].CustomName = name;
+            foreach (var view in ViewsOf(result))
+                view.CustomName = name;
             Refresh();
         }
 
@@ -107,9 +119,10 @@ namespace PLUME.Viewer
             if (_generating != null)
                 _views.Remove(_generating);
             _generating = null;
-            foreach (var view in _resultViews.Values)
+            foreach (var view in _resultViews.Values.Concat(_dataSetViews.Values.SelectMany(views => views)))
                 _views.Remove(view);
             _resultViews.Clear();
+            _dataSetViews.Clear();
             foreach (var result in _results)
                 result.Release();
             _results.Clear();
@@ -141,6 +154,13 @@ namespace PLUME.Viewer
                 _views.Add(view);
                 ShowNew(view);
             }
+
+            // Its further data sets are listed, not shown in place of others.
+            var dataSetViews = Enumerable.Range(1, Math.Max(0, result.ShownDataSets.Count - 1))
+                .Select(index => new AnalysisResultView(result, view.Description) { ShownIndex = index }).ToList();
+            foreach (var dataSetView in dataSetViews)
+                _views.Add(dataSetView);
+            _dataSetViews[result] = dataSetViews;
 
             _generating = null;
             _replaced.Clear();
@@ -177,7 +197,8 @@ namespace PLUME.Viewer
             var viewports = _views.Viewports.ToList();
             var places = ViewportViews.PlacesOfNewResult(
                 viewports.Select(viewport => (viewport.View, viewport.ViewCategory)).ToList(),
-                shown => shown is AnalysisResultView resultView && _resultViews.ContainsValue(resultView));
+                shown => shown is AnalysisResultView resultView && _results.Any(result =>
+                    ViewsOf(result).Contains(resultView)));
             foreach (var viewport in places.Select(index => viewports[index]))
             {
                 if (viewport.View is AnalysisResultView shown)
@@ -193,7 +214,11 @@ namespace PLUME.Viewer
         private void Refresh()
         {
             for (var i = 0; i < _results.Count; i++)
-                _resultViews[_results[i]].Description = _describe(_results[i], i + 1);
+            {
+                foreach (var view in ViewsOf(_results[i]))
+                    view.Description = _describe(_results[i], i + 1);
+            }
+
             if (_generating != null)
                 _generating.Description = _describe(null, _results.Count + 1);
 

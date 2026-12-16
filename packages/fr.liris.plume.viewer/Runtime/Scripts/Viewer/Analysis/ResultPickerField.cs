@@ -74,7 +74,9 @@ namespace PLUME.Viewer
         {
             _results = _views == null
                 ? new List<AnalysisResultView>()
-                : _views.InCategory(ViewportViews.Analysis).OfType<AnalysisResultView>().ToList();
+                : _views.InCategory(ViewportViews.Analysis).OfType<AnalysisResultView>()
+                    // A result once, by its own view, not that of each further data set.
+                    .Where(view => view.ShownIndex == 0).ToList();
             Refresh();
         }
 

@@ -4,18 +4,10 @@ using System.Collections.Generic;
 namespace PLUME.Viewer
 {
     /// <summary>
-    /// A result a viewport shows with a view of its own, e.g. a trajectory's lines and labels as annotations of the
-    /// render (see <see cref="Annotations"/>), rather than as a heatmap (see <see cref="IHeatmapSource"/>).
-    /// </summary>
-    public interface IShownInViewports
-    {
-        /// <summary>Starts showing the result in one viewport: see <see cref="IViewportView.Show"/>.</summary>
-        IViewportViewInstance Show(ViewportSlots slots, string savedState);
-    }
-
-    /// <summary>
     /// An analysis' result, as a view the viewports list, under the name the user gave it or the default one: the
-    /// same view while it is generated, showing its progress only, and once complete, showing it.
+    /// same view while it is generated, showing its progress only, and once complete, showing its first data set the
+    /// viewports show (see <see cref="DataSet.Show"/>). Each further one has a view of its own, named after it, e.g.
+    /// "Eye Gaze 1 · Fixations" (see <see cref="ShownIndex"/>).
     /// </summary>
     public sealed class AnalysisResultView : IViewportView
     {
@@ -42,6 +34,10 @@ namespace PLUME.Viewer
         public AnalysisResult Result { get; internal set; }
         public string Id { get; }
 
+        /// <summary>Which of its result's data sets the viewports show it shows: 0, the first, for the result's own
+        /// view.</summary>
+        public int ShownIndex { get; internal set; }
+
         /// <summary>Updated by its <see cref="AnalysisResults{T}"/>, e.g. once results before it are deleted.</summary>
         public ResultDescription Description { get; set; }
 
@@ -56,8 +52,11 @@ namespace PLUME.Viewer
             set => _customName = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
         }
 
-        /// <summary>E.g. "Position Heatmap 3", or the name the user gave it.</summary>
-        public string Name => CustomName ?? Description.DefaultName;
+        /// <summary>E.g. "Position Heatmap 3", or the name the user gave it; followed by its data set's for a further
+        /// one, e.g. "Eye Gaze 1 · Fixations".</summary>
+        public string Name => ShownIndex > 0 && Result?.ShownDataSets is { } dataSets && ShownIndex < dataSets.Count
+            ? $"{CustomName ?? Description.DefaultName} · {dataSets[ShownIndex].Name}"
+            : CustomName ?? Description.DefaultName;
 
         /// <summary>Atop the viewports showing it: its name, followed by what it is generated from, e.g. "Position
         /// Heatmap 3 · Main → PB Ground · 0:00–0:19.7".</summary>
@@ -66,14 +65,12 @@ namespace PLUME.Viewer
         public string Category => ViewportViews.Analysis;
         public IReadOnlyList<string> Warnings => Result?.Warnings ?? Array.Empty<string>();
 
-        /// <summary>Whether a viewport can show the results of this type, rather than their values only (see
-        /// <see cref="AnalysisResult.TableOf"/>): their view is then listed and offered in "Show in".</summary>
-        public static bool CanShow(AnalysisResult result) => CanShow(result.GetType());
+        /// <summary>Whether a viewport can show the result, rather than its tables only (see <see cref="DataSet.Show"/>):
+        /// its view is then listed and offered in "Show in".</summary>
+        public static bool CanShow(AnalysisResult result) => result.ShownDataSets.Count > 0;
 
-        /// <inheritdoc cref="CanShow(AnalysisResult)"/>
-        public static bool CanShow(Type resultType) =>
-            typeof(IHeatmapSource).IsAssignableFrom(resultType) ||
-            typeof(IShownInViewports).IsAssignableFrom(resultType) || AnalysisResult.HasDataSets(resultType);
+        /// <summary>Whether a viewport can show the results of this type, by the data sets it declares.</summary>
+        public static bool CanShow(Type resultType) => AnalysisResult.HasShownDataSets(resultType);
 
         public IViewportViewInstance Show(ViewportSlots slots, string savedState) =>
             new ShowingProgress(this, slots, savedState);
@@ -104,19 +101,20 @@ namespace PLUME.Viewer
                 _shown?.Update(frame);
             }
 
-            // Once the result is complete, its view: its heatmap, its settings remembered per type of result, or its own.
+            // Once the result is complete, the view of its data set, its settings remembered per type of result, and
+            // per data set after its first.
             private void ShowResult()
             {
                 if (_shown != null || _view.Result is not { } result)
                     return;
 
-                _shown = result.Shown switch
-                {
-                    IHeatmapSource heatmap => new HeatmapViewInstance(heatmap, _slots, _savedState,
-                        result.GetType().Name),
-                    IShownInViewports own => own.Show(_slots, _savedState),
-                    _ => throw new NotSupportedException($"{result.GetType().Name} can't be shown in a viewport.")
-                };
+                var dataSets = result.ShownDataSets;
+                if (_view.ShownIndex >= dataSets.Count)
+                    throw new NotSupportedException($"{result.GetType().Name} can't be shown in a viewport.");
+
+                var dataSet = dataSets[_view.ShownIndex];
+                var kind = result.GetType().Name + (_view.ShownIndex > 0 ? $"/{dataSet.Name}" : "");
+                _shown = dataSet.Show(result, _slots, _savedState, kind);
             }
 
             public string SaveState() => _shown?.SaveState() ?? _savedState;

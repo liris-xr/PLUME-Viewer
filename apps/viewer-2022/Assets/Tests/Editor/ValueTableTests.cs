@@ -54,32 +54,45 @@ namespace PLUME.Tests
         }
 
         [Test]
-        public void ATrajectoryTellsItsDurationLengthAndSpeed_TeleportationsLeftOut()
+        public void APathTellsItsDurationLengthAndSpeed_JumpsLeftOut_AndExportsItsPoints()
         {
-            var result = new TrajectoryAnalysisModuleResult();
-            result.Segments[0].Add(new TrajectorySegmentPoint(1, Vector3.zero, null, null));
-            result.Segments[0].Add(new TrajectorySegmentPoint(2, new Vector3(3, 4, 0), null, null));
-            result.Segments.Add(new List<TrajectorySegmentPoint>
-            {
-                new(3, new Vector3(100, 0, 0), null, null),
-                new(5, new Vector3(101, 0, 0), null, null)
-            });
+            var path = new PathOverTime();
+            path.Add(new PathPoint(1, Vector3.zero));
+            path.Add(new PathPoint(2, new Vector3(3, 4, 0)));
+            path.Break();
+            path.Add(new PathPoint(3, new Vector3(100, 0, 0)));
+            path.Add(new PathPoint(5, new Vector3(101, 0, 0), label: "End"));
 
-            Assert.That(result.TableOf(_ => "").ToTsv(), Is.EqualTo(
+            Assert.That(path.TableOf(_ => "").ToTsv(), Is.EqualTo(
                 "Quantity\tValue\tUnit\nDuration\t4\ts\nLength\t6\tm\n" +
                 "Mean speed\t1.5\tm/s\nPoints\t4\t\nSegments\t2\t\n"));
+            Assert.That(path.Points().ToTsv(), Is.EqualTo(
+                "Time (s)\tSegment\tX\tY\tZ\tLabel\n1\t0\t0\t0\t0\t\n2\t0\t3\t4\t0\t\n" +
+                "3\t1\t100\t0\t0\t\n5\t1\t101\t0\t0\tEnd\n"));
         }
 
         [Test]
-        public void AResultNoViewportCanShowIsItsValuesOnly()
+        public void AResultOfTablesOnly_IsOnItsCardOnly()
         {
             Assert.That(AnalysisResultView.CanShow(new Summary()), Is.False);
-            Assert.That(AnalysisResultView.CanShow(new TrajectoryAnalysisModuleResult()), Is.True);
+            Assert.That(AnalysisResultView.CanShow(new TrajectoryAnalysisModuleResult(new PathOverTime())), Is.True);
+        }
+
+        [Test]
+        public void ValuesOf0_AreValues_NotNothing()
+        {
+            var counts = new SpatialValues("Count", "", "all counts");
+            Assert.That(counts.IsEmpty, Is.True);
+
+            counts.Add(new RecordedObject<GameObject>(Guid.NewGuid()), 0);
+            Assert.That(counts.IsEmpty, Is.False);
+            Assert.That(ValueTable.Quantities(("Total", 0, "s")).IsEmpty, Is.False);
+            Assert.That(new Summary().IsEmpty, Is.False);
         }
 
         private sealed class Summary : AnalysisResult
         {
-            public override ValueTable TableOf(Func<Guid, string> nameOf) => ValueTable.Quantities(("Total", 1, "s"));
+            public readonly ValueTable Total = ValueTable.Quantities(("Total", 0, "s"));
         }
     }
 }

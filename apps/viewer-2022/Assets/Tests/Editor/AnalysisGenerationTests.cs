@@ -144,7 +144,7 @@ namespace PLUME.Tests
                 new TrajectoryAnalysisModuleParameters { Object = new RecordedObject<Transform>(RecordQueriesTests.Child), TeleportTolerance = 10 },
                 _record, _modules, 15, 35);
 
-            var points = result.Segments.Single();
+            var points = result.Trajectory.Segments.Single();
             Assert.That((points[0].Time, points[0].Position), Is.EqualTo((TimeRange.ToSeconds(15), new Vector3(4, 0, 0))));
             Assert.That((points[^1].Time, points[^1].Position),
                 Is.EqualTo((TimeRange.ToSeconds(35), new Vector3(8, 0, 0))));
@@ -172,7 +172,7 @@ namespace PLUME.Tests
                 new InteractionAnalysisModuleParameters { Interactors = new[] { RecordQueriesTests.ParentObject } },
                 _record, _modules, 0, 35);
 
-            Assert.That(result.TableOf(_ => "Child").ToCsv(), Is.EqualTo(
+            Assert.That(result.Interactions.TableOf(_ => "Child").ToCsv(), Is.EqualTo(
                 "Object,ID,Interactions (interactions)\r\n" +
                 $"Child,{RecordQueriesTests.Child:N},1\r\n"));
             Assert.That(result.Interactions.Total, Is.EqualTo(("all interactions", 1f)));
@@ -183,11 +183,11 @@ namespace PLUME.Tests
         public void AnEmptyTrajectory_ClaimsNoSegment()
         {
             var trajectory = new TrajectoryAnalysisModule();
-            var result = new TrajectoryAnalysisModuleResult(new TrajectoryAnalysisModuleParameters());
+            var result = new TrajectoryAnalysisModuleResult(new PathOverTime());
 
             Assert.That(result.IsEmpty, Is.True);
             Assert.That(Described(trajectory, result).Outcome, Is.EqualTo("Segments: 0"));
-            Assert.That(result.TableOf(_ => "").ToTsv(), Does.Contain("Segments\t0"));
+            Assert.That(result.Trajectory.TableOf(_ => "").ToTsv(), Does.Contain("Segments\t0"));
         }
     }
 }
