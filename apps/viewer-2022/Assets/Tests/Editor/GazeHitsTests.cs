@@ -175,6 +175,26 @@ namespace PLUME.Tests
         }
 
         [Test]
+        public void TheGaze_SeesThroughAnObjectHiddenInTheFrame()
+        {
+            // Down on the parent's plane, with nothing under it.
+            Gaze(5, Vector3.up, Down);
+            var gaze = new GazeOverTime(_record, RecordQueriesTests.Child, GazePosition, GazeRotation,
+                EyeGazeCoordinateSystem.World);
+            var result = new SpatialValues("Gaze duration", "s", "all gaze on objects");
+
+            var queries = Queries(10, 15);
+            RecordQueriesTests.Run(queries, queries.HeldFrames(frame =>
+            {
+                frame.Hide(RecordQueriesTests.ParentObject);
+                _hits.AddTimeToObjectHit(frame, gaze, Lens, result);
+            }));
+            AsyncGPUReadback.WaitAllRequests();
+
+            Assert.That(result.IsEmpty, Is.True);
+        }
+
+        [Test]
         public void TheVisualizersStatus_NamesTheObjectTheGazeHits()
         {
             var table = new GazeHit(RecordQueriesTests.Parent, 1.5f);

@@ -33,6 +33,9 @@ namespace PLUME.Viewer.Analysis
         // The record identifiers found as objects in the frames held so far.
         private readonly HashSet<Guid> _found = new();
 
+        // The GameObjects hidden in the frame held now, by instance id (see HeldFrame.Hide).
+        private readonly HashSet<int> _hidden = new();
+
         private Replay _replay;
 
         // The generation waiting for the next frame, which Resume goes on with, and whether it was cancelled.
@@ -78,7 +81,10 @@ namespace PLUME.Viewer.Analysis
             var playing = _replay.PlayThrough(timestamps, i =>
             {
                 if (weights[i] > 0)
-                    held(new HeldFrame(_replay.Context, _found, timestamps[i], weights[i]));
+                {
+                    _hidden.Clear();
+                    held(new HeldFrame(_replay.Context, _found, _hidden, timestamps[i], weights[i]));
+                }
                 _progress?.Invoke((float)i / timestamps.Count);
             });
             while (playing.MoveNext())
@@ -286,10 +292,15 @@ namespace PLUME.Viewer.Analysis
         // The record identifiers found as objects so far, of which RecordQueries.Missing tells the others.
         private readonly HashSet<Guid> _found;
 
-        internal HeldFrame(PlayerContext context, HashSet<Guid> found, ulong timestamp, ulong held)
+        // The GameObjects hidden in this frame so far, by instance id: emptied at every frame.
+        private readonly HashSet<int> _hidden;
+
+        internal HeldFrame(PlayerContext context, HashSet<Guid> found, HashSet<int> hidden, ulong timestamp,
+            ulong held)
         {
             Context = context;
             _found = found;
+            _hidden = hidden;
             Timestamp = timestamp;
             Time = TimeRange.ToSeconds(timestamp);
             Duration = TimeRange.ToSeconds(held);
@@ -338,6 +349,38 @@ namespace PLUME.Viewer.Analysis
                 return null;
             return new ObjectPose(go.transform);
         }
+
+        /// <summary>
+        /// Leaves a recorded object and its children out of this frame's geometry, for its analysis only: the
+        /// <see cref="HeatmapProjection.Add"/>s after it neither draw it in front of their receivers nor give it
+        /// values, and the gaze hits drawn after it see through it (see
+        /// <see cref="PLUME.Viewer.Gaze.GazeHits.AddTimeToObjectHit"/>), e.g. for a position heatmap not to be shadowed
+        /// by the body under its caster. <see cref="ObjectOf{T}"/> and <see cref="PoseOf{T}"/> still find it: no
+        /// object is changed, and the next frame shows it again. Nothing while the frame has none. Not for
+        /// visualizers yet, where it would hide the object in their viewport.
+        /// </summary>
+        public void Hide<T>(RecordedObject<T> recordedObject) where T : Object
+        {
+            var go = ObjectOf(recordedObject);
+            if (go == null)
+                return;
+
+            foreach (var t in go.GetComponentsInChildren<Transform>(true))
+                _hidden.Add(t.gameObject.GetInstanceID());
+        }
+
+        /// <summary>Leaves each of the recorded objects and their children out of this frame's geometry: see
+        /// <see cref="Hide{T}(RecordedObject{T})"/>.</summary>
+        public void Hide<T>(IEnumerable<RecordedObject<T>> recordedObjects) where T : Object
+        {
+            foreach (var recordedObject in recordedObjects)
+                Hide(recordedObject);
+        }
+
+        /// <summary>Whether the GameObject of a component is hidden in this frame so far (see
+        /// <see cref="Hide{T}(RecordedObject{T})"/>).</summary>
+        internal bool IsHidden(Component component) =>
+            _hidden.Count > 0 && _hidden.Contains(component.gameObject.GetInstanceID());
 
         /// <summary>The GameObjects the frame has, active or not, with their record identifiers, e.g. to measure every
         /// object for a value per object (see <see cref="SpatialValues.Add"/>).</summary>

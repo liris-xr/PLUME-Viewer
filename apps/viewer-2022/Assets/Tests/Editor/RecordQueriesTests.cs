@@ -238,6 +238,24 @@ namespace PLUME.Tests
         }
 
         [Test]
+        public void AnObjectHidden_IsHiddenWithItsChildren_InItsFrameOnly()
+        {
+            var hidden = new List<(bool Parent, bool Child)>();
+
+            // Held at 0 and 10, hidden at 0: still found there.
+            var queries = Queries(0, 15);
+            Run(queries, queries.HeldFrames(frame =>
+            {
+                if (hidden.Count == 0)
+                    frame.Hide(ParentObject);
+                hidden.Add((frame.IsHidden(frame.ObjectOf(Parent).transform),
+                    frame.IsHidden(frame.ObjectOf(Child).transform)));
+            }));
+
+            Assert.That(hidden, Is.EqualTo(new[] { (true, true), (false, false) }));
+        }
+
+        [Test]
         public void Interactions_AreByTheirGameObjects()
         {
             Assert.That(Queries(0, 30).Interactions().Select(interaction => (interaction.Time, interaction.Type,

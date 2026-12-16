@@ -81,7 +81,10 @@ namespace PLUME.Viewer.Gaze
         /// <param name="hit">Called with what the gaze hits a few frames later, or at once by
         /// <see cref="AsyncGPUReadback.WaitAllRequests"/>: a synchronous read stalls the frame on the GPU. Null not to
         /// read it.</param>
-        public void Draw(PlayerContext replay, Camera xrCamera, Pose gaze, Matrix4x4 lens, Action<GazeHit> hit = null)
+        /// <param name="hidden">Whether a renderer is hidden from the gaze, e.g. in the frame replayed (see
+        /// <see cref="HeldFrame.Hide{T}(RecordedObject{T})"/>); none when null.</param>
+        public void Draw(PlayerContext replay, Camera xrCamera, Pose gaze, Matrix4x4 lens, Action<GazeHit> hit = null,
+            Predicate<Renderer> hidden = null)
         {
             ListRenderers(replay);
             View = Matrix4x4.Scale(new Vector3(1, 1, -1)) *
@@ -89,8 +92,8 @@ namespace PLUME.Viewer.Gaze
             _material.SetMatrix(GazeViewProperty, View);
 
             var cullingMask = xrCamera == null ? ~0 : xrCamera.cullingMask;
-            ObjectIdRenderer.Cull(_renderers, _lodGroups, View, lens, r => ObjectIdRenderer.IsDrawn(r, cullingMask),
-                _seen);
+            ObjectIdRenderer.Cull(_renderers, _lodGroups, View, lens,
+                r => hidden?.Invoke(r) != true && ObjectIdRenderer.IsDrawn(r, cullingMask), _seen);
             _ids.Clear();
             for (var i = 0; i < _seen.Count; i++)
                 _ids[_seen[i]] = i + 1;
@@ -124,7 +127,8 @@ namespace PLUME.Viewer.Gaze
         /// Adds the time a frame its analysis replays is held (see <see cref="RecordQueries.HeldFrames"/>), in seconds,
         /// to the object at the centre of the gaze then, in <paramref name="values"/> per object: nothing for a frame
         /// without a gaze (see <see cref="GazeOverTime.At(HeldFrame)"/>), or hitting nothing. Added once read back (see
-        /// <see cref="Draw"/>).
+        /// <see cref="Draw"/>). The gaze sees through the objects hidden in the frame so far (see
+        /// <see cref="HeldFrame.Hide{T}(RecordedObject{T})"/>).
         /// </summary>
         /// <param name="lens">The gaze's frustum (see <see cref="GazeOverTime.Lens"/>).</param>
         public void AddTimeToObjectHit(HeldFrame frame, GazeOverTime gaze, Matrix4x4 lens, SpatialValues values)
@@ -137,7 +141,7 @@ namespace PLUME.Viewer.Gaze
             {
                 if (hit.GameObject != Guid.Empty)
                     values.Add(hit.GameObject, seconds);
-            });
+            }, frame.IsHidden);
         }
 
         private void ListRenderers(PlayerContext replay)

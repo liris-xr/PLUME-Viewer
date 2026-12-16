@@ -44,7 +44,7 @@ An addon adds analyses to the viewer without editing it: a Unity package, or a f
 
 Start from the sample: in the Package Manager, select PLUME Viewer, then Samples ▸ Proximity per Object ▸ Import. It measures how long each object stays within reach of the head, in one C# file and an assembly definition. [GLOSSARY.md](GLOSSARY.md) names what you will meet.
 
-An analysis is a plain class deriving from `Analysis<TParameters, TResult>`: `NewResult` makes its empty result, and `Fill` fills it, awaiting `parameters.Queries.HeldFrames(…)` to replay the record frame by frame over `parameters.Queries.TimeRange` (each frame with its `Time` and `Duration`, in seconds), or ends it with `FailGeneration("…")`, a message for the user. The viewer runs it with a copy of the parameters: it shows the result as it fills, the progress and Cancel, and keeps how the run went (`Status`, `Progress`, `Error`).
+An analysis is a plain class deriving from `Analysis<TParameters, TResult>`: `NewResult` makes its empty result, and `Fill` fills it, awaiting `parameters.Queries.HeldFrames(…)` to replay the record frame by frame over `parameters.Queries.TimeRange` (each frame with its `Time` and `Duration`, in seconds; `frame.Hide(…)` leaves an object and its children out of that frame's projections and gaze hits, e.g. a caster's own body), or ends it with `FailGeneration("…")`, a message for the user. The viewer runs it with a copy of the parameters: it shows the result as it fills, the progress and Cancel, and keeps how the run went (`Status`, `Progress`, `Error`).
 
 ### Fields you can use
 

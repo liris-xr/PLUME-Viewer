@@ -351,7 +351,8 @@ namespace PLUME.Tests
         {
             var tests = new HeatmapProjectionTests();
             Run(tests.SetUp,
-                () => Assert.That(tests.AnObjectThatIsNoReceiver_HidesTheReceiverBehindIt(0.5f, Hiding.None), Is.True),
+                () => Assert.That(tests.AnObjectThatIsNoReceiver_HidesTheReceiverBehindIt(0.5f, Hiding.None, false),
+                    Is.True),
                 tests.TearDown);
         }
 
@@ -361,7 +362,18 @@ namespace PLUME.Tests
         {
             var tests = new HeatmapProjectionTests();
             Run(tests.SetUp,
-                () => Assert.That(tests.AnObjectThatIsNoReceiver_HidesTheReceiverBehindIt(0.5f, hiding), Is.False),
+                () => Assert.That(tests.AnObjectThatIsNoReceiver_HidesTheReceiverBehindIt(0.5f, hiding, false),
+                    Is.False),
+                tests.TearDown);
+        }
+
+        [Test]
+        public void HeatmapProjection_LandsValuesBehindAnObjectHiddenInTheFrame()
+        {
+            var tests = new HeatmapProjectionTests();
+            Run(tests.SetUp,
+                () => Assert.That(tests.AnObjectThatIsNoReceiver_HidesTheReceiverBehindIt(0.5f, Hiding.None, true),
+                    Is.False),
                 tests.TearDown);
         }
 

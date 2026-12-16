@@ -277,10 +277,9 @@ namespace PLUME.Tests
             Assert.That(result.MeshValues, Is.Empty);
         }
 
-        // The child, no receiver, gets a recorded plane as large as the parent's, half a metre above or below it.
-        [TestCase(0.5f, PipelineSmokeTests.Hiding.None, ExpectedResult = true)]
-        [TestCase(-0.5f, PipelineSmokeTests.Hiding.None, ExpectedResult = false)]
-        public bool AnObjectThatIsNoReceiver_HidesTheReceiverBehindIt(float height, PipelineSmokeTests.Hiding hiding)
+        // Gives the child, no receiver, a recorded plane as large as the parent's, at that height above it at the first
+        // frame, then 2 m further along x at each frame, as the child.
+        private Mesh AddWall(float height, PipelineSmokeTests.Hiding hiding)
         {
             _record.Ids.Declare(new ComponentDeclaration
                 { Id = 10, Guid = Guid.NewGuid().ToString(), GameObject = new GameObjectIdentifier { Id = 2 } });
@@ -294,12 +293,42 @@ namespace PLUME.Tests
             walls.plane = wall;
             walls.renderers = new uint[] { 10 };
             walls.hiding = hiding;
+            return wall;
+        }
+
+        // The child's plane half a metre above or below the parent's, hidden in the frame or not.
+        [TestCase(0.5f, PipelineSmokeTests.Hiding.None, false, ExpectedResult = true)]
+        [TestCase(-0.5f, PipelineSmokeTests.Hiding.None, false, ExpectedResult = false)]
+        [TestCase(0.5f, PipelineSmokeTests.Hiding.None, true, ExpectedResult = false)]
+        public bool AnObjectThatIsNoReceiver_HidesTheReceiverBehindIt(float height, PipelineSmokeTests.Hiding hiding,
+            bool hiddenInFrame)
+        {
+            var wall = AddWall(height, hiding);
             var result = new LookResult();
 
-            AddFirstFrame(result, 0.5f);
+            AddFirstFrame(result, (projection, frame) =>
+            {
+                if (hiddenInFrame)
+                    frame.Hide(RecordQueriesTests.ChildObject);
+                projection.Add(frame, LookDownAnalysis.PointOfView, 0.5f);
+            });
 
             Object.DestroyImmediate(wall);
             return result.IsEmpty;
+        }
+
+        [Test]
+        public void AReceiverHiddenInTheFrame_GetsNoValue()
+        {
+            var result = new LookResult();
+
+            AddFirstFrame(result, (projection, frame) =>
+            {
+                frame.Hide(RecordQueriesTests.ParentObject);
+                projection.Add(frame, LookDownAnalysis.PointOfView, 0.5f);
+            });
+
+            Assert.That(result.MeshValues, Is.Empty);
         }
 
         [Test]

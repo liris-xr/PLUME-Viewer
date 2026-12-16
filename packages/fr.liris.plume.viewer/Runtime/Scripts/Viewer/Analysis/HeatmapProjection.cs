@@ -273,14 +273,16 @@ namespace PLUME.Viewer.Analysis
             var projection = _camera.projectionMatrix;
 
             // The depth of the receivers seen, each with its instance id, and of the rest of the scene seen, which hides
-            // them: the replay's other renderers and the terrains. Whatever the render pipeline.
+            // them: the replay's other renderers and the terrains. Whatever the render pipeline. Without the objects
+            // hidden in the frame so far.
             ListRenderers(ctx, projectionReceiversGameObjects);
             ObjectIdRenderer.Cull(_receiverRenderers, _lodGroups, view, projection,
-                r => ObjectIdRenderer.IsDrawn(r, _camera.cullingMask), _renderers);
+                r => !frame.IsHidden(r) && ObjectIdRenderer.IsDrawn(r, _camera.cullingMask), _renderers);
             // shortcut: culls every renderer of the replay at each frame, about 0.4 µs each; index them in space if
             // generations over scenes of many thousand renderers get slow.
             ObjectIdRenderer.Cull(_sceneRenderers, _sceneLodGroups, view, projection,
-                r => !_receiverRenderers.Contains(r) && ObjectIdRenderer.IsDrawn(r, _camera.cullingMask), _occluders);
+                r => !_receiverRenderers.Contains(r) && !frame.IsHidden(r) &&
+                     ObjectIdRenderer.IsDrawn(r, _camera.cullingMask), _occluders);
 
             _segmentedObjectDepthMaterial.SetMatrix(ViewProperty, view);
             _drawn.Clear();
@@ -288,7 +290,7 @@ namespace PLUME.Viewer.Analysis
             _drawn.AddRange(_occluders);
             foreach (var terrain in Terrain.activeTerrains)
             {
-                if (ctx.ContainsScene(terrain.gameObject.scene) &&
+                if (ctx.ContainsScene(terrain.gameObject.scene) && !frame.IsHidden(terrain) &&
                     ObjectIdRenderer.IsDrawn(terrain, _camera.cullingMask))
                     _drawn.Add(terrain);
             }
