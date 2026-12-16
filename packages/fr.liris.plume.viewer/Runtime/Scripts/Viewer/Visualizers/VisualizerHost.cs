@@ -35,6 +35,12 @@ namespace PLUME.Viewer.Visualizers
         // What casts the rays of the visualizers' frames, made at the first.
         private SceneHits _rays;
 
+        // The viewports' cameras, as they ask for the layers: only their renders leave out what visualizers hid.
+        private readonly HashSet<Camera> _viewportCameras = new();
+
+        // The replayed renderers left out of the render under way, shown again once it ends.
+        private readonly List<Renderer> _leftOut = new();
+
         /// <param name="list">Where the foldouts are added, in the Visualizers panel.</param>
         public VisualizerHost(Player.Player player, VisualElement list) : this(player, list, Find())
         {
@@ -54,6 +60,11 @@ namespace PLUME.Viewer.Visualizers
                 { hideFlags = HideFlags.HideAndDontSave };
             _composite.SetFloat(OpacityProperty, 1);
             Annotations.EveryViewport += Annotate;
+            // Around each render: by the render pipeline's hooks, or the built-in one's.
+            RenderPipelineManager.beginCameraRendering += OnBeginCameraRendering;
+            RenderPipelineManager.endCameraRendering += OnEndCameraRendering;
+            Camera.onPreCull += LeaveOutHidden;
+            Camera.onPostRender += ShowLeftOut;
         }
 
         /// <summary>
@@ -127,7 +138,7 @@ namespace PLUME.Viewer.Visualizers
                 if (missing != null)
                 {
                     layer.Visualizer.Draw.Clear();
-                    ShowHidden(layer);
+                    layer.Hidden.Clear();
                     layer.Updated = null;
                     continue;
                 }
@@ -140,7 +151,7 @@ namespace PLUME.Viewer.Visualizers
 
                 layer.Updated = (time, options);
                 layer.Visualizer.Draw.Clear();
-                ShowHidden(layer);
+                layer.Hidden.Clear();
                 var frame = CurrentFrame(time);
                 Call(layer, () => layer.Visualizer.OnReplayUpdate(frame));
                 if (layer.Started)
@@ -153,6 +164,11 @@ namespace PLUME.Viewer.Visualizers
         public void Dispose()
         {
             Annotations.EveryViewport -= Annotate;
+            RenderPipelineManager.beginCameraRendering -= OnBeginCameraRendering;
+            RenderPipelineManager.endCameraRendering -= OnEndCameraRendering;
+            Camera.onPreCull -= LeaveOutHidden;
+            Camera.onPostRender -= ShowLeftOut;
+            ShowLeftOut(null);
             foreach (var layer in _layers.Where(layer => layer.Started))
                 Stop(layer);
             Object.Destroy(_composite);
@@ -191,6 +207,9 @@ namespace PLUME.Viewer.Visualizers
         // Over each viewport: what each visualizer on draws, from the bottom layer, its image parts into its own image.
         private void Annotate(Annotations annotations, Camera camera)
         {
+            _viewportCameras.RemoveWhere(viewport => viewport == null);
+            _viewportCameras.Add(camera);
+
             var started = _layers.Where(layer => layer.Started).ToList();
             foreach (var layer in started)
                 Call(layer, () => layer.Visualizer.Draw.Annotate(annotations));
@@ -265,26 +284,38 @@ namespace PLUME.Viewer.Visualizers
                 () => _rays ??= new SceneHits(1));
         }
 
-        // The replayed renderers the visualizer hid in its frame, left out of the viewports until its next update.
-        // shortcut: out of every camera's render and of the gaze's hits too, not only the viewports'; render them
-        // per viewport camera if a visualizer must hide an object the gaze still sees.
-        private static void Hide(Layer layer, Frame frame)
+        // The replayed renderers the visualizer hid in its frame, left out of the viewports' renders until its next
+        // update; the objects stay as they are.
+        // shortcut: renderers only, not terrains; and the viewports' object picking still finds them.
+        private static void Hide(Layer layer, Frame frame) =>
+            layer.Hidden.AddRange(ReplayObjects.Renderers.Where(r => r != null && frame.IsHidden(r)));
+
+        private void OnBeginCameraRendering(ScriptableRenderContext context, Camera camera) => LeaveOutHidden(camera);
+
+        private void OnEndCameraRendering(ScriptableRenderContext context, Camera camera) => ShowLeftOut(camera);
+
+        // Leaves what the visualizers on hid out of a viewport's render only: Unity draws every renderer on, so they
+        // are turned off for the render and back on as it ends, unseen by the replays, the gaze and the analyses.
+        private void LeaveOutHidden(Camera camera)
         {
-            foreach (var r in ReplayObjects.Renderers)
+            if (!_viewportCameras.Contains(camera))
+                return;
+
+            foreach (var r in _layers.Where(layer => layer.Started).SelectMany(layer => layer.Hidden))
             {
-                if (r == null || r.forceRenderingOff || !frame.IsHidden(r))
+                if (r == null || r.forceRenderingOff)
                     continue;
 
                 r.forceRenderingOff = true;
-                layer.Hidden.Add(r);
+                _leftOut.Add(r);
             }
         }
 
-        private static void ShowHidden(Layer layer)
+        private void ShowLeftOut(Camera camera)
         {
-            foreach (var r in layer.Hidden.Where(r => r != null))
+            foreach (var r in _leftOut.Where(r => r != null))
                 r.forceRenderingOff = false;
-            layer.Hidden.Clear();
+            _leftOut.Clear();
         }
 
         // What the visualizer waits for before it draws, e.g. "Choose the XR camera to generate.", or null.
@@ -338,7 +369,7 @@ namespace PLUME.Viewer.Visualizers
 
             layer.Visualizer.Draw.Clear();
             layer.Visualizer.DestroyObjects();
-            ShowHidden(layer);
+            layer.Hidden.Clear();
         }
 
         // Every value of the options, its private fields too (e.g. set by a control of its own), or null for none.
