@@ -2,6 +2,7 @@
     "name": "PLUME.Viewer.Samples.ControllerPointing",
     "rootNamespace": "PLUME.Viewer.Samples.ControllerPointing",
     "references": [
+        "Liris.SymbolicFormulas",
         "PLUME.Viewer"
     ]
 }

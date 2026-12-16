@@ -2,6 +2,7 @@
     "name": "PLUME.Viewer.Analyses.Interaction",
     "rootNamespace": "PLUME.Viewer.Analysis.Interaction",
     "references": [
+        "Liris.SymbolicFormulas",
         "PLUME.Viewer"
     ]
 }

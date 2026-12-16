@@ -2,6 +2,7 @@
     "name": "PLUME.Viewer.Tests.Editor",
     "rootNamespace": "PLUME.Tests",
     "references": [
+        "Liris.SymbolicFormulas",
         "PLUME.Viewer",
         "PLUME.Viewer.Analyses.EyeGaze",
         "PLUME.Viewer.Analyses.Interaction",

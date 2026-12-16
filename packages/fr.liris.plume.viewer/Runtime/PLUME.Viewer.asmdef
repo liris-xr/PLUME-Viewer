@@ -2,6 +2,7 @@
     "name": "PLUME.Viewer",
     "rootNamespace": "PLUME",
     "references": [
+        "Liris.SymbolicFormulas",
         "UniTask",
         "Unity.InputSystem",
         "Unity.RenderPipelines.Core.Runtime",
