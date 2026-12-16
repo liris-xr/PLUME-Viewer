@@ -14,9 +14,20 @@ A **Record** opened with its asset bundle, from choosing the files to being read
 **Replay** (`Replay`):
 The record's scene rebuilt in Unity at a time. The main replay is the one shown; a **Generation** plays its own.
 
+**Time range** (`TimeRange`):
+A range of a **Record**'s time, in seconds from its start, with the span it lives in, e.g. the record's whole duration.
+The record keeps nanoseconds: they become seconds only there.
+
 **Held frame** (`HeldFrame`):
-A frame of the record with the time it holds in a time range, until the next frame. The range's start holds the
-last frame before it.
+A frame of the record, at its time, with the seconds it holds in a **Time range**, until the next frame
+(`Duration`). The range's start holds the last frame before it.
+
+**Recorded object** (`RecordedObject<T>`):
+A GameObject of the recorded scene with a T, e.g. a `Transform` or a `Camera`, by its record identifier: what
+**Parameters** reference, their picker offering only the objects with a T.
+
+**Recorded object set** (`RecordedObjectSet<T>`):
+The **Recorded objects** with a T a parameter counts: all of them, only some, or all except some.
 
 **Record queries** (`RecordQueries`):
 What an **Analysis** asks of the record over a time range: its **Held frames**, the objects missing from them, the
