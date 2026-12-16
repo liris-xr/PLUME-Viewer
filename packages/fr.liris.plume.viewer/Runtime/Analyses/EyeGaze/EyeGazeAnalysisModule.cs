@@ -82,11 +82,16 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             var lens = GazeOverTime.Lens(parameters.FovealVisionOpticalAxisAngle);
             // No gaze to project or to hit anything before the first sample, while tracking is lost, or when left out.
             if (result is EyeGazeObjectsResult objects)
+            {
                 yield return Hits.AddTimePerObject(Queries, gaze, lens, objects);
+            }
             else
-                yield return Projection.Project((EyeGazeAnalysisResult)result, Queries,
-                    parameters.ReceiversIdentifiers, parameters.IncludeReceiversChildren, lens,
-                    frame => gaze.At(frame).Pose);
+            {
+                Projection.Begin((EyeGazeAnalysisResult)result, Queries, parameters.ReceiversIdentifiers,
+                    parameters.IncludeReceiversChildren, lens);
+                yield return Queries.HeldFrames(frame => Projection.Add(frame, gaze.At(frame).Pose, frame.Held / 1e9f));
+                Projection.End();
+            }
 
             if (Queries.Missing("XR camera", parameters.XrCameraIdentifier) is { } missing)
                 FailGeneration(missing);

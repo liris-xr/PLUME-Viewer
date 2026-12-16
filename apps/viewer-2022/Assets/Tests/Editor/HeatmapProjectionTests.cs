@@ -65,10 +65,13 @@ namespace PLUME.Tests
         }
     }
 
-    // A projection heatmap as an addon writes one: only its point of view, here 1 m above the origin looking down
-    // through a perspective lens.
+    // A projection heatmap as an addon writes one: it replays the frames and adds each from its point of view, here 1 m
+    // above the origin looking down through a perspective lens, for the seconds the frame is held.
     internal sealed class LookDownAnalysis : AnalysisModule<LookResult, WordParameters>
     {
+        internal static readonly Matrix4x4 Lens = Matrix4x4.Perspective(60, 1, 0.3f, 1000);
+        internal static readonly Pose PointOfView = new(Vector3.up, Quaternion.Euler(90, 0, 0));
+
         private HeatmapProjection _projection;
 
         public override string Title => "Look down";
@@ -88,9 +91,12 @@ namespace PLUME.Tests
 
         protected override LookResult NewResult(WordParameters parameters) => new();
 
-        protected override IEnumerator Fill(LookResult result, WordParameters parameters) =>
-            Projection.Project(result, Queries, new[] { RecordQueriesTests.Parent }, false,
-                Matrix4x4.Perspective(60, 1, 0.3f, 1000), _ => new Pose(Vector3.up, Quaternion.Euler(90, 0, 0)));
+        protected override IEnumerator Fill(LookResult result, WordParameters parameters)
+        {
+            Projection.Begin(result, Queries, new[] { RecordQueriesTests.Parent }, false, Lens);
+            yield return Queries.HeldFrames(frame => Projection.Add(frame, PointOfView, frame.Held / 1e9f));
+            Projection.End();
+        }
 
         protected internal override ResultCard CardOf(LookResult result, Func<Guid, string> nameOf) =>
             new("", "", null, Array.Empty<ResultParameter>());
@@ -191,6 +197,31 @@ namespace PLUME.Tests
             var result = Generate(_host.AddComponent<LookDownAnalysis>(), new WordParameters { Word = "Look down" });
 
             Assert.That(result.MaxValue, Is.EqualTo(1).Within(0.05));
+            Assert.That(result.Warnings, Is.Empty);
+        }
+
+        [Test]
+        public void OneFrameAdded_GetsItsAmountAtTheCentre()
+        {
+            var result = new LookResult();
+            _result = result;
+            var projection = new HeatmapProjection(_host);
+            var queries = new RecordQueries(_record, null, _modules.transform, 0, 1_000_000_000);
+            var added = false;
+
+            // The first frame only, held 10 ns: the amount added, not the time held, is what the centre gets.
+            projection.Begin(result, queries, new[] { RecordQueriesTests.Parent }, false, LookDownAnalysis.Lens);
+            RecordQueriesTests.Run(queries.HeldFrames(frame =>
+            {
+                if (added)
+                    return;
+                projection.Add(frame, LookDownAnalysis.PointOfView, 0.5f);
+                added = true;
+            }));
+            projection.End();
+            queries.Dispose();
+
+            Assert.That(result.MaxValue, Is.EqualTo(0.5).Within(5).Percent);
             Assert.That(result.Warnings, Is.Empty);
         }
 

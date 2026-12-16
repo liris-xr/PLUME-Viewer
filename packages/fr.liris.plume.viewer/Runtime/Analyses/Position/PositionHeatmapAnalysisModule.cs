@@ -49,11 +49,15 @@ namespace PLUME.Viewer.Analysis.Position
         protected override IEnumerator Fill(PositionHeatmapAnalysisResult result,
             PositionHeatmapAnalysisModuleParameters parameters)
         {
-            yield return Projection.Project(result, Queries, parameters.ReceiversIdentifiers,
-                parameters.IncludeReceiversChildren, Matrix4x4.Ortho(-radius, radius, -radius, radius, 0.3f, 1000),
-                frame => frame.PoseOf(parameters.CasterIdentifier) is { } caster
+            Projection.Begin(result, Queries, parameters.ReceiversIdentifiers, parameters.IncludeReceiversChildren,
+                Matrix4x4.Ortho(-radius, radius, -radius, radius, 0.3f, 1000));
+            // From above the caster, looking down, for the seconds each frame is held.
+            yield return Queries.HeldFrames(frame => Projection.Add(frame,
+                frame.PoseOf(parameters.CasterIdentifier) is { } caster
                     ? new Pose(caster.Position + parameters.CasterOffset, Quaternion.Euler(90, 0, 0))
-                    : null);
+                    : null,
+                frame.Held / 1e9f));
+            Projection.End();
 
             if (Queries.Missing("caster", parameters.CasterIdentifier) is { } missing)
                 FailGeneration(missing);
