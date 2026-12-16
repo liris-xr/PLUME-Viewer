@@ -1,8 +1,7 @@
 using System;
 using PLUME.Sample.Unity;
-using PLUME.Viewer.Analysis;
 using UnityEngine;
-using Frame = PLUME.Viewer.Analysis.Frame;
+using Frame = PLUME.Viewer.Frame;
 
 namespace PLUME.Viewer.Gaze
 {

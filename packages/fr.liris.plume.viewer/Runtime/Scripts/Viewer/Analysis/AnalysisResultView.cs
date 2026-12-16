@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace PLUME.Viewer.Analysis
+namespace PLUME.Viewer
 {
     /// <summary>
     /// A result a viewport shows with a view of its own, e.g. a trajectory's lines and labels as annotations of the

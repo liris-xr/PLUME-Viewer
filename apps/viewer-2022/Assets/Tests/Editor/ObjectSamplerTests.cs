@@ -1,6 +1,6 @@
 using System;
 using NUnit.Framework;
-using PLUME.Viewer.Analysis;
+using PLUME.Viewer;
 
 namespace PLUME.Tests
 {

@@ -7,7 +7,7 @@ using System.Text.RegularExpressions;
 using PLUME.Viewer.Pickers;
 using UnityEngine;
 
-namespace PLUME.Viewer.Analysis
+namespace PLUME.Viewer
 {
     /// <summary>
     /// The parameters of an analysis: every value a generation depends on, as public fields, in the order declared.

@@ -1,6 +1,6 @@
 using System;
 
-namespace PLUME.Viewer.Analysis
+namespace PLUME.Viewer
 {
     /// <summary>The unit of a parameter, after its label: <c>[Unit("m")]</c> → "Reach (m)".</summary>
     [AttributeUsage(AttributeTargets.Field)]

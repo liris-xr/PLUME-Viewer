@@ -1,7 +1,7 @@
 using System;
 using UnityEngine;
 
-namespace PLUME.Viewer.Analysis
+namespace PLUME.Viewer
 {
     /// <summary>
     /// Where values are added from a point, as through a lens: the first visible surface of the scene from its origin

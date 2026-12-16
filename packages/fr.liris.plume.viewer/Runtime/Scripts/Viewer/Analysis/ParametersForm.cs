@@ -11,7 +11,7 @@ using UnityEngine.Scripting;
 using UnityEngine.UIElements;
 
 #pragma warning disable CS0618 // UxmlTraits/UxmlFactory retained for Unity 2022 compatibility (UxmlElement is 2023.2+)
-namespace PLUME.Viewer.Analysis
+namespace PLUME.Viewer
 {
     /// <summary>Where a parameters layout places the field of the parameter it names (see
     /// <see cref="ParametersLayoutAttribute"/>): its header, its field, then what its OnValidate rejected.</summary>

@@ -11,11 +11,11 @@ using PLUME.Viewer.Player;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
-namespace PLUME.Viewer.Analysis
+namespace PLUME.Viewer
 {
     /// <summary>
     /// What the analyses ask of a record over a time range: the frames holding it, each with how long it is held and
-    /// the objects replayed then, found by record identifier (see <see cref="Analysis.HeldFrames"/>); which of the objects asked
+    /// the objects replayed then, found by record identifier (see <see cref="HeldFrames"/>); which of the objects asked
     /// for were never there (see <see cref="Missing"/>); the channels of the LSL streams. The replay, the waits for the frames to be decoded, the time slicing and the record's identifiers
     /// stay behind it. One time-range rule for every analysis: the range's start holds the state of the last frame
     /// before it. The viewer makes one per generation, reached through the record's frames (see
@@ -63,7 +63,7 @@ namespace PLUME.Viewer.Analysis
 
         /// <summary>
         /// Replays <paramref name="range"/> frame by frame, as recorded: the last frame before its start, then every
-        /// frame in it, each held for some time in the range (see <see cref="Analysis.HeldFrames"/>); their durations
+        /// frame in it, each held for some time in the range (see <see cref="HeldFrames"/>); their durations
         /// sum to the range's length, unless it starts before the record's first frame. It waits for the frames to be
         /// decoded, and for the next frame every 33 ms not to freeze the viewer: cancelling the generation stops it
         /// there. Each frame passes once the next one is asked for.
@@ -74,8 +74,8 @@ namespace PLUME.Viewer.Analysis
             _replay ??= new Replay(Record, _assets, _playerModulesRoot, false);
 
             var (start, end) = (range.StartNanoseconds, range.EndNanoseconds);
-            var timestamps = Analysis.HeldFrames.Timestamps(Record, start, end);
-            var weights = Analysis.HeldFrames.Weights(timestamps, start, end);
+            var timestamps = HeldFrames.Timestamps(Record, start, end);
+            var weights = HeldFrames.Weights(timestamps, start, end);
 
             // The time sliced in this viewer frame, restarted after each wait, as Replay.PlayThrough slices it.
             var slice = System.Diagnostics.Stopwatch.StartNew();

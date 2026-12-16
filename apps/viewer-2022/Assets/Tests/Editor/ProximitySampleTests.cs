@@ -1,8 +1,8 @@
 using System.IO;
 using System.Linq;
 using NUnit.Framework;
-using PLUME.Viewer.Analysis;
 using PLUME.Viewer.Samples.ProximityPerObject;
+using PLUME.Viewer;
 using UnityEngine;
 using Object = UnityEngine.Object;
 using PackageSample = UnityEditor.PackageManager.UI.Sample;

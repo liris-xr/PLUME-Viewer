@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using PLUME.Viewer.Visualizers;
 using UnityEngine;
 
-namespace PLUME.Viewer.Analysis
+namespace PLUME.Viewer
 {
     /// <summary>How the values spread over the color map, between the ends of the range.</summary>
     public enum HeatmapScale

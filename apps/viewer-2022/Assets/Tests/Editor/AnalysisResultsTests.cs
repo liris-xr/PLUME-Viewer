@@ -4,7 +4,6 @@ using System.IO;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using PLUME.Viewer;
-using PLUME.Viewer.Analysis;
 using UnityEngine;
 using UnityEngine.TestTools;
 using UnityEngine.UIElements;

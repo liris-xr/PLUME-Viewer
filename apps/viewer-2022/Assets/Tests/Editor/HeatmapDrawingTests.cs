@@ -1,8 +1,8 @@
 using System;
 using System.Collections.Generic;
 using NUnit.Framework;
-using PLUME.Viewer.Analysis;
 using PLUME.Viewer.Player;
+using PLUME.Viewer;
 using UnityEngine;
 using UnityEngine.TestTools;
 using Object = UnityEngine.Object;

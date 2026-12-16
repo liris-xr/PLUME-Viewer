@@ -7,7 +7,7 @@ using PLUME.Viewer.Player;
 using UnityEngine;
 using Debug = UnityEngine.Debug;
 
-namespace PLUME.Viewer.Analysis
+namespace PLUME.Viewer
 {
     /// <summary>
     /// Adds values to the receivers of a <see cref="SpatialValues"/> through a projection or a region, in the frame

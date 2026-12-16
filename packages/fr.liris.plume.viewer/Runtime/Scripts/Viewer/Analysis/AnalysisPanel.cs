@@ -6,7 +6,7 @@ using PLUME.Viewer.Pickers;
 using UnityEngine;
 using UnityEngine.UIElements;
 
-namespace PLUME.Viewer.Analysis
+namespace PLUME.Viewer
 {
     /// <summary>The panel of an analysis, whatever its parameters and results: see
     /// <see cref="AnalysisPanel{TParameters,TResult}"/>.</summary>

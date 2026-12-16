@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using NUnit.Framework;
 using PLUME.Viewer;
-using PLUME.Viewer.Analysis;
 using PLUME.Viewer.Analysis.Trajectory;
 using UnityEngine.UIElements;
 

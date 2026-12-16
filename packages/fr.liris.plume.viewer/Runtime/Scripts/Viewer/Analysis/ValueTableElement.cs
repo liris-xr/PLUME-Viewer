@@ -4,7 +4,7 @@ using System.Linq;
 using UnityEngine;
 using UnityEngine.UIElements;
 
-namespace PLUME.Viewer.Analysis
+namespace PLUME.Viewer
 {
     /// <summary>
     /// A <see cref="ValueTable"/> on a result's card: its header dimmed, numbers aligned right, then Copy, which puts

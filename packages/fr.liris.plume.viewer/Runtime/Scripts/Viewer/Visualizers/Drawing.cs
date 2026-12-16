@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 
-namespace PLUME.Viewer.Visualizers
+namespace PLUME.Viewer
 {
     /// <summary>
     /// What a visualizer draws in every viewport (its <see cref="Visualizer.Draw"/>), kept until its next update. Lines,

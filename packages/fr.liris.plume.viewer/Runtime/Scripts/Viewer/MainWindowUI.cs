@@ -5,7 +5,6 @@ using System.Linq;
 using PLUME.Sample.Common;
 using PLUME.UI.Element;
 using PLUME.UI.Element.Docking;
-using PLUME.Viewer.Analysis;
 using UnityEngine;
 using UnityEngine.UIElements;
 using Color = UnityEngine.Color;

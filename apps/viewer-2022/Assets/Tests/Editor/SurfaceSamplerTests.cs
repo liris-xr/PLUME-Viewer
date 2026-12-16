@@ -1,5 +1,5 @@
 using NUnit.Framework;
-using PLUME.Viewer.Analysis;
+using PLUME.Viewer;
 using UnityEngine;
 using UnityEngine.TestTools;
 using Object = UnityEngine.Object;

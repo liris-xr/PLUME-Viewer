@@ -6,10 +6,10 @@ using System.Threading.Tasks;
 using NUnit.Framework;
 using PLUME.Sample;
 using PLUME.Sample.Unity;
-using PLUME.Viewer.Analysis;
 using PLUME.Viewer.Analysis.Position;
 using Liris.SymbolicFormulas;
 using PLUME.Viewer.Player;
+using PLUME.Viewer;
 using UnityEngine;
 using UnityEngine.TestTools;
 using static Liris.SymbolicFormulas.SymbolicMath;
@@ -223,7 +223,7 @@ namespace PLUME.Tests
             frame => values.Add(frame, LookDownAnalysis.LookingDown, LookDownAnalysis.Amount(amount)));
 
         // Adds the first frame only, as add does, as a generation replaying the record.
-        private void AddFirstFrame(SpatialValues values, Action<Viewer.Analysis.Frame> add)
+        private void AddFirstFrame(SpatialValues values, Action<Viewer.Frame> add)
         {
             _result = values;
             using var queries = new RecordQueries(_record, null, _modules.transform, new TimeRange(0, 1));

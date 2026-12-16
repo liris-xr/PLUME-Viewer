@@ -1,6 +1,6 @@
 using System;
 
-namespace PLUME.Viewer.Analysis
+namespace PLUME.Viewer
 {
     /// <summary>What an analysis' result is, for the user: its default name, e.g. "Position Heatmap 3", and what
     /// pickers list and search it by.</summary>

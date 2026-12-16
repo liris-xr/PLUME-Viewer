@@ -1,4 +1,4 @@
-<ui:UXML xmlns:ui="UnityEngine.UIElements" xmlns:plume="PLUME.Viewer.Analysis" editor-extension-mode="False">
+<ui:UXML xmlns:ui="UnityEngine.UIElements" xmlns:plume="PLUME.Viewer" editor-extension-mode="False">
     <ui:VisualElement class="module-section__header">
         <ui:Label text="Gaze source" class="module-section__title"/>
         <ui:Label text="Shared with the Eye Gaze Heatmap" class="module-section__hint"/>

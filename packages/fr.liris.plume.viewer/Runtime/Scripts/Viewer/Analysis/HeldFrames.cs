@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace PLUME.Viewer.Analysis
+namespace PLUME.Viewer
 {
     /// <summary>
     /// How long the replay holds each recorded frame within a time range, as the analyses weigh frames: the state of a

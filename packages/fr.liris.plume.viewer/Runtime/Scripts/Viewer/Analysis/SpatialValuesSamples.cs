@@ -1,7 +1,7 @@
 using Liris.SymbolicFormulas;
 using static Liris.SymbolicFormulas.SymbolicMath;
 
-namespace PLUME.Viewer.Analysis
+namespace PLUME.Viewer
 {
     /// <summary>
     /// A sample a projection reaches, as an amount formula reads it (see

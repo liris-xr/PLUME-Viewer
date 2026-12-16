@@ -14,8 +14,8 @@ using PLUME.Sample.LSL;
 using PLUME.Sample.Unity;
 using PLUME.Sample.Unity.Settings;
 using PLUME.Sample.Unity.XRITK;
-using PLUME.Viewer.Analysis;
 using PLUME.Viewer.Player.Module.Unity;
+using PLUME.Viewer;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -306,7 +306,7 @@ namespace PLUME.Tests
     {
         // Replays the frames holding the queries' time range and calls held with each one, as an analysis' loop over
         // Record.ReplayFramesAsync does.
-        internal static async Task HeldFrames(this RecordQueries queries, Action<Viewer.Analysis.Frame> held)
+        internal static async Task HeldFrames(this RecordQueries queries, Action<Viewer.Frame> held)
         {
             await foreach (var frame in queries.ReplayFrames(queries.TimeRange))
                 held(frame);

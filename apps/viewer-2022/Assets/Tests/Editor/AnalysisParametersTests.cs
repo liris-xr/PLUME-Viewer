@@ -5,7 +5,6 @@ using System.Linq;
 using System.Threading;
 using NUnit.Framework;
 using PLUME.Sample.Unity;
-using PLUME.Viewer.Analysis;
 using PLUME.Viewer.Analysis.EyeGaze;
 using PLUME.Viewer.Analysis.Interaction;
 using PLUME.Viewer.Analysis.Position;
@@ -13,6 +12,7 @@ using PLUME.Viewer.Analysis.Trajectory;
 using PLUME.Viewer.Gaze;
 using PLUME.Viewer.Pickers;
 using PLUME.Viewer.Visualizers;
+using PLUME.Viewer;
 using UnityEngine;
 using UnityEngine.UIElements;
 

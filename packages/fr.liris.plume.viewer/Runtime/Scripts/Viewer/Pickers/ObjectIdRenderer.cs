@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using PLUME.Viewer.Analysis;
 using PLUME.Viewer.Player.Module.Unity;
 using UnityEngine;
 using UnityEngine.Rendering;

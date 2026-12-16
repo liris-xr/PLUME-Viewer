@@ -4,7 +4,6 @@ using System.Threading.Tasks;
 using NUnit.Framework;
 using PLUME.UI.Element;
 using PLUME.Viewer;
-using PLUME.Viewer.Analysis;
 using PLUME.Viewer.Analysis.EyeGaze;
 using PLUME.Viewer.Analysis.Interaction;
 using PLUME.Viewer.Analysis.Trajectory;

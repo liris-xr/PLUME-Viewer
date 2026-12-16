@@ -1,5 +1,4 @@
 using System.Threading.Tasks;
-using PLUME.Viewer.Analysis;
 using UnityEngine;
 
 namespace PLUME.Viewer.Samples.ProximityPerObject

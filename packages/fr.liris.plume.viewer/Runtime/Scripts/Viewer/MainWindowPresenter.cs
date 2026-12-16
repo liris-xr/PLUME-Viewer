@@ -5,7 +5,6 @@ using System.Linq;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using PLUME.UI.Element;
-using PLUME.Viewer.Analysis;
 using PLUME.Viewer.Pickers;
 using PLUME.Viewer.Visualizers;
 using UnityEngine;

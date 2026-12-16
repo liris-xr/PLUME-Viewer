@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using NUnit.Framework;
 using PLUME.Viewer;
-using PLUME.Viewer.Analysis;
 using PLUME.Viewer.Visualizers;
 using UnityEngine;
 using UnityEngine.TestTools;

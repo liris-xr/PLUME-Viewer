@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using PLUME.UI.Element.Docking;
-using PLUME.Viewer.Analysis;
 using PLUME.Viewer.Inspector;
 
 namespace PLUME.Viewer

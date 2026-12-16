@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace PLUME.Viewer.Analysis
+namespace PLUME.Viewer
 {
     /// <summary>
     /// The analyses of the viewer, each with its panel: every public <see cref="Analysis{TParameters,TResult}"/> of the

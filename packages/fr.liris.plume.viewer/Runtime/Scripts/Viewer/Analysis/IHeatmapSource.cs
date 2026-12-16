@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-namespace PLUME.Viewer.Analysis
+namespace PLUME.Viewer
 {
     /// <summary>
     /// The values a heatmap view colors the replayed objects by (see <see cref="HeatmapViewInstance"/>), data only: one

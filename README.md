@@ -40,7 +40,7 @@ The full documentation is available at [liris-xr.github.io/PLUME/](https://liris
 
 ## Writing an addon
 
-An addon adds analyses to the viewer without editing it: a Unity package, or a folder with an assembly definition referencing `PLUME.Viewer`, built into a viewer ([why not a DLL loaded at run time](docs/adr/0001-addons-are-unity-packages.md)). The viewer finds every public analysis and gives it a panel, a Window ▸ Analysis entry, the time range, Generate and its results.
+An addon adds analyses to the viewer without editing it: a Unity package, or a folder with an assembly definition referencing `PLUME.Viewer`, built into a viewer ([why not a DLL loaded at run time](docs/adr/0001-addons-are-unity-packages.md)). Its interface is one namespace: `using PLUME.Viewer;`. The viewer finds every public analysis and gives it a panel, a Window ▸ Analysis entry, the time range, Generate and its results.
 
 Start from the samples: in the Package Manager, select PLUME Viewer, then Samples ▸ Proximity per Object (how long each object stays within reach of the head) or Controller Pointing (where the controllers' rays land, per surface or per object) ▸ Import, each one C# file and an assembly definition. [GLOSSARY.md](GLOSSARY.md) names what you will meet.
 
@@ -59,8 +59,8 @@ An analysis' options are the public fields of its parameters, a class deriving f
 - `[Header("Source")]`, `[Tooltip("…")]`, `[Range(0, 1)]` (a slider) and `[Unit("m")]` ("Reach (m)") describe a field. `[Hint("Head")]` chooses a default once the record is indexed: objects by name or GUID, else the first with `Tag = "MainCamera"`; an input action by the path it is bound to.
 - `[RelevantIf(nameof(PerSurface))]`: the parameter counts only while that bool member (field or property, private allowed) is true; else it is hidden and left out of the card.
 - `protected override void OnValidate()` holds the rules between parameters, called when the panel opens, after every edit and before each run: it may fix values, or reject one with `throw new ParameterException(nameof(Reach), "…")`, told under that field, which disables Generate.
-- `[ParametersLayout("my_layout")]` places the fields with a UXML in a Resources folder: `<plume:ParameterField name="Reach"/>` (with `xmlns:plume="PLUME.Viewer.Analysis"`) among Unity's elements, e.g. a `Foldout`; `<plume:ParameterGroup display-if="Advanced">` displays its content only while that bool member is true. An element named after a parameter is its field, e.g. an input action: `<PLUME.Viewer.Pickers.InputActionField label="Position action:" value-type="Vector3" name="PositionAction"/>`. Parameters it does not place come after it.
-- A control of your own, e.g. `<PLUME.Viewer.Analysis.ResultPickerField name="result"/>` (a result of any analysis) or `<PLUME.Viewer.Gaze.EyeGazeFrameField name="gaze-frame"/>`: place it in the layout, find it by overriding `SetUpOptions`, and copy its value into a non-public field of the parameters in `RefreshOptions`.
+- `[ParametersLayout("my_layout")]` places the fields with a UXML in a Resources folder: `<plume:ParameterField name="Reach"/>` (with `xmlns:plume="PLUME.Viewer"`) among Unity's elements, e.g. a `Foldout`; `<plume:ParameterGroup display-if="Advanced">` displays its content only while that bool member is true. An element named after a parameter is its field, e.g. an input action: `<PLUME.Viewer.Pickers.InputActionField label="Position action:" value-type="Vector3" name="PositionAction"/>`. Parameters it does not place come after it.
+- A control of your own, e.g. `<PLUME.Viewer.ResultPickerField name="result"/>` (a result of any analysis) or `<PLUME.Viewer.Gaze.EyeGazeFrameField name="gaze-frame"/>`: place it in the layout, find it by overriding `SetUpOptions`, and copy its value into a non-public field of the parameters in `RefreshOptions`.
 
 ## Contributing
 

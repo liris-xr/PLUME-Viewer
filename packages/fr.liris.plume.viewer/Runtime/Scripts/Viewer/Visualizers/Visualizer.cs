@@ -1,9 +1,8 @@
 using System.Collections.Generic;
-using PLUME.Viewer.Analysis;
 using UnityEngine;
 using UnityEngine.UIElements;
 
-namespace PLUME.Viewer.Visualizers
+namespace PLUME.Viewer
 {
     /// <summary>
     /// A live display of the record at the replay's current frame, drawn in every viewport as a layer: a plain class the

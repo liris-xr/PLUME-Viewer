@@ -6,7 +6,7 @@ using PLUME.Viewer.Player;
 using UnityEngine;
 using UnityEngine.Rendering;
 
-namespace PLUME.Viewer.Analysis
+namespace PLUME.Viewer
 {
     /// <summary>
     /// One quantity over space: a number per sample of its receivers, where its sampler keeps them (see

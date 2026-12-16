@@ -4,7 +4,7 @@ using System.Linq;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
-namespace PLUME.Viewer.Analysis
+namespace PLUME.Viewer
 {
     /// <summary>Which of the recorded objects a <see cref="RecordedObjectSet{T}"/> holds.</summary>
     public enum RecordedObjectScope

@@ -3,8 +3,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Threading;
 using NUnit.Framework;
-using PLUME.Viewer.Analysis;
 using PLUME.Viewer.Analysis.Trajectory;
+using PLUME.Viewer;
 using UnityEngine;
 
 namespace PLUME.Tests

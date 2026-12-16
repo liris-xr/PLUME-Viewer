@@ -2,6 +2,7 @@ using Google.Protobuf;
 using NUnit.Framework;
 using PLUME.Sample.Unity;
 using PLUME.Sample.Unity.XRITK;
+using PLUME.Viewer;
 
 namespace PLUME.Tests
 {

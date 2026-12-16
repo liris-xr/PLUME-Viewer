@@ -4,7 +4,7 @@ using System.IO;
 using System.Linq;
 using PLUME.Viewer.Pickers;
 
-namespace PLUME.Viewer.Analysis
+namespace PLUME.Viewer
 {
     /// <summary>
     /// Exports the values of a mesh heatmap, raw, whatever a viewport shows of them: one point cloud per receiver mesh,

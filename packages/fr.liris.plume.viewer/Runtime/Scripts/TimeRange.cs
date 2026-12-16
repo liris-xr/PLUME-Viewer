@@ -1,6 +1,6 @@
 using System;
 
-namespace PLUME
+namespace PLUME.Viewer
 {
     /// <summary>
     /// A range of time of a record, in seconds from its start, with the span it lives in, if any (see

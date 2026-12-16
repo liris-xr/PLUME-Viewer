@@ -1,7 +1,6 @@
 using System;
 using NUnit.Framework;
 using PLUME.Viewer;
-using PLUME.Viewer.Analysis;
 using PLUME.Viewer.Inspector;
 using PLUME.Viewer.Pickers;
 using PLUME.Viewer.Visualizers;

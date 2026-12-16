@@ -5,7 +5,7 @@ using PLUME.Viewer.Player;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
-namespace PLUME.Viewer.Analysis
+namespace PLUME.Viewer
 {
     /// <summary>
     /// One recorded frame of a replay: the whole replayed scene as recorded at that moment, held for its

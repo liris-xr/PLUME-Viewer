@@ -8,7 +8,7 @@ using UnityEngine.Rendering;
 using UnityEngine.UI;
 using Object = UnityEngine.Object;
 
-namespace PLUME.Viewer.Analysis
+namespace PLUME.Viewer
 {
     /// <summary>The surface a ray hits first, in the scene as drawn (see <see cref="Frame.Pick"/>).</summary>
     public readonly struct PickHit

@@ -4,7 +4,7 @@ using PLUME.Viewer.Player;
 using UnityEngine;
 using UnityEngine.Rendering;
 
-namespace PLUME.Viewer.Analysis
+namespace PLUME.Viewer
 {
     /// <summary>
     /// How a heatmap view (see <see cref="HeatmapViewInstance"/>) draws the values of its source, a

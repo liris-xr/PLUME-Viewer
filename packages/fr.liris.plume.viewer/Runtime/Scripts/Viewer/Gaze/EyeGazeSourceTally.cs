@@ -49,7 +49,7 @@ namespace PLUME.Viewer.Gaze
 
     /// <summary>
     /// Sums the time the gaze held at each frame is held, by source, and tells which is left out and why: in
-    /// nanoseconds, as the heatmaps weigh frames (see <see cref="Analysis.HeldFrames"/>), so that shares are shares of
+    /// nanoseconds, as the heatmaps weigh frames (see <see cref="HeldFrames"/>), so that shares are shares of
     /// time. Used and left out time sum to <see cref="Total"/>.
     /// </summary>
     public sealed class EyeGazeSourceTally

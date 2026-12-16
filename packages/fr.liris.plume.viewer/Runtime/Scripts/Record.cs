@@ -10,7 +10,7 @@ using PLUME.Sample.Unity.Settings;
 using PLUME.Sample.Unity.XR;
 using PLUME.Sample.Unity.XRITK;
 
-namespace PLUME
+namespace PLUME.Viewer
 {
     /// <summary>
     /// A record: its frames are listed, their data decoded on demand from the record file by keyframe segment, see
@@ -38,33 +38,33 @@ namespace PLUME
         }
 
         // What replays it while an analysis generates, set by the viewer around the generation; null otherwise.
-        internal Viewer.Analysis.RecordQueries Generation;
+        internal RecordQueries Generation;
 
         /// <summary>
-        /// Replays <paramref name="range"/> frame by frame, as recorded: one <see cref="Viewer.Analysis.Frame"/> per
+        /// Replays <paramref name="range"/> frame by frame, as recorded: one <see cref="Frame"/> per
         /// recorded frame, in order, the last frame before its start (what is shown at the start) then every frame in
         /// it. Intervals are irregular, the recorded app's frame rate: sum time with
-        /// <see cref="Viewer.Analysis.Frame.Duration"/>, never by counting frames. Progress and Cancel are automatic;
+        /// <see cref="Frame.Duration"/>, never by counting frames. Progress and Cancel are automatic;
         /// <c>break</c> stops early, another loop is another pass. Only inside a running analysis.
         /// </summary>
         /// <exception cref="InvalidOperationException">Outside a running analysis.</exception>
-        public IAsyncEnumerable<Viewer.Analysis.Frame> ReplayFramesAsync(TimeRange range) =>
+        public IAsyncEnumerable<Frame> ReplayFramesAsync(TimeRange range) =>
             (Generation ?? throw new InvalidOperationException(
                 "Replay records inside an analysis: ReplayFramesAsync is only available while one generates."))
             .ReplayFrames(range);
 
         /// <summary>The interactions of XR interactors with interactables in <paramref name="range"/>, in time order.
         /// </summary>
-        public IReadOnlyList<Viewer.Analysis.InteractionEvent> Interactions(TimeRange range)
+        public IReadOnlyList<InteractionEvent> Interactions(TimeRange range)
         {
-            var interactions = new List<Viewer.Analysis.InteractionEvent>();
+            var interactions = new List<InteractionEvent>();
             foreach (var sample in ObjectSamples.GetInTimeRange(range.StartNanoseconds, range.EndNanoseconds))
             {
                 if (sample.Payload is XRITKInteraction interaction)
-                    interactions.Add(new Viewer.Analysis.InteractionEvent(sample.Timestamp, interaction.Type,
-                        new Viewer.Analysis.RecordedObject<UnityEngine.GameObject>(
+                    interactions.Add(new InteractionEvent(sample.Timestamp, interaction.Type,
+                        new RecordedObject<UnityEngine.GameObject>(
                             Ids.GetGuid(Ids.GetGameObject(interaction.Interactor))),
-                        new Viewer.Analysis.RecordedObject<UnityEngine.GameObject>(
+                        new RecordedObject<UnityEngine.GameObject>(
                             Ids.GetGuid(Ids.GetGameObject(interaction.Interactable)))));
             }
 
@@ -73,25 +73,25 @@ namespace PLUME
 
         /// <summary>The objects of this record with a <typeparamref name="T"/> that <paramref name="set"/> holds, read
         /// from the record without replaying it; those it lists only, as they are.</summary>
-        public IReadOnlyList<Viewer.Analysis.RecordedObject<T>> Resolve<T>(Viewer.Analysis.RecordedObjectSet<T> set)
+        public IReadOnlyList<RecordedObject<T>> Resolve<T>(RecordedObjectSet<T> set)
             where T : UnityEngine.Object
         {
             // shortcut: objects listed are not checked against the record, those absent receiving nothing; check them
             // once an analysis needs only those present.
-            if (set.Scope == Viewer.Analysis.RecordedObjectScope.Only)
+            if (set.Scope == RecordedObjectScope.Only)
                 return set.Objects;
 
             // shortcut: the objects of the whole record, not only of a range; pass a range once an analysis needs it.
-            var catalog = Viewer.Pickers.RecordObjectCatalog.For(this);
+            var catalog = Pickers.RecordObjectCatalog.For(this);
             if (!catalog.IsBuilt)
                 throw new InvalidOperationException("The record's objects are still being listed.");
 
             var componentTypes = typeof(T) == typeof(UnityEngine.GameObject)
                 ? null
-                : Viewer.Analysis.AnalysisParameter.RecordedTypeNames(typeof(T));
+                : AnalysisParameter.RecordedTypeNames(typeof(T));
             return catalog.Objects
                 .Where(info => componentTypes == null || componentTypes.Any(info.HasComponent))
-                .Select(info => new Viewer.Analysis.RecordedObject<T>(info.Guid))
+                .Select(info => new RecordedObject<T>(info.Guid))
                 .Where(set.Contains).ToList();
         }
 

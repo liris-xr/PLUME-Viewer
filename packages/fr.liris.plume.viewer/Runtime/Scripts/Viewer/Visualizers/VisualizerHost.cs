@@ -3,7 +3,6 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
-using PLUME.Viewer.Analysis;
 using PLUME.Viewer.Pickers;
 using UnityEngine;
 using UnityEngine.Rendering;

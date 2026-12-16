@@ -8,6 +8,7 @@ using PLUME.Sample.Unity;
 using PLUME.Sample.Unity.Settings;
 using PLUME.Sample.Unity.XR;
 using PLUME.Viewer.Gaze;
+using PLUME.Viewer;
 using UnityEngine;
 using InputDevice = PLUME.Sample.Unity.InputDevice;
 using Object = UnityEngine.Object;

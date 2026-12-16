@@ -1,6 +1,6 @@
 using UnityEngine;
 
-namespace PLUME.Viewer.Analysis
+namespace PLUME.Viewer
 {
     /// <summary>One sample at each vertex of a receiver's mesh, its values shown interpolated between the vertices.
     /// </summary>

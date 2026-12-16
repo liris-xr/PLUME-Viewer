@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 
-namespace PLUME.Viewer.Analysis
+namespace PLUME.Viewer
 {
     /// <summary>
     /// One value per object, the object as a whole (see <see cref="HeatmapSamplePoints.Objects"/>): a receiver gets the

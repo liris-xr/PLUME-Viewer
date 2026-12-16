@@ -5,13 +5,13 @@ using System.Linq;
 using NUnit.Framework;
 using PLUME.Sample;
 using PLUME.Sample.Unity;
-using PLUME.Viewer.Analysis;
 using PLUME.Viewer.Gaze;
 using PLUME.Viewer.Pickers;
 using PLUME.Viewer.Player;
 using PLUME.Viewer.Player.Module.Unity.UI;
 using PLUME.Viewer.Visualizers;
 using PLUME.Viewer.Visualizers.EyeGaze;
+using PLUME.Viewer;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.TestTools;
@@ -141,7 +141,7 @@ namespace PLUME.Tests
 
         // What the gaze hits at each frame held in [start, end], in order: its XR camera the child, with a camera
         // drawing those layers from that near plane, each frame set up first.
-        private List<PickHit?> GazeHits(ulong start, ulong end, Action<Viewer.Analysis.Frame> setUp = null, float near = 0.3f,
+        private List<PickHit?> GazeHits(ulong start, ulong end, Action<Viewer.Frame> setUp = null, float near = 0.3f,
             int cullingMask = ~0)
         {
             _raysCast = true;
@@ -166,7 +166,7 @@ namespace PLUME.Tests
         private delegate void Cast(Ray ray, int layerMask = ~0);
 
         // What the rays each frame held in [start, end] casts hit, in order, read while it is held.
-        private List<PickHit?> Raycasts(ulong start, ulong end, Action<Viewer.Analysis.Frame, Cast> cast)
+        private List<PickHit?> Raycasts(ulong start, ulong end, Action<Viewer.Frame, Cast> cast)
         {
             _raysCast = true;
             var hits = new List<PickHit?>();
@@ -464,7 +464,7 @@ namespace PLUME.Tests
             Assert.That(Vector3.Distance(hit.Normal, Vector3.up), Is.LessThan(1e-3));
         }
 
-        private static Renderer RendererOf(Viewer.Analysis.Frame frame, RecordedObject<GameObject> recordedObject) =>
+        private static Renderer RendererOf(Viewer.Frame frame, RecordedObject<GameObject> recordedObject) =>
             frame.ObjectOf(recordedObject).GetComponent<MeshRenderer>();
     }
 }
