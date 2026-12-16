@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using UnityEngine;
 
 namespace PLUME.Viewer.Analysis
@@ -11,40 +10,30 @@ namespace PLUME.Viewer.Analysis
 
         private static readonly int ValueBufferProperty = Shader.PropertyToID("vertex_value_buffer");
 
-        private VertexSampler(ComputeShader shader, Mesh readableMesh, GraphicsBuffer vertexBuffer)
-            : base(shader, readableMesh, vertexBuffer, vertexBuffer.count)
-        {
-        }
-
         /// <summary>The vertices of <paramref name="mesh"/>, which need not be readable.</summary>
-        public static VertexSampler Of(Mesh mesh)
+        internal static VertexSampler Of(Mesh mesh) =>
+            (VertexSampler)new VertexSampler().Instantiate(mesh, Vector3.one);
+
+        private protected override void Initialize(Mesh mesh, Vector3 worldScale)
         {
             var readableMesh = MakeReadableMeshCopy(mesh, out _);
             readableMesh.vertexBufferTarget |= GraphicsBuffer.Target.Raw;
-            return new VertexSampler(Resources.Load<ComputeShader>(ShaderPath), readableMesh,
-                readableMesh.GetVertexBuffer(0));
+            var vertexBuffer = readableMesh.GetVertexBuffer(0);
+            SetSamples(Resources.Load<ComputeShader>(ShaderPath), readableMesh, vertexBuffer, vertexBuffer.count);
         }
 
-        // The bits of a float in a uint, for the projection's atomic compare-and-swap.
-        internal override ComputeBuffer NewValues()
-        {
-            var values = new ComputeBuffer(SampleCount, Marshal.SizeOf(typeof(uint)));
-            values.SetData(new uint[SampleCount]);
-            return values;
-        }
-
-        internal override void Project(ComputeBuffer values, RendererGeometry geometry)
+        internal override void Project(GraphicsBuffer values, RendererGeometry geometry)
         {
             var (shader, kernel) = ProjectionKernel;
             BindVertices(geometry);
             shader.SetInt("n_vertices", SampleCount);
-            shader.SetBuffer(kernel, "vertex_value_buffer", values);
+            shader.SetBuffer(kernel, ValueBufferProperty, values);
             shader.GetKernelThreadGroupSizes(kernel, out var threadGroupSizeX, out _, out _);
             shader.SplitDispatch(kernel, Mathf.CeilToInt(SampleCount / (float)threadGroupSizeX), 1);
         }
 
         // Vertices are indexed over the whole mesh, so every submesh reads the same values.
-        internal override void SetValues(Material material, int subMesh, ComputeBuffer values)
+        internal override void SetValues(Material material, int subMesh, GraphicsBuffer values)
         {
             material.SetBuffer(ValueBufferProperty, values);
             material.EnableKeyword("_VERTICES");

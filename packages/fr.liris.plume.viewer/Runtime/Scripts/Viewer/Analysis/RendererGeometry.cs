@@ -19,13 +19,23 @@ namespace PLUME.Viewer.Analysis
         /// <summary>Where a vertex of <see cref="Vertices"/> holds its position, three floats.</summary>
         public readonly int PositionOffset;
 
+        /// <summary>Where a vertex of <see cref="Vertices"/> holds its normal, three floats, or -1 when it holds none
+        /// as three floats.</summary>
+        public readonly int NormalOffset;
+
         /// <summary>The matrix placing <see cref="Vertices"/> in the world.</summary>
         public readonly Matrix4x4 LocalToWorld;
 
-        private RendererGeometry(GraphicsBuffer vertices, int positionOffset, Matrix4x4 localToWorld)
+        private RendererGeometry(GraphicsBuffer vertices, Mesh mesh, Matrix4x4 localToWorld)
         {
             Vertices = vertices;
-            PositionOffset = positionOffset;
+            PositionOffset = mesh.GetVertexAttributeOffset(VertexAttribute.Position);
+            NormalOffset = mesh.HasVertexAttribute(VertexAttribute.Normal) &&
+                           mesh.GetVertexAttributeStream(VertexAttribute.Normal) ==
+                           mesh.GetVertexAttributeStream(VertexAttribute.Position) &&
+                           mesh.GetVertexAttributeFormat(VertexAttribute.Normal) == VertexAttributeFormat.Float32
+                ? mesh.GetVertexAttributeOffset(VertexAttribute.Normal)
+                : -1;
             LocalToWorld = localToWorld;
         }
 
@@ -79,20 +89,19 @@ namespace PLUME.Viewer.Analysis
         public static RendererGeometry Of(Renderer r)
         {
             var mesh = MeshOf(r);
-            var positionOffset = mesh.GetVertexAttributeOffset(VertexAttribute.Position);
 
             if (r is SkinnedMeshRenderer skinned)
             {
                 // The skinned attributes of the mesh's stream, its position among them.
                 var pose = skinned.GetVertexBuffer();
-                return pose == null ? null : new RendererGeometry(pose, positionOffset, SkinnedSpace(skinned, mesh));
+                return pose == null ? null : new RendererGeometry(pose, mesh, SkinnedSpace(skinned, mesh));
             }
 
             // Kept with the mesh's data once set, also by a mesh that is not readable.
             if ((mesh.vertexBufferTarget & GraphicsBuffer.Target.Raw) == 0)
                 mesh.vertexBufferTarget |= GraphicsBuffer.Target.Raw;
             return new RendererGeometry(mesh.GetVertexBuffer(mesh.GetVertexAttributeStream(VertexAttribute.Position)),
-                positionOffset, r.localToWorldMatrix);
+                mesh, r.localToWorldMatrix);
         }
 
         // The space Unity skins the vertices in, and draws them with (unity_ObjectToWorld): a mesh skinned by bones

@@ -37,6 +37,7 @@ namespace PLUME.Viewer.Analysis
 
         // Made at the first ray a frame held casts (see Rays).
         private SceneHits _rays;
+        private HeatmapProjection _projection;
 
         // The generation waiting for the next frame, which Resume goes on with, and whether it was cancelled.
         private Action _waitingForFrame;
@@ -115,6 +116,7 @@ namespace PLUME.Viewer.Analysis
 
                 HasReplayed = true;
                 var frame = new Frame(_replay.Context, timestamps[i], weights[i], true, () => Rays, _found);
+                Replaying = frame;
                 try
                 {
                     yield return frame;
@@ -122,6 +124,7 @@ namespace PLUME.Viewer.Analysis
                 finally
                 {
                     frame.Pass();
+                    Replaying = null;
                 }
             }
 
@@ -293,6 +296,16 @@ namespace PLUME.Viewer.Analysis
         /// its image.</summary>
         internal SceneHits Rays => _rays ??= new SceneHits(1);
 
+        /// <summary>What adds values through projections and regions in the frames replayed (see
+        /// <see cref="SpatialValues.Add(Projection, double)"/>).</summary>
+        internal HeatmapProjection Projection => _projection ??= new HeatmapProjection();
+
+        /// <summary>The frame a generation is iterating, for the values added through projections and regions (see
+        /// <see cref="SpatialValues.Add(Projection, double)"/>); null between frames.</summary>
+        // shortcut: one for every generation, as their loops run one at a time on the main thread; a loop body that
+        // awaits lets another generation's frame in, so track it per record if generations ever run together.
+        internal static Frame Replaying { get; private set; }
+
         /// <summary>Disposes the replay of the frames held, if any, which hands the scene back to the main replay.
         /// </summary>
         public void Dispose()
@@ -301,6 +314,8 @@ namespace PLUME.Viewer.Analysis
             _replay = null;
             _rays?.Dispose();
             _rays = null;
+            _projection?.Dispose();
+            _projection = null;
         }
 
         /// <summary>What awaits the next frame: see <see cref="NextFrame"/>.</summary>

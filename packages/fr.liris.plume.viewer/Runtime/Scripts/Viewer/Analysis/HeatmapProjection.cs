@@ -2,11 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using Liris.SymbolicFormulas;
 using PLUME.Viewer.Pickers;
 using PLUME.Viewer.Player;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
+using static Liris.SymbolicFormulas.SymbolicMath;
 using Debug = UnityEngine.Debug;
 
 namespace PLUME.Viewer.Analysis
@@ -14,7 +16,7 @@ namespace PLUME.Viewer.Analysis
     /// <summary>
     /// A heatmap projected on the meshes of its receivers by a <see cref="HeatmapProjection"/>, at its sample points and
     /// with its spread: in seconds of dwell, at most the duration analysed. Per object, it is not projected: its analysis
-    /// adds to the objects (see <see cref="SpatialValues.Add"/>).
+    /// adds to the objects (see <see cref="SpatialValues.Add(Guid, double)"/>).
     /// </summary>
     public abstract class MeshHeatmapResult : SpatialValues
     {
@@ -34,33 +36,45 @@ namespace PLUME.Viewer.Analysis
         {
             NSigmas = nSigmas;
             SamplesPerSquareMeter = samplesPerSquareMeter;
+            if (Sampler is TriangleGridSampler grid)
+                grid.Density = samplesPerSquareMeter;
         }
 
         public override (string Name, float Value) Total => ("the duration analysed", (float)TimeRange.Duration);
     }
 
     /// <summary>
-    /// Projects a heatmap onto the meshes of the receivers a point of view sees, one held frame at a time: its analysis
-    /// replays the frames itself (see <see cref="RecordQueries.HeldFrames"/>) and adds each one from where the point of
-    /// view is then, for an amount, e.g. above a position or at the eye gaze for the time the frame is held (see
-    /// <see cref="Add"/>), between <see cref="Begin"/> and <see cref="End"/>. It owns the rest: the receivers in each
-    /// frame, the camera rendering what the point of view sees, the receivers' geometry as Unity draws it (see
-    /// <see cref="RendererGeometry"/>), and the warnings of what it left out. Each receiver's sampler (see <see cref="SurfaceSampler"/>) adds the frame to its
-    /// samples. Made for a generation, then disposed: its camera is on a hidden GameObject of its own.
+    /// Adds values to the receivers of a <see cref="SpatialValues"/> through a projection or a region, in the frame
+    /// replayed: the receivers in the frame, the camera rendering what a projection sees (the scene as replayed, without
+    /// the objects the frame hides), the receivers' geometry as Unity draws it (see <see cref="RendererGeometry"/>), the
+    /// amount formula bound to each receiver's sampler kernel (see <see cref="SurfaceSampler"/>), and the warnings of
+    /// what it left out. Made for a generation, then disposed: its camera is on a hidden GameObject of its own.
+    /// <para>
+    /// The analyses written before <see cref="SpatialValues.Add(Projection, double)"/> use it directly, one held frame
+    /// at a time, between <see cref="Begin"/> and <see cref="End"/>.
+    /// </para>
     /// </summary>
     public sealed class HeatmapProjection : IDisposable
     {
         private static readonly int ViewProperty = Shader.PropertyToID("_PlumeView");
         private static readonly int OrthographicProperty = Shader.PropertyToID("_PlumeOrthographic");
 
-        // The projection kernels' inputs, as SurfaceSamples.cginc declares them.
-        private static readonly int NSigmasProperty = Shader.PropertyToID("n_sigmas");
-        private static readonly int AmountProperty = Shader.PropertyToID("amount");
+        // The kernels' inputs, as AddValues.cginc declares them.
+        private static readonly int ShapeProperty = Shader.PropertyToID("shape");
         private static readonly int DepthTextureProperty = Shader.PropertyToID("segmented_object_depth_texture");
         private static readonly int ProjectionMatrixProperty = Shader.PropertyToID("projection_mtx");
         private static readonly int IsOrthographicProperty = Shader.PropertyToID("is_projection_orthographic");
         private static readonly int ViewMatrixProperty = Shader.PropertyToID("view_mtx");
+        private static readonly int RegionMatrixProperty = Shader.PropertyToID("region_mtx");
+        private static readonly int RendererToWorldProperty = Shader.PropertyToID("renderer_to_world_mtx");
+        private static readonly int WorldToRendererProperty = Shader.PropertyToID("world_to_renderer_mtx");
         private static readonly int ObjectInstanceIdProperty = Shader.PropertyToID("object_instance_id");
+        private const string AmountName = "amount";
+
+        // The strongest weight per object, as VertexSampler.compute declares it.
+        private static readonly int ObjectWeightsProperty = Shader.PropertyToID("object_weights");
+        private static readonly int ObjectIndexProperty = Shader.PropertyToID("object_index");
+        private static readonly int VertexCountProperty = Shader.PropertyToID("n_vertices");
 
         private const int DepthTextureResolution = 512;
         private const string LogTag = "[HeatmapProjection]";
@@ -71,7 +85,7 @@ namespace PLUME.Viewer.Analysis
         // What to change when a receiver mesh is too large to be sampled, which only points uniform over surfaces are.
         private const string SamplingAdvice = "Lower the density (samples/m²) or use smaller receiver meshes.";
 
-        // Renders what the point of view sees, into the depth texture.
+        // Renders what the projection sees, into the depth texture.
         private readonly GameObject _cameraObject;
         private readonly Camera _camera;
         private readonly RenderTexture _depthTexture;
@@ -104,13 +118,15 @@ namespace PLUME.Viewer.Analysis
         private int _listedVersion;
         private GameObject[] _listedReceivers = Array.Empty<GameObject>();
 
+        // The strongest weight of each receiver added to per object, one uint each, grown as needed.
+        private GraphicsBuffer _objectWeights;
+
         // The projection begun, see Begin.
         private MeshHeatmapResult _result;
         private RecordQueries _queries;
         private RecordedObject<GameObject>[] _receivers;
         private bool _includeChildren;
         private Matrix4x4? _lens;
-        private bool _orthographic;
         private Stopwatch _stopwatch;
 
         public HeatmapProjection()
@@ -167,9 +183,9 @@ namespace PLUME.Viewer.Analysis
 
         /// <summary>
         /// Adds a frame held from <paramref name="pointOfView"/> onto the receivers it sees: the standard normal
-        /// density around the centre of its image, over its value at the centre, times <paramref name="amount"/>. A
-        /// point at the centre gets <paramref name="amount"/>, e.g. the seconds the frame is held for seconds of dwell.
-        /// Several adds in a frame sum, e.g. one per controller.
+        /// density around the centre of its image, over its value at the centre, times <paramref name="amount"/> (see
+        /// <see cref="Falloff.Gaussian"/>). A point at the centre gets <paramref name="amount"/>, e.g. the seconds the
+        /// frame is held for seconds of dwell. Several adds in a frame sum, e.g. one per controller.
         /// </summary>
         /// <param name="frame">The frame its analysis replays (see <see cref="RecordQueries.HeldFrames"/>).</param>
         /// <param name="pointOfView">Where the point of view is, or null to add nothing, e.g. while the gaze is lost:
@@ -178,19 +194,36 @@ namespace PLUME.Viewer.Analysis
         /// whose recorded near plane it follows.</param>
         public void Add(Frame frame, Pose? pointOfView, double amount, Matrix4x4? lens = null)
         {
-            var receiverObjects = ResolveReceivers(frame, _receivers, _includeChildren, _result);
+            ResolveReceivers(frame, _receivers, _includeChildren, _result.Receivers);
 
-            if (pointOfView is { } pose && receiverObjects.Count > 0)
+            if (pointOfView is not { } pose || _receiverObjects.Count == 0)
+                return;
+
+            var projection = Projection.FromLens(pose, lens ?? _lens ??
+                throw new ArgumentNullException(nameof(lens), "No lens: give one to Begin or to Add."));
+            var (weight, sigmas) = ((float)amount, _result.NSigmas);
+            using var formula = SymbolicFormula.Compile<ProjectionSample>(sample =>
+                weight * Falloff.Gaussian(Saturate(Length(sample.ProjectedPosition)), sigmas));
+            AddTo(frame, _result, projection, null, formula);
+        }
+
+        /// <summary>
+        /// Adds to <paramref name="values"/>, at its receivers replayed in <paramref name="frame"/>, through a
+        /// projection or a region, the amount formula at each sample reached (see
+        /// <see cref="SpatialValues.Add(Projection, double)"/>).
+        /// </summary>
+        internal void Add(Frame frame, SpatialValues values, IReadOnlyList<RecordedObject<Renderer>> receivers,
+            Projection projection, Region region, SymbolicFormula amount)
+        {
+            _receiverObjects.Clear();
+            foreach (var receiver in receivers)
             {
-                var projection = lens ?? _lens ??
-                    throw new ArgumentNullException(nameof(lens), "No lens: give one to Begin or to Add.");
-                // An orthographic lens keeps w at 1, a perspective one makes it the depth.
-                _orthographic = projection.m32 == 0;
-                _camera.projectionMatrix = projection;
-                _segmentedObjectDepthMaterial.SetFloat(OrthographicProperty, _orthographic ? 1 : 0);
-                _camera.transform.SetPositionAndRotation(pose.position, pose.rotation);
-                ProjectFrame(frame, receiverObjects, _result, (float)amount);
+                if (frame.Find(receiver) is { } r && !_receiverObjects.Contains(r.gameObject))
+                    _receiverObjects.Add(r.gameObject);
             }
+
+            if (_receiverObjects.Count > 0)
+                AddTo(frame, values, projection, region, amount);
         }
 
         /// <summary>
@@ -206,7 +239,8 @@ namespace PLUME.Viewer.Analysis
         }
 
         // Tells what the projection left out, see End.
-        private void WarnOfSkipped(MeshHeatmapResult result, RecordQueries queries, RecordedObject<GameObject>[] receivers)
+        private void WarnOfSkipped(MeshHeatmapResult result, RecordQueries queries,
+            RecordedObject<GameObject>[] receivers)
         {
             if (queries.Missing("receiver", receivers) is { } missing)
                 result.Warn(missing);
@@ -216,7 +250,7 @@ namespace PLUME.Viewer.Analysis
                 Debug.LogWarning($"{LogTag} {_unsampleableMeshes.Count} receiver mesh(es) could not be sampled and " +
                                  "got no heatmap. See the earlier warnings for which ones.");
                 result.Warn($"{_unsampleableMeshes.Count} receivers were skipped: their mesh is too large to " +
-                                  $"sample. {SamplingAdvice}");
+                            $"sample. {SamplingAdvice}");
             }
 
             foreach (var (name, reason) in _receiversWithoutHeat.Values)
@@ -225,14 +259,15 @@ namespace PLUME.Viewer.Analysis
                 result.Warn($"'{name}' got no heat: {reason}.");
             if (_receiversWithoutHeat.Count > ReceiversWithoutHeatShown)
                 result.Warn($"{_receiversWithoutHeat.Count - ReceiversWithoutHeatShown} more receivers got " +
-                                  "no heat, listed in the log.");
+                            "no heat, listed in the log.");
         }
 
         /// <summary>
-        /// The receivers replayed at the frame, also their children with a renderer if asked, without duplicates.
+        /// Lists in <see cref="_receiverObjects"/> the receivers replayed at the frame, also their children with a
+        /// renderer if asked, without duplicates; their record identifiers into <paramref name="found"/>.
         /// </summary>
-        private List<GameObject> ResolveReceivers(Frame frame, IEnumerable<RecordedObject<GameObject>> receiversIdentifiers,
-            bool includeChildren, MeshHeatmapResult result)
+        private void ResolveReceivers(Frame frame, IEnumerable<RecordedObject<GameObject>> receiversIdentifiers,
+            bool includeChildren, HashSet<Guid> found)
         {
             _receiverIds.Clear();
             _receiverIdSet.Clear();
@@ -264,24 +299,64 @@ namespace PLUME.Viewer.Analysis
                     continue;
 
                 _receiverObjects.Add(go);
-                result.Receivers.Add(frame.Context.GetRecordIdentifier(replayId));
+                found.Add(frame.Context.GetRecordIdentifier(replayId));
             }
-
-            return _receiverObjects;
         }
 
-        // Projects the frame onto the receivers seen by the camera, placed beforehand, see Add.
-        private void ProjectFrame(Frame frame, List<GameObject> projectionReceiversGameObjects,
-            MeshHeatmapResult result, float amount)
+        // Adds to the receivers of _receiverObjects that the projection sees or the region holds.
+        private void AddTo(Frame frame, SpatialValues values, Projection projection, Region region,
+            SymbolicFormula amount)
         {
             var ctx = frame.Context;
-            var view = _camera.worldToCameraMatrix;
-            var projection = _camera.projectionMatrix;
+            ListRenderers(ctx, _receiverObjects);
 
-            // The depth of the receivers seen, each with its instance id, and of the rest of the scene seen, which hides
-            // them: the replay's other renderers and the terrains. Whatever the render pipeline. Without the objects
-            // hidden in the frame so far.
-            ListRenderers(ctx, projectionReceiversGameObjects);
+            Matrix4x4 view, lens, regionMatrix;
+            if (projection != null)
+            {
+                lens = projection.Lens;
+                _camera.projectionMatrix = lens;
+                _camera.transform.SetPositionAndRotation(projection.Pose.position, projection.Pose.rotation);
+                view = _camera.worldToCameraMatrix;
+                regionMatrix = Matrix4x4.identity;
+                DrawSeen(frame, view, lens);
+            }
+            else
+            {
+                (view, lens) = (Matrix4x4.identity, Matrix4x4.Ortho(-1, 1, -1, 1, 0, 1));
+                regionMatrix = region.LocalToWorld.inverse;
+                ListInside(frame, region);
+            }
+
+            // An orthographic lens keeps w at 1, a perspective one makes it the depth.
+            var orthographic = lens.m32 == 0;
+            var shape = projection != null ? 0 : (int)region.Kind;
+
+            void Bind(ComputeShader shader, int kernel, Renderer r)
+            {
+                shader.SetInt(ShapeProperty, shape);
+                shader.SetTexture(kernel, DepthTextureProperty, _depthTexture);
+                shader.SetMatrix(ProjectionMatrixProperty, lens);
+                shader.SetBool(IsOrthographicProperty, orthographic);
+                shader.SetMatrix(ViewMatrixProperty, view);
+                shader.SetMatrix(RegionMatrixProperty, regionMatrix);
+                shader.SetMatrix(RendererToWorldProperty, r.localToWorldMatrix);
+                shader.SetMatrix(WorldToRendererProperty, r.worldToLocalMatrix);
+                shader.SetInt(ObjectInstanceIdProperty, r.gameObject.GetInstanceID());
+                amount.Bind(shader, kernel, AmountName);
+            }
+
+            if (values.PerObject)
+                AddStrongestWeights(ctx, values, Bind);
+            else
+                AddAtSamples(ctx, values, Bind);
+            values.NotifyValuesAdded();
+        }
+
+        // Renders the depth of what the projection sees: the receivers seen, each with its instance id, and the rest of
+        // the scene, which hides them (the replay's other renderers and the terrains), whatever the render pipeline,
+        // without the objects hidden in the frame so far. Lists the receivers drawn in _renderers.
+        private void DrawSeen(Frame frame, Matrix4x4 view, Matrix4x4 projection)
+        {
             ObjectIdRenderer.Cull(_receiverRenderers, _lodGroups, view, projection,
                 r => !frame.IsHidden(r) && ObjectIdRenderer.IsDrawn(r, _camera.cullingMask), _renderers);
             // shortcut: culls every renderer of the replay at each frame, about 0.4 µs each; index them in space if
@@ -291,12 +366,13 @@ namespace PLUME.Viewer.Analysis
                      ObjectIdRenderer.IsDrawn(r, _camera.cullingMask), _occluders);
 
             _segmentedObjectDepthMaterial.SetMatrix(ViewProperty, view);
+            _segmentedObjectDepthMaterial.SetFloat(OrthographicProperty, projection.m32 == 0 ? 1 : 0);
             _drawn.Clear();
             _drawn.AddRange(_renderers);
             _drawn.AddRange(_occluders);
             foreach (var terrain in Terrain.activeTerrains)
             {
-                if (ctx.ContainsScene(terrain.gameObject.scene) && !frame.IsHidden(terrain) &&
+                if (frame.Context.ContainsScene(terrain.gameObject.scene) && !frame.IsHidden(terrain) &&
                     ObjectIdRenderer.IsDrawn(terrain, _camera.cullingMask))
                     _drawn.Add(terrain);
             }
@@ -306,40 +382,127 @@ namespace PLUME.Viewer.Analysis
                 index => index < _renderers.Count
                     ? new Vector4(BitConverter.Int32BitsToSingle(_renderers[index].gameObject.GetInstanceID()), 0, 0, 0)
                     : Vector4.zero, _segmentedObjectDepthMaterial, 0);
+        }
 
-            // Only the receivers drawn: the others' ids are not in the image, so they could get nothing.
+        // Lists in _renderers the receivers in the region's bounds, or under its object, not hidden in the frame; then
+        // draws the skinned ones, which Unity skins in the pose of the frame only when drawing them.
+        private void ListInside(Frame frame, Region region)
+        {
+            var objectInside = region.Kind == Region.Shape.Object ? frame.ObjectOf(region.ObjectId) : null;
+            var bounds = new Bounds(region.LocalToWorld.MultiplyPoint3x4(Vector3.zero), Vector3.zero);
+            for (var corner = 0; corner < 8; corner++)
+                bounds.Encapsulate(region.LocalToWorld.MultiplyPoint3x4(new Vector3(
+                    corner & 1, (corner >> 1) & 1, (corner >> 2) & 1) * 2 - Vector3.one));
+
+            _renderers.Clear();
+            foreach (var r in _receiverRenderers)
+            {
+                if (frame.IsHidden(r) || !ObjectIdRenderer.IsDrawn(r, _camera.cullingMask))
+                    continue;
+                var inside = region.Kind == Region.Shape.Object
+                    ? objectInside != null && r.transform.IsChildOf(objectInside.transform)
+                    : bounds.Intersects(r.bounds);
+                if (inside)
+                    _renderers.Add(r);
+            }
+
+            _drawn.Clear();
+            _drawn.AddRange(_renderers.Where(r => r is SkinnedMeshRenderer));
+            if (_drawn.Count > 0)
+                ObjectIdRenderer.Draw(_depthTexture, Matrix4x4.identity, Matrix4x4.Ortho(-1, 1, -1, 1, 0, 1), _drawn,
+                    _ => Vector4.zero, _segmentedObjectDepthMaterial, 0);
+        }
+
+        // Adds the amount at each sample of the receivers in _renderers, on their samplers' kernels.
+        private void AddAtSamples(PlayerContext ctx, SpatialValues values,
+            Action<ComputeShader, int, Renderer> bind)
+        {
             foreach (var r in _renderers)
             {
                 var go = r.gameObject;
                 if (_mismatchedReceivers.Contains(go.GetInstanceID()) ||
-                    GetOrCreateMeshValues(ctx, r, result) is not { } meshValues)
+                    GetOrCreateMeshValues(ctx, r, values) is not { } meshValues)
                     continue;
 
                 // As the draw above left them: a skinned receiver in the pose of the frame.
-                using var geometry = RendererGeometry.Of(r);
-                if (geometry == null || geometry.Vertices.count != meshValues.Sampler.VertexCount)
+                using var geometry = Geometry(r, meshValues.Sampler.VertexCount);
+                if (geometry == null)
+                    continue;
+
+                var (shader, kernel) = meshValues.Sampler.ProjectionKernel;
+                bind(shader, kernel, r);
+                meshValues.Sampler.Project(meshValues.ValuesBuffer, geometry);
+            }
+        }
+
+        // Adds to each receiver in _renderers the strongest weight among its vertices reached, read back at once.
+        private void AddStrongestWeights(PlayerContext ctx, SpatialValues values,
+            Action<ComputeShader, int, Renderer> bind)
+        {
+            if (_renderers.Count == 0)
+                return;
+
+            if (_objectWeights == null || _objectWeights.count < _renderers.Count)
+            {
+                _objectWeights?.Release();
+                _objectWeights = new GraphicsBuffer(GraphicsBuffer.Target.Structured,
+                    Mathf.NextPowerOfTwo(_renderers.Count), sizeof(uint));
+            }
+
+            // 0: nothing reached.
+            _objectWeights.SetData(new uint[_renderers.Count], 0, 0, _renderers.Count);
+            var shader = Resources.Load<ComputeShader>(VertexSampler.ShaderPath);
+            var kernel = shader.FindKernel("strongest_weight");
+            shader.GetKernelThreadGroupSizes(kernel, out var groupSize, out _, out _);
+            for (var i = 0; i < _renderers.Count; i++)
+            {
+                var r = _renderers[i];
+                if (RendererGeometry.Unsupported(r) is { } reason)
                 {
-                    // Skipped for the rest of the projection so the other receivers still get their heatmap.
-                    _mismatchedReceivers.Add(go.GetInstanceID());
-                    Debug.LogWarning($"{LogTag} Receiver '{go.name}' was skipped for the rest of the generation: " +
-                                     "its vertices no longer match the mesh of its heatmap.");
+                    WarnWithoutValues(values, r.gameObject, reason);
                     continue;
                 }
 
-                // The point of view and the receiver, on its sampler's kernel: the sampler binds its samples, the
-                // vertices and the values.
-                var (shader, kernel) = meshValues.Sampler.ProjectionKernel;
-                shader.SetFloat(NSigmasProperty, result.NSigmas);
-                shader.SetFloat(AmountProperty, amount);
-                shader.SetTexture(kernel, DepthTextureProperty, _depthTexture);
-                shader.SetMatrix(ProjectionMatrixProperty, projection);
-                shader.SetBool(IsOrthographicProperty, _orthographic);
-                shader.SetMatrix(ViewMatrixProperty, view);
-                shader.SetInt(ObjectInstanceIdProperty, go.GetInstanceID());
-                // The vertex kernel tracks no minimum, and ignores it.
-                result.BindRange(shader, kernel);
-                meshValues.Sampler.Project(meshValues.ValuesBuffer, geometry);
+                using var geometry = RendererGeometry.Of(r);
+                if (geometry == null)
+                    continue;
+
+                bind(shader, kernel, r);
+                SurfaceSampler.BindVertices(shader, kernel, geometry);
+                shader.SetBuffer(kernel, ObjectWeightsProperty, _objectWeights);
+                shader.SetInt(ObjectIndexProperty, i);
+                shader.SetInt(VertexCountProperty, geometry.Vertices.count);
+                shader.SplitDispatch(kernel, Mathf.CeilToInt(geometry.Vertices.count / (float)groupSize), 1);
             }
+
+            // shortcut: waits for the GPU at each add, as a raycast does; batch the frame's adds if it gets slow.
+            var weights = new uint[_renderers.Count];
+            _objectWeights.GetData(weights, 0, 0, weights.Length);
+            for (var i = 0; i < weights.Length; i++)
+            {
+                if (weights[i] == 0)
+                    continue;
+
+                var id = ctx.GetRecordIdentifier(_renderers[i].gameObject.GetInstanceID());
+                if (id != Guid.Empty)
+                    values.AddToObject(id, SpatialValues.FromOrderedBits(weights[i]));
+            }
+        }
+
+        // The geometry of a receiver as Unity last drew it, or null, then skipped for the rest of the generation, once
+        // its vertices no longer match its values'.
+        private RendererGeometry Geometry(Renderer r, int vertexCount)
+        {
+            var geometry = RendererGeometry.Of(r);
+            if (geometry != null && geometry.Vertices.count == vertexCount)
+                return geometry;
+
+            geometry?.Dispose();
+            // Skipped so the other receivers still get their heatmap.
+            _mismatchedReceivers.Add(r.gameObject.GetInstanceID());
+            Debug.LogWarning($"{LogTag} Receiver '{r.gameObject.name}' was skipped for the rest of the generation: " +
+                             "its vertices no longer match the mesh of its heatmap.");
+            return null;
         }
 
         private void ListRenderers(PlayerContext ctx, List<GameObject> receivers)
@@ -397,16 +560,16 @@ namespace PLUME.Viewer.Analysis
 
         // The values on the receiver's mesh, sampled at its first add; null, with the reason told, for a receiver that
         // cannot get any.
-        private MeshHeatmapValues GetOrCreateMeshValues(PlayerContext ctx, Renderer r, MeshHeatmapResult result)
+        private MeshHeatmapValues GetOrCreateMeshValues(PlayerContext ctx, Renderer r, SpatialValues values)
         {
             // Sampled at an earlier add, as most are: found without the checks below.
-            if (result.ValuesOf(ctx, r) is { } values)
-                return values;
+            if (values.ValuesOf(ctx, r) is { } found)
+                return found;
 
             var go = r.gameObject;
             if (RendererGeometry.Unsupported(r) is { } reason)
             {
-                _receiversWithoutHeat.TryAdd(go.GetInstanceID(), (go.name, reason));
+                WarnWithoutValues(values, go, reason);
                 return null;
             }
 
@@ -416,8 +579,8 @@ namespace PLUME.Viewer.Analysis
 
             if (identifiers.Mesh == Guid.Empty)
             {
-                _receiversWithoutHeat.TryAdd(go.GetInstanceID(), (go.name,
-                    "its mesh has no identifier in the record, e.g. one combined by static batching"));
+                WarnWithoutValues(values, go,
+                    "its mesh has no identifier in the record, e.g. one combined by static batching");
                 return null;
             }
 
@@ -426,8 +589,7 @@ namespace PLUME.Viewer.Analysis
 
             try
             {
-                return result.ValuesOf(ctx, r, receiverMesh => SurfaceSampler.Of(result.SamplePoints, receiverMesh,
-                    result.SamplesPerSquareMeter, go.transform.lossyScale));
+                return values.ValuesOf(ctx, r, values.Sampler);
             }
             catch (MeshSamplingException e)
             {
@@ -435,13 +597,27 @@ namespace PLUME.Viewer.Analysis
                 _unsampleableMeshes.Add(identifiers);
                 Debug.LogWarning($"{LogTag} Receiver '{go.name}' was skipped and gets no heatmap. " +
                                  $"{e.Message} {SamplingAdvice}");
+                // Begun ones warn of them all once ended.
+                if (_result == null)
+                    values.Warn($"'{go.name}' was skipped: its mesh is too large to sample. {SamplingAdvice}");
                 return null;
+            }
+        }
+
+        // Tells once that a receiver gets no values: begun projections once ended (see End), the others at once.
+        private void WarnWithoutValues(SpatialValues values, GameObject go, string reason)
+        {
+            if (_receiversWithoutHeat.TryAdd(go.GetInstanceID(), (go.name, reason)) && _result == null)
+            {
+                Debug.LogWarning($"{LogTag} Receiver '{go.name}' got no values: {reason}.");
+                values.Warn($"'{go.name}' got no values: {reason}.");
             }
         }
 
         /// <summary>Destroys its camera and its render texture, once its generation ends.</summary>
         public void Dispose()
         {
+            _objectWeights?.Release();
             _depthTexture.Release();
             CoreUtils.Destroy(_depthTexture);
             CoreUtils.Destroy(_segmentedObjectDepthMaterial);

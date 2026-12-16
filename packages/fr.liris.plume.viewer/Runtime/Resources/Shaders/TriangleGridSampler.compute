@@ -1,8 +1,9 @@
 #include "../../Shaders/MeshData.cginc"
 #include "../../Shaders/SplitDispatch.cginc"
 #include "../../Shaders/SurfaceSamples.cginc"
+#include "../../Shaders/AddValues.cginc"
 
-// The kernels of TriangleGridSampler: the resolution of each triangle, clearing values, and adding a projection.
+// The kernels of TriangleGridSampler: the resolution of each triangle, and adding a projection or a region.
 
 uint n_triangles;
 uint n_samples;
@@ -12,20 +13,7 @@ RWStructuredBuffer<uint> triangles_max_resolution_buffer;
 RWStructuredBuffer<uint> triangles_samples_index_offset_buffer;
 RWStructuredBuffer<float> samples_value_buffer;
 
-RWStructuredBuffer<uint> samples_min_value;
-RWStructuredBuffer<uint> samples_max_value;
-
 float samples_density; // Number of samples per square meter
-
-#pragma kernel clear_samples_value
-[numthreads(64,1,1)]
-void clear_samples_value(const uint id : SV_DispatchThreadID)
-{
-    if (id.x >= n_samples)
-        return;
-
-    samples_value_buffer[id.x] = 0;
-}
 
 #pragma kernel compute_triangles_resolution
 [numthreads(64,1,1)]
@@ -104,11 +92,17 @@ void project(const uint2 id : SV_DispatchThreadID)
         pos1 * barycentric_weights.y +
         pos2 * barycentric_weights.z;
 
+    // The vertices' normals interpolated, else the triangle's.
+    float3 local_normal =
+        load_vertex_normal(triangle_indices[0]) * barycentric_weights.x +
+        load_vertex_normal(triangle_indices[1]) * barycentric_weights.y +
+        load_vertex_normal(triangle_indices[2]) * barycentric_weights.z;
+    if (vertex_buffer_normal_offset < 0)
+        local_normal = cross(pos1 - pos0, pos2 - pos0);
+
     float added;
-    if (!project_sample(local_pos, added))
+    if (!add_sample(local_pos, local_normal, added))
         return;
 
     samples_value_buffer[sample_value_index] += added;
-    InterlockedMin(samples_min_value[0], asuint(samples_value_buffer[sample_value_index]));
-    InterlockedMax(samples_max_value[0], asuint(samples_value_buffer[sample_value_index]));
 }

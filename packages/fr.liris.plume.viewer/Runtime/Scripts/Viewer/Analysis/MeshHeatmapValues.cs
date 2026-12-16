@@ -17,7 +17,7 @@ namespace PLUME.Viewer.Analysis
         internal readonly SurfaceSampler Sampler;
 
         /// <summary>The value at each sample, a float.</summary>
-        public readonly ComputeBuffer ValuesBuffer;
+        public readonly GraphicsBuffer ValuesBuffer;
 
         /// <summary>Zero values at the samples of <paramref name="sampler"/>, which they then own.</summary>
         internal MeshHeatmapValues(SurfaceSampler sampler)
@@ -34,7 +34,7 @@ namespace PLUME.Viewer.Analysis
             return Sampler.ReadPositions().Select((position, i) => (position, values[i])).ToArray();
         }
 
-        // Results don't share samples yet: each values' sampler goes with them.
+        // The samples are freed once no set uses them.
         public void Dispose()
         {
             ValuesBuffer.Dispose();

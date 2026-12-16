@@ -9,11 +9,15 @@ namespace PLUME.Viewer.Analysis
     /// <summary>
     /// Samples evenly spaced over every triangle of a receiver's mesh, on a regular grid (Mesh Colors, cf.
     /// http://www.cemyuksel.com/research/meshcolors/): a triangle of resolution r has (r + 1)(r + 2) / 2 samples, r set
-    /// by its area in the world for a density. Its values are shown interpolated over each triangle, which only a
-    /// geometry shader passes on.
+    /// by its area in the world for <see cref="Density"/>. Its values are shown interpolated over each triangle, which
+    /// only a geometry shader passes on.
     /// </summary>
     public sealed class TriangleGridSampler : SurfaceSampler
     {
+        /// <summary>About how many samples per square metre of the receivers' surfaces, in the world. Read when the
+        /// first receiver is sampled.</summary>
+        [Unit("samples/m²")] public float Density = 1000;
+
         internal const string ShaderPath = "Shaders/TriangleGridSampler";
 
         private static readonly int TrianglesResolutionProperty = Shader.PropertyToID("triangles_resolution_buffer");
@@ -22,26 +26,15 @@ namespace PLUME.Viewer.Analysis
         private static readonly int SamplesValueProperty = Shader.PropertyToID("samples_value_buffer");
         private static readonly int TriangleOffsetProperty = Shader.PropertyToID("triangle_offset");
 
-        private readonly GraphicsBuffer _indexBuffer;
-        private readonly ComputeBuffer _trianglesResolutionBuffer;
-        private readonly ComputeBuffer _trianglesSamplesIndexOffsetBuffer;
-        private readonly int _maxSamplesPerTriangle;
+        // A clone's samples, see Initialize.
+        private GraphicsBuffer _indexBuffer;
+        private ComputeBuffer _trianglesResolutionBuffer;
+        private ComputeBuffer _trianglesSamplesIndexOffsetBuffer;
+        private int _maxSamplesPerTriangle;
 
         // For each submesh of the sampled mesh, index of its first triangle in the sampled triangles, or -1 when the
         // submesh is not made of triangles and was not sampled.
-        private readonly int[] _subMeshFirstTriangle;
-
-        private TriangleGridSampler(ComputeShader shader, Mesh readableMesh, GraphicsBuffer vertexBuffer,
-            GraphicsBuffer indexBuffer, ComputeBuffer trianglesResolutionBuffer,
-            ComputeBuffer trianglesSamplesIndexOffsetBuffer, int sampleCount, int maxSamplesPerTriangle,
-            int[] subMeshFirstTriangle) : base(shader, readableMesh, vertexBuffer, sampleCount)
-        {
-            _indexBuffer = indexBuffer;
-            _trianglesResolutionBuffer = trianglesResolutionBuffer;
-            _trianglesSamplesIndexOffsetBuffer = trianglesSamplesIndexOffsetBuffer;
-            _maxSamplesPerTriangle = maxSamplesPerTriangle;
-            _subMeshFirstTriangle = subMeshFirstTriangle;
-        }
+        private int[] _subMeshFirstTriangle;
 
         private int TriangleCount => _trianglesResolutionBuffer.count;
 
@@ -52,8 +45,13 @@ namespace PLUME.Viewer.Analysis
         /// <param name="worldScale">Lossy world scale of the object. This is used to take into account any stretching
         /// of meshes that would result in more samples to be generated.</param>
         /// <exception cref="MeshSamplingException">The mesh cannot be sampled. Nothing is left allocated.</exception>
-        public static TriangleGridSampler Sample(Mesh mesh, float samplesPerSquareMeter, Vector3 worldScale)
+        internal static TriangleGridSampler Sample(Mesh mesh, float samplesPerSquareMeter, Vector3 worldScale) =>
+            (TriangleGridSampler)new TriangleGridSampler { Density = samplesPerSquareMeter }
+                .Instantiate(mesh, worldScale);
+
+        private protected override void Initialize(Mesh mesh, Vector3 worldScale)
         {
+            var samplesPerSquareMeter = Density;
             Mesh readableMeshCopy = null;
             GraphicsBuffer vertexBuffer = null;
             GraphicsBuffer indexBuffer = null;
@@ -114,9 +112,12 @@ namespace PLUME.Viewer.Analysis
                 var triangleResolutionMaxArr = new uint[1];
                 trianglesMaxResolutionBuffer.GetData(triangleResolutionMaxArr);
 
-                return new TriangleGridSampler(shader, readableMeshCopy, vertexBuffer, indexBuffer,
-                    trianglesResolutionBuffer, trianglesSamplesIndexOffsetBuffer, (int)totalSamples,
-                    (int)GridSampleCount(triangleResolutionMaxArr[0]), subMeshFirstTriangle);
+                SetSamples(shader, readableMeshCopy, vertexBuffer, (int)totalSamples);
+                _indexBuffer = indexBuffer;
+                _trianglesResolutionBuffer = trianglesResolutionBuffer;
+                _trianglesSamplesIndexOffsetBuffer = trianglesSamplesIndexOffsetBuffer;
+                _maxSamplesPerTriangle = (int)GridSampleCount(triangleResolutionMaxArr[0]);
+                _subMeshFirstTriangle = subMeshFirstTriangle;
             }
             catch (Exception e)
             {
@@ -216,19 +217,7 @@ namespace PLUME.Viewer.Analysis
             return total;
         }
 
-        internal override ComputeBuffer NewValues()
-        {
-            var values = new ComputeBuffer(SampleCount, Marshal.SizeOf(typeof(float)));
-            var shader = ProjectionKernel.Shader;
-            var kernel = shader.FindKernel("clear_samples_value");
-            shader.SetInt("n_samples", SampleCount);
-            shader.SetBuffer(kernel, "samples_value_buffer", values);
-            shader.GetKernelThreadGroupSizes(kernel, out var threadGroupSize, out _, out _);
-            shader.SplitDispatch(kernel, Mathf.CeilToInt(SampleCount / (float)threadGroupSize), 1);
-            return values;
-        }
-
-        internal override void Project(ComputeBuffer values, RendererGeometry geometry)
+        internal override void Project(GraphicsBuffer values, RendererGeometry geometry)
         {
             var (shader, kernel) = ProjectionKernel;
             BindVertices(geometry);
@@ -245,7 +234,7 @@ namespace PLUME.Viewer.Analysis
         }
 
         // Mesh Colors interpolate the values over each triangle, which only a geometry shader passes on.
-        internal override void SetValues(Material material, int subMesh, ComputeBuffer values)
+        internal override void SetValues(Material material, int subMesh, GraphicsBuffer values)
         {
             // Index of the submesh's first triangle in the sampled triangles, -1 when it is not made of triangles and
             // was not sampled. Materials beyond the submesh count draw the last submesh again, as Unity does.
@@ -292,12 +281,12 @@ namespace PLUME.Viewer.Analysis
             return positions;
         }
 
-        public override void Dispose()
+        private protected override void Free()
         {
             _trianglesResolutionBuffer?.Dispose();
             _trianglesSamplesIndexOffsetBuffer?.Dispose();
             _indexBuffer?.Dispose();
-            base.Dispose();
+            base.Free();
         }
     }
 

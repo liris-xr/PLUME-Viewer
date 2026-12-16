@@ -24,10 +24,14 @@ namespace PLUME.Viewer.Analysis
     }
 
     /// <summary>
-    /// The samples of one receiver's mesh, where a heatmap holds its values (see <see cref="HeatmapSamplePoints"/>), and
-    /// every operation on values at them: adding a projection to them, showing and exporting them. It holds no values:
-    /// a result keeps its own, one per sample (see <see cref="MeshHeatmapValues"/>). Its kernels and the display find
-    /// the samples with <c>SurfaceSamples.cginc</c>.
+    /// Where a <see cref="SpatialValues"/> keeps its values on the receivers' meshes, e.g.
+    /// <c>new TriangleGridSampler { Density = 1000 }</c>: its public fields are its parameters. The instance given is a
+    /// template, cloned for each receiver's mesh the first time values reach it; the sets made with the same instance
+    /// share each receiver's samples, and only sets of the same sampler combine (see
+    /// <see cref="SpatialValues.Add(SpatialValues)"/>). A clone holds one receiver's samples and the kernel adding to
+    /// them, and shows and exports values at them. It holds no values: each set keeps its own, one per sample (see
+    /// <see cref="MeshHeatmapValues"/>). Its kernels and the display find the samples with
+    /// <c>SurfaceSamples.cginc</c>.
     /// </summary>
     public abstract class SurfaceSampler : IDisposable
     {
@@ -37,39 +41,41 @@ namespace PLUME.Viewer.Analysis
         private static readonly int VertexBufferProperty = Shader.PropertyToID("vertex_buffer");
         private static readonly int VertexBufferStrideProperty = Shader.PropertyToID("vertex_buffer_stride");
         private static readonly int PositionOffsetProperty = Shader.PropertyToID("vertex_buffer_position_offset");
+        private static readonly int NormalOffsetProperty = Shader.PropertyToID("vertex_buffer_normal_offset");
         private static readonly int ModelMatrixProperty = Shader.PropertyToID("model_mtx");
+        private static readonly int ModelInverseProperty = Shader.PropertyToID("model_inverse_mtx");
 
         /// <summary>The rest pose of the mesh, where the samples are made and exported from.</summary>
-        private protected readonly GraphicsBuffer VertexBuffer;
+        private protected GraphicsBuffer VertexBuffer;
 
-        private protected readonly int VertexPositionOffset;
+        private protected int VertexPositionOffset;
 
         // Readable copy the buffers belong to: it must outlive them.
-        private readonly Mesh _readableMesh;
+        private Mesh _readableMesh;
 
-        /// <param name="shader">The sampler's kernels, among which "project" adds a projection.</param>
-        private protected SurfaceSampler(ComputeShader shader, Mesh readableMesh, GraphicsBuffer vertexBuffer,
-            int sampleCount)
+        // On a template, its clones by receiver key (see SampleFor); on a clone, its template and key, and how many
+        // sets use its samples, freed after the last.
+        private Dictionary<int, SurfaceSampler> _clones = new();
+        private SurfaceSampler _template;
+        private int _key;
+        private int _users = 1;
+
+        private protected SurfaceSampler()
         {
-            ProjectionKernel = (shader, shader.FindKernel(ProjectionKernelName));
-            _readableMesh = readableMesh;
-            VertexBuffer = vertexBuffer;
-            VertexPositionOffset = readableMesh.GetVertexAttributeOffset(VertexAttribute.Position);
-            SampleCount = sampleCount;
         }
 
         /// <summary>How many samples, and so values, the mesh has.</summary>
-        internal int SampleCount { get; }
+        internal int SampleCount { get; private set; }
 
         /// <summary>How many vertices the mesh has, as the geometry projected on must.</summary>
         internal int VertexCount => VertexBuffer.count;
 
         /// <summary>
-        /// The kernel adding a projection to the samples (see <see cref="Project"/>), for
-        /// <see cref="HeatmapProjection"/> to bind its point of view and the receiver to, as <c>SurfaceSamples.cginc</c>
-        /// declares them.
+        /// The kernel adding a projection or a region to the samples (see <see cref="Project"/>), for
+        /// <see cref="HeatmapProjection"/> to bind them and the receiver to, as <c>SurfaceSamples.cginc</c> declares
+        /// them.
         /// </summary>
-        internal (ComputeShader Shader, int Kernel) ProjectionKernel { get; }
+        internal (ComputeShader Shader, int Kernel) ProjectionKernel { get; private set; }
 
         /// <summary>The samples of <paramref name="mesh"/>, which need not be readable, at these sample points.
         /// </summary>
@@ -96,34 +102,99 @@ namespace PLUME.Viewer.Analysis
             return null;
         }
 
+        /// <summary>
+        /// The samples of a receiver's mesh, by the key of the receiver and its mesh: those an earlier set of this
+        /// template made, else a new clone sampling it; the set disposes them once done.
+        /// </summary>
+        /// <param name="worldScale">The lossy scale of the receiver in the world, e.g. where a density is kept.</param>
+        /// <exception cref="MeshSamplingException">The mesh cannot be sampled. Nothing is left allocated.</exception>
+        internal SurfaceSampler SampleFor(int key, Mesh mesh, Vector3 worldScale)
+        {
+            if (_clones.TryGetValue(key, out var clone))
+            {
+                clone._users++;
+                return clone;
+            }
+
+            clone = Instantiate(mesh, worldScale);
+            clone._template = this;
+            clone._key = key;
+            _clones.Add(key, clone);
+            return clone;
+        }
+
+        /// <summary>The same samples, for one more set; it disposes them once done.</summary>
+        internal SurfaceSampler Retain()
+        {
+            _users++;
+            return this;
+        }
+
+        /// <summary>A clone of this template holding the samples of <paramref name="mesh"/>, its only user the
+        /// caller.</summary>
+        /// <exception cref="MeshSamplingException">The mesh cannot be sampled. Nothing is left allocated.</exception>
+        private protected SurfaceSampler Instantiate(Mesh mesh, Vector3 worldScale)
+        {
+            var clone = (SurfaceSampler)MemberwiseClone();
+            clone._clones = null;
+            clone._users = 1;
+            clone.Initialize(mesh, worldScale);
+            return clone;
+        }
+
+        /// <summary>Samples <paramref name="mesh"/> on a clone, ending with <see cref="SetSamples"/>.</summary>
+        /// <exception cref="MeshSamplingException">The mesh cannot be sampled. Nothing is left allocated.</exception>
+        private protected abstract void Initialize(Mesh mesh, Vector3 worldScale);
+
+        /// <param name="shader">The sampler's kernels, among which "project" adds a projection or a region.</param>
+        private protected void SetSamples(ComputeShader shader, Mesh readableMesh, GraphicsBuffer vertexBuffer,
+            int sampleCount)
+        {
+            ProjectionKernel = (shader, shader.FindKernel(ProjectionKernelName));
+            _readableMesh = readableMesh;
+            VertexBuffer = vertexBuffer;
+            VertexPositionOffset = readableMesh.GetVertexAttributeOffset(VertexAttribute.Position);
+            SampleCount = sampleCount;
+        }
+
         /// <summary>New values at the samples, all 0, a float each.</summary>
-        internal abstract ComputeBuffer NewValues();
+        internal GraphicsBuffer NewValues()
+        {
+            var values = new GraphicsBuffer(GraphicsBuffer.Target.Structured, SampleCount, sizeof(float));
+            values.SetData(new float[SampleCount]);
+            return values;
+        }
 
         /// <summary>
-        /// Adds to <paramref name="values"/> what the point of view bound to <see cref="ProjectionKernel"/> sees of the
-        /// samples.
+        /// Adds to <paramref name="values"/> what the projection or region bound to <see cref="ProjectionKernel"/>
+        /// gives the samples.
         /// </summary>
         /// <param name="geometry">The receiver's vertices as Unity draws them, as many as the mesh's.</param>
-        internal abstract void Project(ComputeBuffer values, RendererGeometry geometry);
+        internal abstract void Project(GraphicsBuffer values, RendererGeometry geometry);
 
         /// <summary>
         /// Gives <paramref name="material"/>, of <c>Hidden/PLUME/MeshHeatmap</c>, the shader and values of a submesh,
         /// unless the submesh has none.
         /// </summary>
-        internal abstract void SetValues(Material material, int subMesh, ComputeBuffer values);
+        internal abstract void SetValues(Material material, int subMesh, GraphicsBuffer values);
 
         /// <summary>The position of each sample in the mesh's space, in the order of its values, for exports.</summary>
         internal abstract Vector3[] ReadPositions();
 
-        // Binds the receiver's vertices and the matrix placing them to the projection kernel.
-        private protected void BindVertices(RendererGeometry geometry)
+        /// <summary>Binds a receiver's vertices and the matrix placing them to a kernel, as <c>MeshData.cginc</c> and
+        /// <c>SurfaceSamples.cginc</c> declare them.</summary>
+        internal static void BindVertices(ComputeShader shader, int kernel, RendererGeometry geometry)
         {
-            var (shader, kernel) = ProjectionKernel;
             shader.SetBuffer(kernel, VertexBufferProperty, geometry.Vertices);
             shader.SetInt(VertexBufferStrideProperty, geometry.Vertices.stride);
             shader.SetInt(PositionOffsetProperty, geometry.PositionOffset);
+            shader.SetInt(NormalOffsetProperty, geometry.NormalOffset);
             shader.SetMatrix(ModelMatrixProperty, geometry.LocalToWorld);
+            shader.SetMatrix(ModelInverseProperty, geometry.LocalToWorld.inverse);
         }
+
+        private protected void BindVertices(RendererGeometry geometry) =>
+            BindVertices(ProjectionKernel.Shader, ProjectionKernel.Kernel, geometry);
 
         private protected Vector3[] ReadVertexPositions()
         {
@@ -252,7 +323,17 @@ namespace PLUME.Viewer.Analysis
             return indices;
         }
 
-        public virtual void Dispose()
+        /// <summary>Ends a set's use of the samples, freed once no set uses them; nothing on a template.</summary>
+        public void Dispose()
+        {
+            if (--_users > 0 || _clones != null)
+                return;
+
+            _template?._clones.Remove(_key);
+            Free();
+        }
+
+        private protected virtual void Free()
         {
             VertexBuffer?.Dispose();
 
