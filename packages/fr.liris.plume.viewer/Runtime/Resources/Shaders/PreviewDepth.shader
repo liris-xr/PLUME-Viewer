@@ -114,8 +114,8 @@ Shader "Hidden/PLUME/PreviewDepth"
                 const float depth = _PlumeLinearDepth.Load(int3(pos.xy, 0));
                 uint width, height;
                 _PlumeLinearDepth.GetDimensions(width, height);
-                // The target's first row is the top of the image.
-                const float2 ndc = float2(pos.x / width, 1 - pos.y / height) * 2 - 1;
+                // The buffer's first row is the bottom of the image, as Unity renders into textures in every API.
+                const float2 ndc = pos.xy / float2(width, height) * 2 - 1;
                 const float4 far_point = mul(_PlumeInverseProjection, float4(ndc, 1, 1));
                 const float3 ray = far_point.xyz / far_point.w;
                 // Perspective: along the ray to the depth; orthographic: the ray's xy at the depth.

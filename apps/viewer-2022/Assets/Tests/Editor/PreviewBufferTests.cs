@@ -60,6 +60,83 @@ namespace PLUME.Tests
             Assert.That(centre.a, Is.EqualTo(1f), "a surface");
         }
 
+        [TestCase(null, TestName = "BuiltInWorldPosition")]
+        [TestCase("Assets/URP.asset", TestName = "UniversalWorldPosition")]
+        [TestCase("Assets/HDRP.asset", TestName = "HighDefinitionWorldPosition")]
+        public void WorldPositionViewGivesEachSurfacePointItsWorldPositionFromAnyPose(string pipelinePath)
+        {
+            var pipeline = pipelinePath == null ? null : AssetDatabase.LoadAssetAtPath<RenderPipelineAsset>(pipelinePath);
+            Assert.That(pipelinePath == null || pipeline != null, $"{pipelinePath} is missing");
+            GraphicsSettings.defaultRenderPipeline = pipeline;
+            QualitySettings.renderPipeline = null;
+
+            var target = new RenderTexture(64, 64, 24) { name = "PreviewBufferTests target" };
+            var camera = new GameObject("Camera").AddComponent<Camera>();
+            camera.targetTexture = target;
+            camera.nearClipPlane = 0.1f;
+            camera.farClipPlane = 100;
+            // A wall facing the camera at z = 4, at positive coordinates so that a cell of 100 m holds them unwrapped.
+            var wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            wall.transform.position = new Vector3(10, 10, 9);
+            wall.transform.localScale = Vector3.one * 10;
+            var settings = new BufferViewSettings { view = BufferView.WorldPosition, cellSize = 100 };
+            var renderer = new BufferViewRenderer(settings);
+            var buffer = new PreviewBuffer();
+            try
+            {
+                // The camera moves up: the same pixel sees another point of the wall, at its own position.
+                foreach (var height in new[] { 9f, 11f })
+                {
+                    camera.transform.position = new Vector3(10, height, 0);
+                    for (var frame = 0; frame < 3; frame++)
+                    {
+                        buffer.Track(camera, PreviewBufferKind.Depth);
+                        camera.Render();
+                    }
+
+                    var depth = buffer.Texture;
+                    var drawn = new RenderTexture(depth.width, depth.height, 0, RenderTextureFormat.ARGBFloat);
+                    var cmd = new CommandBuffer();
+                    renderer.DrawCameraBuffer(cmd, drawn, depth, camera, Vector2.up);
+                    Graphics.ExecuteCommandBuffer(cmd);
+                    cmd.Release();
+
+                    var read = new Texture2D(drawn.width, drawn.height, TextureFormat.RGBAFloat, false);
+                    RenderTexture.active = drawn;
+                    read.ReadPixels(new Rect(0, 0, read.width, read.height), 0, 0);
+                    RenderTexture.active = null;
+
+                    // Above and below the centre, where the pixel's ray meets the wall.
+                    foreach (var v in new[] { 0.25f, 0.75f })
+                    {
+                        var ray = camera.ViewportPointToRay(new Vector3(0.5f, v));
+                        var expected = ray.GetPoint((4 - ray.origin.z) / ray.direction.z);
+                        var color = read.GetPixelBilinear(0.5f, v);
+                        var gamma = QualitySettings.activeColorSpace == ColorSpace.Linear ? 1 / 2.2f : 1;
+                        var world = new Vector3(Mathf.Pow(color.r, gamma), Mathf.Pow(color.g, gamma),
+                            Mathf.Pow(color.b, gamma)) * 100;
+                        Debug.Log($"[PreviewBufferTests] {pipelinePath ?? "Built-in"}: camera at {height} m, " +
+                                  $"v {v}: {world}, expected {expected}");
+                        Assert.That(world.y, Is.EqualTo(expected.y).Within(0.1f), $"camera at {height} m, v {v}");
+                        Assert.That(world.z, Is.EqualTo(4f).Within(0.1f), $"camera at {height} m, v {v}");
+                    }
+
+                    Object.DestroyImmediate(read);
+                    drawn.Release();
+                    Object.DestroyImmediate(drawn);
+                }
+            }
+            finally
+            {
+                renderer.Dispose();
+                buffer.Dispose();
+                Object.DestroyImmediate(camera.gameObject);
+                Object.DestroyImmediate(wall);
+                target.Release();
+                Object.DestroyImmediate(target);
+            }
+        }
+
         // The texel at the centre of the buffer of a camera looking along +Z at a cube's face 4 m away.
         private static Color ReadCentre(string pipelinePath, PreviewBufferKind kind, TextureFormat format)
         {
