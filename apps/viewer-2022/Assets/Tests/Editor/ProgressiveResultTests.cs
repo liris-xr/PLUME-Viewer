@@ -3,7 +3,6 @@ using System.Collections;
 using NUnit.Framework;
 using PLUME.Viewer;
 using PLUME.Viewer.Analysis;
-using PLUME.Viewer.Analysis.Interaction;
 using PLUME.Viewer.Analysis.Trajectory;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -172,29 +171,6 @@ namespace PLUME.Tests
             }
 
             CollectionAssert.AreEqual(new[] { false }, _result.ShownWhenDisposed);
-        }
-
-        [Test]
-        public void AnInteractionHeatmap_IsOneValuePerObject()
-        {
-            var result = new InteractionHeatmapAnalysisResult(new InteractionAnalysisModuleParameters());
-            IHeatmapSource source = result;
-            var (often, once) = (Guid.NewGuid(), Guid.NewGuid());
-            result.Add(often);
-            result.Add(once);
-            Assert.That(source.Range, Is.EqualTo(new Vector2(0, 1)));
-            CollectionAssert.AreEqual(new[] { 1f, 1f }, source.SortedValues);
-
-            var materialsVersion = source.MaterialsVersion;
-            result.Add(often);
-            result.Add(often);
-            Assert.That(source.MaterialsVersion, Is.Not.EqualTo(materialsVersion), "the draws record the values");
-
-            Assert.That(source.Unit, Is.EqualTo("interactions"));
-            Assert.That(source.Total, Is.EqualTo(("all interactions", 4f)));
-            Assert.That(source.Range, Is.EqualTo(new Vector2(0, 3)));
-            CollectionAssert.AreEqual(new[] { 1f, 3f }, source.SortedValues);
-            Assert.That(source.MaterialOf(null, 0), Is.Null);
         }
 
         [Test]

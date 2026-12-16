@@ -1,0 +1,113 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using NUnit.Framework;
+using PLUME.Viewer.Analysis;
+using PLUME.Viewer.Player;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.TestTools;
+using Object = UnityEngine.Object;
+
+namespace PLUME.Tests
+{
+    // Values over a mesh, as an analysis sets them per vertex from the CPU: found again by the renderer, their range
+    // and percentiles read back from the GPU, and exported as a point cloud.
+    public class MeshValuesResultTests
+    {
+        private static readonly Vector3[] Vertices =
+            { Vector3.zero, Vector3.up, Vector3.right, new(1, 1, 0) };
+
+        private static readonly float[] Values = { 0, 0.5f, 2, 1 };
+
+        private PlayerContext _replay;
+        private Mesh _mesh;
+        private MeshRenderer _wall;
+        private MeshValuesResult _result;
+        private string _folder;
+        private readonly List<GameObject> _replayed = new();
+
+        [SetUp]
+        public void SetUp()
+        {
+            _replay = PlayerContext.CreatePlayerContext(new Record(null), null, false);
+            _mesh = new Mesh { vertices = Vertices, triangles = new[] { 0, 1, 2, 2, 1, 3 } };
+            _wall = Replayed("Wall", Guid.NewGuid());
+            _replay.TryAddIdentifierCorrespondence(Guid.NewGuid(), _mesh.GetInstanceID());
+            _result = new MeshValuesResult("Wear", "mm", ("the most wear", 2));
+            _folder = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+            Directory.CreateDirectory(_folder);
+
+            _result.SetVertexValues(_replay, _wall, Values);
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            // The values' readable copy of the mesh is destroyed at the end of the frame, which edit mode does not
+            // allow.
+            LogAssert.Expect(LogType.Error, ReplayTests.EditModeDestroy);
+            _result.Dispose();
+            foreach (var go in _replayed)
+                Object.DestroyImmediate(go);
+            _replayed.Clear();
+            Object.DestroyImmediate(_mesh);
+            PlayerContext.Destroy(_replay);
+            Directory.Delete(_folder, true);
+        }
+
+        // A renderer of the mesh, whose GameObject the replay knows by this record identifier (none for Guid.Empty).
+        private MeshRenderer Replayed(string name, Guid gameObject)
+        {
+            var go = new GameObject(name, typeof(MeshFilter), typeof(MeshRenderer));
+            _replayed.Add(go);
+            go.GetComponent<MeshFilter>().sharedMesh = _mesh;
+            _replay.TryAddIdentifierCorrespondence(gameObject, go.GetInstanceID());
+            return go.GetComponent<MeshRenderer>();
+        }
+
+        [Test]
+        public void ValuesSetPerVertex_AreThoseOfTheRendererOnly()
+        {
+            Assert.That(_result.ValuesOf(_replay, _wall)?.NVertices, Is.EqualTo(Vertices.Length));
+            Assert.That(_result.ValuesOf(_replay, Replayed("Other wall", Guid.NewGuid())), Is.Null,
+                "another object of the same mesh");
+            Assert.That(_result.ValuesOf(_replay, Replayed("Made by the viewer", Guid.Empty)), Is.Null);
+            Assert.That(_result.MaterialsVersion, Is.EqualTo(1));
+            Assert.Throws<ArgumentException>(() => _result.SetVertexValues(_replay, _wall, new[] { 1f }));
+        }
+
+        [Test]
+        public void TheRangeAndTheValuesAboveZero_AreReadBack()
+        {
+            Assert.That(_result.MaxValue, Is.EqualTo(2));
+            Assert.That(_result.Range, Is.Null, "until read");
+            Assert.That(_result.SortedValues, Is.Null, "until read");
+
+            AsyncGPUReadback.WaitAllRequests();
+
+            Assert.That(_result.Range, Is.EqualTo(new Vector2(0, 2)));
+            CollectionAssert.AreEqual(new[] { 0.5f, 1, 2 }, _result.SortedValues);
+            Assert.That((_result.Unit, _result.Total), Is.EqualTo(("mm", ("the most wear", 2f))));
+        }
+
+        [Test]
+        public void ValuesExportAsAPointCloud_OneFilePerMesh()
+        {
+            Assert.That(MeshHeatmapExport.Write(_result, _folder, "Wear 1"), Is.EqualTo(1));
+            Assert.That(MeshHeatmapExport.Existing(_result, _folder, "Wear 1"), Is.EqualTo(1));
+
+            var file = Directory.GetFiles(_folder).Single();
+            StringAssert.StartsWith("Wear_1_Wall_", Path.GetFileName(file));
+            var lines = File.ReadAllLines(file);
+            Assert.That(lines, Does.Contain("element vertex 4"));
+            var points = lines.SkipWhile(line => line != "end_header").Skip(1)
+                .Select(line => line.Split(' ').Select(n => float.Parse(n, CultureInfo.InvariantCulture)).ToArray())
+                .ToList();
+            Assert.That(points.Select(p => new Vector3(p[0], p[1], p[2])), Is.EqualTo(Vertices));
+            Assert.That(points.Select(p => p[3]), Is.EqualTo(Values));
+        }
+    }
+}

@@ -2,7 +2,6 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
-using System.Runtime.InteropServices;
 using PLUME.Viewer.Pickers;
 using PLUME.Viewer.Player;
 using UnityEngine;
@@ -11,215 +10,25 @@ using Debug = UnityEngine.Debug;
 
 namespace PLUME.Viewer.Analysis
 {
-    /// <summary>A heatmap on the meshes of its receivers, at its sample points, with the range of its values.</summary>
-    public abstract class MeshHeatmapResult : AnalysisModuleResult, IHeatmapSource, IDisposable
+    /// <summary>
+    /// A heatmap projected on the meshes of its receivers, at its sample points: in seconds of dwell (see
+    /// <see cref="MeshHeatmapAnalysisModule{T,TParameters}.Project"/>), at most the duration analysed.
+    /// </summary>
+    public abstract class MeshHeatmapResult : MeshValuesResult
     {
         public HeatmapSamplePoints SamplePoints { get; }
-        public ComputeBuffer MinValueBuffer { get; }
-        public ComputeBuffer MaxValueBuffer { get; }
-
-        /// <summary>
-        /// The values on the mesh of each projection receiver. The key is the hash between the GameObject identifier
-        /// and mesh identifier in the record.
-        /// </summary>
-        public readonly Dictionary<int, MeshHeatmapValues> MeshValues = new();
 
         /// <summary>The record identifiers of the receivers' GameObjects, also those that got no values.</summary>
         public readonly HashSet<Guid> Receivers = new();
 
-        // The material of each submesh with values.
-        private readonly Dictionary<(MeshHeatmapValues Values, int SubMesh), Material> _materials = new();
-
-        // The range last read, and the one being read, of the version last asked for.
-        private Vector2? _range;
-        private Vector2 _rangeRead;
-        private int _rangeReadVersion = -1;
-        private int _rangeReadsPending;
-
-        // The values above 0 in increasing order, once read back; the values read so far meanwhile.
-        private List<float> _sortedValues;
-        private List<float> _valuesRead;
-        private int _valuesReadsPending;
-
+        /// <param name="valueName">What the values measure, e.g. "Presence time".</param>
         /// <param name="startTime">The start of the time range analysed, in nanoseconds.</param>
         /// <param name="endTime">Its end.</param>
-        protected MeshHeatmapResult(HeatmapSamplePoints samplePoints, ulong startTime, ulong endTime)
+        protected MeshHeatmapResult(string valueName, HeatmapSamplePoints samplePoints, ulong startTime,
+            ulong endTime) : base(valueName, "s",
+            ("the duration analysed", (endTime - Math.Min(startTime, endTime)) / 1e9f))
         {
             SamplePoints = samplePoints;
-            DurationSeconds = (endTime - Math.Min(startTime, endTime)) / 1e9f;
-            MinValueBuffer = new ComputeBuffer(1, Marshal.SizeOf(typeof(uint)));
-            MaxValueBuffer = new ComputeBuffer(1, Marshal.SizeOf(typeof(uint)));
-            MinValueBuffer.SetData(new[] { uint.MaxValue });
-            MaxValueBuffer.SetData(new[] { uint.MinValue });
-        }
-
-        /// <summary>What the values measure, e.g. "Presence time", in seconds of dwell (see
-        /// <see cref="MeshHeatmapAnalysisModule{T,TParameters}.Project"/>).</summary>
-        public abstract string ValueName { get; }
-
-        /// <summary>The duration of the time range analysed, the most a value can be.</summary>
-        public float DurationSeconds { get; }
-
-        public string Unit => "s";
-
-        public (string Name, float Value) Total => ("the duration analysed", DurationSeconds);
-
-        public float MinValue
-        {
-            get
-            {
-                var samplesMinValueArr = new uint[1];
-                MinValueBuffer.GetData(samplesMinValueArr);
-                return BitConverter.ToSingle(BitConverter.GetBytes(samplesMinValueArr[0]));
-            }
-        }
-
-        public float MaxValue
-        {
-            get
-            {
-                var samplesMaxValueArr = new uint[1];
-                MaxValueBuffer.GetData(samplesMaxValueArr);
-                return BitConverter.ToSingle(BitConverter.GetBytes(samplesMaxValueArr[0]));
-            }
-        }
-
-        /// <summary>
-        /// The range of the values, read a few frames late once asked for (a synchronous read stalls the frame): null
-        /// until then. Read again once values were added, one read at a time, the last range read meanwhile. From 0 at
-        /// vertices, whose projection tracks no minimum.
-        /// </summary>
-        public Vector2? Range
-        {
-            get
-            {
-                if (_rangeReadsPending == 0 && _rangeReadVersion != Version)
-                {
-                    _rangeReadVersion = Version;
-                    _rangeReadsPending = 2;
-                    AsyncGPUReadback.Request(MinValueBuffer, request => OnRangeRead(request, 0));
-                    AsyncGPUReadback.Request(MaxValueBuffer, request => OnRangeRead(request, 1));
-                }
-
-                return _range;
-            }
-        }
-
-        private void OnRangeRead(AsyncGPUReadbackRequest request, int end)
-        {
-            if (!request.hasError)
-            {
-                var value = request.GetData<float>()[0];
-                // NaN, from the cleared bits, until a value is projected.
-                _rangeRead[end] = float.IsNaN(value) || end == 0 && SamplePoints == HeatmapSamplePoints.MeshVertices
-                    ? 0
-                    : value;
-            }
-
-            if (--_rangeReadsPending == 0)
-                _range = _rangeRead;
-        }
-
-        /// <summary>The values of the mesh of a receiver the main replay shows, null if it has none.</summary>
-        public MeshHeatmapValues ValuesOf(Renderer r)
-        {
-            var mesh = r switch
-            {
-                SkinnedMeshRenderer smr => smr.sharedMesh,
-                _ => r.TryGetComponent<MeshFilter>(out var meshFilter) ? meshFilter.sharedMesh : null
-            };
-
-            if (mesh == null)
-                return null;
-
-            var gameObjectIdentifier = ReplayObjects.GetRecordIdentifier(r.gameObject);
-            var meshIdentifier = ReplayObjects.GetRecordIdentifier(mesh);
-
-            if (gameObjectIdentifier == Guid.Empty || meshIdentifier == Guid.Empty)
-                return null;
-
-            // As the generation keys them.
-            return MeshValues.GetValueOrDefault(HashCode.Combine(gameObjectIdentifier, meshIdentifier));
-        }
-
-        /// <summary>
-        /// The values above 0 in increasing order, e.g. for percentiles, read a few frames late (a synchronous read
-        /// stalls the frame) once asked for: null until then, and while the result is generated, as reading every
-        /// value would slow the generation down.
-        /// </summary>
-        public IReadOnlyList<float> SortedValues
-        {
-            get
-            {
-                if (Progress != null || _sortedValues != null || _valuesRead != null)
-                    return _sortedValues;
-
-                _valuesRead = new List<float>();
-                _valuesReadsPending = MeshValues.Count;
-                if (_valuesReadsPending == 0)
-                    _sortedValues = _valuesRead;
-                foreach (var values in MeshValues.Values)
-                    AsyncGPUReadback.Request(values.ValuesBuffer, OnValuesRead);
-                return _sortedValues;
-            }
-        }
-
-        private void OnValuesRead(AsyncGPUReadbackRequest request)
-        {
-            if (!request.hasError)
-            {
-                foreach (var value in request.GetData<float>())
-                {
-                    if (value > 0)
-                        _valuesRead.Add(value);
-                }
-            }
-
-            if (--_valuesReadsPending > 0)
-                return;
-
-            _valuesRead.Sort();
-            _sortedValues = _valuesRead;
-        }
-
-        // A receiver gets its values once first projected on.
-        public int MaterialsVersion => MeshValues.Count;
-
-        // The values are on the receivers' surfaces only.
-        public float ValueOf(Component drawn) => 0;
-
-        /// <summary>
-        /// The material drawing the values of a receiver's submesh in a viewport's redraw (see
-        /// <c>MeshHeatmap.cginc</c>), null for an object without: the colors are the viewport's, set globally when it
-        /// draws.
-        /// </summary>
-        public Material MaterialOf(Component drawn, int subMesh)
-        {
-            if (drawn is not Renderer r || ValuesOf(r) is not { } values)
-                return null;
-
-            if (_materials.TryGetValue((values, subMesh), out var material))
-                return material;
-
-            material = new Material(HeatmapViewInstance.Shader) { hideFlags = HideFlags.HideAndDontSave };
-            values.SetValues(material, subMesh);
-            _materials.Add((values, subMesh), material);
-            return material;
-        }
-
-        public void Dispose()
-        {
-            foreach (var material in _materials.Values)
-                UnityEngine.Object.Destroy(material);
-            _materials.Clear();
-
-            foreach (var meshValues in MeshValues.Values)
-            {
-                meshValues.Dispose();
-            }
-
-            MinValueBuffer.Release();
-            MaxValueBuffer.Release();
         }
     }
 
@@ -257,8 +66,9 @@ namespace PLUME.Viewer.Analysis
         /// </summary>
         protected Camera ProjectionCamera;
 
-        // Sampler result hashes of meshes the sampler rejected during the current generation.
-        protected readonly HashSet<int> UnsampleableMeshes = new();
+        // The receivers' meshes the sampler rejected during the current generation, by the record identifiers of the
+        // receiver and its mesh.
+        protected readonly HashSet<(Guid GameObject, Guid Mesh)> UnsampleableMeshes = new();
         protected readonly HashSet<int> SkippedSkinnedReceivers = new();
 
         // The receivers projected on that cannot get heat during the current generation, by GameObject instance id.
@@ -530,7 +340,7 @@ namespace PLUME.Viewer.Analysis
                     if (mesh.vertexBufferCount == 0)
                         continue;
 
-                    var meshValues = GetOrCreateMeshValues(ctx, go, mesh, result, samplesPerSquareMeter);
+                    var meshValues = GetOrCreateMeshValues(ctx, r, mesh, result, samplesPerSquareMeter);
 
                     if (meshValues == null)
                         continue;
@@ -637,51 +447,37 @@ namespace PLUME.Viewer.Analysis
             DisposeBakedMeshes();
         }
 
-        private MeshHeatmapValues GetOrCreateMeshValues(PlayerContext ctx, GameObject go, Mesh mesh, T result,
+        private MeshHeatmapValues GetOrCreateMeshValues(PlayerContext ctx, Renderer r, Mesh mesh, T result,
             float samplesPerSquareMeter)
         {
-            var gameObjectIdentifier = ctx.GetRecordIdentifier(go.GetInstanceID());
-            var meshIdentifier = ctx.GetRecordIdentifier(mesh.GetInstanceID());
+            var go = r.gameObject;
+            var identifiers = (GameObject: ctx.GetRecordIdentifier(go.GetInstanceID()),
+                Mesh: ctx.GetRecordIdentifier(mesh.GetInstanceID()));
 
-            if (meshIdentifier == Guid.Empty)
+            if (identifiers.Mesh == Guid.Empty)
             {
                 _receiversWithoutHeat.TryAdd(go.GetInstanceID(), (go.name,
                     "its mesh has no identifier in the record, e.g. one combined by static batching"));
                 return null;
             }
 
-            if (gameObjectIdentifier == Guid.Empty)
+            if (UnsampleableMeshes.Contains(identifiers))
                 return null;
-
-            // Two GameObjects might have the same sharedMesh. We add the gameObjectIdentifier as a discriminator.
-            var meshValuesHash = HashCode.Combine(gameObjectIdentifier, meshIdentifier);
-
-            if (result.MeshValues.TryGetValue(meshValuesHash, out var existingMeshValues))
-                return existingMeshValues;
-
-            if (UnsampleableMeshes.Contains(meshValuesHash))
-                return null;
-
-            MeshHeatmapValues meshValues;
 
             try
             {
-                meshValues = result.SamplePoints == HeatmapSamplePoints.MeshVertices
-                    ? MeshVertexValues.Of(mesh)
-                    : _meshSampler.Sample(mesh, samplesPerSquareMeter, go.transform.lossyScale);
+                return result.ValuesOf(ctx, r, receiverMesh => result.SamplePoints == HeatmapSamplePoints.MeshVertices
+                    ? MeshVertexValues.Of(receiverMesh)
+                    : _meshSampler.Sample(receiverMesh, samplesPerSquareMeter, go.transform.lossyScale));
             }
             catch (MeshSamplingException e)
             {
                 // Skipped for the rest of the generation so the other receivers still get their heatmap.
-                UnsampleableMeshes.Add(meshValuesHash);
+                UnsampleableMeshes.Add(identifiers);
                 Debug.LogWarning($"{LogTag} Receiver '{go.name}' was skipped and gets no heatmap. " +
                                  $"{e.Message} {SamplingAdvice}");
                 return null;
             }
-
-            meshValues.Name = go.name + "_" + (uint)meshValuesHash;
-            result.MeshValues.Add(meshValuesHash, meshValues);
-            return meshValues;
         }
 
         /// <summary>Binds what the projection into <paramref name="result"/> shares over its frames.</summary>
@@ -696,8 +492,7 @@ namespace PLUME.Viewer.Analysis
             projectionShader.SetMatrix("projection_mtx", ProjectionCamera.projectionMatrix);
             projectionShader.SetBool("is_projection_orthographic", ProjectionCamera.orthographic);
             // The vertex kernel tracks no minimum, and ignores it.
-            projectionShader.SetBuffer(projectionKernel, "samples_min_value", result.MinValueBuffer);
-            projectionShader.SetBuffer(projectionKernel, "samples_max_value", result.MaxValueBuffer);
+            result.BindRange(projectionShader, projectionKernel);
             return projectionKernel;
         }
 

@@ -218,14 +218,14 @@ namespace PLUME.Viewer.Analysis
                 if (AnalysisResultView.CanShow(result))
                     AddShowIn(resultEntry, view);
 
-                // Heatmaps on meshes export their values, the button hidden for the other results.
-                if (result is MeshHeatmapResult heatmap)
+                // Values on meshes export as point clouds, the button hidden for the other results.
+                if (result is MeshValuesResult meshValues)
                 {
                     var exportButton = resultEntry.Q<Button>("export-btn");
                     exportButton.style.display = DisplayStyle.Flex;
                     exportButton.clicked += () => ExportToFolder(result,
-                        (folder, name) => MeshHeatmapExport.Existing(heatmap, folder, name),
-                        (folder, name) => MeshHeatmapExport.Write(heatmap, folder, name));
+                        (folder, name) => MeshHeatmapExport.Existing(meshValues, folder, name),
+                        (folder, name) => MeshHeatmapExport.Write(meshValues, folder, name));
                 }
 
                 var parameters = resultEntry.Q("result-parameters");

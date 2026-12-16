@@ -78,12 +78,12 @@ namespace PLUME.Viewer.Analysis.Interaction
                 if (parameters.InteractablesIds.Length > 0 &&
                     !parameters.InteractablesIds.Contains(interactableGameObjectGuid)) continue;
 
-                result.Add(interactableGameObjectGuid);
+                result.Add(interactableGameObjectGuid, 1);
             }
 
             GenerationProgress = 1;
 
-            if (result.TotalInteractionCount == 0)
+            if (result.Total.Value == 0)
             {
                 FailGeneration($"No {parameters.InteractionType.ToString().ToLowerInvariant()} interaction of these " +
                                "interactors in this time range.");
@@ -116,6 +116,6 @@ namespace PLUME.Viewer.Analysis.Interaction
             GenerateHeatmap(player.Record, parameters);
 
         protected internal override ResultCard CardOf(InteractionHeatmapAnalysisResult result,
-            Func<Guid, string> nameOf) => result.GenerationParameters.Describe(result.MaxInteractionCount, nameOf);
+            Func<Guid, string> nameOf) => result.GenerationParameters.Describe((int)result.MaxValue, nameOf);
     }
 }
