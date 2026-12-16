@@ -358,6 +358,10 @@ namespace PLUME.Viewer.Visualizers
                     _scale.Add(fields, new FloatField("Cell size (m):"), _settings.cellSize,
                         v => _settings.cellSize = v, "The colors repeat every cell, as a grid over the world.");
                     break;
+                case BufferView.ViewPosition:
+                    _scale.Add(fields, new FloatField("Cell size (m):"), _settings.cellSize,
+                        v => _settings.cellSize = v, "The colors repeat every cell, as a grid around the camera.");
+                    break;
                 case BufferView.LocalPosition:
                     _scale.Add(fields, new Toggle("Metric stripes:"), _settings.metricStripes,
                         v => _settings.metricStripes = v,

@@ -60,10 +60,13 @@ namespace PLUME.Tests
             Assert.That(centre.a, Is.EqualTo(1f), "a surface");
         }
 
-        [TestCase(null, TestName = "BuiltInWorldPosition")]
-        [TestCase("Assets/URP.asset", TestName = "UniversalWorldPosition")]
-        [TestCase("Assets/HDRP.asset", TestName = "HighDefinitionWorldPosition")]
-        public void WorldPositionViewGivesEachSurfacePointItsWorldPositionFromAnyPose(string pipelinePath)
+        // The world position stays on the surface as the camera moves; the view position, relative to the camera, does
+        // not.
+        [TestCase(null, BufferView.WorldPosition, TestName = "BuiltInWorldPosition")]
+        [TestCase("Assets/URP.asset", BufferView.WorldPosition, TestName = "UniversalWorldPosition")]
+        [TestCase("Assets/HDRP.asset", BufferView.WorldPosition, TestName = "HighDefinitionWorldPosition")]
+        [TestCase(null, BufferView.ViewPosition, TestName = "BuiltInViewPosition")]
+        public void PositionViewsGiveEachSurfacePointItsPositionFromAnyPose(string pipelinePath, BufferView view)
         {
             var pipeline = pipelinePath == null ? null : AssetDatabase.LoadAssetAtPath<RenderPipelineAsset>(pipelinePath);
             Assert.That(pipelinePath == null || pipeline != null, $"{pipelinePath} is missing");
@@ -79,7 +82,7 @@ namespace PLUME.Tests
             var wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
             wall.transform.position = new Vector3(10, 10, 9);
             wall.transform.localScale = Vector3.one * 10;
-            var settings = new BufferViewSettings { view = BufferView.WorldPosition, cellSize = 100 };
+            var settings = new BufferViewSettings { view = view, cellSize = 100 };
             var renderer = new BufferViewRenderer(settings);
             var buffer = new PreviewBuffer();
             try
@@ -111,14 +114,19 @@ namespace PLUME.Tests
                     {
                         var ray = camera.ViewportPointToRay(new Vector3(0.5f, v));
                         var expected = ray.GetPoint((4 - ray.origin.z) / ray.direction.z);
+                        // The camera looks along +Z: its view axes are the world's, from its position.
+                        if (view == BufferView.ViewPosition)
+                            expected -= camera.transform.position;
                         var color = read.GetPixelBilinear(0.5f, v);
                         var gamma = QualitySettings.activeColorSpace == ColorSpace.Linear ? 1 / 2.2f : 1;
-                        var world = new Vector3(Mathf.Pow(color.r, gamma), Mathf.Pow(color.g, gamma),
-                            Mathf.Pow(color.b, gamma)) * 100;
-                        Debug.Log($"[PreviewBufferTests] {pipelinePath ?? "Built-in"}: camera at {height} m, " +
-                                  $"v {v}: {world}, expected {expected}");
-                        Assert.That(world.y, Is.EqualTo(expected.y).Within(0.1f), $"camera at {height} m, v {v}");
-                        Assert.That(world.z, Is.EqualTo(4f).Within(0.1f), $"camera at {height} m, v {v}");
+                        // Back from frac(p / 100), below 0 wrapped above 50.
+                        var y = Mathf.Pow(color.g, gamma) * 100;
+                        y = y > 50 ? y - 100 : y;
+                        var z = Mathf.Pow(color.b, gamma) * 100;
+                        Debug.Log($"[PreviewBufferTests] {pipelinePath ?? "Built-in"} {view}: camera at {height} m, " +
+                                  $"v {v}: y {y}, z {z}, expected {expected}");
+                        Assert.That(y, Is.EqualTo(expected.y).Within(0.1f), $"camera at {height} m, v {v}");
+                        Assert.That(z, Is.EqualTo(4f).Within(0.1f), $"camera at {height} m, v {v}");
                     }
 
                     Object.DestroyImmediate(read);

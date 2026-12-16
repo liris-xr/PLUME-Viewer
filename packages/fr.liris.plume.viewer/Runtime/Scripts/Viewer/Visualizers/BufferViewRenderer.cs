@@ -29,7 +29,10 @@ namespace PLUME.Viewer.Visualizers
         [InspectorName("Object ID")] ObjectId,
         [InspectorName("Triangle ID")] TriangleId,
         Barycentrics,
-        [InspectorName("Local position")] LocalPosition
+        [InspectorName("Local position")] LocalPosition,
+
+        // After the others: layouts saved before views were saved by name hold the number of theirs.
+        [InspectorName("View position")] ViewPosition
     }
 
     /// <summary>The view of a preview and its settings, saved with the layout.</summary>
@@ -52,7 +55,7 @@ namespace PLUME.Viewer.Visualizers
         /// the render itself.</summary>
         public PreviewBufferKind? CameraBuffer => view switch
         {
-            BufferView.Depth or BufferView.WorldPosition => PreviewBufferKind.Depth,
+            BufferView.Depth or BufferView.WorldPosition or BufferView.ViewPosition => PreviewBufferKind.Depth,
             BufferView.Normals => PreviewBufferKind.Normals,
             _ => null
         };
@@ -111,6 +114,10 @@ namespace PLUME.Viewer.Visualizers
         private const int TriangleIndexPass = 5;
         private const int RawPass = 6;
         private static readonly int RawModeProperty = Shader.PropertyToID("_PlumeRawMode");
+
+        /// <summary>From Unity's view space, looking along -Z, to the view position's axes: x right, y up, z the
+        /// depth.</summary>
+        public static readonly Matrix4x4 ViewPositionAxes = Matrix4x4.Scale(new Vector3(1, 1, -1));
 
         private readonly BufferViewSettings _settings;
         private Material _depthMaterial;
@@ -192,10 +199,12 @@ namespace PLUME.Viewer.Visualizers
                 _depthMaterial = CreateMaterial("Shaders/PreviewDepth");
 
             _depthMaterial.SetTexture(LinearDepth, buffer);
-            if (_settings.view == BufferView.WorldPosition)
+            if (_settings.view is BufferView.WorldPosition or BufferView.ViewPosition)
             {
                 _depthMaterial.SetMatrix(InverseProjection, camera.projectionMatrix.inverse);
-                _depthMaterial.SetMatrix(CameraToWorld, camera.cameraToWorldMatrix);
+                _depthMaterial.SetMatrix(CameraToWorld, _settings.view == BufferView.WorldPosition
+                    ? camera.cameraToWorldMatrix
+                    : ViewPositionAxes);
                 _depthMaterial.SetVector(CellParams, new Vector4(Mathf.Max(_settings.cellSize, 1e-4f),
                     camera.farClipPlane, _settings.opacity, camera.orthographic ? 1 : 0));
                 cmd.DrawProcedural(Matrix4x4.identity, _depthMaterial, WorldPositionPass, MeshTopology.Triangles, 3);
