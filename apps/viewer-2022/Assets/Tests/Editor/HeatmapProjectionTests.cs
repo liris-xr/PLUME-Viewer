@@ -110,7 +110,7 @@ namespace PLUME.Tests
         {
             using var projection = new HeatmapProjection();
             projection.Begin(result, parameters.Queries, new[] { RecordQueriesTests.Parent }, false, Lens);
-            await parameters.Queries.HeldFrames(frame => projection.Add(frame, PointOfView, frame.Held / 1e9f));
+            await parameters.Queries.HeldFrames(frame => projection.Add(frame, PointOfView, frame.Duration));
             projection.End();
         }
 

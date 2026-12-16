@@ -38,7 +38,7 @@ namespace PLUME.Viewer.Samples.ProximityPerObject
 
         protected override async Task Fill(ProximityResult result, ProximityParameters parameters)
         {
-            // Each frame counts for the time it is held in the range, in nanoseconds.
+            // Each frame counts for the seconds it is held in the range.
             await parameters.Queries.HeldFrames(frame =>
             {
                 if (frame.PoseOf(parameters.Head) is not { } head)
@@ -48,7 +48,7 @@ namespace PLUME.Viewer.Samples.ProximityPerObject
                 {
                     var distance = Vector3.Distance(go.transform.position, head.Position);
                     if (id != parameters.Head && distance <= parameters.Reach)
-                        result.Add(id, frame.Held / 1e9f);
+                        result.Add(id, frame.Duration);
                 }
             });
 

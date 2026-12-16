@@ -132,7 +132,7 @@ namespace PLUME.Viewer.Gaze
             if (gaze.At(frame).Pose is not { } pose)
                 return;
 
-            var seconds = frame.Held / 1e9f;
+            var seconds = frame.Duration;
             Draw(frame.Context, frame.ObjectOf(gaze.Camera).GetComponent<Camera>(), pose, lens, hit =>
             {
                 if (hit.GameObject != Guid.Empty)

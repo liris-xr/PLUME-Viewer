@@ -59,7 +59,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             {
                 using var projection = new HeatmapProjection();
                 projection.Begin(result, queries, parameters.Receivers, parameters.IncludeChildren, lens);
-                await queries.HeldFrames(frame => projection.Add(frame, gaze.At(frame).Pose, frame.Held / 1e9f));
+                await queries.HeldFrames(frame => projection.Add(frame, gaze.At(frame).Pose, frame.Duration));
                 projection.End();
             }
 

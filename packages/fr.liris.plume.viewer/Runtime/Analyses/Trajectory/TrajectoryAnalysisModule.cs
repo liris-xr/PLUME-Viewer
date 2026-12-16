@@ -65,7 +65,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
                 lastPose = frame.PoseOf(parameters.Object);
                 // The frame holding the range's start is its first point, at the start.
                 if (lastPose is { } pose)
-                    AddPoint(Math.Max(TimeRange.ToSeconds(frame.Timestamp), result.TimeRange.Start), pose);
+                    AddPoint(Math.Max(frame.Time, result.TimeRange.Start), pose);
             });
 
             // And the last frame held holds the range's end, its last point.

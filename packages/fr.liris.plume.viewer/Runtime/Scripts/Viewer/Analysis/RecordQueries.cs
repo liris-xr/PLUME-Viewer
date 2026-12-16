@@ -290,15 +290,20 @@ namespace PLUME.Viewer.Analysis
             Context = context;
             _found = found;
             Timestamp = timestamp;
-            Held = held;
+            Time = TimeRange.ToSeconds(timestamp);
+            Duration = TimeRange.ToSeconds(held);
         }
 
-        /// <summary>The frame's timestamp, before the range's start for the frame holding it.</summary>
-        public ulong Timestamp { get; }
+        /// <summary>The frame's time, in seconds of the record, before the range's start for the frame holding it.
+        /// </summary>
+        public double Time { get; }
 
-        /// <summary>The nanoseconds it is held in the range: from its timestamp, or the range's start, to the next
-        /// frame, or the range's end.</summary>
-        public ulong Held { get; }
+        /// <summary>The seconds it is held in the range: from its time, or the range's start, to the next frame, or
+        /// the range's end.</summary>
+        public double Duration { get; }
+
+        // Its time in the record format, e.g. for the gaze sampled then.
+        internal ulong Timestamp { get; }
 
         /// <summary>The objects replayed, with their record identifiers, e.g. for a plot brick (see
         /// <see cref="SpatialValues.ValuesOf"/>).</summary>
@@ -370,13 +375,15 @@ namespace PLUME.Viewer.Analysis
     {
         internal InteractionEvent(ulong time, XRITKInteractionType type, Guid interactor, Guid interactable)
         {
-            Time = time;
+            Time = TimeRange.ToSeconds(time);
             Type = type;
             Interactor = interactor;
             Interactable = interactable;
         }
 
-        public ulong Time { get; }
+        /// <summary>In seconds of the record.</summary>
+        public double Time { get; }
+
         public XRITKInteractionType Type { get; }
         public Guid Interactor { get; }
         public Guid Interactable { get; }

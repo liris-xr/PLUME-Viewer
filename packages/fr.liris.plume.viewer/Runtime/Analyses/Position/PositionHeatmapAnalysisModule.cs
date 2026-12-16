@@ -31,7 +31,7 @@ namespace PLUME.Viewer.Analysis.Position
                 frame.PoseOf(parameters.Caster) is { } caster
                     ? new Pose(caster.Position + parameters.CasterOffset, Quaternion.Euler(90, 0, 0))
                     : null,
-                frame.Held / 1e9f));
+                frame.Duration));
             projection.End();
 
             if (queries.Missing("caster", parameters.Caster) is { } missing)

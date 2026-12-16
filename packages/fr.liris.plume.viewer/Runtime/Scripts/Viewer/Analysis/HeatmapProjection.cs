@@ -176,14 +176,14 @@ namespace PLUME.Viewer.Analysis
         /// <param name="frame">The frame its analysis replays (see <see cref="RecordQueries.HeldFrames"/>).</param>
         /// <param name="pointOfView">Where the point of view is, or null to add nothing, e.g. while the gaze is lost:
         /// the frame's receivers then still count as in the time range (see <see cref="End"/>).</param>
-        public void Add(HeldFrame frame, Pose? pointOfView, float amount)
+        public void Add(HeldFrame frame, Pose? pointOfView, double amount)
         {
             var receiverObjects = ResolveReceivers(frame, _receivers, _includeChildren, _result);
 
             if (pointOfView is { } pose && receiverObjects.Count > 0)
             {
                 _camera.transform.SetPositionAndRotation(pose.position, pose.rotation);
-                ProjectFrame(frame, receiverObjects, _result, amount);
+                ProjectFrame(frame, receiverObjects, _result, (float)amount);
             }
         }
 

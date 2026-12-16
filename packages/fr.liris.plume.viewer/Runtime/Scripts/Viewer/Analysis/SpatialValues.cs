@@ -88,14 +88,14 @@ namespace PLUME.Viewer.Analysis
         /// <summary>Adds to the value of a GameObject, by its record identifier, e.g. 1 for one more interaction.
         /// </summary>
         /// <exception cref="InvalidOperationException">The values are over meshes, not per object.</exception>
-        public void Add(Guid gameObject, float value)
+        public void Add(Guid gameObject, double value)
         {
             if (!PerObject)
                 throw new InvalidOperationException("These values are over meshes, not per object.");
 
-            var sum = _objectValues[gameObject] = _objectValues.GetValueOrDefault(gameObject) + value;
+            var sum = _objectValues[gameObject] = _objectValues.GetValueOrDefault(gameObject) + (float)value;
             _objectsMaxValue = Mathf.Max(_objectsMaxValue, sum);
-            ObjectValuesSum += value;
+            ObjectValuesSum += (float)value;
             _sortedObjectValues = null;
             NotifyValuesAdded();
         }

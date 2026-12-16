@@ -158,18 +158,19 @@ namespace PLUME.Tests
         [Test]
         public void ARangeStartingBetweenFrames_HoldsTheStateAtItsStart_ForItsWholeLength()
         {
-            var held = new List<(ulong Timestamp, ulong Held, Vector3 Position)>();
+            var held = new List<(double Time, double Duration, Vector3 Position)>();
 
             var queries = Queries(15, 35);
             Run(queries, queries.HeldFrames(
-                frame => held.Add((frame.Timestamp, frame.Held, frame.PoseOf(Child).Value.Position))));
+                frame => held.Add((frame.Time, frame.Duration, frame.PoseOf(Child).Value.Position))));
 
             // The frame at 10 holds [15, 20), the child then at 2 in its parent scaled by 2.
-            Assert.That(held, Is.EqualTo(new[]
+            Assert.That(held.Select(frame => (TimeRange.ToNanoseconds(frame.Time),
+                TimeRange.ToNanoseconds(frame.Duration), frame.Position)), Is.EqualTo(new[]
             {
                 (10UL, 5UL, new Vector3(4, 0, 0)), (20UL, 10UL, new Vector3(6, 0, 0)), (30UL, 5UL, new Vector3(8, 0, 0))
             }));
-            Assert.That(held.Aggregate(0UL, (sum, frame) => sum + frame.Held), Is.EqualTo(35UL - 15UL));
+            Assert.That(held.Sum(frame => frame.Duration), Is.EqualTo(TimeRange.ToSeconds(35 - 15)).Within(1e-15));
         }
 
         [Test]
@@ -236,7 +237,7 @@ namespace PLUME.Tests
         {
             Assert.That(Queries(0, 30).Interactions().Select(interaction => (interaction.Time, interaction.Type,
                     interaction.Interactor, interaction.Interactable)),
-                Is.EqualTo(new[] { (20UL, XRITKInteractionType.SelectEnter, Parent, Child) }));
+                Is.EqualTo(new[] { (TimeRange.ToSeconds(20), XRITKInteractionType.SelectEnter, Parent, Child) }));
             Assert.That(Queries(0, 15).Interactions(), Is.Empty);
         }
 
