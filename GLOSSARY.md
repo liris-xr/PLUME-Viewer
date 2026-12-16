@@ -120,11 +120,15 @@ The sample points of the Eye Gaze heatmap's **Spatial values**: each object as a
 
 ## Gaze
 
-**Gaze over time** (`GazeOverTime`):
-The eye gaze of a **Record** from one source, an XR camera and its gaze input actions: where it is at a time, or why
-there is none. It sees what its XR camera draws, on the layers the camera draws, from the camera's near plane on. What
-the centre of the gaze lands on at each frame is a **Scene hit**: the object the gaze visualizer names, the Eye Gaze
-heatmap per object, a ray cast in the frame.
+**Gaze source** (`GazeSource`):
+The eye gaze of a **Record** from one source, an XR camera and its gaze input actions, as a parameter the viewer fills
+and shares with every gaze panel: where it is at a frame, the samples a frame holds at the eye tracker's rate, and the
+**Fixations** among them. It sees what its XR camera draws, on the layers the camera draws, from the camera's near plane
+on. What the centre of the gaze lands on is a **Scene hit**: the object the gaze visualizer names, the Eye Gaze heatmap
+per object.
+
+**Fixation** (`Fixation`):
+Gaze samples in a row that hold still, by velocity threshold (I-VT): slower than 30°/s, lasting at least 100 ms.
 
 ## Viewports
 
