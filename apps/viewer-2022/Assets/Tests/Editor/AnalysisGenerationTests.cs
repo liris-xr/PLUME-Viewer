@@ -154,6 +154,22 @@ namespace PLUME.Tests
         }
 
         [Test]
+        public void AnInteractionHeatmap_CountsTheInteractionsOfEachInteractable()
+        {
+            // The parent selects the child at 20.
+            var analysis = new InteractionHeatmapAnalysisModule();
+            var result = RecordQueriesTests.Generate(analysis,
+                new InteractionAnalysisModuleParameters { Interactors = new[] { RecordQueriesTests.ParentObject } },
+                _record, _modules, 0, 35);
+
+            Assert.That(result.TableOf(_ => "Child").ToCsv(), Is.EqualTo(
+                "Object,ID,Interactions (interactions)\r\n" +
+                $"Child,{RecordQueriesTests.Child:N},1\r\n"));
+            Assert.That(result.Total, Is.EqualTo(("all interactions", 1f)));
+            Assert.That(analysis.CardOf(result, _ => "").Outcome, Is.EqualTo("Max interactions: 1"));
+        }
+
+        [Test]
         public void AnEmptyTrajectory_ClaimsNoSegment()
         {
             var trajectory = new TrajectoryAnalysisModule();
