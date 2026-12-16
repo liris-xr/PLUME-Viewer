@@ -327,11 +327,20 @@ namespace PLUME.Viewer.Visualizers
             _leftOut.Clear();
         }
 
-        // What the visualizer waits for before it draws, e.g. "Choose the XR camera to generate.", or null.
+        // What the visualizer waits for before it draws: the value its options reject, or else "Choose the XR camera
+        // to show.", or null.
         private string MissingInput(Layer layer)
         {
             string missing = null;
-            Call(layer, () => missing = layer.Visualizer.Options?.MissingInput());
+            Call(layer, () =>
+            {
+                var options = layer.Visualizer.Options;
+                if (options == null)
+                    return;
+
+                var empty = AnalysisParameter.Of(options.GetType()).FirstOrDefault(p => p.IsMissing(options));
+                missing = options.Validate()?.Message ?? (empty != null ? $"Choose the {empty.Noun} to show." : null);
+            });
             return missing;
         }
 
