@@ -1,14 +1,13 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading.Tasks;
 using NUnit.Framework;
 using PLUME.Viewer;
 using PLUME.Viewer.Analysis;
 using UnityEngine;
 using UnityEngine.TestTools;
 using UnityEngine.UIElements;
-using Object = UnityEngine.Object;
 
 namespace PLUME.Tests
 {
@@ -33,27 +32,54 @@ namespace PLUME.Tests
         }
     }
 
-    // An analysis whose generation fills a result over steps.
-    internal sealed class FillingModule : AnalysisModuleWithResults<FillingResult>
+    // An analysis whose generation fills a result over frames, as the viewer runs it; the tests resume the frames.
+    internal sealed class FillingAnalysis : Analysis<NoParameters, FillingResult>
     {
-        public IEnumerator Filling(FillingResult result, int steps)
-        {
-            BeginResult(result);
-            for (var i = 0; i < steps; i++)
-            {
-                GenerationProgress = (float)i / steps;
-                yield return null;
-            }
+        public FillingResult Result = new();
+        public int Frames = 4;
 
-            GenerationProgress = 1;
+        // Why the generation fails once a frame is filled, for the user, or a bug then; null for neither.
+        public string Failure;
+        public Exception Bug;
+
+        public override string Title => "Filling";
+
+        protected override FillingResult NewResult(NoParameters parameters) => Result;
+
+        protected override async Task Fill(FillingResult result, NoParameters parameters)
+        {
+            for (var i = 0; i < Frames; i++)
+            {
+                // As the replay of the frames tells it.
+                Progress = (float)i / Frames;
+                await parameters.Queries.NextFrame();
+
+                if (Failure != null)
+                    FailGeneration(Failure);
+                if (Bug != null)
+                    throw Bug;
+            }
         }
 
-        // Fails for a reason the user can act on, once the result started to fill.
-        public IEnumerator FailingWhileFilling(FillingResult result, string message)
+        protected internal override ResultCard CardOf(FillingResult result, Func<Guid, string> nameOf) =>
+            new("", "", null, Array.Empty<ResultParameter>());
+
+        // Starts generating this result over that many frames, without a record.
+        public Task Start(FillingResult result, int frames)
         {
-            BeginResult(result);
-            yield return null;
-            FailGeneration(message);
+            Result = result;
+            Frames = frames;
+            return Run(new NoParameters(), new RecordQueries(null, null, null, 0, 0));
+        }
+
+        // As the viewer does once per frame.
+        public void ResumeUntilEnded()
+        {
+            for (var frame = 0; Status == AnalysisStatus.Generating; frame++)
+            {
+                Assert.Less(frame, 1000, "the generation goes on at each frame");
+                Resume();
+            }
         }
     }
 
@@ -86,10 +112,9 @@ namespace PLUME.Tests
     // exported. Without a GPU, the viewports draw nothing.
     public class AnalysisResultsTests
     {
-        private GameObject _gameObject;
-        private FillingModule _module;
+        private FillingAnalysis _analysis;
         private ViewportViews _views;
-        private AnalysisResults<FillingResult> _results;
+        private AnalysisResults<NoParameters, FillingResult> _results;
         private readonly List<TestViewport> _viewports = new();
 
         // The views new viewports were opened for.
@@ -98,22 +123,21 @@ namespace PLUME.Tests
         [SetUp]
         public void SetUp()
         {
-            _gameObject = new GameObject("Module");
-            _module = _gameObject.AddComponent<FillingModule>();
+            _analysis = new FillingAnalysis();
             _views = new ViewportViews(Array.Empty<IViewportView>()) { openNewViewport = _opened.Add };
-            _results = new AnalysisResults<FillingResult>(_module, _views,
+            _results = new AnalysisResults<NoParameters, FillingResult>(_analysis, _views,
                 (_, number) => new ResultDescription("Test", number, "", 0, 0));
         }
 
         [TearDown]
         public void TearDown()
         {
+            _analysis.CancelGeneration();
             _results.Dispose();
             foreach (var viewport in _viewports)
                 viewport.Dispose();
             _viewports.Clear();
             _opened.Clear();
-            Object.DestroyImmediate(_gameObject);
         }
 
         private TestViewport Viewport(string category)
@@ -123,25 +147,19 @@ namespace PLUME.Tests
             return viewport;
         }
 
-        private static void RunToEnd(IEnumerator run)
-        {
-            while (run.MoveNext())
-            {
-            }
-        }
-
         private FillingResult Generate()
         {
             var result = new FillingResult();
-            RunToEnd(_module.RunGeneration(_module.Filling(result, 2)));
+            _analysis.Start(result, 2);
+            _analysis.ResumeUntilEnded();
             return result;
         }
 
-        // Left filling, at its first step.
+        // Left filling, at its first frame.
         private FillingResult BeginGenerating()
         {
             var result = new FillingResult();
-            _module.RunGeneration(_module.Filling(result, 4)).MoveNext();
+            _analysis.Start(result, 4);
             return result;
         }
 
@@ -249,7 +267,7 @@ namespace PLUME.Tests
             var cancelled = BeginGenerating();
             Assert.That(viewport.View, Is.SameAs(_results.ViewOf(cancelled)));
 
-            _module.CancelGeneration();
+            _analysis.CancelGeneration();
 
             Assert.That(viewport.View, Is.SameAs(_results.ViewOf(earlier)));
             CollectionAssert.AreEqual(new[] { earlier }, _results.All);
@@ -263,7 +281,7 @@ namespace PLUME.Tests
             var viewport = Viewport(ViewportViews.Analysis);
             BeginGenerating();
 
-            _module.CancelGeneration();
+            _analysis.CancelGeneration();
 
             Assert.That(viewport.View, Is.Null);
             Assert.That(viewport.Host.RemovalReason, Is.EqualTo("Test 2 was cancelled."));
@@ -275,8 +293,10 @@ namespace PLUME.Tests
         {
             var viewport = Viewport(ViewportViews.Analysis);
             var result = new FillingResult();
+            _analysis.Failure = "No usable gaze.";
 
-            RunToEnd(_module.RunGeneration(_module.FailingWhileFilling(result, "No usable gaze.")));
+            _analysis.Start(result, 1);
+            _analysis.ResumeUntilEnded();
 
             Assert.That(viewport.View, Is.Null);
             Assert.That(viewport.Host.RemovalReason, Is.EqualTo("Test 1 failed: No usable gaze."));

@@ -8,8 +8,8 @@ using UnityEngine.UIElements;
 
 namespace PLUME.Viewer.Analysis
 {
-    /// <summary>The panel of an analysis, whatever its results and parameters: see
-    /// <see cref="AnalysisPanel{TResult,TParameters}"/>.</summary>
+    /// <summary>The panel of an analysis, whatever its parameters and results: see
+    /// <see cref="AnalysisPanel{TParameters,TResult}"/>.</summary>
     internal abstract class AnalysisPanel : IDisposable
     {
         // The sections of the options, titled as the Unity inspector's headers.
@@ -38,15 +38,17 @@ namespace PLUME.Viewer.Analysis
         /// <summary>Generates a result with the parameters the options are set to, as Generate does.</summary>
         public abstract void Generate();
 
+        /// <summary>Cancels the generation running, if any, and releases the results.</summary>
         public abstract void Dispose();
     }
 
     /// <summary>
     /// The panel of an analysis: a field per parameter, with the time range, gating and starting its generation, then a
-    /// card per result, its parameters as rows. Every analysis has the same.
+    /// card per result, its parameters as rows. Every analysis has the same. It runs the generations: one at a time,
+    /// going on at each frame, its record queries made over the time range.
     /// </summary>
-    internal sealed class AnalysisPanel<TResult, TParameters> : AnalysisPanel
-        where TResult : AnalysisModuleResult where TParameters : AnalysisParameters, new()
+    internal sealed class AnalysisPanel<TParameters, TResult> : AnalysisPanel
+        where TParameters : AnalysisParameters, new() where TResult : AnalysisModuleResult
     {
         // What the options of every analysis are shown in: the time range, Generate, the progress and Cancel.
         private const string TemplatePath = "UI/Uxml/Analysis/analysis_panel";
@@ -54,7 +56,7 @@ namespace PLUME.Viewer.Analysis
         // The card of every analysis' results, its parameters drawn as rows.
         private const string ResultCardTemplatePath = "UI/Uxml/Analysis/result_card";
 
-        private readonly AnalysisModule<TResult, TParameters> _analysis;
+        private readonly Analysis<TParameters, TResult> _analysis;
         private readonly Player.Player _player;
 
         private readonly TParameters _parameters = new();
@@ -69,7 +71,7 @@ namespace PLUME.Viewer.Analysis
         private readonly ProgressBar _generationProgressBar;
 
         // The analysis' results, drawn as cards, or a label while there are none.
-        private readonly AnalysisResults<TResult> _results;
+        private readonly AnalysisResults<TParameters, TResult> _results;
         private readonly VisualElement _cards;
         private readonly Label _noResults;
 
@@ -79,7 +81,7 @@ namespace PLUME.Viewer.Analysis
         // The viewports each result card says the result is shown in.
         private readonly List<(Label Label, AnalysisResultView View)> _shownIn = new();
 
-        public AnalysisPanel(AnalysisModule<TResult, TParameters> analysis)
+        public AnalysisPanel(Analysis<TParameters, TResult> analysis)
         {
             _analysis = analysis;
             _player = analysis.player;
@@ -120,7 +122,7 @@ namespace PLUME.Viewer.Analysis
             _generateButton.clicked += Generate;
             _cancelButton.clicked += analysis.CancelGeneration;
 
-            _results = new AnalysisResults<TResult>(analysis, _player.Views, (result, number) =>
+            _results = new AnalysisResults<TParameters, TResult>(analysis, _player.Views, (result, number) =>
                 new ResultDescription(analysis.Title, number, analysis.CardOf(result, NameOf).Source, result.StartTime,
                     result.EndTime));
             _results.Changed += DrawResults;
@@ -142,6 +144,7 @@ namespace PLUME.Viewer.Analysis
         {
             _player.Views.Changed -= RefreshShownIn;
             _results.Dispose();
+            _analysis.CancelGeneration();
         }
 
         private void OnInputChanged(EventBase evt)
@@ -150,6 +153,15 @@ namespace PLUME.Viewer.Analysis
             if (evt.target is not Label)
                 _analysis.ClearGenerationMessage();
         }
+
+        // Why the last generation did not finish, or null.
+        private (string Text, HelpBoxMessageType Type)? GenerationMessage => _analysis.Status switch
+        {
+            AnalysisStatus.Cancelled =>
+                ("Generation cancelled. Earlier results are unchanged.", HelpBoxMessageType.Info),
+            AnalysisStatus.Failed => (_analysis.Error, HelpBoxMessageType.Error),
+            _ => null
+        };
 
         // Shows why the last generation did not finish, or what to know of its result, or nothing for null.
         private void SetGenerationMessage((string Text, HelpBoxMessageType Type)? message)
@@ -167,29 +179,35 @@ namespace PLUME.Viewer.Analysis
         public override void Refresh()
         {
             _options.Refresh();
-            var generating = _analysis.IsGenerating;
+            var generating = _analysis.Status == AnalysisStatus.Generating;
             var otherAnalysisGenerating = _player.IsAnalysisGenerating && !generating;
             var missingInput = generating ? null : _analysis.MissingInput(_parameters);
             _generateButton.SetEnabled(!generating && !otherAnalysisGenerating && missingInput == null);
             SetGenerationMessage(generating ? null
                 : missingInput != null ? (missingInput, HelpBoxMessageType.Error)
-                : _analysis.GenerationMessage);
+                : GenerationMessage);
 
             _generateButton.style.display = generating ? DisplayStyle.None : DisplayStyle.Flex;
             _generatingPanel.style.display = generating ? DisplayStyle.Flex : DisplayStyle.None;
             _cancelButton.SetEnabled(generating);
 
             if (generating)
-                _generationProgressBar.value = _analysis.GenerationProgress;
+                _generationProgressBar.value = _analysis.Progress;
 
             _analysis.RefreshOptions(_parameters, _timeRange.StartTime, _timeRange.EndTime);
         }
 
-        // With a copy of the parameters, which the fields no longer change.
+        // With a copy of the parameters, which the fields no longer change, over the time range: one generation at a
+        // time, as the replay of its frames takes the scene.
         public override void Generate()
         {
             _options.Refresh();
-            _analysis.Generate((TParameters)_parameters.Copy(), _timeRange.StartTime, _timeRange.EndTime);
+            if (_player.IsAnalysisGenerating)
+                return;
+
+            _ = _analysis.Run((TParameters)_parameters.Copy(), new RecordQueries(_player.Record,
+                _player.RecordAssetBundle, _player.playerModulesRoot, _timeRange.StartTime, _timeRange.EndTime,
+                progress => _analysis.Progress = progress));
         }
 
         // The card of each result, from the results' state and what its parameters describe.

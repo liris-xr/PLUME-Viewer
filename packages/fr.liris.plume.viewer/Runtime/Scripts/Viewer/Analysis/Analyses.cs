@@ -1,14 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using UnityEngine;
 
 namespace PLUME.Viewer.Analysis
 {
     /// <summary>
-    /// The analyses of the viewer, each with its panel: every public <see cref="AnalysisModule{TResult,TParameters}"/>
-    /// of the assemblies loaded, the viewer's and its addons', with no list to add them to. Each is created under the
-    /// player once the main window opens, and set up for the record once it is loaded.
+    /// The analyses of the viewer, each with its panel: every public <see cref="Analysis{TParameters,TResult}"/> of the
+    /// assemblies loaded, the viewer's and its addons', with no list to add them to. Each is created once the main
+    /// window opens, and set up for the record once it is loaded.
     /// </summary>
     internal sealed class Analyses : IDisposable
     {
@@ -21,16 +20,11 @@ namespace PLUME.Viewer.Analysis
         }
 
         /// <param name="types">The analyses to create, subclasses of
-        /// <see cref="AnalysisModule{TResult,TParameters}"/>.</param>
+        /// <see cref="Analysis{TParameters,TResult}"/>.</param>
         internal Analyses(Player.Player player, IEnumerable<Type> types)
         {
             _player = player;
-            _panels = types.Select(type =>
-                {
-                    var host = new GameObject(type.Name);
-                    host.transform.SetParent(player.transform, false);
-                    return (IPanelAnalysis)host.AddComponent(type);
-                })
+            _panels = types.Select(type => (IPanelAnalysis)Activator.CreateInstance(type))
                 .OrderBy(analysis => analysis.Order).ThenBy(analysis => analysis.Title, StringComparer.Ordinal)
                 .Select(analysis => analysis.CreatePanel(player))
                 .ToList();
@@ -64,6 +58,8 @@ namespace PLUME.Viewer.Analysis
                 panel.Open(duration);
         }
 
+        /// <summary>Cancels the generation running, if any, and releases the results, e.g. once the viewer closes.
+        /// </summary>
         public void Dispose()
         {
             foreach (var panel in _panels)

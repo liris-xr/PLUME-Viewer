@@ -1,7 +1,7 @@
 ﻿using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using PLUME.Sample;
 using PLUME.Sample.Common;
 using UnityEngine;
@@ -9,8 +9,8 @@ using Quaternion = UnityEngine.Quaternion;
 
 namespace PLUME.Viewer.Analysis.Trajectory
 {
-    public class TrajectoryAnalysisModule : AnalysisModule<TrajectoryAnalysisModuleResult,
-        TrajectoryAnalysisModuleParameters>
+    public class TrajectoryAnalysisModule : Analysis<TrajectoryAnalysisModuleParameters,
+        TrajectoryAnalysisModuleResult>
     {
         public override string Title => "Trajectory";
 
@@ -19,9 +19,10 @@ namespace PLUME.Viewer.Analysis.Trajectory
         protected override TrajectoryAnalysisModuleResult NewResult(TrajectoryAnalysisModuleParameters parameters) =>
             new(parameters);
 
-        protected override IEnumerator Fill(TrajectoryAnalysisModuleResult result,
+        protected override async Task Fill(TrajectoryAnalysisModuleResult result,
             TrajectoryAnalysisModuleParameters parameters)
         {
+            var queries = parameters.Queries;
             var teleportationIndices = new List<int>();
             var markersIndices = new List<int>();
             var points = new List<TrajectorySegmentPoint>();
@@ -30,7 +31,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
             // Each marker shown is at the first point at or after its time.
             var markers = parameters.Markers == null
                 ? new List<RawSample<Marker>>()
-                : Queries.Markers().Where(sample => parameters.Markers.Contains(sample.Payload.Label)).ToList();
+                : queries.Markers().Where(sample => parameters.Markers.Contains(sample.Payload.Label)).ToList();
             var nextMarker = 0;
 
             void AddPoint(ulong time, ObjectPose pose)
@@ -58,7 +59,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
 
             // Where the object is in the last frame held, null while it is not there.
             ObjectPose? lastPose = null;
-            yield return Queries.HeldFrames(frame =>
+            await queries.HeldFrames(frame =>
             {
                 lastPose = frame.PoseOf(parameters.Object);
                 // The frame holding the range's start is its first point, at the start.
@@ -70,7 +71,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
             if (lastPose is { } endPose)
                 AddPoint(result.EndTime, endPose);
 
-            if (Queries.Missing("object", parameters.Object) is { } missing)
+            if (queries.Missing("object", parameters.Object) is { } missing)
                 FailGeneration(missing);
 
             // Simplify trajectory but make sure that we keep the points with markers and teleportation intact

@@ -1,11 +1,11 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using Google.Protobuf.Reflection;
 using NUnit.Framework;
 using PLUME.Sample;
@@ -128,24 +128,31 @@ namespace PLUME.Tests
             return queries;
         }
 
-        // As a generation runs, the enumerators it yields included, once the frames are decoded by another thread.
-        internal static void Run(IEnumerator coroutine)
+        // Runs a generation asking these queries to its end, going on at each frame as the viewer does, once the
+        // frames are decoded by another thread.
+        internal static void Run(RecordQueries queries, Task generating)
         {
             var watch = Stopwatch.StartNew();
-            var running = new Stack<IEnumerator>();
-            running.Push(coroutine);
-
-            while (running.Count > 0)
+            while (!generating.IsCompleted)
             {
                 Assert.Less(watch.ElapsedMilliseconds, 5000);
-
-                if (!running.Peek().MoveNext())
-                    running.Pop();
-                else if (running.Peek().Current is IEnumerator nested)
-                    running.Push(nested);
-                else
-                    Thread.Sleep(1);
+                Thread.Sleep(1);
+                queries.Resume();
             }
+
+            generating.GetAwaiter().GetResult();
+        }
+
+        // The result an analysis generates with these parameters over [start, end] of the record, without the viewer.
+        internal static TResult Generate<TParameters, TResult>(Analysis<TParameters, TResult> analysis,
+            TParameters parameters, Record record, GameObject modules, ulong start, ulong end)
+            where TParameters : AnalysisParameters, new() where TResult : AnalysisModuleResult
+        {
+            using var queries = new RecordQueries(record, null, modules.transform, start, end);
+            parameters.Queries = queries;
+            var generating = analysis.Generate(parameters);
+            Run(queries, generating);
+            return generating.Result;
         }
 
         [Test]
@@ -153,7 +160,8 @@ namespace PLUME.Tests
         {
             var held = new List<(ulong Timestamp, ulong Held, Vector3 Position)>();
 
-            Run(Queries(15, 35).HeldFrames(
+            var queries = Queries(15, 35);
+            Run(queries, queries.HeldFrames(
                 frame => held.Add((frame.Timestamp, frame.Held, frame.PoseOf(Child).Value.Position))));
 
             // The frame at 10 holds [15, 20), the child then at 2 in its parent scaled by 2.
@@ -169,7 +177,8 @@ namespace PLUME.Tests
         {
             var poses = new List<ObjectPose>();
 
-            Run(Queries(0, 5).HeldFrames(frame => poses.Add(frame.PoseOf(Child).Value)));
+            var queries = Queries(0, 5);
+            Run(queries, queries.HeldFrames(frame => poses.Add(frame.PoseOf(Child).Value)));
 
             var pose = poses.Single();
             Assert.That(pose.Position, Is.EqualTo(new Vector3(2, 0, 0)));
@@ -192,7 +201,7 @@ namespace PLUME.Tests
             try
             {
                 // Held at 0 and 10, before it is created.
-                Run(queries.HeldFrames(frame =>
+                Run(queries, queries.HeldFrames(frame =>
                 {
                     Assert.IsNull(frame.ObjectOf(Late));
                     Assert.IsNull(frame.PoseOf(Late));
@@ -217,7 +226,7 @@ namespace PLUME.Tests
         public void AnObjectInSomeFrameHeld_IsNotMissing()
         {
             var queries = Queries(15, 35);
-            Run(queries.HeldFrames(frame => frame.ObjectOf(Late)));
+            Run(queries, queries.HeldFrames(frame => frame.ObjectOf(Late)));
 
             Assert.That(queries.Missing("object", Late), Is.Null);
         }

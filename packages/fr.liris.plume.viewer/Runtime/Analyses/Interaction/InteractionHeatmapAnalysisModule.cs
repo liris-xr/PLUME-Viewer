@@ -1,12 +1,12 @@
 using System;
-using System.Collections;
 using System.Linq;
+using System.Threading.Tasks;
 using PLUME.Sample.Unity.XRITK;
 
 namespace PLUME.Viewer.Analysis.Interaction
 {
-    public class InteractionHeatmapAnalysisModule : AnalysisModule<InteractionHeatmapAnalysisResult,
-        InteractionAnalysisModuleParameters>
+    public class InteractionHeatmapAnalysisModule : Analysis<InteractionAnalysisModuleParameters,
+        InteractionHeatmapAnalysisResult>
     {
         public override string Title => "Interaction Heatmap";
 
@@ -15,10 +15,10 @@ namespace PLUME.Viewer.Analysis.Interaction
         protected override InteractionHeatmapAnalysisResult NewResult(InteractionAnalysisModuleParameters parameters) =>
             new(parameters);
 
-        protected override IEnumerator Fill(InteractionHeatmapAnalysisResult result,
+        protected override Task Fill(InteractionHeatmapAnalysisResult result,
             InteractionAnalysisModuleParameters parameters)
         {
-            foreach (var interaction in Queries.Interactions())
+            foreach (var interaction in parameters.Queries.Interactions())
             {
                 if (parameters.Interaction == InteractionType.Hover &&
                     interaction.Type != XRITKInteractionType.HoverEnter)
@@ -38,7 +38,7 @@ namespace PLUME.Viewer.Analysis.Interaction
                 result.Add(interaction.Interactable, 1);
             }
 
-            yield break;
+            return Task.CompletedTask;
         }
 
         protected override string EmptyWarning(InteractionAnalysisModuleParameters parameters) =>

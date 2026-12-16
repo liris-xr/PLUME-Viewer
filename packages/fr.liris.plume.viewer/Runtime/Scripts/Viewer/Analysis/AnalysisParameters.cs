@@ -20,6 +20,10 @@ namespace PLUME.Viewer.Analysis
     /// </summary>
     public abstract class AnalysisParameters
     {
+        /// <summary>What a generation asks of the record over its time range: set by the viewer on the copy it
+        /// generates with, null in the panel's.</summary>
+        public RecordQueries Queries { get; internal set; }
+
         /// <summary>
         /// The rules between the parameters: may fix values, or reject one by throwing a
         /// <see cref="ParameterException"/>. Called when the panel opens, after every edit and before each run, so it
@@ -51,8 +55,8 @@ namespace PLUME.Viewer.Analysis
         internal string MissingInput() => Validate()?.Message ?? AnalysisParameter.Of(GetType())
             .FirstOrDefault(parameter => parameter.IsMissing(this))?.MissingMessage;
 
-        /// <summary>A copy of the values, e.g. those a generation runs with, whatever the panel's fields become.
-        /// </summary>
+        /// <summary>A copy of the values, e.g. those a generation runs with, whatever the panel's fields become: it is
+        /// validated again as the generation starts (see <see cref="MissingInput"/>).</summary>
         internal AnalysisParameters Copy() => (AnalysisParameters)MemberwiseClone();
     }
 

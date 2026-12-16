@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
-using UnityEngine.UIElements;
 
 namespace PLUME.Viewer.Analysis
 {
@@ -13,27 +12,28 @@ namespace PLUME.Viewer.Analysis
     /// and showing again the results it replaced. Its analysis' panel draws the results and forwards the user's
     /// actions here.
     /// </summary>
-    public sealed class AnalysisResults<T> : IDisposable where T : AnalysisModuleResult
+    public sealed class AnalysisResults<TParameters, TResult> : IDisposable
+        where TParameters : AnalysisParameters, new() where TResult : AnalysisModuleResult
     {
-        private readonly AnalysisModuleWithResults<T> _module;
+        private readonly Analysis<TParameters, TResult> _module;
         private readonly ViewportViews _views;
-        private readonly Func<T, int, ResultDescription> _describe;
-        private readonly List<T> _results = new();
+        private readonly Func<TResult, int, ResultDescription> _describe;
+        private readonly List<TResult> _results = new();
 
         // The view of each result, complete or being generated; listed by the viewports if they can show it.
-        private readonly Dictionary<T, AnalysisResultView> _resultViews = new();
+        private readonly Dictionary<TResult, AnalysisResultView> _resultViews = new();
 
         // Where each result was last exported, or why it was not.
-        private readonly Dictionary<T, (string Text, string Destination, bool Failed)> _exports = new();
+        private readonly Dictionary<TResult, (string Text, string Destination, bool Failed)> _exports = new();
 
         // The result being generated, and the views of this analysis it replaced in viewports, shown again if it is
         // discarded.
-        private T _generating;
+        private TResult _generating;
         private readonly List<(IViewport Viewport, IViewportView Replaced)> _replaced = new();
 
         /// <param name="describe">What a result is, for the user, given its number among the results, from 1.</param>
-        public AnalysisResults(AnalysisModuleWithResults<T> module, ViewportViews views,
-            Func<T, int, ResultDescription> describe)
+        public AnalysisResults(Analysis<TParameters, TResult> module, ViewportViews views,
+            Func<TResult, int, ResultDescription> describe)
         {
             _module = module;
             _views = views;
@@ -46,18 +46,18 @@ namespace PLUME.Viewer.Analysis
         public event Action Changed;
 
         /// <summary>The complete results, in the order they were generated.</summary>
-        public IReadOnlyList<T> All => _results;
+        public IReadOnlyList<TResult> All => _results;
 
         /// <summary>The view of a result, complete or being generated, with its name.</summary>
-        public AnalysisResultView ViewOf(T result) => _resultViews[result];
+        public AnalysisResultView ViewOf(TResult result) => _resultViews[result];
 
         /// <summary>What the last export of a result wrote, and where, or why it failed; null before any.</summary>
-        public (string Text, string Destination, bool Failed)? ExportOf(T result) =>
+        public (string Text, string Destination, bool Failed)? ExportOf(TResult result) =>
             _exports.TryGetValue(result, out var export) ? export : null;
 
         /// <summary>Deletes a result: the viewports showing it hide it, then it is released. The next ones are
         /// numbered again.</summary>
-        public void Delete(T result)
+        public void Delete(TResult result)
         {
             if (!_results.Remove(result))
                 return;
@@ -70,7 +70,7 @@ namespace PLUME.Viewer.Analysis
         }
 
         /// <param name="name">The name the user gave it; empty for the default one.</param>
-        public void Rename(T result, string name)
+        public void Rename(TResult result, string name)
         {
             _resultViews[result].CustomName = name;
             Refresh();
@@ -79,7 +79,7 @@ namespace PLUME.Viewer.Analysis
         /// <summary>Writes an export of a result, then keeps what was written where, or why it was not.</summary>
         /// <param name="write">Writes it, and returns what it wrote, before the destination, e.g. "Exported 12 files
         /// to".</param>
-        public void Export(T result, string destination, Func<string> write)
+        public void Export(TResult result, string destination, Func<string> write)
         {
             var name = _resultViews[result].Name;
             try
@@ -126,7 +126,7 @@ namespace PLUME.Viewer.Analysis
             }
             else if (_generating != null)
             {
-                if (_module.LastGenerationCompleted)
+                if (_module.Status == AnalysisStatus.Done)
                     _results.Add(_generating);
                 else
                     Discard(_generating);
@@ -159,12 +159,12 @@ namespace PLUME.Viewer.Analysis
 
         // The viewports showing a discarded result hide it and tell why, e.g. "Position Heatmap 2 was cancelled.";
         // those it was shown in instead of other results show them again, if they show nothing else since.
-        private void Discard(T result)
+        private void Discard(TResult result)
         {
             var view = _resultViews[result];
             _resultViews.Remove(result);
-            var reason = _module.GenerationMessage is { Type: HelpBoxMessageType.Error } failure
-                ? $"{view.Name} failed: {failure.Text}"
+            var reason = _module.Status == AnalysisStatus.Failed
+                ? $"{view.Name} failed: {_module.Error}"
                 : $"{view.Name} was cancelled.";
             _views.Remove(view, reason);
 

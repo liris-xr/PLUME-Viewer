@@ -1,6 +1,6 @@
 ﻿using System;
-using System.Collections;
 using System.Linq;
+using System.Threading.Tasks;
 using PLUME.Viewer.Gaze;
 using PLUME.Viewer.Pickers;
 using UnityEngine.Rendering;
@@ -15,7 +15,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
     /// frustum's image as a fraction of its half width (see <see cref="HeatmapProjection"/>). Per object, the object the
     /// centre of the gaze hits gets the time the frame is held (see <see cref="GazeHits"/>).
     /// </summary>
-    public class EyeGazeAnalysisModule : AnalysisModule<EyeGazeAnalysisResult, EyeGazeAnalysisModuleParameters>
+    public class EyeGazeAnalysisModule : Analysis<EyeGazeAnalysisModuleParameters, EyeGazeAnalysisResult>
     {
         // The fields of the panel shared with the eye gaze visualizer, and its gaze frame field.
         private ObjectPickerField _xrCameraField;
@@ -27,45 +27,43 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
         private Record _sourceRecord;
 
-        private HeatmapProjection _projection;
-        private GazeHits _hits;
-
         public override string Title => "Eye Gaze Heatmap";
 
         protected override int Order => 1;
 
-        // Made on first use: edit mode, e.g. in tests, calls no Awake.
-        private HeatmapProjection Projection => _projection ??= new HeatmapProjection(gameObject);
-        private GazeHits Hits => _hits ??= new GazeHits();
-
         protected override EyeGazeAnalysisResult NewResult(EyeGazeAnalysisModuleParameters parameters) =>
             new(parameters);
 
-        protected override IEnumerator Fill(EyeGazeAnalysisResult result, EyeGazeAnalysisModuleParameters parameters)
+        protected override async Task Fill(EyeGazeAnalysisResult result, EyeGazeAnalysisModuleParameters parameters)
         {
-            var gaze = new GazeOverTime(Record, parameters.XRCamera, parameters.PositionAction,
+            var queries = parameters.Queries;
+            var gaze = new GazeOverTime(queries.Record, parameters.XRCamera, parameters.PositionAction,
                 parameters.RotationAction, parameters.ChosenFrame, parameters.UseHeadPose);
             var lens = GazeOverTime.Lens(parameters.FovealAngle);
-            var perObject = parameters.Granularity == EyeGazeGranularity.Object;
-            if (!perObject)
-                Projection.Begin(result, Queries, parameters.Receivers, parameters.IncludeChildren, lens);
 
             // No gaze to project or to hit anything before the first sample, while tracking is lost, or when left out.
-            yield return Queries.HeldFrames(frame =>
+            if (parameters.Granularity == EyeGazeGranularity.Object)
             {
-                if (perObject)
-                    Hits.AddTimeToObjectHit(frame, gaze, lens, result);
-                else
-                    Projection.Add(frame, gaze.At(frame).Pose, frame.Held / 1e9f);
-            });
-
-            // Per object, the hits not read back yet.
-            if (perObject)
-                AsyncGPUReadback.WaitAllRequests();
+                using var hits = new GazeHits();
+                try
+                {
+                    await queries.HeldFrames(frame => hits.AddTimeToObjectHit(frame, gaze, lens, result));
+                }
+                finally
+                {
+                    // The hits not read back yet, before their texture goes.
+                    AsyncGPUReadback.WaitAllRequests();
+                }
+            }
             else
-                Projection.End();
+            {
+                using var projection = new HeatmapProjection();
+                projection.Begin(result, queries, parameters.Receivers, parameters.IncludeChildren, lens);
+                await queries.HeldFrames(frame => projection.Add(frame, gaze.At(frame).Pose, frame.Held / 1e9f));
+                projection.End();
+            }
 
-            if (Queries.Missing("XR camera", parameters.XRCamera) is { } missing)
+            if (queries.Missing("XR camera", parameters.XRCamera) is { } missing)
                 FailGeneration(missing);
 
             var report = gaze.Report(result.StartTime, result.EndTime);
@@ -115,7 +113,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             _gazeFrameField.MissingInput ??
             (parameters.Granularity == EyeGazeGranularity.Object
                 ? null
-                : Projection.CheckSupport(parameters.SamplePoints));
+                : HeatmapProjection.CheckSupport(parameters.SamplePoints));
 
         protected override string EmptyWarning(EyeGazeAnalysisModuleParameters parameters) =>
             parameters.Granularity == EyeGazeGranularity.Object
@@ -149,13 +147,6 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             var exclusions = new EyeGazeExclusionsBox();
             exclusions.Show(result.GazeFrame?.Tally);
             notes.Add(exclusions);
-        }
-
-        protected override void OnDestroy()
-        {
-            base.OnDestroy();
-            _projection?.Dispose();
-            _hits?.Dispose();
         }
     }
 }

@@ -1,10 +1,8 @@
 using System;
-using System.Collections;
 using NUnit.Framework;
 using PLUME.Viewer;
 using PLUME.Viewer.Analysis;
 using UnityEngine;
-using Object = UnityEngine.Object;
 
 namespace PLUME.Tests
 {
@@ -12,18 +10,16 @@ namespace PLUME.Tests
     // camera, so nothing is drawn.
     public class ProgressiveResultTests
     {
-        private GameObject _gameObject;
-        private FillingModule _module;
+        private FillingAnalysis _analysis;
         private FillingResult _result;
         private ViewportViews _views;
-        private AnalysisResults<FillingResult> _results;
+        private AnalysisResults<NoParameters, FillingResult> _results;
         private TestViewport[] _viewports;
 
         [SetUp]
         public void SetUp()
         {
-            _gameObject = new GameObject("Module");
-            _module = _gameObject.AddComponent<FillingModule>();
+            _analysis = new FillingAnalysis();
             _result = new FillingResult();
             _views = new ViewportViews(Array.Empty<IViewportView>());
             _viewports = new[]
@@ -31,7 +27,7 @@ namespace PLUME.Tests
                 new TestViewport(_views, ViewportViews.Analysis),
                 new TestViewport(_views, ViewportViews.Analysis)
             };
-            _results = new AnalysisResults<FillingResult>(_module, _views,
+            _results = new AnalysisResults<NoParameters, FillingResult>(_analysis, _views,
                 (_, number) => new ResultDescription("Test", number, "", 0, 0));
             _result.IsShown = () =>
                 Array.Exists(_viewports, viewport => (viewport.View as AnalysisResultView)?.Result == _result);
@@ -40,10 +36,10 @@ namespace PLUME.Tests
         [TearDown]
         public void TearDown()
         {
+            _analysis.CancelGeneration();
             _results.Dispose();
             foreach (var viewport in _viewports)
                 viewport.Dispose();
-            Object.DestroyImmediate(_gameObject);
         }
 
         private void UpdateViewports()
@@ -53,19 +49,17 @@ namespace PLUME.Tests
         }
 
         // Starts filling the result, shown in the first viewport as a new result, then in the second as chosen there.
-        private IEnumerator BeginFilling(int steps)
+        private void BeginFilling(int frames)
         {
-            var run = _module.RunGeneration(_module.Filling(_result, steps));
-            run.MoveNext();
+            _analysis.Start(_result, frames);
             _viewports[1].Show(_results.ViewOf(_result));
-            return run;
         }
 
         [Test]
         public void AResultFillingInTwoViewports_ShowsItsProgressAndStaysOnceComplete()
         {
-            var run = BeginFilling(4);
-            run.MoveNext();
+            BeginFilling(4);
+            _analysis.Resume();
             UpdateViewports();
 
             var view = _results.ViewOf(_result);
@@ -75,15 +69,13 @@ namespace PLUME.Tests
                 Assert.That(viewport.Host.Slots.Progress?.Value, Is.EqualTo(0.25f));
             }
 
-            // Its views are told it changed at every step, its analysis telling nothing.
-            Assert.That(_result.Version, Is.EqualTo(2));
+            // Its views are told it changed at every frame, its analysis telling nothing.
+            Assert.That(_result.Version, Is.EqualTo(1));
 
-            while (run.MoveNext())
-            {
-            }
+            _analysis.ResumeUntilEnded();
 
             UpdateViewports();
-            Assert.That(_module.GeneratingResult, Is.Null);
+            Assert.That(_analysis.GeneratingResult, Is.Null);
             Assert.That(_result.Progress, Is.Null);
             Assert.That(_result.Disposals, Is.Zero);
             CollectionAssert.AreEqual(new[] { _result }, _results.All);
@@ -102,7 +94,7 @@ namespace PLUME.Tests
 
             _viewports[1].Host.Slots.Progress?.Cancel();
 
-            Assert.That(_module.IsGenerating, Is.False);
+            Assert.That(_analysis.Status, Is.EqualTo(AnalysisStatus.Cancelled));
             Assert.That(_result.Disposals, Is.EqualTo(1));
             CollectionAssert.AreEqual(new[] { false }, _result.ShownWhenDisposed);
             foreach (var viewport in _viewports)
@@ -120,46 +112,20 @@ namespace PLUME.Tests
             UnityEngine.TestTools.LogAssert.Expect(LogType.Warning,
                 new System.Text.RegularExpressions.Regex("internal error"));
 
-            var run = _module.RunGeneration(FailingWhileFilling());
-            while (run.MoveNext())
-            {
-            }
+            _analysis.Bug = new InvalidOperationException("Bug");
+            _analysis.Start(_result, 100);
+            _analysis.ResumeUntilEnded();
 
             Assert.That(_result.Disposals, Is.EqualTo(1));
             Assert.That(_viewports[0].Host.RemovalReason, Is.EqualTo("Test 1 failed: Generation failed because of an " +
                                                                      "internal error. Details are in the log."));
         }
 
-        private IEnumerator FailingWhileFilling()
-        {
-            var filling = _module.Filling(_result, 100);
-            filling.MoveNext();
-            yield return null;
-            throw new InvalidOperationException("Bug");
-        }
-
-        [Test]
-        public void TheModuleDestroyedWhileGenerating_DiscardsTheResult()
-        {
-            BeginFilling(4);
-            var view = _results.ViewOf(_result);
-
-            // As when the record is unloaded or play mode exits: the module's OnDestroy cancels.
-            typeof(AnalysisModuleWithResults<FillingResult>).GetMethod("OnDestroy",
-                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(_module, null);
-
-            Assert.That(_result.Disposals, Is.EqualTo(1));
-            Assert.That(_viewports[0].View, Is.Null);
-            CollectionAssert.DoesNotContain(_views.All, view);
-        }
-
         [Test]
         public void AResultDeletedWhileShownInTwoViewports_LeavesBoth_ThenIsReleased()
         {
-            var run = BeginFilling(1);
-            while (run.MoveNext())
-            {
-            }
+            BeginFilling(1);
+            _analysis.ResumeUntilEnded();
 
             _results.Delete(_result);
 

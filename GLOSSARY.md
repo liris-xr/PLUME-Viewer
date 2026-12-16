@@ -20,12 +20,14 @@ last frame before it.
 
 **Record queries** (`RecordQueries`):
 What an **Analysis** asks of the record over a time range: its **Held frames**, the objects missing from them, the
-interactions, the markers.
+interactions, the markers. A **Generation** gets its own with its **Parameters**.
 
 ## Analyses
 
-**Analysis** (`AnalysisModule`):
-One measure over a time range, declared in one class: its title, **Parameters**, result and card.
+**Analysis** (`Analysis`):
+One measure over a time range, declared in one plain class: its title, **Parameters**, result and card. It computes:
+`Generate` makes a **Result** from **Parameters**. The viewer does the rest, and keeps the state of its last
+**Generation**: its status (generating, done, failed, cancelled), progress and error.
 
 **Parameters** (`AnalysisParameters`):
 Every value a **Generation** of an **Analysis** depends on, as the public fields of a class: its panel shows a field for
@@ -42,7 +44,8 @@ while a bool of the parameters is true (`ParameterGroup`).
 
 **Generation**:
 One run of an **Analysis** over a time range, from Generate to a **Result** kept, or discarded when cancelled or
-failed.
+failed. The viewer runs it with a copy of the **Parameters** and their **Record queries**, one at a time, going on at
+each frame it awaits; Cancel stops it there.
 
 **Result** (`AnalysisModuleResult`):
 What a **Generation** produced, with its time range and warnings. An empty one is kept, with a warning.
