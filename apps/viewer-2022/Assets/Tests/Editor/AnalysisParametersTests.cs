@@ -404,7 +404,9 @@ namespace PLUME.Tests
                 Assert.That(card.OutcomeTooltip, Does.StartWith("Accumulated gaze duration"));
                 Assert.That(Rows(card.Parameters), Is.EqualTo(new[]
                 {
-                    "Gaze: [Main]",
+                    "XR camera: [Main]",
+                    $"Position action: {GazePosition}",
+                    $"Rotation action: {GazeRotation}",
                     "Granularity: Surface",
                     "Receivers: [Ground, Wall, Main]",
                     "Ignored: _None_",
@@ -431,7 +433,9 @@ namespace PLUME.Tests
             Assert.That(card.Source, Is.EqualTo("Main"));
             Assert.That(Rows(card.Parameters), Is.EqualTo(new[]
             {
-                "Gaze: [Main]",
+                "XR camera: [Main]",
+                $"Position action: {GazePosition}",
+                $"Rotation action: {GazeRotation}",
                 "Granularity: Object",
                 "Ignored: _None_"
             }));

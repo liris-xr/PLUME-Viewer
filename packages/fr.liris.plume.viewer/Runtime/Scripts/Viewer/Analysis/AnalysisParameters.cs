@@ -267,7 +267,6 @@ namespace PLUME.Viewer
             IRecordedObjectSet { Scope: RecordedObjectScope.AllExcept } set when set.Guids.Any() =>
                 new ResultParameter($"{Label} (all except)", set.Guids.ToList()),
             IRecordedObjectSet => new ResultParameter(Label, "All", true),
-            GazeSource gaze => new ResultParameter(Label, new[] { gaze.Camera.Guid }),
             Array { Length: > 0 } array when RecordedType != null =>
                 new ResultParameter(Label, array.Cast<IRecordedObject>().Select(recorded => recorded.Guid).ToList()),
             string[] { Length: > 0 } texts => new ResultParameter(Label, string.Join(", ", texts)),

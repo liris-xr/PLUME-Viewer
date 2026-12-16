@@ -45,11 +45,21 @@ namespace PLUME.Viewer
         {
             var relevant = AnalysisParameter.Of(parameters.GetType())
                 .Where(parameter => parameter.IsRelevant(parameters)).ToList();
-            var source = relevant.Where(parameter => parameter.IsRequired && parameter.RecordedType != null)
+            var source = relevant.Where(parameter => parameter.IsRequired &&
+                                                     (parameter.RecordedType != null ||
+                                                      parameter.Type == typeof(GazeSource)))
                 .Select(parameter => SourceOf(parameter, parameter.Field.GetValue(parameters), nameOf))
                 .Where(text => text.Length > 0);
+            // A gaze source in the rows of its camera and actions.
             var rows = relevant.Where(parameter => parameter.Type != typeof(Record) && parameter.Type != typeof(TimeRange))
-                .Select(parameter => parameter.RowOf(parameters)).ToList();
+                .SelectMany(parameter => parameter.Field.GetValue(parameters) is GazeSource gaze
+                    ? new[]
+                    {
+                        new ResultParameter("XR camera", new[] { gaze.Camera.Guid }),
+                        new ResultParameter("Position action", gaze.PositionAction),
+                        new ResultParameter("Rotation action", gaze.RotationAction)
+                    }
+                    : new[] { parameter.RowOf(parameters) }).ToList();
             return new ResultCard(string.Join(" → ", source), rows);
         }
 
@@ -65,6 +75,7 @@ namespace PLUME.Viewer
             return value switch
             {
                 IRecordedObject recorded => nameOf(recorded.Guid),
+                GazeSource gaze => nameOf(gaze.Camera.Guid),
                 IRecordedObjectSet { Scope: RecordedObjectScope.Only } set => Brief(set.Guids),
                 IRecordedObjectSet { Scope: RecordedObjectScope.AllExcept } set when set.Guids.Any() =>
                     $"all {parameter.Noun} except {Brief(set.Guids)}",
