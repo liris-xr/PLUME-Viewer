@@ -77,9 +77,9 @@ namespace PLUME.Tests
             {
                 // The values' readable copies of the mesh are destroyed at the end of the frame, which edit mode does
                 // not allow.
-                for (var i = 0; i < _result.MeshValues.Count; i++)
+                for (var i = 0; i < _result.PointingDuration.MeshValues.Count; i++)
                     LogAssert.Expect(LogType.Error, ReplayTests.EditModeDestroy);
-                _result.Dispose();
+                _result.Release();
             }
 
             Object.DestroyImmediate(_modules);
@@ -89,11 +89,11 @@ namespace PLUME.Tests
         }
 
         private ControllerPointingResult Generate(PointingMode mode) => _result = RecordQueriesTests.Generate(
-            new ControllerPointingAnalysis(), new ControllerPointingParameters
+            new ControllerPointing(), new ControllerPointingParameters
             {
                 Controllers = new[] { new RecordedObject<Transform>(RecordQueriesTests.Late) },
                 Mode = mode,
-                Receivers = new[] { RecordQueriesTests.ParentObject }
+                Receivers = RecordedObjectSet.Only(new RecordedObject<Renderer>(RecordQueriesTests.Parent))
             }, _record, _modules, 0, 1_000_000_000);
 
         [Test]
@@ -112,7 +112,8 @@ namespace PLUME.Tests
 
             var result = Generate(PointingMode.Object);
 
-            Assert.That(result.ValueOf(RecordQueriesTests.Parent), Is.EqualTo(1).Within(1e-6), "from 20 ns to 1 s");
+            Assert.That(result.PointingDuration.ValueOf(RecordQueriesTests.Parent), Is.EqualTo(1).Within(1e-6),
+                "from 20 ns to 1 s");
         }
     }
 }

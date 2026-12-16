@@ -1,6 +1,8 @@
+using System;
 using NUnit.Framework;
 using PLUME.Viewer.Analysis;
 using PLUME.Viewer.Analysis.Position;
+using UnityEngine;
 
 namespace PLUME.Tests
 {
@@ -9,9 +11,10 @@ namespace PLUME.Tests
     {
         private static PositionHeatmapAnalysisResult Result(params string[] warnings)
         {
-            var result = new PositionHeatmapAnalysisResult(new PositionHeatmapAnalysisModuleParameters());
+            var result = new PositionHeatmapAnalysisResult(
+                new SpatialValues(Array.Empty<RecordedObject<Renderer>>(), new TriangleGridSampler()));
             foreach (var warning in warnings)
-                result.AddWarning(warning);
+                result.Warn(warning);
             return result;
         }
 
@@ -26,7 +29,7 @@ namespace PLUME.Tests
             }
             finally
             {
-                result.Dispose();
+                result.Release();
             }
         }
 
@@ -40,7 +43,7 @@ namespace PLUME.Tests
             }
             finally
             {
-                result.Dispose();
+                result.Release();
             }
         }
     }

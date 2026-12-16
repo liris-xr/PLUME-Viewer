@@ -2,6 +2,7 @@ using System;
 using System.Threading.Tasks;
 using PLUME.Viewer.Analysis;
 using UnityEngine;
+using static Liris.SymbolicFormulas.SymbolicMath;
 
 namespace PLUME.Viewer.Samples.ControllerPointing
 {
@@ -10,98 +11,85 @@ namespace PLUME.Viewer.Samples.ControllerPointing
         // Where the rays land on the receivers' surfaces.
         Surface,
 
-        // Each object hit at the centre of a ray, as a whole.
+        // The object hit at the centre of each ray, as a whole.
         Object
     }
 
+    /// <summary>The time the controllers' rays pointed at each part of the scene's surfaces, or at each object.</summary>
     public class ControllerPointingParameters : AnalysisParameters
     {
-        [Header("Source")]
+        public Record Record;
+        public TimeRange Range;
+
         [Hint("LeftHand Controller", "RightHand Controller")]
         public RecordedObject<Transform>[] Controllers = { };
 
-        [Header("Targets")]
         public PointingMode Mode = PointingMode.Surface;
 
         [RelevantIf(nameof(PerSurface))]
-        public RecordedObject<GameObject>[] Receivers = { };
+        public RecordedObjectSet<Renderer> Receivers = RecordedObjectSet<Renderer>.All;
 
         [AllowEmpty]
-        [Tooltip("Objects that neither block nor receive, e.g. a HUD or a vignette in front of the camera.")]
+        [Tooltip("Objects that neither block nor receive, e.g. a HUD in front of the camera.")]
         public RecordedObject<GameObject>[] Ignored = { };
 
-        [Unit("m")]
         [RelevantIf(nameof(PerSurface))]
-        public float RayWidth = 0.1f;
+        [Unit("samples/m²")] public float SampleDensity = 1000;
 
-        [Unit("σ")]
         [RelevantIf(nameof(PerSurface))]
-        public float Spread = 4;
-
-        [Unit("samples/m²")]
-        [RelevantIf(nameof(PerSurface))]
-        public float Density = 1000;
-
-        public TimeRange Range;
+        [Unit("m")] public float RayWidth = 0.1f;
 
         private bool PerSurface => Mode == PointingMode.Surface;
     }
 
-    // Seconds pointed at, several controllers summed.
-    public class ControllerPointingResult : MeshHeatmapResult
-    {
-        public ControllerPointingResult(ControllerPointingParameters parameters) : base("Pointing time",
-            parameters.Mode == PointingMode.Surface
-                ? HeatmapSamplePoints.UniformOverSurfaces
-                : HeatmapSamplePoints.Objects,
-            parameters.Spread, parameters.Density)
-        {
-            Parameters = parameters;
-        }
-
-        public ControllerPointingParameters Parameters { get; }
-    }
-
-    public class ControllerPointingAnalysis : Analysis<ControllerPointingParameters, ControllerPointingResult>
+    public class ControllerPointing : Analysis<ControllerPointingParameters, ControllerPointingResult>
     {
         public override string Title => "Controller Pointing";
 
         public override async Task<ControllerPointingResult> Generate(ControllerPointingParameters parameters)
         {
-            if (parameters.Mode == PointingMode.Surface &&
-                HeatmapProjection.CheckSupport(HeatmapSamplePoints.UniformOverSurfaces) is { } unsupported)
-                throw new AddonException(unsupported);
+            var perSurface = parameters.Mode == PointingMode.Surface;
+            var pointingDuration = perSurface
+                ? new SpatialValues(parameters.Record.Resolve(parameters.Receivers),
+                    new TriangleGridSampler { Density = parameters.SampleDensity })
+                : new SpatialValues(new ObjectSampler());
 
-            var result = new ControllerPointingResult(parameters);
-            var queries = parameters.Queries;
-            var halfWidth = parameters.RayWidth / 2;
-            using var projection = parameters.Mode == PointingMode.Surface ? new HeatmapProjection() : null;
-            projection?.Begin(result, queries, parameters.Receivers, includeChildren: true,
-                Matrix4x4.Ortho(-halfWidth, halfWidth, -halfWidth, halfWidth, 0, 1000));
-
-            await queries.HeldFrames(frame =>
+            await foreach (var frame in parameters.Record.ReplayFramesAsync(parameters.Range))
             {
                 // The controllers' own models must not block their rays.
                 frame.Hide(parameters.Controllers);
                 frame.Hide(parameters.Ignored);
+
                 foreach (var controller in parameters.Controllers)
                 {
-                    Pose? pointOfView = frame.PoseOf(controller) is { } pose
-                        ? new Pose(pose.Position, pose.Rotation)
-                        : null;
-                    if (projection != null)
-                        projection.Add(frame, pointOfView, frame.Duration);
-                    else if (pointOfView is { } aim &&
-                             frame.Raycast(new Ray(aim.position, aim.forward)) is { } hit &&
-                             hit.Object.Guid != Guid.Empty)
-                        result.Add(hit.Object.Guid, frame.Duration);
-                }
-            });
-            projection?.End();
-            return result;
-        }
+                    var controllerTransform = frame.Find(controller);
+                    if (controllerTransform == null)
+                        continue;
 
-        protected override void Describe(ControllerPointingResult result, ResultCard card) =>
-            card.AddRow("Peak pointing time", $"{result.MaxValue:0.###} s");
+                    if (perSurface)
+                    {
+                        var ray = Projection.Orthographic(controllerTransform.position, controllerTransform.forward,
+                            controllerTransform.up, height: parameters.RayWidth);
+                        pointingDuration.Add(ray,
+                            sample => frame.Duration * Falloff.Gaussian(Length(sample.ProjectedPosition)));
+                    }
+                    else if (frame.Raycast(new Ray(controllerTransform.position, controllerTransform.forward)) is
+                             { } hit && hit.Object.Guid != Guid.Empty)
+                    {
+                        pointingDuration.Add(hit.Object.Guid, frame.Duration);
+                    }
+                }
+            }
+
+            return new ControllerPointingResult(pointingDuration);
+        }
+    }
+
+    public class ControllerPointingResult : AnalysisModuleResult
+    {
+        [Unit("s")]
+        public readonly SpatialValues PointingDuration;
+
+        public ControllerPointingResult(SpatialValues pointingDuration) => PointingDuration = pointingDuration;
     }
 }

@@ -7,8 +7,10 @@ namespace PLUME.Viewer.Analysis
 {
     /// <summary>
     /// The results of an analysis, from the moment a generation completes one until it is deleted: each is numbered
-    /// and named, listed by the viewports and shown where a new result goes, renamed, exported and deleted. Its
-    /// analysis' panel draws the results and forwards the user's actions here.
+    /// and named, listed by the viewports and shown where a new result goes, renamed, exported and deleted. While a
+    /// generation runs, its view shows its progress there; once it completes, its result, else the viewports tell why
+    /// and show again the results it replaced. Its analysis' panel draws the results and forwards the user's actions
+    /// here.
     /// </summary>
     public sealed class AnalysisResults<TParameters, TResult> : IDisposable
         where TParameters : AnalysisParameters, new() where TResult : AnalysisModuleResult
@@ -24,6 +26,11 @@ namespace PLUME.Viewer.Analysis
         // Where each result was last exported, or why it was not.
         private readonly Dictionary<TResult, (string Text, string Destination, bool Failed)> _exports = new();
 
+        // The view of the generation running, showing its progress, and the views of this analysis it replaced in
+        // viewports, shown again if it ends without a result.
+        private AnalysisResultView _generating;
+        private readonly List<(IViewport Viewport, IViewportView Replaced)> _replaced = new();
+
         /// <param name="describe">What a result is, for the user, given its number among the results, from 1.</param>
         public AnalysisResults(Analysis<TParameters, TResult> module, ViewportViews views,
             Func<TResult, int, ResultDescription> describe)
@@ -31,7 +38,9 @@ namespace PLUME.Viewer.Analysis
             _module = module;
             _views = views;
             _describe = describe;
+            _module.Started += OnStarted;
             _module.Generated += OnGenerated;
+            _module.Discarded += OnDiscarded;
         }
 
         /// <summary>Raised once a result was added, deleted, renamed or exported.
@@ -58,7 +67,7 @@ namespace PLUME.Viewer.Analysis
             _views.Remove(_resultViews[result]);
             _resultViews.Remove(result);
             _exports.Remove(result);
-            (result as IDisposable)?.Dispose();
+            result.Release();
             Refresh();
         }
 
@@ -92,27 +101,72 @@ namespace PLUME.Viewer.Analysis
         /// <summary>Hides the results from the viewports and releases them, e.g. once the viewer closes.</summary>
         public void Dispose()
         {
+            _module.Started -= OnStarted;
             _module.Generated -= OnGenerated;
+            _module.Discarded -= OnDiscarded;
+            if (_generating != null)
+                _views.Remove(_generating);
+            _generating = null;
             foreach (var view in _resultViews.Values)
                 _views.Remove(view);
             _resultViews.Clear();
             foreach (var result in _results)
-                (result as IDisposable)?.Dispose();
+                result.Release();
             _results.Clear();
         }
 
-        // A generation completed: its result is added, and shown.
+        // A generation started: its view shows its progress where a new result goes.
+        private void OnStarted()
+        {
+            if (!AnalysisResultView.CanShow(typeof(TResult)))
+                return;
+
+            _generating = new AnalysisResultView(null, _describe(null, _results.Count + 1), _module.CancelGeneration,
+                () => _module.Progress);
+            _views.Add(_generating);
+            ShowNew(_generating);
+            Refresh();
+        }
+
+        // A generation completed: its result is added, and shown, in its view if it had one.
         private void OnGenerated(TResult result)
         {
             _results.Add(result);
-            var view = _resultViews[result] = new AnalysisResultView(result, _describe(result, _results.Count),
+            var view = _generating ?? new AnalysisResultView(result, _describe(result, _results.Count),
                 _module.CancelGeneration);
-            if (AnalysisResultView.CanShow(result))
+            view.Result = result;
+            _resultViews[result] = view;
+            if (_generating == null && AnalysisResultView.CanShow(result))
             {
                 _views.Add(view);
                 ShowNew(view);
             }
 
+            _generating = null;
+            _replaced.Clear();
+            Refresh();
+        }
+
+        // A generation ended without a result: the viewports showing its view hide it and tell why, e.g. "Position
+        // Heatmap 2 was cancelled."; those it was shown in instead of other results show them again, if they show
+        // nothing else since.
+        private void OnDiscarded()
+        {
+            if (_generating == null)
+                return;
+
+            var reason = _module.Status == AnalysisStatus.Failed
+                ? $"{_generating.Name} failed: {_module.Error}"
+                : $"{_generating.Name} was cancelled.";
+            _views.Remove(_generating, reason);
+            foreach (var (viewport, replaced) in _replaced)
+            {
+                if (_views.Viewports.Contains(viewport) && viewport.View == null && _views.All.Contains(replaced))
+                    viewport.Show(replaced);
+            }
+
+            _generating = null;
+            _replaced.Clear();
             Refresh();
         }
 
@@ -125,7 +179,11 @@ namespace PLUME.Viewer.Analysis
                 viewports.Select(viewport => (viewport.View, viewport.ViewCategory)).ToList(),
                 shown => shown is AnalysisResultView resultView && _resultViews.ContainsValue(resultView));
             foreach (var viewport in places.Select(index => viewports[index]))
+            {
+                if (viewport.View is AnalysisResultView shown)
+                    _replaced.Add((viewport, shown));
                 viewport.Show(view);
+            }
 
             if (places.Count == 0)
                 _views.OpenNewViewport(view);
@@ -136,6 +194,8 @@ namespace PLUME.Viewer.Analysis
         {
             for (var i = 0; i < _results.Count; i++)
                 _resultViews[_results[i]].Description = _describe(_results[i], i + 1);
+            if (_generating != null)
+                _generating.Description = _describe(null, _results.Count + 1);
 
             _views.NotifyChanged();
             Changed?.Invoke();

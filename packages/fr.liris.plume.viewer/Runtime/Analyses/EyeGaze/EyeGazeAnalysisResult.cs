@@ -26,18 +26,12 @@ namespace PLUME.Viewer.Analysis.EyeGaze
     [ParametersLayout("eye_gaze_heatmap_options")]
     public class EyeGazeAnalysisModuleParameters : AnalysisParameters
     {
-        // The objects the viewer suggested by default, those of the record it was set up for: other records do not
-        // have them, the hints falling back to the main camera, or to nothing.
+        // The XR camera the viewer suggested by default, that of the record it was set up for: other records do not
+        // have it, the hint falling back to the main camera.
         private const string DefaultXRCameraId = "33b60d91957b471caf8b05fbcfd37d5d";
-        private const string DefaultReceiversIds =
-            "eff8c3343341490e902a0c4a24ea12c0,b507c89f32e34f53a8467bda16b67400,c9515f9fa25549bcbe001fd97a3627b7," +
-            "9cba7a46d6b145d79c53dc9a802c0e3f,0b85fe0febdd4abe9f5600ad30902015,222c32f08ecb4bd2a350caf86392a9af," +
-            "724845965db1492a8546b3ee69f9acce,3d0ffc7f53c94a25bd32f90c295d9022,e802dd7ca0fb412eb28a4509cebf8bf4," +
-            "6ae3ea8c98a14585b5070799a7a57da3,d431ae4868ee41aaa29a6addff6a7a77,4b1765337c844d619a4e23d0a5cacf62," +
-            "2425bf36288a4265879cda31cad50e1d,ac6c22c54c624599b2ef9a527d79c0b9,7a5e7664a16f4914819e946b97404d7b," +
-            "6b5cb1fb4c414623a751015d281fb0d4,a424c73c158b40a0a559fa30656bf047,d1c19d282f47433ca0edcd56b7062616," +
-            "eb852e276a8f4de5844efb64c8eed496,fa7fab7c9195438083b63222bc19195d,207e8dcd1e754079b269c4451dd8d854," +
-            "9721437ede2d4716b78110475638f34e,0982134598f84dc09929cf81170a76d8,40298d078b87450085ad6a589b04e005";
+
+        public Record Record;
+        public TimeRange Range;
 
         [Hint(DefaultXRCameraId, Tag = "MainCamera")]
         public RecordedObject<Camera> XRCamera;
@@ -58,12 +52,8 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         public EyeGazeGranularity Granularity = EyeGazeGranularity.Surface;
 
         // Per object, every object hit counts: no receivers.
-        [Hint(DefaultReceiversIds)]
         [RelevantIf(nameof(IsProjected))]
-        public RecordedObject<GameObject>[] Receivers = { };
-
-        [RelevantIf(nameof(IsProjected))]
-        public bool IncludeChildren = true;
+        public RecordedObjectSet<Renderer> Receivers = RecordedObjectSet<Renderer>.All;
 
         [AllowEmpty]
         [Tooltip("Objects that neither block nor receive, e.g. a HUD or a vignette in front of the camera.")]
@@ -88,19 +78,21 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         [RelevantIf(nameof(IsPerSurface))]
         public float Density = 1000;
 
-        public TimeRange Range;
-
-        // The frame chosen in the panel's gaze frame field, which only the analysis reads (see EyeGazeFrameField).
+        // The frame chosen in the panel's gaze frame field, which only the analysis reads (see EyeGazeFrameField), and
+        // what is left to choose there, if anything.
         internal EyeGazeCoordinateSystem? ChosenFrame;
         internal bool UseHeadPose;
+        internal string MissingGazeChoice;
 
-        /// <summary>The sample points of the granularity.</summary>
-        public HeatmapSamplePoints SamplePoints => Granularity switch
+        // The gaze samples of the record, then the gaze frame, the user's to choose when the record does not tell it.
+        protected override void OnValidate()
         {
-            EyeGazeGranularity.Object => HeatmapSamplePoints.Objects,
-            EyeGazeGranularity.Vertex => HeatmapSamplePoints.MeshVertices,
-            _ => HeatmapSamplePoints.UniformOverSurfaces
-        };
+            if (Record != null &&
+                EyeGazeDiagnostics.MissingSamples(Record.InputActions, PositionAction, RotationAction) is { } missing)
+                throw new ParameterException(nameof(PositionAction), missing);
+            if (MissingGazeChoice != null)
+                throw new ParameterException("gaze-frame", MissingGazeChoice);
+        }
 
         // Per vertex or per surface, projected through a lens around the gaze.
         private bool IsProjected => Granularity != EyeGazeGranularity.Object;
@@ -184,22 +176,18 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
     /// <summary>The eye gaze heatmap: the gaze duration on each object as a whole, or at the receivers' sample points,
     /// as its granularity tells.</summary>
-    public class EyeGazeAnalysisResult : MeshHeatmapResult
+    public class EyeGazeAnalysisResult : AnalysisModuleResult
     {
-        public EyeGazeAnalysisModuleParameters Parameters { get; }
+        [Unit("s")]
+        public readonly SpatialValues GazeDuration;
 
         /// <summary>The frame the gaze was read in, and the gaze left out.</summary>
-        public EyeGazeFrameReport GazeFrame { get; set; }
+        public readonly EyeGazeFrameReport GazeFrame;
 
-        public EyeGazeAnalysisResult(EyeGazeAnalysisModuleParameters parameters)
-            : base("Gaze duration", parameters.SamplePoints, parameters.Spread, parameters.Density)
+        public EyeGazeAnalysisResult(SpatialValues gazeDuration, EyeGazeFrameReport gazeFrame)
         {
-            Parameters = parameters;
+            GazeDuration = gazeDuration;
+            GazeFrame = gazeFrame;
         }
-
-        // Per object, a share of all the gaze on objects rather than of the duration analysed.
-        public override (string Name, float Value) Total => SamplePoints == HeatmapSamplePoints.Objects
-            ? ("all gaze on objects", ObjectValuesSum)
-            : base.Total;
     }
 }

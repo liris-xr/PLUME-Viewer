@@ -5,10 +5,12 @@ namespace PLUME.Viewer.Analysis.Position
     [ParametersLayout("position_heatmap_options")]
     public class PositionHeatmapAnalysisModuleParameters : AnalysisParameters
     {
-        // The objects the viewer's scenes suggested by default, those of the record they were set up for: other
-        // records do not have them, the hints falling back to the main camera, or to nothing.
+        // The caster the viewer's scenes suggested by default, that of the record they were set up for: other records
+        // do not have it, the hint falling back to the main camera.
         private const string DefaultCasterId = "33b60d91957b471caf8b05fbcfd37d5d";
-        private const string DefaultReceiversIds = "eff8c3343341490e902a0c4a24ea12c0";
+
+        public Record Record;
+        public TimeRange Range;
 
         [Header("Source")]
         [Hint(DefaultCasterId, Tag = "MainCamera")]
@@ -19,10 +21,7 @@ namespace PLUME.Viewer.Analysis.Position
         public Vector3 CasterOffset;
 
         [Header("Targets")]
-        [Hint(DefaultReceiversIds)]
-        public RecordedObject<GameObject>[] Receivers = { };
-
-        public bool IncludeChildren = true;
+        public RecordedObjectSet<Renderer> Receivers = RecordedObjectSet<Renderer>.All;
 
         [AllowEmpty]
         [Tooltip("Objects that neither block nor receive, e.g. a ceiling or a lamp above the caster.")]
@@ -39,18 +38,13 @@ namespace PLUME.Viewer.Analysis.Position
         /// <summary>The density of the sample points uniform over surfaces.</summary>
         [Unit("samples/m²")]
         public float Density = 1000;
-
-        public TimeRange Range;
     }
 
-    public class PositionHeatmapAnalysisResult : MeshHeatmapResult
+    public class PositionHeatmapAnalysisResult : AnalysisModuleResult
     {
-        public PositionHeatmapAnalysisModuleParameters Parameters;
+        [Unit("s")]
+        public readonly SpatialValues PresenceDuration;
 
-        public PositionHeatmapAnalysisResult(PositionHeatmapAnalysisModuleParameters parameters)
-            : base("Presence time", HeatmapSamplePoints.UniformOverSurfaces, parameters.Spread, parameters.Density)
-        {
-            Parameters = parameters;
-        }
+        public PositionHeatmapAnalysisResult(SpatialValues presenceDuration) => PresenceDuration = presenceDuration;
     }
 }

@@ -8,9 +8,11 @@ using PLUME.Sample;
 using PLUME.Sample.Unity;
 using PLUME.Viewer.Analysis;
 using PLUME.Viewer.Analysis.Position;
+using Liris.SymbolicFormulas;
 using PLUME.Viewer.Player;
 using UnityEngine;
 using UnityEngine.TestTools;
+using static Liris.SymbolicFormulas.SymbolicMath;
 using Object = UnityEngine.Object;
 
 namespace PLUME.Tests
@@ -84,38 +86,46 @@ namespace PLUME.Tests
         }
     }
 
-    internal sealed class LookResult : MeshHeatmapResult
+    internal sealed class LookParameters : AnalysisParameters
     {
-        public LookResult(HeatmapSamplePoints samplePoints = HeatmapSamplePoints.UniformOverSurfaces)
-            : base("Look time", samplePoints, 4, 1000)
-        {
-        }
+        public Record Record;
+        public TimeRange Range;
     }
 
-    // A projection heatmap as an addon writes one: it replays the frames and adds each from its point of view, here 1 m
-    // above the origin looking down through a perspective lens, for the seconds the frame is held.
-    internal sealed class LookDownAnalysis : Analysis<NoParameters, LookResult>
+    internal sealed class LookResult : AnalysisModuleResult
+    {
+        [Unit("s")]
+        public readonly SpatialValues LookDuration;
+
+        public LookResult(SpatialValues lookDuration) => LookDuration = lookDuration;
+    }
+
+    // A projection heatmap as an addon writes one: it replays the frames and adds each on the parent from its point of
+    // view, here 1 m above the origin looking down through a perspective lens, for the seconds the frame is held.
+    internal sealed class LookDownAnalysis : Analysis<LookParameters, LookResult>
     {
         internal static readonly Matrix4x4 Lens = Matrix4x4.Perspective(60, 1, 0.3f, 1000);
         internal static readonly Pose PointOfView = new(Vector3.up, Quaternion.Euler(90, 0, 0));
+        internal static readonly Projection LookingDown = Projection.FromLens(PointOfView, Lens);
 
         public override string Title => "Look down";
 
-        protected internal override string MissingInput(NoParameters parameters) =>
-            base.MissingInput(parameters) ?? HeatmapProjection.CheckSupport(HeatmapSamplePoints.UniformOverSurfaces);
+        // The amount the built-in heatmaps add: amount times the Gaussian falloff of 4 sigmas from the centre of the
+        // image, at its edge beyond it.
+        internal static Func<ProjectionSample, SymbolicFloat> Amount(double amount) =>
+            sample => amount * Falloff.Gaussian(Saturate(Length(sample.ProjectedPosition)));
 
-        protected override LookResult NewResult(NoParameters parameters) => new();
+        // Values on the parent's mesh.
+        internal static SpatialValues OnParent(SurfaceSampler sampler = null) => new(
+            new[] { new RecordedObject<Renderer>(RecordQueriesTests.Parent) }, sampler ?? new TriangleGridSampler());
 
-        protected override async Task Fill(LookResult result, NoParameters parameters)
+        public override async Task<LookResult> Generate(LookParameters parameters)
         {
-            using var projection = new HeatmapProjection();
-            projection.Begin(result, parameters.Queries, new[] { RecordQueriesTests.ParentObject }, false, Lens);
-            await parameters.Queries.HeldFrames(frame => projection.Add(frame, PointOfView, frame.Duration));
-            projection.End();
+            var lookDuration = OnParent();
+            await foreach (var frame in parameters.Record.ReplayFramesAsync(parameters.Range))
+                lookDuration.Add(LookingDown, Amount(frame.Duration));
+            return new LookResult(lookDuration);
         }
-
-        protected internal override ResultCard CardOf(LookResult result, Func<Guid, string> nameOf) =>
-            new("", "", null, Array.Empty<ResultParameter>());
     }
 
     // Projection heatmaps over a second of RecordQueriesTests' record, whose parent, at the origin and scaled by 2, a
@@ -171,12 +181,15 @@ namespace PLUME.Tests
 
         // The result generated over the record's first second.
         private TResult Generate<TParameters, TResult>(Analysis<TParameters, TResult> analysis,
-            TParameters parameters) where TParameters : AnalysisParameters, new() where TResult : SpatialValues
+            TParameters parameters) where TParameters : AnalysisParameters, new() where TResult : AnalysisModuleResult
         {
             var result = RecordQueriesTests.Generate(analysis, parameters, _record, _modules, 0, 1_000_000_000);
-            _result = result;
+            _result = (SpatialValues)result.Shown;
             return result;
         }
+
+        private static RecordedObjectSet<Renderer> ParentRenderer =>
+            RecordedObjectSet.Only(new RecordedObject<Renderer>(RecordQueriesTests.Parent));
 
         // A position heatmap over the parent, of the late object at the origin from 20 on, its point of view offset
         // from it: not of the parent, which the heatmap hides as its caster.
@@ -184,7 +197,7 @@ namespace PLUME.Tests
             Generate(new PositionHeatmapAnalysisModule(), new PositionHeatmapAnalysisModuleParameters
             {
                 Caster = new RecordedObject<Transform>(RecordQueriesTests.Late), CasterOffset = casterOffset,
-                Receivers = new[] { RecordQueriesTests.ParentObject }, IncludeChildren = false
+                Receivers = ParentRenderer
             });
 
         [Test]
@@ -192,46 +205,51 @@ namespace PLUME.Tests
         {
             var result = Position(Vector3.up);
 
-            Assert.That(result.MaxValue, Is.EqualTo(1).Within(0.05));
+            Assert.That(result.PresenceDuration.MaxValue, Is.EqualTo(1).Within(0.05));
             Assert.That(result.Warnings, Is.Empty);
         }
 
         [Test]
         public void AnAddonsPointOfView_ProjectsHeat()
         {
-            var result = Generate(new LookDownAnalysis(), new NoParameters());
+            var result = Generate(new LookDownAnalysis(), new LookParameters());
 
-            Assert.That(result.MaxValue, Is.EqualTo(1).Within(0.05));
+            Assert.That(result.LookDuration.MaxValue, Is.EqualTo(1).Within(0.05));
             Assert.That(result.Warnings, Is.Empty);
         }
 
         // Adds the first frame only, held 10 ns, from the look down analysis' point of view.
-        private void AddFirstFrame(LookResult result, float amount) => AddFirstFrame(result,
-            (projection, frame) => projection.Add(frame, LookDownAnalysis.PointOfView, amount));
+        private void AddFirstFrame(SpatialValues values, float amount) => AddFirstFrame(values,
+            _ => values.Add(LookDownAnalysis.LookingDown, LookDownAnalysis.Amount(amount)));
 
-        // Adds the first frame only, as add does.
-        private void AddFirstFrame(LookResult result, Action<HeatmapProjection, HeldFrame> add)
+        // Adds the first frame only, as add does, as a generation replaying the record.
+        private void AddFirstFrame(SpatialValues values, Action<Viewer.Analysis.Frame> add)
         {
-            _result = result;
-            using var projection = new HeatmapProjection();
+            _result = values;
             using var queries = new RecordQueries(_record, null, _modules.transform, new TimeRange(0, 1));
             var added = false;
 
-            projection.Begin(result, queries, new[] { RecordQueriesTests.ParentObject }, false, LookDownAnalysis.Lens);
-            RecordQueriesTests.Run(queries, queries.HeldFrames(frame =>
+            _record.Generation = queries;
+            try
             {
-                if (added)
-                    return;
-                add(projection, frame);
-                added = true;
-            }));
-            projection.End();
+                RecordQueriesTests.Run(queries, queries.HeldFrames(frame =>
+                {
+                    if (added)
+                        return;
+                    add(frame);
+                    added = true;
+                }));
+            }
+            finally
+            {
+                _record.Generation = null;
+            }
         }
 
         // The values at the vertices of the plane once the first frame is added, for 1.
         private (Vector3 Position, float Value)[] FirstFrameVertexValues()
         {
-            var result = new LookResult(HeatmapSamplePoints.MeshVertices);
+            var result = LookDownAnalysis.OnParent(new VertexSampler());
             AddFirstFrame(result, 1);
             var points = result.MeshValues.Values.Single().ReadPoints();
 
@@ -244,7 +262,7 @@ namespace PLUME.Tests
         [Test]
         public void OneFrameAdded_GetsItsAmountAtTheCentre()
         {
-            var result = new LookResult();
+            var result = LookDownAnalysis.OnParent();
 
             // The amount added, not the time held, is what the centre gets.
             AddFirstFrame(result, 0.5f);
@@ -259,7 +277,7 @@ namespace PLUME.Tests
             // A vertex at the centre of the plane, under the point of view, which does not see the corners.
             _plane.vertices = _plane.vertices.Append(Vector3.zero).ToArray();
             _plane.triangles = new[] { 0, 1, 4, 1, 2, 4, 2, 3, 4, 3, 0, 4 };
-            var result = new LookResult(HeatmapSamplePoints.MeshVertices);
+            var result = LookDownAnalysis.OnParent(new VertexSampler());
 
             AddFirstFrame(result, 0.5f);
 
@@ -271,7 +289,7 @@ namespace PLUME.Tests
         public void AReceiverTheCameraDoesNotDraw_IsNotProjectedOn()
         {
             _planes.disabled = true;
-            var result = new LookResult();
+            var result = LookDownAnalysis.OnParent();
 
             AddFirstFrame(result, 0.5f);
 
@@ -305,13 +323,13 @@ namespace PLUME.Tests
             bool hiddenInFrame)
         {
             var wall = AddWall(height, hiding);
-            var result = new LookResult();
+            var result = LookDownAnalysis.OnParent();
 
-            AddFirstFrame(result, (projection, frame) =>
+            AddFirstFrame(result, frame =>
             {
                 if (hiddenInFrame)
                     frame.Hide(RecordQueriesTests.ChildObject);
-                projection.Add(frame, LookDownAnalysis.PointOfView, 0.5f);
+                result.Add(LookDownAnalysis.LookingDown, LookDownAnalysis.Amount(0.5f));
             });
 
             Object.DestroyImmediate(wall);
@@ -321,12 +339,12 @@ namespace PLUME.Tests
         [Test]
         public void AReceiverHiddenInTheFrame_GetsNoValue()
         {
-            var result = new LookResult();
+            var result = LookDownAnalysis.OnParent();
 
-            AddFirstFrame(result, (projection, frame) =>
+            AddFirstFrame(result, frame =>
             {
                 frame.Hide(RecordQueriesTests.ParentObject);
-                projection.Add(frame, LookDownAnalysis.PointOfView, 0.5f);
+                result.Add(LookDownAnalysis.LookingDown, LookDownAnalysis.Amount(0.5f));
             });
 
             Assert.That(result.MeshValues, Is.Empty);
@@ -342,7 +360,7 @@ namespace PLUME.Tests
             var result = Generate(new PositionHeatmapAnalysisModule(), new PositionHeatmapAnalysisModuleParameters
             {
                 Caster = new RecordedObject<Transform>(RecordQueriesTests.Child), CasterOffset = new Vector3(-2, 1, 0),
-                Receivers = new[] { RecordQueriesTests.ParentObject }, IncludeChildren = false
+                Receivers = ParentRenderer
             });
 
             Object.DestroyImmediate(wall);
@@ -356,11 +374,11 @@ namespace PLUME.Tests
             var result = Generate(new PositionHeatmapAnalysisModule(), new PositionHeatmapAnalysisModuleParameters
             {
                 Caster = new RecordedObject<Transform>(RecordQueriesTests.Late), CasterOffset = Vector3.up,
-                Receivers = new[] { RecordQueriesTests.ParentObject }, IncludeChildren = false,
+                Receivers = ParentRenderer,
                 Ignored = new[] { RecordQueriesTests.ParentObject }
             });
 
-            Assert.That(result.MeshValues, Is.Empty);
+            Assert.That(result.PresenceDuration.MeshValues, Is.Empty);
         }
 
         [Test]
@@ -382,7 +400,7 @@ namespace PLUME.Tests
 
             Assert.That(result.Warnings, Is.EqualTo(new[]
             {
-                "'Parent' got no heat: its mesh has no identifier in the record, e.g. one combined by static batching.",
+                "'Parent' got no values: its mesh has no identifier in the record, e.g. one combined by static batching.",
                 NoHeat
             }));
         }
@@ -446,7 +464,7 @@ namespace PLUME.Tests
 
             Assert.That(result.Warnings, Is.EqualTo(new[]
             {
-                "'Parent' got no heat: its LineRenderer is rebuilt at every frame, so values cannot stay on it.",
+                "'Parent' got no values: its LineRenderer is rebuilt at every frame, so values cannot stay on it.",
                 NoHeat
             }));
         }
@@ -479,16 +497,16 @@ namespace PLUME.Tests
             _plane.vertices = _plane.vertices.Append(Vector3.zero).ToArray();
             _plane.triangles = new[] { 0, 1, 4, 1, 2, 4, 2, 3, 4, 3, 0, 4 };
             _planes.skinned = true;
-            var result = new LookResult(HeatmapSamplePoints.MeshVertices);
+            var result = LookDownAnalysis.OnParent(new VertexSampler());
 
-            AddFirstFrame(result, (projection, frame) =>
+            AddFirstFrame(result, frame =>
             {
                 // Drawn once with the bone moved: a pose left from that draw has no vertex at the centre.
                 var bone = frame.ObjectOf(RecordQueriesTests.Parent).transform.Find("Bone");
                 bone.localPosition = new Vector3(0.1f, 0, 0);
-                projection.Add(frame, LookDownAnalysis.PointOfView, 0);
+                result.Add(LookDownAnalysis.LookingDown, LookDownAnalysis.Amount(0));
                 bone.localPosition = Vector3.zero;
-                projection.Add(frame, LookDownAnalysis.PointOfView, 0.5f);
+                result.Add(LookDownAnalysis.LookingDown, LookDownAnalysis.Amount(0.5f));
             });
 
             Assert.That(result.MaxValue, Is.EqualTo(0.5).Within(1e-6));
@@ -514,7 +532,7 @@ namespace PLUME.Tests
             LookResult result;
             try
             {
-                result = Generate(new LookDownAnalysis(), new NoParameters());
+                result = Generate(new LookDownAnalysis(), new LookParameters());
             }
             finally
             {
@@ -525,7 +543,7 @@ namespace PLUME.Tests
             StringAssert.Contains("'Parent' was skipped for the rest of the generation: its vertices no longer match",
                 skipped[0]);
             // Projected on at the first frame only, held 10 ns.
-            Assert.That(result.MaxValue, Is.GreaterThan(0).And.LessThan(1e-6));
+            Assert.That(result.LookDuration.MaxValue, Is.GreaterThan(0).And.LessThan(1e-6));
         }
     }
 }

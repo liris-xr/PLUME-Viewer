@@ -1,6 +1,7 @@
 using System.IO;
 using System.Linq;
 using NUnit.Framework;
+using PLUME.Viewer.Analysis;
 using PLUME.Viewer.Samples.ProximityPerObject;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -52,7 +53,8 @@ namespace PLUME.Tests
         {
             // From the parent at the origin: the child at 2, 4, 6 then 8 along x, the late object at the origin from 20.
             var result = RecordQueriesTests.Generate(new ProximityAnalysis(),
-                new ProximityParameters { Head = RecordQueriesTests.ParentObject, Reach = 1 }, _record, _modules, 0, 35);
+                new ProximityParameters { Head = new RecordedObject<Transform>(RecordQueriesTests.Parent), Reach = 1 },
+                _record, _modules, 0, 35);
 
             var row = result.TableOf(_ => "").Rows.Single();
             Assert.That(row[1], Is.EqualTo(RecordQueriesTests.Late.ToString("N")));

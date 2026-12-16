@@ -10,7 +10,6 @@ using PLUME.Sample.Unity.XRITK;
 using PLUME.UI.Element;
 using PLUME.Viewer.Player;
 using UnityEngine;
-using Marker = PLUME.Sample.Common.Marker;
 using Object = UnityEngine.Object;
 
 namespace PLUME.Viewer.Analysis
@@ -18,8 +17,7 @@ namespace PLUME.Viewer.Analysis
     /// <summary>
     /// What the analyses ask of a record over a time range: the frames holding it, each with how long it is held and
     /// the objects replayed then, found by record identifier (see <see cref="HeldFrames"/>); which of the objects asked
-    /// for were never there (see <see cref="Missing"/>); the interactions and the markers in it; the channels of the
-    /// LSL streams. The replay, the waits for the frames to be decoded, the time slicing and the record's identifiers
+    /// for were never there (see <see cref="Missing"/>); the channels of the LSL streams. The replay, the waits for the frames to be decoded, the time slicing and the record's identifiers
     /// stay behind it. One time-range rule for every analysis: the range's start holds the state of the last frame
     /// before it. The viewer makes one per generation (see <see cref="AnalysisParameters.Queries"/>), which it goes on
     /// with at each frame and can cancel.
@@ -67,7 +65,7 @@ namespace PLUME.Viewer.Analysis
         /// Replays the frames holding the time range (see <see cref="ReplayFrames"/>) and calls
         /// <paramref name="held"/> with each one.
         /// </summary>
-        public async Task HeldFrames(Action<Frame> held)
+        internal async Task HeldFrames(Action<Frame> held)
         {
             await foreach (var frame in ReplayFrames(TimeRange))
                 held(frame);
@@ -173,28 +171,6 @@ namespace PLUME.Viewer.Analysis
             Debug.LogWarning($"{message} Not found: {string.Join(", ", missing)}");
             return message;
         }
-
-        /// <summary>The interactions of XR interactors with interactables in the time range, in time order.</summary>
-        public List<InteractionEvent> Interactions()
-        {
-            var ids = Record.Ids;
-            var interactions = new List<InteractionEvent>();
-
-            var samples = Record.ObjectSamples.GetInTimeRange(TimeRange.StartNanoseconds, TimeRange.EndNanoseconds);
-            foreach (var sample in samples)
-            {
-                if (sample.Payload is XRITKInteraction interaction)
-                    interactions.Add(new InteractionEvent(sample.Timestamp, interaction.Type,
-                        new RecordedObject<GameObject>(ids.GetGuid(ids.GetGameObject(interaction.Interactor))),
-                        new RecordedObject<GameObject>(ids.GetGuid(ids.GetGameObject(interaction.Interactable)))));
-            }
-
-            return interactions;
-        }
-
-        /// <summary>The markers in the time range, in time order.</summary>
-        public IReadOnlyList<RawSample<Marker>> Markers() =>
-            Record.Markers.GetInTimeRange(TimeRange.StartNanoseconds, TimeRange.EndNanoseconds);
 
         /// <summary>
         /// The channels of the record's numeric LSL streams, whatever the time range, stream after stream in the order

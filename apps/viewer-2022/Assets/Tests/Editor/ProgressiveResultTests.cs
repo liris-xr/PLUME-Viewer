@@ -6,8 +6,8 @@ using UnityEngine;
 
 namespace PLUME.Tests
 {
-    // A result shown in viewports while it is generated, and how it leaves them; without a GPU: the frames have no
-    // camera, so nothing is drawn.
+    // A generation shown in viewports while it runs, by its progress, then its result, and how it leaves them; without
+    // a GPU: the frames have no camera, so nothing is drawn.
     public class ProgressiveResultTests
     {
         private FillingAnalysis _analysis;
@@ -48,11 +48,11 @@ namespace PLUME.Tests
                 viewport.Host.Update(new ViewportFrame(null, 0, Vector2Int.zero, 0, null));
         }
 
-        // Starts filling the result, shown in the first viewport as a new result, then in the second as chosen there.
+        // Starts generating the result, shown in the first viewport as a new result, then in the second as chosen there.
         private void BeginFilling(int frames)
         {
             _analysis.Start(_result, frames);
-            _viewports[1].Show(_results.ViewOf(_result));
+            _viewports[1].Show(_viewports[0].View);
         }
 
         [Test]
@@ -62,21 +62,17 @@ namespace PLUME.Tests
             _analysis.Resume();
             UpdateViewports();
 
-            var view = _results.ViewOf(_result);
+            var view = _viewports[0].View;
             foreach (var viewport in _viewports)
             {
                 Assert.That(viewport.View, Is.SameAs(view));
                 Assert.That(viewport.Host.Slots.Progress?.Value, Is.EqualTo(0.25f));
             }
 
-            // Its views are told it changed at every frame, its analysis telling nothing.
-            Assert.That(_result.Version, Is.EqualTo(1));
-
             _analysis.ResumeUntilEnded();
 
             UpdateViewports();
-            Assert.That(_analysis.GeneratingResult, Is.Null);
-            Assert.That(_result.Progress, Is.Null);
+            Assert.That(_results.ViewOf(_result), Is.SameAs(view));
             Assert.That(_result.Disposals, Is.Zero);
             CollectionAssert.AreEqual(new[] { _result }, _results.All);
             foreach (var viewport in _viewports)
@@ -95,8 +91,6 @@ namespace PLUME.Tests
             _viewports[1].Host.Slots.Progress?.Cancel();
 
             Assert.That(_analysis.Status, Is.EqualTo(AnalysisStatus.Cancelled));
-            Assert.That(_result.Disposals, Is.EqualTo(1));
-            CollectionAssert.AreEqual(new[] { false }, _result.ShownWhenDisposed);
             foreach (var viewport in _viewports)
             {
                 Assert.That(viewport.View, Is.Null);
@@ -116,7 +110,7 @@ namespace PLUME.Tests
             _analysis.Start(_result, 100);
             _analysis.ResumeUntilEnded();
 
-            Assert.That(_result.Disposals, Is.EqualTo(1));
+            Assert.That(_result.Disposals, Is.Zero, "never returned");
             Assert.That(_viewports[0].Host.RemovalReason, Is.EqualTo("Test 1 failed: Generation failed because of an " +
                                                                      "internal error. Details are in the log."));
         }

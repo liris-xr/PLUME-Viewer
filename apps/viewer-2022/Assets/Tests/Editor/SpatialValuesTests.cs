@@ -78,15 +78,17 @@ namespace PLUME.Tests
         [Test]
         public void TheInteractionHeatmap_RangesFromZeroToTheHighestValue_ItsPercentilesOfTheValuesAboveZero()
         {
-            var result = new InteractionHeatmapAnalysisResult(new InteractionAnalysisModuleParameters());
-            IHeatmapSource source = result;
-            result.Add(Building, 1);
-            result.Add(Door, 4);
-            result.Add(Handle, 0);
-            result.Add(Building, 1);
+            var values = new SpatialValues(new ObjectSampler());
+            IHeatmapSource source = values;
+            values.Add(Building, 1);
+            values.Add(Door, 4);
+            values.Add(Handle, 0);
+            values.Add(Building, 1);
+            // Named and given its unit from the result's field.
+            new InteractionHeatmapAnalysisResult(values).Complete(default, new InteractionAnalysisModuleParameters());
 
             Assert.That(source.Range, Is.EqualTo(new Vector2(0, 4)));
-            Assert.That(result.MaxValue, Is.EqualTo(4));
+            Assert.That(values.MaxValue, Is.EqualTo(4));
             Assert.That(source.Unit, Is.EqualTo("interactions"));
             Assert.That(source.Total, Is.EqualTo(("all interactions", 6f)));
             CollectionAssert.AreEqual(new[] { 2f, 4f }, source.SortedValues);

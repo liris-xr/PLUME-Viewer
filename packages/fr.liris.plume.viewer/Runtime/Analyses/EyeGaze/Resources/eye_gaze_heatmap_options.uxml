@@ -9,7 +9,6 @@
     <PLUME.Viewer.Gaze.EyeGazeFrameField name="gaze-frame"/>
     <plume:ParameterField name="Granularity"/>
     <plume:ParameterField name="Receivers"/>
-    <plume:ParameterField name="IncludeChildren"/>
     <plume:ParameterField name="Ignored"/>
     <plume:ParameterGroup display-if="IsProjected">
         <ui:VisualElement class="module-section__header">

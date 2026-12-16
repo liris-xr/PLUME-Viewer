@@ -146,8 +146,7 @@ namespace PLUME.Tests
         [Test]
         public void AResultBeingGenerated_TitlesItsTabWithItsProgress()
         {
-            var result = new FillingResult { Progress = 0.45f };
-            var view = new AnalysisResultView(result, Position);
+            var view = new AnalysisResultView(null, Position, progress: () => 0.45f);
             _views.Add(view);
             var viewport = Viewport();
             var titles = new List<string>();
@@ -161,7 +160,7 @@ namespace PLUME.Tests
                 Is.EqualTo("Viewport · Position Heatmap 3 · Main → PB Ground · 0:00–0:19.7"));
             Assert.That(viewport.GeneratingText, Is.EqualTo("Generating Position Heatmap 3 · 45 %"));
 
-            result.Progress = null;
+            view.Result = new FillingResult();
             viewport.Update(Frame);
 
             Assert.That(viewport.GeneratingText, Is.Null);

@@ -122,8 +122,10 @@ namespace PLUME.Viewer.Analysis
             _generateButton.clicked += Generate;
             _cancelButton.clicked += analysis.CancelGeneration;
 
+            // Without a result while it is generated.
             _results = new AnalysisResults<TParameters, TResult>(analysis, _player.Views, (result, number) =>
-                new ResultDescription(analysis.Title, number, CardOf(result).Source, result.TimeRange));
+                new ResultDescription(analysis.Title, number, result == null ? "" : CardOf(result).Source,
+                    result?.TimeRange ?? default));
             _results.Changed += DrawResults;
             _player.Views.Changed += RefreshShownIn;
             DrawResults();
@@ -245,7 +247,7 @@ namespace PLUME.Viewer.Analysis
                     AddShowIn(resultEntry, view);
 
                 // Values on meshes export as point clouds, the button hidden for the other results.
-                if (result is SpatialValues { SamplePoints: not HeatmapSamplePoints.Objects } meshValues)
+                if (result.Shown is SpatialValues { SamplePoints: not HeatmapSamplePoints.Objects } meshValues)
                 {
                     var exportButton = resultEntry.Q<Button>("export-btn");
                     exportButton.style.display = DisplayStyle.Flex;

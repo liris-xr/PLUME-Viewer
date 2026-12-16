@@ -20,7 +20,7 @@ namespace PLUME.Viewer.Analysis.Trajectory
             TrajectoryAnalysisModuleParameters parameters)
         {
             var result = new TrajectoryAnalysisModuleResult(parameters);
-            var queries = parameters.Queries;
+            var range = parameters.Range;
             var teleportationIndices = new List<int>();
             var markersIndices = new List<int>();
             var points = new List<TrajectorySegmentPoint>();
@@ -29,7 +29,9 @@ namespace PLUME.Viewer.Analysis.Trajectory
             // Each marker shown is at the first point at or after its time.
             var markers = parameters.Markers == null
                 ? new List<RawSample<Marker>>()
-                : queries.Markers().Where(sample => parameters.Markers.Contains(sample.Payload.Label)).ToList();
+                : parameters.Record.Markers.Where(sample =>
+                        TimeRange.ToSeconds(sample.Timestamp) is var time && time >= range.Start && time <= range.End &&
+                        parameters.Markers.Contains(sample.Payload.Label)).ToList();
             var nextMarker = 0;
 
             void AddPoint(double time, ObjectPose pose)
@@ -58,17 +60,17 @@ namespace PLUME.Viewer.Analysis.Trajectory
 
             // Where the object is in the last frame held, null while it is not there.
             ObjectPose? lastPose = null;
-            await queries.HeldFrames(frame =>
+            await foreach (var frame in parameters.Record.ReplayFramesAsync(range))
             {
                 lastPose = frame.PoseOf(parameters.Object);
                 // The frame holding the range's start is its first point, at the start.
                 if (lastPose is { } pose)
-                    AddPoint(Math.Max(frame.Time, parameters.Range.Start), pose);
-            });
+                    AddPoint(Math.Max(frame.Time, range.Start), pose);
+            }
 
             // And the last frame held holds the range's end, its last point.
             if (lastPose is { } endPose)
-                AddPoint(parameters.Range.End, endPose);
+                AddPoint(range.End, endPose);
 
             // Simplify trajectory but make sure that we keep the points with markers and teleportation intact
             var pointsToKeep = new List<int>();

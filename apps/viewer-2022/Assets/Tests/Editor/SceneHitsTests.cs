@@ -141,7 +141,7 @@ namespace PLUME.Tests
 
         // What the gaze hits at each frame held in [start, end], in order: its XR camera the child, with a camera
         // drawing those layers from that near plane, each frame set up first.
-        private List<SceneHit?> GazeHits(ulong start, ulong end, Action<HeldFrame> setUp = null, float near = 0.3f,
+        private List<SceneHit?> GazeHits(ulong start, ulong end, Action<Viewer.Analysis.Frame> setUp = null, float near = 0.3f,
             int cullingMask = ~0)
         {
             _raysCast = true;
@@ -166,7 +166,7 @@ namespace PLUME.Tests
         private delegate void Cast(Ray ray, int layerMask = ~0);
 
         // What the rays each frame held in [start, end] casts hit, in order, read while it is held.
-        private List<SceneHit?> Raycasts(ulong start, ulong end, Action<HeldFrame, Cast> cast)
+        private List<SceneHit?> Raycasts(ulong start, ulong end, Action<Viewer.Analysis.Frame, Cast> cast)
         {
             _raysCast = true;
             var hits = new List<SceneHit?>();
@@ -464,7 +464,7 @@ namespace PLUME.Tests
             Assert.That(Vector3.Distance(hit.Normal, Vector3.up), Is.LessThan(1e-3));
         }
 
-        private static Renderer RendererOf(HeldFrame frame, RecordedObject<GameObject> recordedObject) =>
+        private static Renderer RendererOf(Viewer.Analysis.Frame frame, RecordedObject<GameObject> recordedObject) =>
             frame.ObjectOf(recordedObject).GetComponent<MeshRenderer>();
     }
 }

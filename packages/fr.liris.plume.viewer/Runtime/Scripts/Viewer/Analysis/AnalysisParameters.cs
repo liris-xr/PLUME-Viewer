@@ -24,9 +24,9 @@ namespace PLUME.Viewer.Analysis
     /// </summary>
     public abstract class AnalysisParameters
     {
-        /// <summary>What a generation asks of the record over its time range: set by the viewer on the copy it
-        /// generates with, null in the panel's.</summary>
-        public RecordQueries Queries { get; internal set; }
+        // What a generation asks of the record over its time range: set by the viewer on the copy it generates with,
+        // null in the panel's.
+        internal RecordQueries Queries { get; set; }
 
         /// <summary>
         /// The rules between the parameters: may fix values, or reject one by throwing a
@@ -60,7 +60,7 @@ namespace PLUME.Viewer.Analysis
             .FirstOrDefault(parameter => parameter.IsMissing(this))?.MissingMessage;
 
         /// <summary>Fills the parameters left empty: each <see cref="Record"/> with <paramref name="record"/>, each
-        /// <see cref="TimeRange"/> with its full range, bounds included.</summary>
+        /// <see cref="TimeRange"/> with its full range, bounds included; none while no record is loaded.</summary>
         internal void FillEmpty(Record record)
         {
             foreach (var parameter in AnalysisParameter.Of(GetType()))
@@ -68,18 +68,18 @@ namespace PLUME.Viewer.Analysis
                 var value = parameter.Field.GetValue(this);
                 if (parameter.Type == typeof(Record) && value == null)
                     parameter.Field.SetValue(this, record);
-                else if (parameter.Type == typeof(TimeRange) && value.Equals(default(TimeRange)))
+                else if (parameter.Type == typeof(TimeRange) && value.Equals(default(TimeRange)) && record != null)
                     parameter.Field.SetValue(this, record.FullRange);
             }
         }
 
         /// <summary>The time range a generation analyses: its first <see cref="TimeRange"/> parameter, filled (see
-        /// <see cref="FillEmpty"/>), else the whole record.</summary>
+        /// <see cref="FillEmpty"/>), else the whole record, if any.</summary>
         internal TimeRange RangeIn(Record record)
         {
             var range = AnalysisParameter.Of(GetType()).FirstOrDefault(parameter => parameter.Type == typeof(TimeRange));
             var value = range == null ? default : (TimeRange)range.Field.GetValue(this);
-            return value.Equals(default(TimeRange)) ? record.FullRange : value;
+            return value.Equals(default(TimeRange)) ? record?.FullRange ?? default : value;
         }
 
         /// <summary>
@@ -171,12 +171,10 @@ namespace PLUME.Viewer.Analysis
                             reference.GetGenericTypeDefinition() == typeof(RecordedObjectSet<>))
                 ? reference.GetGenericArguments()[0]
                 : null;
-            // shortcut: T is matched by its name, so a base type (e.g. Renderer) offers none of its recorded subtypes;
-            // map recorded types to Unity's once a parameter needs one.
             RequiredComponents = field.GetCustomAttribute<RequiredComponentsAttribute>()?.Types ??
                                  (RecordedType == null || RecordedType == typeof(GameObject)
                                      ? Array.Empty<string>()
-                                     : new[] { RecordedType.Name });
+                                     : RecordedTypeNames(RecordedType));
 
             var allowEmpty = field.GetCustomAttribute<AllowEmptyAttribute>();
             IsRequired = allowEmpty == null && (RecordedType != null || Type == typeof(string) || Type.IsArray);
@@ -272,6 +270,31 @@ namespace PLUME.Viewer.Analysis
             null or IRecordedObject or Array or string => new ResultParameter(Label, EmptyText, true),
             var value => new ResultParameter(Label, value.ToString())
         };
+
+        /// <summary>The names the record gives the components that are a <paramref name="type"/>: its own and its
+        /// subtypes', e.g. MeshRenderer and SkinnedMeshRenderer for Renderer.</summary>
+        internal static string[] RecordedTypeNames(Type type)
+        {
+            if (RecordedTypeNamesOf.TryGetValue(type, out var names))
+                return names;
+
+            names = AppDomain.CurrentDomain.GetAssemblies()
+                .SelectMany(assembly =>
+                {
+                    try
+                    {
+                        return assembly.GetTypes();
+                    }
+                    catch (ReflectionTypeLoadException e)
+                    {
+                        return e.Types.Where(loaded => loaded != null).ToArray();
+                    }
+                })
+                .Where(type.IsAssignableFrom).Select(subtype => subtype.Name).Distinct().ToArray();
+            return RecordedTypeNamesOf[type] = names;
+        }
+
+        private static readonly Dictionary<Type, string[]> RecordedTypeNamesOf = new();
 
         /// <summary>A label from a member's name, acronyms kept: <c>XRCamera</c> → "XR camera", <c>IncludeChildren</c>
         /// → "Include children".</summary>

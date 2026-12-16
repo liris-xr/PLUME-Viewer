@@ -52,14 +52,16 @@ namespace PLUME.Viewer.Analysis
 
         /// <param name="savedState">The <see cref="SaveState"/> of a layout, or null for the settings last used.
         /// </param>
-        public HeatmapViewInstance(IHeatmapSource source, ViewportSlots slots, string savedState)
+        /// <param name="kind">The kind of heatmap whose settings last used it starts from, e.g. the type of the result
+        /// holding the values; the values' type by default.</param>
+        public HeatmapViewInstance(IHeatmapSource source, ViewportSlots slots, string savedState, string kind = null)
         {
             _source = source;
             _drawing = new HeatmapDrawing(source);
             _slots = slots;
             // The settings last used are remembered for each kind of heatmap.
             _scale = new ColorScale<HeatmapDisplaySettings>(slots, savedState,
-                "HeatmapDisplay." + source.GetType().Name, RefreshSettings);
+                "HeatmapDisplay." + (kind ?? source.GetType().Name), RefreshSettings);
             _settings = _scale.Settings;
 
             slots.Settings = CreateSettings();

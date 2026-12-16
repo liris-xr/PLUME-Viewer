@@ -99,6 +99,21 @@ namespace PLUME.Tests
             [Main] = "Main", [Ground] = "Ground", [Wall] = "Wall"
         };
 
+        private static RecordedObjectSet<Renderer> Renderers(params Guid[] guids) =>
+            RecordedObjectSet.Only(guids.Select(guid => new RecordedObject<Renderer>(guid)).ToArray());
+
+        // The card of a result as the viewer builds it: from the parameters, then the rows its analysis adds.
+        private static ResultCard CardOf<TParameters, TResult>(Analysis<TParameters, TResult> analysis, TResult result,
+            TParameters parameters) where TParameters : AnalysisParameters, new() where TResult : AnalysisModuleResult
+        {
+            var card = ResultCard.Of(parameters, NameOf);
+            analysis.Describe(result, card);
+            return card;
+        }
+
+        private static SpatialValues NoValues() =>
+            new(Array.Empty<RecordedObject<Renderer>>(), new TriangleGridSampler());
+
         private static RecordedObject<GameObject>[] Objects(params Guid[] guids) =>
             guids.Select(guid => new RecordedObject<GameObject>(guid)).ToArray();
 
@@ -146,7 +161,8 @@ namespace PLUME.Tests
 
             var head = root.Q<ObjectPickerField>("Head");
             Assert.That((head.label, head.Multiple, head.EmptyText), Is.EqualTo(("Head:", false, "required")));
-            Assert.That(head.RequiredComponents, Is.EqualTo(new[] { "Transform" }));
+            // Its subtypes too, as the record names them.
+            Assert.That(head.RequiredComponents, Is.EquivalentTo(new[] { "Transform", "RectTransform" }));
             Assert.That(root.Q<ParameterField>("Head").Q<Label>(className: "module-section__title").text,
                 Is.EqualTo("Source"));
             var cameras = root.Q<ParameterField>("Cameras");
@@ -185,6 +201,7 @@ namespace PLUME.Tests
             gaze.XRCamera = new RecordedObject<Camera>(Main);
             gaze.PositionAction = GazePosition;
             gaze.RotationAction = GazeRotation;
+            gaze.Receivers = RecordedObjectSet.Only<Renderer>();
             Assert.That(gaze.MissingInput(), Is.EqualTo("Choose the receivers to generate."));
             gaze.Granularity = EyeGazeGranularity.Object;
             Assert.That(gaze.MissingInput(), Is.Null, "Per object, every object hit counts: no receivers.");
@@ -231,19 +248,19 @@ namespace PLUME.Tests
             var form = new ParametersForm(parameters);
 
             Assert.That(Display(form, "Smoothing"), Is.EqualTo(DisplayStyle.None));
-            Assert.That(Rows(ResultCard.RowsOf(parameters)), Has.None.StartsWith("Smoothing"));
+            Assert.That(Rows(ResultCard.Of(parameters, NameOf).Parameters), Has.None.StartsWith("Smoothing"));
 
             form.Root.Q<Toggle>("Smooth").value = true;
             form.Refresh();
 
             Assert.That(Display(form, "Smoothing"), Is.EqualTo(DisplayStyle.Flex));
-            Assert.That(Rows(ResultCard.RowsOf(parameters)), Has.Member("Smoothing (s): 0.2"));
+            Assert.That(Rows(ResultCard.Of(parameters, NameOf).Parameters), Has.Member("Smoothing (s): 0.2"));
         }
 
         [Test]
         public void TheCard_HasARowPerParameter_ItsUnitAfterItsLabel_EmptyOnesAsPlaceholders()
         {
-            var rows = Rows(ResultCard.RowsOf(new KitParameters { Head = new RecordedObject<Transform>(Main), Markers = new[] { "Start", "End" } }));
+            var rows = Rows(ResultCard.Of(new KitParameters { Head = new RecordedObject<Transform>(Main), Markers = new[] { "Start", "End" } }, NameOf).Parameters);
 
             Assert.That(rows, Is.EqualTo(new[]
             {
@@ -336,30 +353,31 @@ namespace PLUME.Tests
         private static EyeGazeAnalysisModuleParameters EyeGaze(EyeGazeGranularity granularity) => new()
         {
             XRCamera = new RecordedObject<Camera>(Main), PositionAction = GazePosition, RotationAction = GazeRotation,
-            Receivers = Objects(Ground, Wall, Main), Granularity = granularity
+            Receivers = Renderers(Ground, Wall, Main), Granularity = granularity
         };
 
         [Test]
         public void PositionHeatmap_DescribesItsCasterReceiversAndPeak_ItsRadiusAmongItsParameters()
         {
             var analysis = new PositionHeatmapAnalysisModule();
-            var result = new PositionHeatmapAnalysisResult(new PositionHeatmapAnalysisModuleParameters
+            var parameters = new PositionHeatmapAnalysisModuleParameters
             {
-                Caster = new RecordedObject<Transform>(Main), CasterOffset = Vector3.up, Receivers = Objects(Ground, Wall)
-            });
+                Caster = new RecordedObject<Transform>(Main), CasterOffset = Vector3.up,
+                Receivers = Renderers(Ground, Wall)
+            };
+            var result = new PositionHeatmapAnalysisResult(NoValues());
 
             try
             {
-                var card = analysis.CardOf(result, NameOf);
+                var card = CardOf(analysis, result, parameters);
 
                 Assert.That(card.Source, Is.EqualTo("Main → Ground, Wall"));
-                Assert.That(card.OutcomeTooltip, Does.StartWith("Accumulated presence time"));
+                Assert.That(card.OutcomeTooltip, Does.StartWith("Accumulated presence duration"));
                 Assert.That(Rows(card.Parameters), Is.EqualTo(new[]
                 {
                     "Caster: [Main]",
                     $"Caster offset (m): {Vector3.up}",
                     "Receivers: [Ground, Wall]",
-                    "Include children: Yes",
                     "Ignored: _None_",
                     "Radius (m): 0.5",
                     "Spread (σ): 4",
@@ -368,7 +386,7 @@ namespace PLUME.Tests
             }
             finally
             {
-                result.Dispose();
+                result.Release();
             }
         }
 
@@ -376,17 +394,14 @@ namespace PLUME.Tests
         public void EyeGazeHeatmap_DescribesItsGazeSourceReceiversAndSettings_ThenTheFrameItsGazeWasReadIn()
         {
             var analysis = new EyeGazeAnalysisModule();
-            var result = new EyeGazeAnalysisResult(EyeGaze(EyeGazeGranularity.Surface))
-            {
-                GazeFrame = new EyeGazeFrameReport(EyeGazeCoordinateSystem.World, EyeGazeFrameProvenance.ChosenByUser,
-                    null)
-            };
+            var result = new EyeGazeAnalysisResult(NoValues(), new EyeGazeFrameReport(EyeGazeCoordinateSystem.World,
+                EyeGazeFrameProvenance.ChosenByUser, null));
 
             try
             {
-                var card = analysis.CardOf(result, NameOf);
+                var card = CardOf(analysis, result, EyeGaze(EyeGazeGranularity.Surface));
 
-                Assert.That(card.Source, Is.EqualTo("Main → 3 receivers (per surface)"));
+                Assert.That(card.Source, Is.EqualTo("Main → 3 receivers"));
                 Assert.That(card.OutcomeTooltip, Does.StartWith("Accumulated gaze duration"));
                 Assert.That(Rows(card.Parameters), Is.EqualTo(new[]
                 {
@@ -395,40 +410,37 @@ namespace PLUME.Tests
                     $"Rotation action: {GazeRotation}",
                     "Granularity: Surface",
                     "Receivers: [Ground, Wall, Main]",
-                    "Include children: Yes",
                     "Ignored: _None_",
                     "Foveal angle (°): 2.5",
                     "Spread (σ): 4",
-                    "Density (samples/m²): 1000",
-                    "Gaze relative to: World, chosen by the user"
+                    "Density (samples/m²): 1000"
                 }));
+                Assert.That(card.Outcome, Does.EndWith("Gaze relative to: World, chosen by the user"));
             }
             finally
             {
-                result.Dispose();
+                result.Release();
             }
         }
 
         [Test]
         public void EyeGazeHeatmapPerObject_LeavesOutWhatOnlyProjectingReads_InItsPanelAndOnItsCard()
         {
-            var analysis = new EyeGazeAnalysisModule();
             var parameters = EyeGaze(EyeGazeGranularity.Object);
             var form = new ParametersForm(parameters);
 
-            var card = analysis.CardOf(new EyeGazeAnalysisResult(parameters), NameOf);
+            var card = ResultCard.Of(parameters, NameOf);
 
-            Assert.That(card.Source, Is.EqualTo("Main → all objects (per object)"));
+            Assert.That(card.Source, Is.EqualTo("Main"));
             Assert.That(Rows(card.Parameters), Is.EqualTo(new[]
             {
                 "XR camera: [Main]",
                 $"Position action: {GazePosition}",
                 $"Rotation action: {GazeRotation}",
                 "Granularity: Object",
-                "Ignored: _None_",
-                "Gaze relative to: "
+                "Ignored: _None_"
             }));
-            foreach (var hidden in new[] { "Receivers", "IncludeChildren", "FovealAngle", "Spread", "Density" })
+            foreach (var hidden in new[] { "Receivers", "FovealAngle", "Spread", "Density" })
                 Assert.That(Display(form, hidden), Is.EqualTo(DisplayStyle.None), hidden);
             Assert.That(form.Root.Q<ParameterGroup>().style.display.value, Is.EqualTo(DisplayStyle.None));
         }
@@ -446,12 +458,10 @@ namespace PLUME.Tests
         public void InteractionHeatmap_WithoutInteractables_DescribesAllOfThem()
         {
             var analysis = new InteractionHeatmapAnalysisModule();
-            var result = new InteractionHeatmapAnalysisResult(new InteractionAnalysisModuleParameters
-            {
-                Interactors = Objects(Main)
-            });
+            var parameters = new InteractionAnalysisModuleParameters { Interactors = Objects(Main) };
 
-            var card = analysis.CardOf(result, NameOf);
+            var card = CardOf(analysis, new InteractionHeatmapAnalysisResult(new SpatialValues(new ObjectSampler())),
+                parameters);
 
             Assert.That(card.Source, Is.EqualTo("Main → all interactables"));
             Assert.That(card.Outcome, Is.EqualTo("Max interactions: 0"));
@@ -462,13 +472,12 @@ namespace PLUME.Tests
         [Test]
         public void InteractionHeatmap_WithSomeInteractablesOrAllExceptSome_DescribesThem()
         {
-            var analysis = new InteractionHeatmapAnalysisModule();
             var parameters = new InteractionAnalysisModuleParameters
             {
                 Interactors = Objects(Main), Interactables = RecordedObjectSet.AllExcept(Objects(Wall))
             };
 
-            var card = analysis.CardOf(new InteractionHeatmapAnalysisResult(parameters), NameOf);
+            var card = ResultCard.Of(parameters, NameOf);
 
             Assert.That(card.Source, Is.EqualTo("Main → all interactables except Wall"));
             Assert.That(Rows(card.Parameters), Has.Member("Interactables (all except): [Wall]"));
@@ -476,8 +485,7 @@ namespace PLUME.Tests
             Assert.That(parameters.Interactables.Contains(Objects(Wall)[0]), Is.False);
 
             parameters.Interactables = RecordedObjectSet.Only(Objects(Wall));
-            Assert.That(analysis.CardOf(new InteractionHeatmapAnalysisResult(parameters), NameOf).Source,
-                Is.EqualTo("Main → Wall"));
+            Assert.That(ResultCard.Of(parameters, NameOf).Source, Is.EqualTo("Main → Wall"));
             Assert.That(parameters.Interactables.Contains(Objects(Ground)[0]), Is.False);
         }
 
@@ -498,13 +506,10 @@ namespace PLUME.Tests
         [Test]
         public void Trajectory_DescribesItsObjectMarkersAndTolerances()
         {
-            var analysis = new TrajectoryAnalysisModule();
-            var result = new TrajectoryAnalysisModuleResult(new TrajectoryAnalysisModuleParameters
+            var card = ResultCard.Of(new TrajectoryAnalysisModuleParameters
             {
                 Object = new RecordedObject<Transform>(Main), IncludeRotations = true, TeleportSegments = false
-            });
-
-            var card = analysis.CardOf(result, NameOf);
+            }, NameOf);
 
             Assert.That(card.Source, Is.EqualTo("Main"));
             Assert.That(Rows(card.Parameters), Is.EqualTo(new[]

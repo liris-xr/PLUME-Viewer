@@ -52,7 +52,7 @@ namespace PLUME.Tests
 
             Assert.That(_analysis.Status, Is.EqualTo(AnalysisStatus.Failed));
             Assert.That(_analysis.Error, Is.EqualTo("Choose the XR camera to generate."));
-            Assert.That(_result.Disposals, Is.EqualTo(1), "discarded once");
+            Assert.That(_result.Disposals, Is.Zero, "never returned");
             LogAssert.NoUnexpectedReceived();
         }
 
@@ -68,7 +68,7 @@ namespace PLUME.Tests
             Assert.That(_analysis.Status, Is.EqualTo(AnalysisStatus.Failed));
             Assert.That(_analysis.Error,
                 Is.EqualTo("Generation failed because of an internal error. Details are in the log."));
-            Assert.That(_result.Disposals, Is.EqualTo(1));
+            Assert.That(_result.Disposals, Is.Zero, "never returned");
             LogAssert.NoUnexpectedReceived();
         }
 
@@ -84,7 +84,7 @@ namespace PLUME.Tests
             Assert.That(run.IsCompleted, Is.True);
             Assert.That(_analysis.Status, Is.EqualTo(AnalysisStatus.Cancelled));
             Assert.That(_analysis.Error, Is.Null);
-            Assert.That(_result.Disposals, Is.EqualTo(1));
+            Assert.That(_result.Disposals, Is.Zero, "never returned");
             LogAssert.NoUnexpectedReceived();
         }
 
@@ -106,6 +106,15 @@ namespace PLUME.Tests
     // The built-in analyses generating over a record without the viewer, on the record of RecordQueriesTests.
     public class BuiltInAnalysesTests
     {
+        // The rows an analysis adds to the card of a result.
+        internal static ResultCard Described<TParameters, TResult>(Analysis<TParameters, TResult> analysis,
+            TResult result) where TParameters : AnalysisParameters, new() where TResult : AnalysisModuleResult
+        {
+            var card = new ResultCard("", Array.Empty<ResultParameter>());
+            analysis.Describe(result, card);
+            return card;
+        }
+
         private string _path;
         private Record _record;
         private GameObject _modules;
@@ -165,8 +174,8 @@ namespace PLUME.Tests
             Assert.That(result.TableOf(_ => "Child").ToCsv(), Is.EqualTo(
                 "Object,ID,Interactions (interactions)\r\n" +
                 $"Child,{RecordQueriesTests.Child:N},1\r\n"));
-            Assert.That(result.Total, Is.EqualTo(("all interactions", 1f)));
-            Assert.That(analysis.CardOf(result, _ => "").Outcome, Is.EqualTo("Max interactions: 1"));
+            Assert.That(result.Interactions.Total, Is.EqualTo(("all interactions", 1f)));
+            Assert.That(Described(analysis, result).Outcome, Is.EqualTo("Max interactions: 1"));
         }
 
         [Test]
@@ -176,7 +185,7 @@ namespace PLUME.Tests
             var result = new TrajectoryAnalysisModuleResult(new TrajectoryAnalysisModuleParameters());
 
             Assert.That(result.IsEmpty, Is.True);
-            Assert.That(trajectory.CardOf(result, _ => "").Outcome, Is.EqualTo("Segments: 0"));
+            Assert.That(Described(trajectory, result).Outcome, Is.EqualTo("Segments: 0"));
             Assert.That(result.TableOf(_ => "").ToTsv(), Does.Contain("Segments\t0"));
         }
     }

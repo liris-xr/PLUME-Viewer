@@ -15,26 +15,31 @@ namespace PLUME.Viewer.Analysis
 
     /// <summary>
     /// An analysis' result, as a view the viewports list, under the name the user gave it or the default one: the
-    /// same view while it is generated, filling, and once complete.
+    /// same view while it is generated, showing its progress only, and once complete, showing it.
     /// </summary>
     public sealed class AnalysisResultView : IViewportView
     {
         private readonly Action _cancelGeneration;
+        private readonly Func<float> _progress;
         private string _customName;
 
+        /// <param name="result">The result, or null while it is generated (see <see cref="Result"/>).</param>
         /// <param name="cancelGeneration">Cancels the generation of the result, while it is generated.</param>
+        /// <param name="progress">How much of the generation is done, from 0 to 1, while it is generated.</param>
         public AnalysisResultView(AnalysisModuleResult result, ResultDescription description,
-            Action cancelGeneration = null)
+            Action cancelGeneration = null, Func<float> progress = null)
         {
             Result = result;
             Description = description;
             _cancelGeneration = cancelGeneration;
+            _progress = progress;
             Created = DateTime.Now;
             // Of this session only: results are not saved with the record.
             Id = $"analysis/{Guid.NewGuid():N}";
         }
 
-        public AnalysisModuleResult Result { get; }
+        /// <summary>The result shown, null while it is generated: set once complete.</summary>
+        public AnalysisModuleResult Result { get; internal set; }
         public string Id { get; }
 
         /// <summary>Updated by its <see cref="AnalysisResults{T}"/>, e.g. once results before it are deleted.</summary>
@@ -59,50 +64,64 @@ namespace PLUME.Viewer.Analysis
         public string Caption => $"{Name} · {Description.Summary}";
 
         public string Category => ViewportViews.Analysis;
-        public IReadOnlyList<string> Warnings => Result.Warnings;
+        public IReadOnlyList<string> Warnings => Result?.Warnings ?? Array.Empty<string>();
 
-        /// <summary>Whether a viewport can show <paramref name="result"/>, rather than its values only (see
-        /// <see cref="AnalysisModuleResult.TableOf"/>): its view is then listed and offered in "Show in".</summary>
-        public static bool CanShow(AnalysisModuleResult result) =>
-            result is IHeatmapSource or IShownInViewports;
+        /// <summary>Whether a viewport can show the results of this type, rather than their values only (see
+        /// <see cref="AnalysisModuleResult.TableOf"/>): their view is then listed and offered in "Show in".</summary>
+        public static bool CanShow(AnalysisModuleResult result) => CanShow(result.GetType());
 
-        public IViewportViewInstance Show(ViewportSlots slots, string savedState)
-        {
-            IViewportViewInstance shown = Result switch
-            {
-                IHeatmapSource heatmap => new HeatmapViewInstance(heatmap, slots, savedState),
-                IShownInViewports own => own.Show(slots, savedState),
-                _ => throw new NotSupportedException($"{Result.GetType().Name} can't be shown in a viewport.")
-            };
-            return new ShowingProgress(shown, this, slots);
-        }
+        /// <inheritdoc cref="CanShow(AnalysisModuleResult)"/>
+        public static bool CanShow(Type resultType) =>
+            typeof(IHeatmapSource).IsAssignableFrom(resultType) ||
+            typeof(IShownInViewports).IsAssignableFrom(resultType) || AnalysisModuleResult.HasDataSets(resultType);
 
-        // The view of a result, with its caption and how far the result is generated.
+        public IViewportViewInstance Show(ViewportSlots slots, string savedState) =>
+            new ShowingProgress(this, slots, savedState);
+
+        // The view of a result, with its caption: how far the result is generated, then the result once complete.
         private sealed class ShowingProgress : IViewportViewInstance
         {
-            private readonly IViewportViewInstance _shown;
             private readonly AnalysisResultView _view;
             private readonly ViewportSlots _slots;
+            private readonly string _savedState;
+            private IViewportViewInstance _shown;
 
-            public ShowingProgress(IViewportViewInstance shown, AnalysisResultView view, ViewportSlots slots)
+            public ShowingProgress(AnalysisResultView view, ViewportSlots slots, string savedState)
             {
-                _shown = shown;
                 _view = view;
                 _slots = slots;
+                _savedState = savedState;
+                ShowResult();
             }
 
             public void Update(in ViewportFrame frame)
             {
                 _slots.Caption = _view.Caption;
-                _slots.Progress = _view.Result.Progress is { } progress
-                    ? new ViewportProgress(progress, _view._cancelGeneration)
+                _slots.Progress = _view.Result == null && _view._progress != null
+                    ? new ViewportProgress(_view._progress(), _view._cancelGeneration)
                     : null;
-                _shown.Update(frame);
+                ShowResult();
+                _shown?.Update(frame);
             }
 
-            public string SaveState() => _shown.SaveState();
+            // Once the result is complete, its view: its heatmap, its settings remembered per type of result, or its own.
+            private void ShowResult()
+            {
+                if (_shown != null || _view.Result is not { } result)
+                    return;
 
-            public void Dispose() => _shown.Dispose();
+                _shown = result.Shown switch
+                {
+                    IHeatmapSource heatmap => new HeatmapViewInstance(heatmap, _slots, _savedState,
+                        result.GetType().Name),
+                    IShownInViewports own => own.Show(_slots, _savedState),
+                    _ => throw new NotSupportedException($"{result.GetType().Name} can't be shown in a viewport.")
+                };
+            }
+
+            public string SaveState() => _shown?.SaveState() ?? _savedState;
+
+            public void Dispose() => _shown?.Dispose();
         }
     }
 }

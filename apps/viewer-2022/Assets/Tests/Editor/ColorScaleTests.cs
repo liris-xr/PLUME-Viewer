@@ -252,7 +252,7 @@ namespace PLUME.Tests
             Remember<HeatmapDisplaySettings>("HeatmapDisplay." + nameof(PositionHeatmapAnalysisResult));
             Remember<TrajectoryDisplaySettings>("TrajectoryDisplay");
             Remember<BufferViewSettings>("BufferView.Depth");
-            var heatmap = new PositionHeatmapAnalysisResult(new PositionHeatmapAnalysisModuleParameters());
+            var heatmap = new PositionHeatmapAnalysisResult(new SpatialValues(Array.Empty<RecordedObject<Renderer>>(), new TriangleGridSampler()));
 
             try
             {
@@ -267,7 +267,7 @@ namespace PLUME.Tests
             }
             finally
             {
-                heatmap.Dispose();
+                heatmap.Release();
             }
         }
 
@@ -317,8 +317,9 @@ namespace PLUME.Tests
         [Test]
         public void AHeatmapInTwoViewports_KeepsSettingsPerViewport_AndClosesInBothWhenDeleted()
         {
-            var result = new PositionHeatmapAnalysisResult(new PositionHeatmapAnalysisModuleParameters())
+            var result = new PositionHeatmapAnalysisResult(new SpatialValues(Array.Empty<RecordedObject<Renderer>>(), new TriangleGridSampler()))
                 { TimeRange = new TimeRange(0, 10) };
+            result.PresenceDuration.TimeRange = result.TimeRange;
             var view = new AnalysisResultView(result,
                 new ResultDescription("Position Heatmap", 1, "", new TimeRange(0, 10)));
             var views = new ViewportViews(new IViewportView[] { view });
@@ -362,7 +363,7 @@ namespace PLUME.Tests
             {
                 foreach (var host in hosts)
                     host.Dispose();
-                result.Dispose();
+                result.Release();
             }
         }
     }

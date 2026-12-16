@@ -9,6 +9,9 @@ namespace PLUME.Viewer.Analysis.Trajectory
         // records do not have it, the hint falling back to the main camera.
         private const string DefaultObjectId = "33b60d91957b471caf8b05fbcfd37d5d";
 
+        public Record Record;
+        public TimeRange Range;
+
         [Header("Source")]
         [Hint(DefaultObjectId, Tag = "MainCamera")]
         public RecordedObject<Transform> Object;
@@ -29,7 +32,5 @@ namespace PLUME.Viewer.Analysis.Trajectory
         [Unit("m")]
         [Tooltip("Decimation tolerance: points closer than this to the simplified line are dropped.")]
         public float Decimation = 0.01f;
-
-        public TimeRange Range;
     }
 }

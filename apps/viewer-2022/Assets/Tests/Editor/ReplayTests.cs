@@ -17,6 +17,7 @@ using PLUME.Viewer.Analysis;
 using PLUME.Viewer.Player;
 using PLUME.Viewer.Player.Module.Unity;
 using UnityEngine;
+using Frame = PLUME.Sample.Unity.Frame;
 using Object = UnityEngine.Object;
 
 namespace PLUME.Tests

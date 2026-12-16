@@ -21,7 +21,17 @@ namespace PLUME.Tests
 
     internal sealed class WordParameters : AnalysisParameters
     {
+        // What only the analysis tells is missing, as the eye gaze heatmap tells its gaze frame; null for nothing.
+        public static string MissingSetting;
+
         public string Word;
+        public TimeRange Range;
+
+        protected override void OnValidate()
+        {
+            if (MissingSetting != null)
+                throw new ParameterException(nameof(Word), MissingSetting);
+        }
     }
 
     // Parameters of nothing, which never wait for an input.
@@ -33,20 +43,13 @@ namespace PLUME.Tests
     // menu in the editor, which lists the public ones.
     internal sealed class WordAnalysis : Analysis<WordParameters, WordResult>
     {
-        // What only the analysis tells is missing, as the eye gaze heatmap tells its gaze frame; null for nothing.
-        public static string MissingSetting;
-
         public override string Title => "Word";
 
-        protected internal override string MissingInput(WordParameters parameters) =>
-            base.MissingInput(parameters) ?? MissingSetting;
+        public override Task<WordResult> Generate(WordParameters parameters) =>
+            Task.FromResult(new WordResult { Word = parameters.Word });
 
-        protected override WordResult NewResult(WordParameters parameters) => new() { Word = parameters.Word };
-
-        protected override Task Fill(WordResult result, WordParameters parameters) => Task.CompletedTask;
-
-        protected internal override ResultCard CardOf(WordResult result, Func<Guid, string> nameOf) =>
-            new(result.Word, $"Letters: {result.Word.Length}", null, Array.Empty<ResultParameter>());
+        protected internal override void Describe(WordResult result, ResultCard card) =>
+            card.AddRow("Letters", $"{result.Word.Length}");
     }
 
     // Results an addon builds on the viewer's spatial values: one value per object, and values per vertex.
@@ -68,12 +71,7 @@ namespace PLUME.Tests
     internal abstract class BrickAnalysis<TResult> : Analysis<NoParameters, TResult>
         where TResult : AnalysisModuleResult, new()
     {
-        protected override TResult NewResult(NoParameters parameters) => new();
-
-        protected override Task Fill(TResult result, NoParameters parameters) => Task.CompletedTask;
-
-        protected internal override ResultCard CardOf(TResult result, Func<Guid, string> nameOf) =>
-            new("", "", null, Array.Empty<ResultParameter>());
+        public override Task<TResult> Generate(NoParameters parameters) => Task.FromResult(new TResult());
     }
 
     internal sealed class DwellAnalysis : BrickAnalysis<DwellResult>
@@ -141,7 +139,7 @@ namespace PLUME.Tests
         [TearDown]
         public void TearDown()
         {
-            WordAnalysis.MissingSetting = null;
+            WordParameters.MissingSetting = null;
             _panels.Dispose();
             _analyses.Dispose();
             Object.DestroyImmediate(_host);
@@ -163,6 +161,7 @@ namespace PLUME.Tests
         public void TheBuiltInAnalyses_AreFoundInTheirOrder_ThenTheAddons()
         {
             using var found = new Analyses(_player, Analyses.Find());
+            found.Open(TenSeconds);
 
             // The package's sample addons are imported in this project (see ProximitySampleTests).
             Assert.That(found.Titles, Is.EqualTo(new[]
@@ -212,10 +211,10 @@ namespace PLUME.Tests
             _analyses.Refresh();
             Assert.That(panel.Root.Q<Button>("generate-btn").enabledSelf, Is.True);
 
-            WordAnalysis.MissingSetting = "Choose the gaze frame to generate.";
+            WordParameters.MissingSetting = "Choose the gaze frame to generate.";
             panel.Generate();
             // Back, so that the panel tells why the generation failed rather than what is missing.
-            WordAnalysis.MissingSetting = null;
+            WordParameters.MissingSetting = null;
             _analyses.Refresh();
 
             var message = panel.Root.Q<HelpBox>("generation-message");
@@ -247,7 +246,7 @@ namespace PLUME.Tests
         {
             _analyses.Open(TenSeconds);
             var panel = _analyses.PanelOf("Word");
-            panel.Root.Q<TimeRangeField>("time-range").value = new TimeRange(2, 7.5).ClampedTo(TenSeconds);
+            panel.Root.Q<ParameterField>("Range").Q<TimeRangeField>().value = new TimeRange(2, 7.5).ClampedTo(TenSeconds);
             panel.Root.Q<TextField>("Word").value = "plume";
 
             panel.Generate();

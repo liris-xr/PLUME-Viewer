@@ -79,6 +79,7 @@ namespace PLUME.Viewer.Analysis
         /// <param name="sampler">Where the values are kept on each receiver, e.g.
         /// <c>new TriangleGridSampler { Density = 1000 }</c>; the sets made with the same instance share their samples,
         /// and only they combine.</param>
+        /// <exception cref="AddonException">This GPU cannot add values at the sampler's points.</exception>
         public SpatialValues(IReadOnlyList<RecordedObject<Renderer>> receivers, SurfaceSampler sampler)
         {
             _receivers = receivers ?? throw new ArgumentNullException(nameof(receivers));
@@ -91,6 +92,14 @@ namespace PLUME.Viewer.Analysis
             };
             if (sampler is ObjectSampler)
                 _objects = new ObjectSampler();
+            else if (SurfaceSampler.CheckSupport(SamplePoints) is { } unsupported)
+                throw new AddonException(unsupported);
+        }
+
+        /// <summary>Values per object, without receivers: added to an object at a time (see
+        /// <see cref="Add(Guid, double)"/>), e.g. the time each object was within reach.</summary>
+        public SpatialValues(ObjectSampler sampler) : this(Array.Empty<RecordedObject<Renderer>>(), sampler)
+        {
         }
 
         /// <param name="valueName">What the values measure, e.g. "Interactions".</param>
@@ -114,8 +123,12 @@ namespace PLUME.Viewer.Analysis
             };
         }
 
-        public string ValueName { get; }
-        public string Unit { get; }
+        /// <summary>What the values measure, e.g. "Gaze duration": from the result's field holding them.</summary>
+        public string ValueName { get; internal set; }
+
+        /// <summary>Of the values, e.g. "s": from the <see cref="UnitAttribute"/> of the result's field holding them.
+        /// </summary>
+        public string Unit { get; internal set; }
         public HeatmapSamplePoints SamplePoints { get; }
 
         /// <summary>The template the values are kept with on each receiver.</summary>
@@ -125,17 +138,22 @@ namespace PLUME.Viewer.Analysis
         internal bool PerObject => _objects != null;
 
         /// <summary>What a relative value is a share of, and its total in <see cref="Unit"/>: the sum of the values per
-        /// object; 0, none, over meshes, unless a result tells it, e.g. the duration analysed.</summary>
-        public virtual (string Name, float Value) Total => (_totalName, ObjectValuesSum);
+        /// object; over meshes, the duration analysed for seconds, else 0, none.</summary>
+        public virtual (string Name, float Value) Total =>
+            _objects != null ? (_totalName ?? $"all {ValueName?.ToLowerInvariant()}", ObjectValuesSum)
+            : Unit == "s" ? ("the duration analysed", (float)TimeRange.Duration)
+            : (_totalName, 0);
 
         /// <summary>The sum of the values per object.</summary>
         protected float ObjectValuesSum => _objects?.Sum ?? 0;
 
         /// <summary>Adds to the value of a GameObject, by its record identifier, e.g. 1 for one more interaction.
         /// </summary>
-        /// <exception cref="InvalidOperationException">The values are over meshes, not per object.</exception>
+        /// <exception cref="InvalidOperationException">The values are over meshes, not per object, or the result is
+        /// complete.</exception>
         public void Add(Guid gameObject, double value)
         {
+            CheckOpen();
             if (_objects == null)
                 throw new InvalidOperationException("These values are over meshes, not per object.");
 

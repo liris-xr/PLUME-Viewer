@@ -53,19 +53,44 @@ namespace PLUME
                 "Replay records inside an analysis: ReplayFramesAsync is only available while one generates."))
             .ReplayFrames(range);
 
+        /// <summary>The interactions of XR interactors with interactables in <paramref name="range"/>, in time order.
+        /// </summary>
+        public IReadOnlyList<Viewer.Analysis.InteractionEvent> Interactions(TimeRange range)
+        {
+            var interactions = new List<Viewer.Analysis.InteractionEvent>();
+            foreach (var sample in ObjectSamples.GetInTimeRange(range.StartNanoseconds, range.EndNanoseconds))
+            {
+                if (sample.Payload is XRITKInteraction interaction)
+                    interactions.Add(new Viewer.Analysis.InteractionEvent(sample.Timestamp, interaction.Type,
+                        new Viewer.Analysis.RecordedObject<UnityEngine.GameObject>(
+                            Ids.GetGuid(Ids.GetGameObject(interaction.Interactor))),
+                        new Viewer.Analysis.RecordedObject<UnityEngine.GameObject>(
+                            Ids.GetGuid(Ids.GetGameObject(interaction.Interactable)))));
+            }
+
+            return interactions;
+        }
+
         /// <summary>The objects of this record with a <typeparamref name="T"/> that <paramref name="set"/> holds, read
-        /// from the record without replaying it.</summary>
+        /// from the record without replaying it; those it lists only, as they are.</summary>
         public IReadOnlyList<Viewer.Analysis.RecordedObject<T>> Resolve<T>(Viewer.Analysis.RecordedObjectSet<T> set)
             where T : UnityEngine.Object
         {
+            // shortcut: objects listed are not checked against the record, those absent receiving nothing; check them
+            // once an analysis needs only those present.
+            if (set.Scope == Viewer.Analysis.RecordedObjectScope.Only)
+                return set.Objects;
+
             // shortcut: the objects of the whole record, not only of a range; pass a range once an analysis needs it.
             var catalog = Viewer.Pickers.RecordObjectCatalog.For(this);
             if (!catalog.IsBuilt)
                 throw new InvalidOperationException("The record's objects are still being listed.");
 
-            var componentType = typeof(T) == typeof(UnityEngine.GameObject) ? null : typeof(T).Name;
+            var componentTypes = typeof(T) == typeof(UnityEngine.GameObject)
+                ? null
+                : Viewer.Analysis.AnalysisParameter.RecordedTypeNames(typeof(T));
             return catalog.Objects
-                .Where(info => componentType == null || info.HasComponent(componentType))
+                .Where(info => componentTypes == null || componentTypes.Any(info.HasComponent))
                 .Select(info => new Viewer.Analysis.RecordedObject<T>(info.Guid))
                 .Where(set.Contains).ToList();
         }

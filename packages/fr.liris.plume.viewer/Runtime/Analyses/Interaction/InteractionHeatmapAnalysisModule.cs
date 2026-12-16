@@ -13,8 +13,8 @@ namespace PLUME.Viewer.Analysis.Interaction
 
         public override Task<InteractionHeatmapAnalysisResult> Generate(InteractionAnalysisModuleParameters parameters)
         {
-            var result = new InteractionHeatmapAnalysisResult(parameters);
-            foreach (var interaction in parameters.Queries.Interactions())
+            var interactions = new SpatialValues(new ObjectSampler());
+            foreach (var interaction in parameters.Record.Interactions(parameters.Range))
             {
                 if (parameters.Interaction == InteractionType.Hover &&
                     interaction.Type != XRITKInteractionType.HoverEnter)
@@ -30,10 +30,10 @@ namespace PLUME.Viewer.Analysis.Interaction
 
                 if (!parameters.Interactables.Contains(interaction.Interactable)) continue;
 
-                result.Add(interaction.Interactable.Guid, 1);
+                interactions.Add(interaction.Interactable.Guid, 1);
             }
 
-            return Task.FromResult(result);
+            return Task.FromResult(new InteractionHeatmapAnalysisResult(interactions));
         }
 
         protected override string EmptyWarning(InteractionAnalysisModuleParameters parameters) =>
@@ -41,6 +41,6 @@ namespace PLUME.Viewer.Analysis.Interaction
             "time range.";
 
         protected override void Describe(InteractionHeatmapAnalysisResult result, ResultCard card) =>
-            card.AddRow("Max interactions", $"{(int)result.MaxValue}");
+            card.AddRow("Max interactions", $"{(int)result.Interactions.MaxValue}");
     }
 }

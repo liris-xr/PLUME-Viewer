@@ -32,7 +32,8 @@ namespace PLUME.Tests
         }
     }
 
-    // An analysis whose generation fills a result over frames, as the viewer runs it; the tests resume the frames.
+    // An analysis whose generation takes frames before returning its result, as the viewer runs it; the tests resume the
+    // frames.
     internal sealed class FillingAnalysis : Analysis<NoParameters, FillingResult>
     {
         public FillingResult Result = new();
@@ -44,9 +45,7 @@ namespace PLUME.Tests
 
         public override string Title => "Filling";
 
-        protected override FillingResult NewResult(NoParameters parameters) => Result;
-
-        protected override async Task Fill(FillingResult result, NoParameters parameters)
+        public override async Task<FillingResult> Generate(NoParameters parameters)
         {
             for (var i = 0; i < Frames; i++)
             {
@@ -55,14 +54,13 @@ namespace PLUME.Tests
                 await parameters.Queries.NextFrame();
 
                 if (Failure != null)
-                    FailGeneration(Failure);
+                    throw new AddonException(Failure);
                 if (Bug != null)
                     throw Bug;
             }
-        }
 
-        protected internal override ResultCard CardOf(FillingResult result, Func<Guid, string> nameOf) =>
-            new("", "", null, Array.Empty<ResultParameter>());
+            return Result;
+        }
 
         // Starts generating this result over that many frames, without a record.
         public Task Start(FillingResult result, int frames)
@@ -264,8 +262,8 @@ namespace PLUME.Tests
         {
             var viewport = Viewport(ViewportViews.Analysis);
             var earlier = Generate();
-            var cancelled = BeginGenerating();
-            Assert.That(viewport.View, Is.SameAs(_results.ViewOf(cancelled)));
+            BeginGenerating();
+            Assert.That((viewport.View as AnalysisResultView)?.Result, Is.Null, "the generation's progress");
 
             _analysis.CancelGeneration();
 
@@ -301,7 +299,7 @@ namespace PLUME.Tests
             Assert.That(viewport.View, Is.Null);
             Assert.That(viewport.Host.RemovalReason, Is.EqualTo("Test 1 failed: No usable gaze."));
             Assert.That(_results.All, Is.Empty);
-            Assert.That(result.Disposals, Is.EqualTo(1));
+            Assert.That(result.Disposals, Is.Zero, "never returned");
         }
 
         [Test]

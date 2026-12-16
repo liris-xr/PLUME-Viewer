@@ -51,9 +51,16 @@ namespace PLUME.Viewer.Analysis
         /// <summary>Why the last generation failed, for the user, or null.</summary>
         public string Error { get; private set; }
 
+        /// <summary>Raised once a generation started: its viewports show its progress.</summary>
+        internal event Action Started;
+
         /// <summary>Raised once a generation completed, with its result: added to its
         /// <see cref="AnalysisResults{TParameters,TResult}"/> and drawn.</summary>
         internal event Action<TResult> Generated;
+
+        /// <summary>Raised once a generation ended without a result: failed (see <see cref="Error"/>) or cancelled.
+        /// </summary>
+        internal event Action Discarded;
 
         /// <summary>The record loaded, null while none is.</summary>
         protected Record Record => player != null ? player.Record : null;
@@ -112,25 +119,29 @@ namespace PLUME.Viewer.Analysis
             _running = queries;
             if (player != null)
                 player.IsAnalysisGenerating = true;
+            Started?.Invoke();
 
             TResult result = null;
+            // None for a generation that replays nothing, e.g. one computing from its parameters only.
+            var record = queries.Record;
             try
             {
-                parameters.FillEmpty(queries.Record);
-                if ((parameters.MissingInput() ?? parameters.AbsentObject(queries.Record, queries.TimeRange)) is
-                    { } missing)
+                if (record != null)
+                    parameters.FillEmpty(record);
+                if ((parameters.MissingInput() ??
+                     (record != null ? parameters.AbsentObject(record, queries.TimeRange) : null)) is { } missing)
                     throw new AddonException(missing);
 
                 parameters.Queries = queries;
-                queries.Record.Generation = queries;
+                if (record != null)
+                    record.Generation = queries;
                 var generating = Generate(parameters);
                 if (!generating.IsCompleted)
                     ResumeEveryFrame(generating).Forget();
 
                 result = await generating ??
                          throw new InvalidOperationException($"{GetType().Name}.Generate returned no result.");
-                result.TimeRange = queries.TimeRange;
-                result.GeneratedWith = parameters;
+                result.Complete(queries.TimeRange, parameters);
                 if (result.IsEmpty)
                     result.Warn(EmptyWarning(parameters));
                 Status = AnalysisStatus.Done;
@@ -153,7 +164,8 @@ namespace PLUME.Viewer.Analysis
             }
             finally
             {
-                queries.Record.Generation = null;
+                if (record != null)
+                    record.Generation = null;
             }
 
             End(queries, result);
@@ -204,18 +216,16 @@ namespace PLUME.Viewer.Analysis
             if (player != null)
                 player.IsAnalysisGenerating = false;
 
-            if (result == null)
-                return;
-
-            if (Status != AnalysisStatus.Done)
-            {
-                (result as IDisposable)?.Dispose();
-                return;
-            }
-
             try
             {
-                Generated?.Invoke(result);
+                if (Status == AnalysisStatus.Done)
+                {
+                    Generated?.Invoke(result);
+                    return;
+                }
+
+                result?.Release();
+                Discarded?.Invoke();
             }
             catch (Exception e)
             {

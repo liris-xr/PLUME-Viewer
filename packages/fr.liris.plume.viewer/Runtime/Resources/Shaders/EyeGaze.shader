@@ -1,7 +1,8 @@
 // The live eye gaze, drawn like ObjectId with explicit matrices so that it works with any render pipeline. Its footprint
-// on the surfaces is the weight the eye gaze heatmap gives them for the current gaze sample, see
-// SurfaceSamples.cginc: φ(min(r, 1)·nSigmas) in the square frustum around the gaze, where the
-// surface is the one the gaze depth (pass 0) sees.
+// on the surfaces is the weight the eye gaze heatmap adds for the current gaze sample, per second: φ(min(r, 1)·nSigmas)
+// in the square frustum around the gaze, where the surface is the one the gaze depth (pass 0) sees. A copy of the
+// heatmap's amount formula (Falloff.Gaussian of Saturate(Length(ProjectedPosition)) in EyeGazeAnalysisModule), to keep
+// in step with it.
 Shader "Hidden/PLUME/EyeGaze"
 {
     CGINCLUDE

@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using Google.Protobuf.Reflection;
@@ -23,7 +24,7 @@ namespace PLUME.Tests
     // The questions the analyses ask a record, answered as they ask them.
     public class RecordQueriesTests
     {
-        private static readonly TypeRegistry Registry = TypeRegistry.FromMessages(Frame.Descriptor,
+        private static readonly TypeRegistry Registry = TypeRegistry.FromMessages(PLUME.Sample.Unity.Frame.Descriptor,
             RecordMetadata.Descriptor, GraphicsSettings.Descriptor, GameObjectDeclaration.Descriptor,
             ComponentDeclaration.Descriptor, GameObjectUpdate.Descriptor, TransformUpdate.Descriptor,
             XRITKInteraction.Descriptor, StreamOpen.Descriptor, StreamSample.Descriptor);
@@ -134,30 +135,51 @@ namespace PLUME.Tests
         }
 
         // Runs a generation asking these queries to its end, going on at each frame as the viewer does, once the
-        // frames are decoded by another thread.
+        // frames are decoded by another thread. The continuations its awaits post to Unity's synchronization context,
+        // e.g. after a frame that took longer than its time slice, run there too, as the editor's loop would run them.
         internal static void Run(RecordQueries queries, Task generating)
         {
+            var context = SynchronizationContext.Current;
+            var runPosted = context?.GetType().GetMethod("Exec", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
             var watch = Stopwatch.StartNew();
             while (!generating.IsCompleted)
             {
                 Assert.Less(watch.ElapsedMilliseconds, 5000);
                 Thread.Sleep(1);
                 queries.Resume();
+                runPosted?.Invoke(context, null);
             }
 
             generating.GetAwaiter().GetResult();
         }
 
-        // The result an analysis generates with these parameters over [start, end] of the record, without the viewer.
+        // The result an analysis generates with these parameters over [start, end] of the record, as the viewer runs
+        // it, without its panel: a failed generation throws its error.
         internal static TResult Generate<TParameters, TResult>(Analysis<TParameters, TResult> analysis,
             TParameters parameters, Record record, GameObject modules, ulong start, ulong end)
             where TParameters : AnalysisParameters, new() where TResult : AnalysisModuleResult
         {
-            using var queries = new RecordQueries(record, null, modules.transform, TimeRange.FromNanoseconds(start, end));
-            parameters.Queries = queries;
-            var generating = analysis.Generate(parameters);
-            Run(queries, generating);
-            return generating.Result;
+            var range = TimeRange.FromNanoseconds(start, end);
+            foreach (var parameter in AnalysisParameter.Of(typeof(TParameters))
+                         .Where(parameter => parameter.Type == typeof(TimeRange)))
+                parameter.Field.SetValue(parameters, range);
+
+            using var queries = new RecordQueries(record, null, modules.transform, range);
+            TResult result = null;
+            void Keep(TResult generated) => result = generated;
+            analysis.Generated += Keep;
+            try
+            {
+                Run(queries, analysis.Run(parameters, queries));
+            }
+            finally
+            {
+                analysis.Generated -= Keep;
+            }
+
+            if (analysis.Status != AnalysisStatus.Done)
+                throw new AssertionException($"The generation ended {analysis.Status}: {analysis.Error}");
+            return result;
         }
 
         [Test]
@@ -258,10 +280,10 @@ namespace PLUME.Tests
         [Test]
         public void Interactions_AreByTheirGameObjects()
         {
-            Assert.That(Queries(0, 30).Interactions().Select(interaction => (interaction.Time, interaction.Type,
+            Assert.That(_record.Interactions(TimeRange.FromNanoseconds(0, 30)).Select(interaction => (interaction.Time, interaction.Type,
                     interaction.Interactor.Guid, interaction.Interactable.Guid)),
                 Is.EqualTo(new[] { (TimeRange.ToSeconds(20), XRITKInteractionType.SelectEnter, Parent, Child) }));
-            Assert.That(Queries(0, 15).Interactions(), Is.Empty);
+            Assert.That(_record.Interactions(TimeRange.FromNanoseconds(0, 15)), Is.Empty);
         }
 
         [Test]

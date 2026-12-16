@@ -15,6 +15,9 @@ namespace PLUME.Viewer.Analysis.Interaction
         // records do not have them, the field then left empty.
         private const string DefaultInteractorsIds = "d2b9aa1ad6df4749beda14904c7ff4b3,dc709be51b374502b87ecda1dffe4785";
 
+        public Record Record;
+        public TimeRange Range;
+
         [Header("Source")]
         [Hint(DefaultInteractorsIds)]
         [RequiredComponents("XRBaseInteractor")]
@@ -26,23 +29,14 @@ namespace PLUME.Viewer.Analysis.Interaction
 
         [Header("Settings")]
         public InteractionType Interaction = InteractionType.Select;
-
-        public TimeRange Range;
     }
 
     /// <summary>How many times each interactable was interacted with: a heatmap of one value per object.</summary>
-    public class InteractionHeatmapAnalysisResult : SpatialValues
+    public class InteractionHeatmapAnalysisResult : AnalysisModuleResult
     {
-        public InteractionAnalysisModuleParameters GenerationParameters { get; }
+        [Unit("interactions")]
+        public readonly SpatialValues Interactions;
 
-        public InteractionHeatmapAnalysisResult() : this(new InteractionAnalysisModuleParameters())
-        {
-        }
-
-        public InteractionHeatmapAnalysisResult(InteractionAnalysisModuleParameters generationParameters)
-            : base("Interactions", "interactions", "all interactions")
-        {
-            GenerationParameters = generationParameters;
-        }
+        public InteractionHeatmapAnalysisResult(SpatialValues interactions) => Interactions = interactions;
     }
 }
