@@ -151,7 +151,10 @@ bool add_sample(const float3 local_pos, const float3 local_normal, out float add
             return false;
     }
 
-    float inputs[SYMBOLIC_FORMULA_MAX_INPUTS] = (float[SYMBOLIC_FORMULA_MAX_INPUTS])0;
+    // Zeroed in a loop: Unity's shader upgrader takes an array cast in a .cginc for old syntax and excludes D3D11.
+    float inputs[SYMBOLIC_FORMULA_MAX_INPUTS];
+    [unroll] for (uint slot = 0; slot < SYMBOLIC_FORMULA_MAX_INPUTS; slot++)
+        inputs[slot] = 0;
     // The same for every thread of a dispatch: no divergence.
     const uint mask = amount_inputMask;
     if (mask & 0x7)
