@@ -1,9 +1,12 @@
 using System;
 using NUnit.Framework;
 using PLUME.Viewer;
+using PLUME.Viewer.Analysis;
 using PLUME.Viewer.Inspector;
 using PLUME.Viewer.Pickers;
+using PLUME.Viewer.Visualizers;
 using UnityEngine;
+using UnityEngine.UIElements;
 
 namespace PLUME.Tests
 {
@@ -110,6 +113,78 @@ namespace PLUME.Tests
             cameras.Accept(new RecordEntity(withCamera));
             cameras.Accept(new RecordEntity(camera));
             CollectionAssert.AreEqual(new[] { camera.Guid }, cameras.References);
+        }
+
+        [Test]
+        public void PickerFieldSaysWhenTheRecordHasNoneOfItsRequiredComponents()
+        {
+            var recorded = new[] { "Transform", "Camera" };
+
+            Assert.AreEqual("No Camra in this record", ObjectPickerField.NoneRecorded(new[] { "Camra" }, recorded));
+            Assert.AreEqual("No Camra or Lihgt in this record",
+                ObjectPickerField.NoneRecorded(new[] { "Camra", "Lihgt" }, recorded));
+            Assert.IsNull(ObjectPickerField.NoneRecorded(new[] { "Camra", "Camera" }, recorded));
+            Assert.IsNull(ObjectPickerField.NoneRecorded(Array.Empty<string>(), recorded));
+            Assert.IsNull(ObjectPickerField.NoneRecorded(new[] { "Camra" }, null), "The record is not indexed yet.");
+        }
+
+        [Test]
+        public void FieldsAreMadeFromUxmlWithTheirAttributes()
+        {
+            var options = Resources.Load<VisualTreeAsset>("addon_field_options").CloneTree();
+
+            var camera = options.Q<ObjectPickerField>("camera");
+            Assert.AreEqual("Camera:", camera.label);
+            CollectionAssert.AreEqual(new[] { "Camera" }, camera.RequiredComponents);
+            Assert.AreEqual(ObjectReference.Component, camera.Reference);
+            Assert.AreEqual("Result:", options.Q<ResultPickerField>("result").label);
+            var colormap = options.Q<ColormapField>("colormap");
+            Assert.AreEqual("Color map:", colormap.label);
+            Assert.AreEqual(Colormap.Turbo, colormap.value);
+        }
+
+        [Test]
+        public void ResultFieldListsTheResultsWhileInAPanel()
+        {
+            var views = new ViewportViews(Array.Empty<IViewportView>());
+            var first = new AnalysisResultView(new FillingResult(), new ResultDescription("Test", 1, "", 0, 0));
+            var second = new AnalysisResultView(new FillingResult(), new ResultDescription("Test", 2, "", 0, 0));
+            views.Add(first);
+            var field = new ResultPickerField("Result:", views) { value = second.Id };
+            string Shown() => field.Q<PickerBox>().Q<Label>().text;
+            // Made from UXML, it lists the player's results: there is no player here.
+            var fromUxml = Resources.Load<VisualTreeAsset>("addon_field_options").CloneTree()
+                .Q<ResultPickerField>("result");
+
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var document = new GameObject("Panel").AddComponent<UIDocument>();
+            try
+            {
+                document.panelSettings = settings;
+                document.rootVisualElement.Add(fromUxml);
+                Assert.IsFalse(fromUxml.enabledSelf);
+                Assert.IsFalse(field.enabledSelf, "Not listed until in a panel.");
+
+                document.rootVisualElement.Add(field);
+                Assert.IsTrue(field.enabledSelf);
+                Assert.AreEqual("None", Shown());
+                Assert.IsNull(field.Picked);
+
+                views.Add(second);
+                Assert.AreEqual("Test 2", Shown(), "A result added since is listed.");
+                Assert.AreSame(second.Result, field.Picked);
+
+                field.RemoveFromHierarchy();
+                views.Remove(first);
+                views.Remove(second);
+                Assert.IsTrue(field.enabledSelf, "Out of the panel, it no longer follows the views.");
+                Assert.AreEqual("Test 2", Shown());
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(document.gameObject);
+                UnityEngine.Object.DestroyImmediate(settings);
+            }
         }
 
         [Test]
