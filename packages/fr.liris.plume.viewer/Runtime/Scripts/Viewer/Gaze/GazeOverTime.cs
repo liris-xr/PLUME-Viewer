@@ -48,18 +48,16 @@ namespace PLUME.Viewer.Gaze
 
     /// <summary>
     /// The eye gaze of a record over time, from one source: an XR camera and the input actions of its gaze position and
-    /// rotation. It answers where the gaze is in the world at a time, or why there is none (see <see cref="At"/>), and
-    /// how much of a time range has gaze used and why the rest is left out (see <see cref="Tally"/>). The gaze is read
-    /// in the frame the record guarantees, else in the frame the user chose, decided over the whole record whatever the
-    /// time range (see <see cref="FrameState"/>), so that the panels sharing a source agree. The samples, the
+    /// rotation. It answers where the gaze is in the world at a time, or why there is none (see <see cref="At"/>), what
+    /// it hits at a frame held (see <see cref="HitAt"/>), and how much of a time range has gaze used and why the rest
+    /// is left out (see <see cref="Tally"/>). The gaze is read in the frame the record guarantees, else in the frame
+    /// the user chose, decided over the whole record whatever the time range (see <see cref="FrameState"/>), so that
+    /// the panels sharing a source agree. The samples, the
     /// <see cref="EyeGazeSourceResolver"/> judging them and their placement in the world stay behind it.
     /// </summary>
     public sealed class GazeOverTime
     {
-        /// <summary>The near plane of <see cref="Lens"/>, in metres.</summary>
-        public const float Near = 0.3f;
-
-        /// <summary>Its far plane: no surface is seen further.</summary>
+        /// <summary>The far plane of <see cref="Lens"/>: no surface is seen further.</summary>
         public const float Far = 1000f;
 
         /// <summary>The resolution of what the gaze sees (see <see cref="SceneHits"/>): the eye gaze heatmap's depth
@@ -138,10 +136,13 @@ namespace PLUME.Viewer.Gaze
             return gaze;
         }
 
-        /// <summary>The frustum the gaze sees through, twice the foveal angle wide: the eye gaze heatmap's lens, and
-        /// the visualizer's footprint.</summary>
+        /// <summary>The frustum the gaze sees through, twice the foveal angle wide, from its XR camera's near plane on,
+        /// nothing nearer being drawn for the eye: the eye gaze heatmap's lens, and the visualizer's footprint.
+        /// </summary>
         /// <param name="fovealAngle">Between the optical axis of the eye and the fovea boundary, in degrees.</param>
-        public static Matrix4x4 Lens(float fovealAngle) => Matrix4x4.Perspective(fovealAngle * 2, 1, Near, Far);
+        /// <param name="near">The XR camera's near plane, in metres.</param>
+        public static Matrix4x4 Lens(float fovealAngle, float near) =>
+            Matrix4x4.Perspective(fovealAngle * 2, 1, near, Far);
 
         /// <summary>
         /// The gaze in the world at <paramref name="time"/>, or why there is none: no XR camera, no gaze sampled, or
@@ -172,30 +173,37 @@ namespace PLUME.Viewer.Gaze
 
         /// <summary>The gaze in the world at a frame held, with its XR camera then (see
         /// <see cref="RecordQueries.HeldFrames"/>), or why there is none.</summary>
-        public WorldGaze At(HeldFrame frame) => At(frame.Timestamp, frame.ObjectOf(Camera)?.transform);
+        public WorldGaze At(HeldFrame frame) =>
+            At(frame.Timestamp, CameraAt(frame) is { } camera ? camera.transform : null);
 
         /// <summary>
-        /// Adds the time a frame its analysis replays is held (see <see cref="RecordQueries.HeldFrames"/>), in seconds,
-        /// to the object at the centre of the gaze then, in <paramref name="values"/> per object: nothing for a frame
-        /// without a gaze (see <see cref="At(HeldFrame)"/>), or hitting nothing. Added once read back (see
-        /// <see cref="SceneHits.Draw"/>). The gaze sees what its XR camera draws, through the objects hidden in the
-        /// frame so far (see <see cref="HeldFrame.Hide{T}(RecordedObject{T})"/>).
+        /// The surface the centre of the gaze hits at a frame its analysis replays (see
+        /// <see cref="HeldFrame.Raycast"/>), or null for none, or for a frame without a gaze (see
+        /// <see cref="At(HeldFrame)"/>): the first its XR camera draws, on the layers it draws, from its near plane on,
+        /// nothing nearer being drawn for the eye, each LOD group at its finest level, through the objects hidden in
+        /// the frame so far (see <see cref="HeldFrame.Hide{T}(RecordedObject{T})"/>); its distance from the eye.
         /// </summary>
-        /// <param name="hits">Draws what the gaze sees, at <see cref="Resolution"/>.</param>
-        /// <param name="lens">The gaze's frustum (see <see cref="Lens"/>).</param>
-        public void AddTimeToObjectHit(SceneHits hits, HeldFrame frame, Matrix4x4 lens, SpatialValues values)
+        public SceneHit? HitAt(HeldFrame frame)
         {
-            if (At(frame).Pose is not { } pose)
-                return;
+            if (At(frame).Pose is not { } eye)
+                return null;
 
-            var seconds = frame.Duration;
-            var camera = frame.ObjectOf(Camera).GetComponent<Camera>();
-            hits.Draw(frame.Context, camera == null ? ~0 : camera.cullingMask, pose, lens, hit =>
-            {
-                if (hit is { } h && h.Object.Guid != Guid.Empty)
-                    values.Add(h.Object.Guid, seconds);
-            }, frame.IsHidden);
+            var camera = CameraAt(frame);
+            var near = camera.nearClipPlane;
+            var hit = frame.Raycast(new Ray(eye.position + eye.forward * near, eye.forward), camera.cullingMask);
+            // Its distance from the eye, as the visualizer's.
+            return hit is { } h ? new SceneHit(h.Object, h.Renderer, h.Point, h.Normal, near + h.Distance) : null;
         }
+
+        /// <summary>The frustum the gaze sees through at a frame held (see <see cref="Lens"/>), from its XR camera's
+        /// near plane then; null while the frame has no XR camera.</summary>
+        /// <param name="fovealAngle">Between the optical axis of the eye and the fovea boundary, in degrees.</param>
+        public Matrix4x4? LensAt(HeldFrame frame, float fovealAngle) =>
+            CameraAt(frame) is { } camera ? Lens(fovealAngle, camera.nearClipPlane) : null;
+
+        // The XR camera at a frame held, null while the frame has none, or has it without its Camera.
+        private UnityEngine.Camera CameraAt(HeldFrame frame) =>
+            frame.ObjectOf(Camera) is { } go && go.TryGetComponent<UnityEngine.Camera>(out var camera) ? camera : null;
 
         /// <summary>
         /// How much of <paramref name="timeRange"/> has gaze used, and why the rest is left out:

@@ -109,6 +109,7 @@ namespace PLUME.Viewer.Analysis
         private RecordQueries _queries;
         private RecordedObject<GameObject>[] _receivers;
         private bool _includeChildren;
+        private Matrix4x4? _lens;
         private bool _orthographic;
         private Stopwatch _stopwatch;
 
@@ -146,23 +147,20 @@ namespace PLUME.Viewer.Analysis
         /// </param>
         /// <param name="lens">How the point of view projects, looking along its forward: e.g.
         /// <see cref="Matrix4x4.Ortho"/> over a square, or <see cref="Matrix4x4.Perspective"/> of aspect 1. The edge of
-        /// its image is <see cref="MeshHeatmapResult.NSigmas"/> from its centre.</param>
+        /// its image is <see cref="MeshHeatmapResult.NSigmas"/> from its centre. Null when each <see cref="Add"/> gives
+        /// its own.</param>
         public void Begin(MeshHeatmapResult result, RecordQueries queries, RecordedObject<GameObject>[] receivers,
-            bool includeChildren, Matrix4x4 lens)
+            bool includeChildren, Matrix4x4? lens)
         {
             _result = result;
             _queries = queries;
             _receivers = receivers;
             _includeChildren = includeChildren;
+            _lens = lens;
 
             _unsampleableMeshes.Clear();
             _mismatchedReceivers.Clear();
             _receiversWithoutHeat.Clear();
-
-            // An orthographic lens keeps w at 1, a perspective one makes it the depth.
-            _orthographic = lens.m32 == 0;
-            _camera.projectionMatrix = lens;
-            _segmentedObjectDepthMaterial.SetFloat(OrthographicProperty, _orthographic ? 1 : 0);
 
             _stopwatch = Stopwatch.StartNew();
         }
@@ -176,12 +174,20 @@ namespace PLUME.Viewer.Analysis
         /// <param name="frame">The frame its analysis replays (see <see cref="RecordQueries.HeldFrames"/>).</param>
         /// <param name="pointOfView">Where the point of view is, or null to add nothing, e.g. while the gaze is lost:
         /// the frame's receivers then still count as in the time range (see <see cref="End"/>).</param>
-        public void Add(HeldFrame frame, Pose? pointOfView, double amount)
+        /// <param name="lens">How it projects in this frame, in place of <see cref="Begin"/>'s, e.g. through a camera
+        /// whose recorded near plane it follows.</param>
+        public void Add(HeldFrame frame, Pose? pointOfView, double amount, Matrix4x4? lens = null)
         {
             var receiverObjects = ResolveReceivers(frame, _receivers, _includeChildren, _result);
 
             if (pointOfView is { } pose && receiverObjects.Count > 0)
             {
+                var projection = lens ?? _lens ??
+                    throw new ArgumentNullException(nameof(lens), "No lens: give one to Begin or to Add.");
+                // An orthographic lens keeps w at 1, a perspective one makes it the depth.
+                _orthographic = projection.m32 == 0;
+                _camera.projectionMatrix = projection;
+                _segmentedObjectDepthMaterial.SetFloat(OrthographicProperty, _orthographic ? 1 : 0);
                 _camera.transform.SetPositionAndRotation(pose.position, pose.rotation);
                 ProjectFrame(frame, receiverObjects, _result, (float)amount);
             }

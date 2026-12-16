@@ -57,7 +57,7 @@ namespace PLUME.Tests
 
         private static readonly Quaternion Down = Quaternion.Euler(90, 0, 0);
         private static readonly Guid Panel = Guid.NewGuid();
-        private static readonly Matrix4x4 Lens = GazeOverTime.Lens(2.5f);
+        private static readonly Matrix4x4 Lens = GazeOverTime.Lens(2.5f, 0.3f);
 
         private string _path;
         private Record _record;
@@ -138,6 +138,29 @@ namespace PLUME.Tests
             }));
         }
 
+        // What the gaze hits at each frame held in [start, end], in order: its XR camera the child, with a camera
+        // drawing those layers from that near plane, each frame set up first.
+        private List<SceneHit?> GazeHits(ulong start, ulong end, Action<HeldFrame> setUp = null, float near = 0.3f,
+            int cullingMask = ~0)
+        {
+            _raysCast = true;
+            var gaze = new GazeOverTime(_record, RecordQueriesTests.Child, GazePosition, GazeRotation,
+                EyeGazeCoordinateSystem.World);
+            var hits = new List<SceneHit?>();
+            var queries = Queries(start, end);
+            RecordQueriesTests.Run(queries, queries.HeldFrames(frame =>
+            {
+                var xrCamera = frame.ObjectOf(RecordQueriesTests.ChildObject);
+                if (!xrCamera.TryGetComponent<Camera>(out var camera))
+                    camera = xrCamera.AddComponent<Camera>();
+                camera.nearClipPlane = near;
+                camera.cullingMask = cullingMask;
+                setUp?.Invoke(frame);
+                hits.Add(gaze.HitAt(frame));
+            }));
+            return hits;
+        }
+
         // Casts a ray in the frame held, on the layers of the mask.
         private delegate void Cast(Ray ray, int layerMask = ~0);
 
@@ -177,29 +200,48 @@ namespace PLUME.Tests
         }
 
         [Test]
-        public void TheTimeTheGazeHitsEachObject_IsTheTimeItsFramesAreHeld()
+        public void TheGazeAtEachFrameHeld_HitsTheObjectAtItsCentreThen()
         {
             // Down on the parent's plane from 5, on the child's from 25, where the frame at 30 has the child, 8 along
-            // x; the child, without a camera, as the XR camera, which then draws every renderer.
+            // x: the frames at 10 and 20 on the parent, the one at 30 on the child.
             Gaze(5, Vector3.up, Down);
             Gaze(25, new Vector3(8, 1, 0), Down);
-            var gaze = new GazeOverTime(_record, RecordQueriesTests.Child, GazePosition, GazeRotation,
-                EyeGazeCoordinateSystem.World);
-            var result = new SpatialValues("Gaze duration", "s", "all gaze on objects");
 
-            // Each frame its analysis replays, the hits read back once they are all drawn.
-            var queries = Queries(10, 35);
-            RecordQueriesTests.Run(queries, queries.HeldFrames(frame =>
-                gaze.AddTimeToObjectHit(_hits, frame, Lens, result)));
-            AsyncGPUReadback.WaitAllRequests();
+            var hits = GazeHits(10, 35);
 
-            // The frames at 10 and 20 hold 20 ns on the parent; the one at 30, 5 ns on the child.
-            var values = result.TableOf(_ => "").Rows
-                .Select(row => (Id: (string)row[1], Seconds: (float)row[2])).ToList();
-            Assert.That(values.Select(value => value.Id),
-                Is.EqualTo(new[] { RecordQueriesTests.Parent.ToString("N"), RecordQueriesTests.Child.ToString("N") }));
-            Assert.That(values[0].Seconds, Is.EqualTo(20e-9f).Within(0.1).Percent);
-            Assert.That(values[1].Seconds, Is.EqualTo(5e-9f).Within(0.1).Percent);
+            Assert.That(hits.Select(hit => hit?.Object.Guid), Is.EqualTo(new Guid?[]
+                { RecordQueriesTests.Parent, RecordQueriesTests.Parent, RecordQueriesTests.Child }));
+            Assert.That(hits[0]?.Distance, Is.EqualTo(1).Within(1e-3));
+        }
+
+        [Test]
+        public void TheGaze_HitsFromItsCamerasNearPlaneOn([Values(0.1f, 0.25f)] float near)
+        {
+            // Down from 1 m above the parent's plane through the child's, 0.2 m under the eye: once dropped by the
+            // 0.3 m near plane the gaze had, behind a near plane of 0.1 m, in front of one of 0.25 m.
+            Gaze(5, new Vector3(0.25f, 1, 0.1f), Down);
+
+            var hits = GazeHits(10, 15, frame =>
+                frame.ObjectOf(RecordQueriesTests.ChildObject).transform.position = new Vector3(0, 0.8f, 0), near);
+
+            Assert.That(hits.Single()?.Renderer.name, Is.EqualTo(near < 0.2f ? "Child" : "Parent"));
+        }
+
+        [Test]
+        public void TheGaze_HitsOnlyWhatItsCameraDraws()
+        {
+            // Down from 1 m above the parent's plane through the child's, 0.5 m above it on a layer the XR camera does
+            // not draw.
+            Gaze(5, new Vector3(0.25f, 1, 0.1f), Down);
+
+            var hits = GazeHits(10, 15, frame =>
+            {
+                var child = frame.ObjectOf(RecordQueriesTests.ChildObject);
+                child.transform.position = new Vector3(0, 0.5f, 0);
+                child.layer = 3;
+            }, cullingMask: ~(1 << 3));
+
+            Assert.That(hits.Single()?.Renderer.name, Is.EqualTo("Parent"));
         }
 
         [Test]
@@ -207,19 +249,10 @@ namespace PLUME.Tests
         {
             // Down on the parent's plane, with nothing under it.
             Gaze(5, Vector3.up, Down);
-            var gaze = new GazeOverTime(_record, RecordQueriesTests.Child, GazePosition, GazeRotation,
-                EyeGazeCoordinateSystem.World);
-            var result = new SpatialValues("Gaze duration", "s", "all gaze on objects");
 
-            var queries = Queries(10, 15);
-            RecordQueriesTests.Run(queries, queries.HeldFrames(frame =>
-            {
-                frame.Hide(RecordQueriesTests.ParentObject);
-                gaze.AddTimeToObjectHit(_hits, frame, Lens, result);
-            }));
-            AsyncGPUReadback.WaitAllRequests();
+            var hits = GazeHits(10, 15, frame => frame.Hide(RecordQueriesTests.ParentObject));
 
-            Assert.That(result.IsEmpty, Is.True);
+            Assert.That(hits.Single(), Is.Null);
         }
 
         [Test]

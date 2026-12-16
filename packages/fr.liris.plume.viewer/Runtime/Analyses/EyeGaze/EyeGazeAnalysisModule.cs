@@ -3,7 +3,6 @@ using System.Linq;
 using System.Threading.Tasks;
 using PLUME.Viewer.Gaze;
 using PLUME.Viewer.Pickers;
-using UnityEngine.Rendering;
 using UnityEngine.UIElements;
 
 namespace PLUME.Viewer.Analysis.EyeGaze
@@ -12,8 +11,9 @@ namespace PLUME.Viewer.Analysis.EyeGaze
     /// The heatmap of where the eye gaze lands, at a granularity (see <see cref="EyeGazeGranularity"/>). Per vertex or
     /// per surface, each frame, the sample points of the receivers seen in a square frustum around the gaze, twice the
     /// foveal angle wide, get φ(min(r, 1)·nSigmas): the standard normal density at r, their distance to the gaze on the
-    /// frustum's image as a fraction of its half width (see <see cref="HeatmapProjection"/>). Per object, the object the
-    /// centre of the gaze hits gets the time the frame is held (see <see cref="GazeOverTime.AddTimeToObjectHit"/>).
+    /// frustum's image as a fraction of its half width (see <see cref="HeatmapProjection"/>), from the XR camera's near
+    /// plane on. Per object, the object the centre of the gaze hits gets the time the frame is held (see
+    /// <see cref="GazeOverTime.HitAt"/>).
     /// </summary>
     public class EyeGazeAnalysisModule : Analysis<EyeGazeAnalysisModuleParameters, EyeGazeAnalysisResult>
     {
@@ -39,29 +39,20 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             var queries = parameters.Queries;
             var gaze = new GazeOverTime(queries.Record, parameters.XRCamera.Guid, parameters.PositionAction,
                 parameters.RotationAction, parameters.ChosenFrame, parameters.UseHeadPose);
-            var lens = GazeOverTime.Lens(parameters.FovealAngle);
+            using var projection = parameters.Granularity == EyeGazeGranularity.Object ? null : new HeatmapProjection();
+            // The lens given at each frame, from the XR camera's near plane then.
+            projection?.Begin(result, queries, parameters.Receivers, parameters.IncludeChildren, lens: null);
 
             // No gaze to project or to hit anything before the first sample, while tracking is lost, or when left out.
-            if (parameters.Granularity == EyeGazeGranularity.Object)
+            await queries.HeldFrames(frame =>
             {
-                using var hits = new SceneHits(GazeOverTime.Resolution);
-                try
-                {
-                    await queries.HeldFrames(frame => gaze.AddTimeToObjectHit(hits, frame, lens, result));
-                }
-                finally
-                {
-                    // The hits not read back yet, before their texture goes.
-                    AsyncGPUReadback.WaitAllRequests();
-                }
-            }
-            else
-            {
-                using var projection = new HeatmapProjection();
-                projection.Begin(result, queries, parameters.Receivers, parameters.IncludeChildren, lens);
-                await queries.HeldFrames(frame => projection.Add(frame, gaze.At(frame).Pose, frame.Duration));
-                projection.End();
-            }
+                if (projection != null)
+                    projection.Add(frame, gaze.At(frame).Pose, frame.Duration,
+                        gaze.LensAt(frame, parameters.FovealAngle));
+                else if (gaze.HitAt(frame) is { } hit && hit.Object.Guid != Guid.Empty)
+                    result.Add(hit.Object.Guid, frame.Duration);
+            });
+            projection?.End();
 
             if (queries.Missing("XR camera", parameters.XRCamera) is { } missing)
                 FailGeneration(missing);

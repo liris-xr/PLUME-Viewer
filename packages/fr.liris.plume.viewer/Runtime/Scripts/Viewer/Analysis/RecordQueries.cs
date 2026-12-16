@@ -380,9 +380,9 @@ namespace PLUME.Viewer.Analysis
         /// <summary>
         /// Leaves a recorded object and its children out of this frame's geometry, for its analysis only: the
         /// <see cref="HeatmapProjection.Add"/>s after it neither draw it in front of their receivers nor give it
-        /// values, and the rays cast (see <see cref="Raycast"/>) and gaze hits drawn after it see through it (see
-        /// <see cref="PLUME.Viewer.Gaze.GazeOverTime.AddTimeToObjectHit"/>), e.g. for a position heatmap not to be
-        /// shadowed by the body under its caster. <see cref="ObjectOf{T}"/> and <see cref="PoseOf{T}"/> still find
+        /// values, and the rays cast after it see through it (see <see cref="Raycast"/>), the gaze's too (see
+        /// <see cref="PLUME.Viewer.Gaze.GazeOverTime.HitAt"/>), e.g. for a position heatmap not to be shadowed by the
+        /// body under its caster. <see cref="ObjectOf{T}"/> and <see cref="PoseOf{T}"/> still find
         /// it: no object is changed, and the next frame shows it again. Nothing while the frame has none. Not for
         /// visualizers yet, where it would hide the object in their viewport.
         /// </summary>

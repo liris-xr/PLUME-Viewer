@@ -48,9 +48,9 @@ namespace PLUME.Viewer.Analysis
     /// <see cref="ObjectIdRenderer.IsDrawn(Graphic,int,Predicate{GameObject})"/>), which in an analysis' replay are
     /// also those recorded on a camera, where they were (see
     /// <see cref="PLUME.Viewer.Player.Module.Unity.UI.CanvasPlayerModule"/>); their faces seen from the front only.
-    /// Overlay canvases, drawn over the screen, are not in the scene. The gaze visualizer and the eye gaze heatmap per
-    /// object draw what the gaze sees (see <see cref="Gaze.GazeOverTime.AddTimeToObjectHit"/>); an analysis' frame
-    /// casts rays (see <see cref="Raycast"/>).
+    /// Overlay canvases, drawn over the screen, are not in the scene. The gaze visualizer draws what the gaze sees; an
+    /// analysis' frame casts rays (see <see cref="Raycast"/>), e.g. the gaze's (see
+    /// <see cref="Gaze.GazeOverTime.HitAt"/>).
     /// </summary>
     public sealed class SceneHits : IDisposable
     {

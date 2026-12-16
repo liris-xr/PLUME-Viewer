@@ -35,7 +35,7 @@ namespace PLUME.Viewer.Visualizers
         /// </summary>
         public Pose? Gaze { get; private set; }
 
-        public Transform XrCamera { get; private set; }
+        public Camera XrCamera { get; private set; }
 
         /// <summary>Distance to the surface at the center of the gaze, null when there is none within
         /// <see cref="GazeOverTime.Far"/>; read back from the GPU a few frames late.</summary>
@@ -94,13 +94,15 @@ namespace PLUME.Viewer.Visualizers
                 return "Choose the XR camera to show the gaze.";
 
             var replayCameraId = ctx.GetReplayInstanceId(gazeOverTime.Camera);
-            var xrCamera = replayCameraId.HasValue ? ctx.FindGameObjectByInstanceId(replayCameraId.Value) : null;
+            var xrCameraObject = replayCameraId.HasValue ? ctx.FindGameObjectByInstanceId(replayCameraId.Value) : null;
+            // The gaze sees what the XR camera draws: none without its Camera.
+            var xrCamera = xrCameraObject != null ? xrCameraObject.GetComponent<Camera>() : null;
             var gaze = gazeOverTime.At(player.GetCurrentPlayTimeInNanoseconds(),
                 xrCamera != null ? xrCamera.transform : null);
             if (gaze.Pose == null)
                 return gaze.Reason;
 
-            XrCamera = xrCamera.transform;
+            XrCamera = xrCamera;
             Gaze = gaze.Pose;
             return null;
         }
@@ -113,8 +115,9 @@ namespace PLUME.Viewer.Visualizers
                 return;
 
             annotations.DrawImage(target => DrawOverlay(target, camera));
-            var looksThrough = Vector3.Distance(camera.transform.position, XrCamera.position) < 0.001f &&
-                               Quaternion.Angle(camera.transform.rotation, XrCamera.rotation) < 0.1f;
+            var xrCamera = XrCamera.transform;
+            var looksThrough = Vector3.Distance(camera.transform.position, xrCamera.position) < 0.001f &&
+                               Quaternion.Angle(camera.transform.rotation, xrCamera.rotation) < 0.1f;
             if (looksThrough)
                 annotations.AddRing(gaze.position + gaze.forward * (HitDistance ?? GazeOverTime.Far), halfAngleDeg);
         }
@@ -170,10 +173,10 @@ namespace PLUME.Viewer.Visualizers
                 _ray.SetIndices(new[] { 0, 1 }, MeshTopology.Lines, 0);
             }
 
-            _projection = GazeOverTime.Lens(halfAngleDeg);
-            _hits.Draw(player.GetMainPlayerContext(),
-                XrCamera.TryGetComponent<Camera>(out var xrCamera) ? xrCamera.cullingMask : ~0, Gaze.Value,
-                _projection, _hitReadPending ? null : OnHit);
+            // From the XR camera's near plane on, as the eye gaze heatmap.
+            _projection = GazeOverTime.Lens(halfAngleDeg, XrCamera.nearClipPlane);
+            _hits.Draw(player.GetMainPlayerContext(), XrCamera.cullingMask, Gaze.Value, _projection,
+                _hitReadPending ? null : OnHit);
             _hitReadPending = true;
             _material.SetMatrix(GazeViewProperty, _hits.View);
             _material.SetMatrix(GazeProjectionProperty, _projection);

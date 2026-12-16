@@ -10,7 +10,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
     public enum EyeGazeGranularity
     {
         /// <summary>Each object as a whole: the time the centre of the gaze hits it (see
-        /// <see cref="GazeOverTime.AddTimeToObjectHit"/>), of every object the XR camera draws (see
+        /// <see cref="GazeOverTime.HitAt"/>), of every object the XR camera draws (see
         /// <see cref="HeatmapSamplePoints.Objects"/>).</summary>
         Object,
 
