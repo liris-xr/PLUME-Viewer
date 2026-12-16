@@ -45,6 +45,10 @@ namespace PLUME.Viewer.Visualizers.EyeGaze
         [Unit("σ")]
         [Tooltip("Gaussian footprint width, in standard deviations")]
         public float Spread = 4;
+
+        // The frame chosen in the gaze frame field, for a new choice to update the visualizer (see EyeGazeFrameField).
+        internal EyeGazeCoordinateSystem? ChosenFrame;
+        internal bool UseHeadPose;
     }
 
     /// <summary>
@@ -128,6 +132,8 @@ namespace PLUME.Viewer.Visualizers.EyeGaze
 
             _gazeFrameField.Refresh(Record, Parameters.XRCamera.Guid, Parameters.PositionAction,
                 Parameters.RotationAction, Record.FullRange);
+            Parameters.ChosenFrame = _gazeFrameField.ChosenFrame;
+            Parameters.UseHeadPose = _gazeFrameField.UseHeadPose;
         }
 
         protected override void OnReplayUpdate(Frame frame)
