@@ -38,6 +38,12 @@ The full documentation is available at [liris-xr.github.io/PLUME/](https://liris
 
 [![Button Docs]][Explore the docs]
 
+## Writing an addon
+
+An addon adds analyses to the viewer without editing it: a Unity package, or a folder with an assembly definition referencing `PLUME.Viewer`, built into a viewer ([why not a DLL loaded at run time](docs/adr/0001-addons-are-unity-packages.md)). The viewer finds every public analysis and gives it a panel, a Window ▸ Analysis entry, the time range, Generate and its results.
+
+Start from the sample: in the Package Manager, select PLUME Viewer, then Samples ▸ Proximity per Object ▸ Import. It measures how long each object stays within reach of the head, in one C# file, an options UXML and an assembly definition. [GLOSSARY.md](GLOSSARY.md) names what you will meet.
+
 ## Contributing
 
 Contributions are what make the open source community such an amazing place to learn, inspire, and create. Any contributions you make are **greatly appreciated**. You can [open an issue](https://github.com/liris-xr/PLUME-Recorder/issues) to report a bug, request a feature, or submit a pull request.

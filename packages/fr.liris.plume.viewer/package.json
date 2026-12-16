@@ -8,5 +8,12 @@
     "name": "LIRIS - Charles Javerliat",
     "email": "charles.javerliat@gmail.com"
   },
-  "dependencies": {}
+  "dependencies": {},
+  "samples": [
+    {
+      "displayName": "Proximity per Object",
+      "description": "An addon analysis to start from: how long each object stays within reach of the head, shown per object.",
+      "path": "Samples~/ProximityPerObject"
+    }
+  ]
 }

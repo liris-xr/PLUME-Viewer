@@ -1,0 +1,6 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements" editor-extension-mode="False">
+    <ui:Label text="Source" class="module-section__title"/>
+    <PLUME.Viewer.Pickers.ObjectPickerField label="Head:" empty-text="required" name="head"/>
+    <ui:Label text="Settings" class="module-section__title"/>
+    <ui:FloatField label="Reach (m):" value="1" name="reach"/>
+</ui:UXML>
