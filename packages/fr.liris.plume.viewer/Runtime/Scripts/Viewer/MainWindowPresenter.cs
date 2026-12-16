@@ -35,7 +35,7 @@ namespace PLUME.Viewer
         private float? _bufferingSince;
         private bool _showedLoadingError;
         private bool _showedNoRecord;
-        private Analyses _analyses;
+        private AnalysisPanels _analyses;
         private VisualizerHost _visualizers;
         private ViewerDockPanels _panels;
         private Shortcut[] _playbackShortcuts;
@@ -167,7 +167,7 @@ namespace PLUME.Viewer
             _mainWindowUI.ConvertButton.clicked += () => AnswerConversionRequest(true);
             _mainWindowUI.CancelConversionButton.clicked += () => AnswerConversionRequest(false);
 
-            _analyses = new Analyses(player);
+            _analyses = new AnalysisPanels(player);
             _visualizers = new VisualizerHost(player, _mainWindowUI.VisualizersContainer.Q("visualizers"));
             player.Visualizers = _visualizers;
             _panels = new ViewerDockPanels(_mainWindowUI, player, _analyses);
@@ -312,12 +312,12 @@ namespace PLUME.Viewer
 
         private ulong? PreviousMarkerTime()
         {
-            return player.Record.Markers.TimeBefore(player.GetCurrentPlayTimeInNanoseconds());
+            return player.Record.MarkerSamples.TimeBefore(player.GetCurrentPlayTimeInNanoseconds());
         }
 
         private ulong? NextMarkerTime()
         {
-            return player.Record.Markers.TimeAfter(player.GetCurrentPlayTimeInNanoseconds());
+            return player.Record.MarkerSamples.TimeAfter(player.GetCurrentPlayTimeInNanoseconds());
         }
 
         private void JumpToMarker(ulong? time)

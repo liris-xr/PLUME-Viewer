@@ -7,7 +7,7 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
 
-namespace PLUME.Viewer.Visualizers.EyeGaze
+namespace PLUME.Viewer.Visualizers
 {
     [ParametersLayout("eye_gaze_visualizer_options")]
     public class EyeGazeVisualizerParameters : AnalysisParameters

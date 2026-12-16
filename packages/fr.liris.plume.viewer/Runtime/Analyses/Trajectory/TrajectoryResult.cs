@@ -1,9 +1,8 @@
 ﻿using JetBrains.Annotations;
-using PLUME.Sample.Common;
 using Quaternion = UnityEngine.Quaternion;
 using Vector3 = UnityEngine.Vector3;
 
-namespace PLUME.Viewer.Analysis.Trajectory
+namespace PLUME.Viewer.Analyses.Trajectory
 {
     // A point as the trajectory is generated, before it is simplified into its path.
     internal class TrajectorySegmentPoint
@@ -12,9 +11,10 @@ namespace PLUME.Viewer.Analysis.Trajectory
         public double Time;
         public Vector3 Position;
         [CanBeNull] public Quaternion? Rotation;
-        [CanBeNull] public Marker Marker;
+        // The label of the marker at it, or null.
+        [CanBeNull] public string Marker;
 
-        public TrajectorySegmentPoint(double time, Vector3 position, Quaternion? rotation, [CanBeNull] Marker marker)
+        public TrajectorySegmentPoint(double time, Vector3 position, Quaternion? rotation, [CanBeNull] string marker)
         {
             Time = time;
             Position = position;
@@ -24,10 +24,10 @@ namespace PLUME.Viewer.Analysis.Trajectory
     }
 
     /// <summary>Where an object went: its path, in segments between teleportations, its markers labelled.</summary>
-    public class TrajectoryAnalysisModuleResult : AnalysisResult
+    public class TrajectoryResult : AnalysisResult
     {
         public readonly PathOverTime Trajectory;
 
-        public TrajectoryAnalysisModuleResult(PathOverTime trajectory) => Trajectory = trajectory;
+        public TrajectoryResult(PathOverTime trajectory) => Trajectory = trajectory;
     }
 }

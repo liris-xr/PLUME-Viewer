@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Threading;
 using NUnit.Framework;
-using PLUME.Viewer.Analysis.Trajectory;
+using PLUME.Viewer.Analyses.Trajectory;
 using PLUME.Viewer;
 using UnityEngine;
 
@@ -75,7 +75,7 @@ namespace PLUME.Tests
         public void AResultOfTablesOnly_IsOnItsCardOnly()
         {
             Assert.That(AnalysisResultView.CanShow(new Summary()), Is.False);
-            Assert.That(AnalysisResultView.CanShow(new TrajectoryAnalysisModuleResult(new PathOverTime())), Is.True);
+            Assert.That(AnalysisResultView.CanShow(new TrajectoryResult(new PathOverTime())), Is.True);
         }
 
         [Test]

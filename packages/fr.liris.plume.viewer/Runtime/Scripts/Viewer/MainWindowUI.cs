@@ -149,7 +149,7 @@ namespace PLUME.Viewer
 
             var groups = new Dictionary<string, MarkerGroup>();
 
-            foreach (var s in player.Record.Markers)
+            foreach (var s in player.Record.MarkerSamples)
             {
                 var label = s.Payload.Label;
 

@@ -1,6 +1,6 @@
 ﻿using UnityEngine;
 
-namespace PLUME.Viewer.Analysis.EyeGaze
+namespace PLUME.Viewer.Analyses.EyeGaze
 {
     /// <summary>What the eye gaze heatmap tells the gaze duration of.</summary>
     public enum EyeGazeGranularity
@@ -18,7 +18,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
     }
 
     [ParametersLayout("eye_gaze_heatmap_options")]
-    public class EyeGazeAnalysisModuleParameters : AnalysisParameters
+    public class EyeGazeHeatmapParameters : AnalysisParameters
     {
         public Record Record;
         public TimeRange Range;
@@ -67,7 +67,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
 
     /// <summary>The eye gaze heatmap: the gaze duration on each object as a whole, or at the receivers' sample points,
     /// as its granularity tells.</summary>
-    public class EyeGazeAnalysisResult : AnalysisResult
+    public class EyeGazeHeatmapResult : AnalysisResult
     {
         [Unit("s")]
         public readonly SpatialValues GazeDuration;
@@ -75,7 +75,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         /// <summary>The frame the gaze was read in, and the gaze left out.</summary>
         public readonly EyeGazeFrameReport GazeFrame;
 
-        public EyeGazeAnalysisResult(SpatialValues gazeDuration, EyeGazeFrameReport gazeFrame)
+        public EyeGazeHeatmapResult(SpatialValues gazeDuration, EyeGazeFrameReport gazeFrame)
         {
             GazeDuration = gazeDuration;
             GazeFrame = gazeFrame;

@@ -2,21 +2,21 @@
 using UnityEngine;
 using static Liris.SymbolicFormulas.SymbolicMath;
 
-namespace PLUME.Viewer.Analysis.Position
+namespace PLUME.Viewer.Analyses.Position
 {
     /// <summary>
     /// The heatmap of where an object stays: projected from above it, looking down over a square of twice its radius,
     /// each frame adding the seconds it is held times the Gaussian falloff from the centre of the square.
     /// </summary>
-    public class PositionHeatmapAnalysisModule : Analysis<PositionHeatmapAnalysisModuleParameters,
-        PositionHeatmapAnalysisResult>
+    public class PositionHeatmap : Analysis<PositionHeatmapParameters,
+        PositionHeatmapResult>
     {
         public override string Title => "Position Heatmap";
 
         protected override int Order => 0;
 
-        public override async Task<PositionHeatmapAnalysisResult> Generate(
-            PositionHeatmapAnalysisModuleParameters parameters)
+        public override async Task<PositionHeatmapResult> Generate(
+            PositionHeatmapParameters parameters)
         {
             var receivers = parameters.Record.Resolve(parameters.Receivers);
             var presenceDuration = new SpatialValues(new TriangleGridSampler { Density = parameters.Density },
@@ -39,13 +39,13 @@ namespace PLUME.Viewer.Analysis.Position
                     frame.Duration * Falloff.Gaussian(Saturate(Length(sample.ProjectedPosition)), spread));
             }
 
-            return new PositionHeatmapAnalysisResult(presenceDuration);
+            return new PositionHeatmapResult(presenceDuration);
         }
 
-        protected override string EmptyWarning(PositionHeatmapAnalysisModuleParameters parameters) =>
+        protected override string EmptyWarning(PositionHeatmapParameters parameters) =>
             "No heat on any receiver. The caster may never be above them: check the caster and its offset.";
 
-        protected override void Describe(PositionHeatmapAnalysisResult result, ResultCard card) =>
+        protected override void Describe(PositionHeatmapResult result, ResultCard card) =>
             card.AddRow("Peak presence duration", $"{result.PresenceDuration.Max():0.###} s",
                 "Accumulated presence duration at the most-occupied point, Gaussian-weighted.");
     }

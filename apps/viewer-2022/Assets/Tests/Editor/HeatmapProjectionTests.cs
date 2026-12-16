@@ -6,7 +6,7 @@ using System.Threading.Tasks;
 using NUnit.Framework;
 using PLUME.Sample;
 using PLUME.Sample.Unity;
-using PLUME.Viewer.Analysis.Position;
+using PLUME.Viewer.Analyses.Position;
 using Liris.SymbolicFormulas;
 using PLUME.Viewer.Player;
 using PLUME.Viewer;
@@ -201,8 +201,8 @@ namespace PLUME.Tests
 
         // A position heatmap over the parent, of the late object at the origin from 20 on, its point of view offset
         // from it: not of the parent, which the heatmap hides as its caster.
-        private PositionHeatmapAnalysisResult Position(Vector3 casterOffset) =>
-            Generate(new PositionHeatmapAnalysisModule(), new PositionHeatmapAnalysisModuleParameters
+        private PositionHeatmapResult Position(Vector3 casterOffset) =>
+            Generate(new PositionHeatmap(), new PositionHeatmapParameters
             {
                 Caster = new RecordedObject<Transform>(RecordQueriesTests.Late), CasterOffset = casterOffset,
                 Receivers = ParentRenderer
@@ -365,7 +365,7 @@ namespace PLUME.Tests
             // them then, and above the child's plane only afterwards.
             var wall = AddWall(0.5f, PipelineSmokeTests.Hiding.None);
 
-            var result = Generate(new PositionHeatmapAnalysisModule(), new PositionHeatmapAnalysisModuleParameters
+            var result = Generate(new PositionHeatmap(), new PositionHeatmapParameters
             {
                 Caster = new RecordedObject<Transform>(RecordQueriesTests.Child), CasterOffset = new Vector3(-2, 1, 0),
                 Receivers = ParentRenderer
@@ -379,7 +379,7 @@ namespace PLUME.Tests
         public void APositionHeatmap_LeavesOutTheObjectsItIgnores()
         {
             // The plane under the caster, both a receiver and ignored.
-            var result = Generate(new PositionHeatmapAnalysisModule(), new PositionHeatmapAnalysisModuleParameters
+            var result = Generate(new PositionHeatmap(), new PositionHeatmapParameters
             {
                 Caster = new RecordedObject<Transform>(RecordQueriesTests.Late), CasterOffset = Vector3.up,
                 Receivers = ParentRenderer,

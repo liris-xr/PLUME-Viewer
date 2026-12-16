@@ -19,7 +19,9 @@ namespace PLUME.Viewer
         }
 
         /// <summary>The record identifier of its GameObject, empty for none.</summary>
-        public Guid Guid { get; }
+        internal Guid Guid { get; }
+
+        Guid IRecordedObject.Guid => Guid;
 
         /// <summary>Whether it names no object, e.g. a parameter not chosen yet, or a hit on an unrecorded object.
         /// </summary>

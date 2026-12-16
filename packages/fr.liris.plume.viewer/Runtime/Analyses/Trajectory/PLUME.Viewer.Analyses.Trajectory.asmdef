@@ -1,6 +1,6 @@
 {
     "name": "PLUME.Viewer.Analyses.Trajectory",
-    "rootNamespace": "PLUME.Viewer.Analysis.Trajectory",
+    "rootNamespace": "PLUME.Viewer.Analyses.Trajectory",
     "references": [
         "PLUME.Viewer"
     ]

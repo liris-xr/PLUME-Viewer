@@ -1,6 +1,6 @@
 {
     "name": "PLUME.Viewer.Analyses.Interaction",
-    "rootNamespace": "PLUME.Viewer.Analysis.Interaction",
+    "rootNamespace": "PLUME.Viewer.Analyses.Interaction",
     "references": [
         "Liris.SymbolicFormulas",
         "PLUME.Viewer"

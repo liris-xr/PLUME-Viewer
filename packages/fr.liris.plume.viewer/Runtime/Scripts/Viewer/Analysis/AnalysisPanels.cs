@@ -9,19 +9,19 @@ namespace PLUME.Viewer
     /// assemblies loaded, the viewer's and its addons', with no list to add them to. Each is created once the main
     /// window opens, and set up for the record once it is loaded.
     /// </summary>
-    internal sealed class Analyses : IDisposable
+    internal sealed class AnalysisPanels : IDisposable
     {
         private readonly Player.Player _player;
         private readonly List<AnalysisPanel> _panels;
         private bool _opened;
 
-        public Analyses(Player.Player player) : this(player, Find())
+        public AnalysisPanels(Player.Player player) : this(player, Find())
         {
         }
 
         /// <param name="types">The analyses to create, subclasses of
         /// <see cref="Analysis{TParameters,TResult}"/>.</param>
-        internal Analyses(Player.Player player, IEnumerable<Type> types)
+        internal AnalysisPanels(Player.Player player, IEnumerable<Type> types)
         {
             _player = player;
             _panels = types.Select(type => (IPanelAnalysis)Activator.CreateInstance(type))
@@ -72,7 +72,7 @@ namespace PLUME.Viewer
         /// </summary>
         internal static IEnumerable<Type> Find()
         {
-            var viewerName = typeof(Analyses).Assembly.GetName().Name;
+            var viewerName = typeof(AnalysisPanels).Assembly.GetName().Name;
             return AppDomain.CurrentDomain.GetAssemblies()
                 .Where(assembly => !assembly.IsDynamic &&
                                    assembly.GetReferencedAssemblies().Any(name => name.Name == viewerName))

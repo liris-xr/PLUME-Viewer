@@ -2,8 +2,8 @@ using System;
 using System.Collections.Generic;
 using NUnit.Framework;
 using PLUME.Viewer;
-using PLUME.Viewer.Analysis.Position;
-using PLUME.Viewer.Analysis.Trajectory;
+using PLUME.Viewer.Analyses.Position;
+using PLUME.Viewer.Analyses.Trajectory;
 using PLUME.Viewer.Pickers;
 using PLUME.Viewer.Visualizers;
 using UnityEngine;
@@ -20,7 +20,7 @@ namespace PLUME.Tests
         // The settings remembered by the tests' kinds and the views': those there before are put back.
         private static readonly string[] RememberedKeys =
         {
-            "PLUME.Viewer.Tests.A", "PLUME.Viewer.Tests.B", "PLUME.Viewer.HeatmapDisplay.PositionHeatmapAnalysisResult",
+            "PLUME.Viewer.Tests.A", "PLUME.Viewer.Tests.B", "PLUME.Viewer.HeatmapDisplay.PositionHeatmapResult",
             "PLUME.Viewer.TrajectoryDisplay", "PLUME.Viewer.BufferView.Depth", "PLUME.Viewer.BufferView.Normals"
         };
 
@@ -265,10 +265,10 @@ namespace PLUME.Tests
         [Test]
         public void EachKindOfViews_StartsFromTheLastSettingsOfItsKind()
         {
-            Remember<HeatmapDisplaySettings>("HeatmapDisplay." + nameof(PositionHeatmapAnalysisResult));
+            Remember<HeatmapDisplaySettings>("HeatmapDisplay." + nameof(PositionHeatmapResult));
             Remember<PathDisplaySettings>("TrajectoryDisplay");
             Remember<BufferViewSettings>("BufferView.Depth");
-            var heatmap = new PositionHeatmapAnalysisResult(new SpatialValues(new TriangleGridSampler()));
+            var heatmap = new PositionHeatmapResult(new SpatialValues(new TriangleGridSampler()));
 
             try
             {
@@ -333,7 +333,7 @@ namespace PLUME.Tests
         [Test]
         public void AHeatmapInTwoViewports_KeepsSettingsPerViewport_AndClosesInBothWhenDeleted()
         {
-            var result = new PositionHeatmapAnalysisResult(new SpatialValues(new TriangleGridSampler()))
+            var result = new PositionHeatmapResult(new SpatialValues(new TriangleGridSampler()))
                 { TimeRange = new TimeRange(0, 10) };
             result.PresenceDuration.TimeRange = result.TimeRange;
             var view = new AnalysisResultView(result,

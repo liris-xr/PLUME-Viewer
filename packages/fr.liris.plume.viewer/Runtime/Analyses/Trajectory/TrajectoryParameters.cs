@@ -1,9 +1,9 @@
 ﻿using UnityEngine;
 
-namespace PLUME.Viewer.Analysis.Trajectory
+namespace PLUME.Viewer.Analyses.Trajectory
 {
     [ParametersLayout("trajectory_options")]
-    public class TrajectoryAnalysisModuleParameters : AnalysisParameters
+    public class TrajectoryParameters : AnalysisParameters
     {
         // The object the viewer's scenes suggested by default, that of the record they were set up for: other
         // records do not have it, the hint falling back to the main camera.

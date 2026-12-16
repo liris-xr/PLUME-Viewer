@@ -1,6 +1,6 @@
 using UnityEngine;
 
-namespace PLUME.Viewer.Analysis.Interaction
+namespace PLUME.Viewer.Analyses.Interaction
 {
     public enum InteractionType
     {
@@ -9,7 +9,7 @@ namespace PLUME.Viewer.Analysis.Interaction
         Activate
     }
 
-    public class InteractionAnalysisModuleParameters : AnalysisParameters
+    public class InteractionHeatmapParameters : AnalysisParameters
     {
         // The interactors the viewer's scenes suggested by default, those of the record they were set up for: other
         // records do not have them, the field then left empty.
@@ -32,11 +32,11 @@ namespace PLUME.Viewer.Analysis.Interaction
     }
 
     /// <summary>How many times each interactable was interacted with: a heatmap of one value per object.</summary>
-    public class InteractionHeatmapAnalysisResult : AnalysisResult
+    public class InteractionHeatmapResult : AnalysisResult
     {
         [Unit("interactions")]
         public readonly SpatialValues Interactions;
 
-        public InteractionHeatmapAnalysisResult(SpatialValues interactions) => Interactions = interactions;
+        public InteractionHeatmapResult(SpatialValues interactions) => Interactions = interactions;
     }
 }

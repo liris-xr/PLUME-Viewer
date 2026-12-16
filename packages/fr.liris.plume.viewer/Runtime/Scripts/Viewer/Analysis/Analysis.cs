@@ -20,7 +20,7 @@ namespace PLUME.Viewer
     /// An analysis of the viewer, a plain class declared in one place: its <see cref="Title"/>, its parameters and the
     /// result it returns. It computes: <see cref="Generate"/> returns a finished result from a copy of the
     /// parameters. The viewer does the rest: it finds every public one in the assemblies loaded, the viewer's and its
-    /// addons' (see <see cref="Analyses"/>), creates it once the main window opens and gives it a panel kind, a Window
+    /// addons' (see <see cref="AnalysisPanels"/>), creates it once the main window opens and gives it a panel kind, a Window
     /// menu entry, and a panel with a field per parameter, Generate, the progress and Cancel, then a card per result
     /// built from the parameters it was generated with. It runs each generation, filling the state of the run around
     /// it (<see cref="Status"/>, <see cref="Progress"/>, <see cref="Error"/>), one at a time, and draws the result
@@ -257,7 +257,7 @@ namespace PLUME.Viewer
         }
     }
 
-    /// <summary>What <see cref="Analyses"/> needs of an <see cref="Analysis{TParameters,TResult}"/>, whatever its
+    /// <summary>What <see cref="AnalysisPanels"/> needs of an <see cref="Analysis{TParameters,TResult}"/>, whatever its
     /// parameters and results.</summary>
     internal interface IPanelAnalysis
     {

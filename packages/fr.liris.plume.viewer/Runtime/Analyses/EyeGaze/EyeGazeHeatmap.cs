@@ -2,7 +2,7 @@
 using UnityEngine.UIElements;
 using static Liris.SymbolicFormulas.SymbolicMath;
 
-namespace PLUME.Viewer.Analysis.EyeGaze
+namespace PLUME.Viewer.Analyses.EyeGaze
 {
     /// <summary>
     /// The heatmap of where the eye gaze lands, at a granularity (see <see cref="EyeGazeGranularity"/>). Per vertex or
@@ -12,13 +12,13 @@ namespace PLUME.Viewer.Analysis.EyeGaze
     /// object, the object the centre of the gaze hits gets the seconds the frame is held (see
     /// <see cref="GazeSource.Pick"/>).
     /// </summary>
-    public class EyeGazeAnalysisModule : Analysis<EyeGazeAnalysisModuleParameters, EyeGazeAnalysisResult>
+    public class EyeGazeHeatmap : Analysis<EyeGazeHeatmapParameters, EyeGazeHeatmapResult>
     {
         public override string Title => "Eye Gaze Heatmap";
 
         protected override int Order => 1;
 
-        public override async Task<EyeGazeAnalysisResult> Generate(EyeGazeAnalysisModuleParameters parameters)
+        public override async Task<EyeGazeHeatmapResult> Generate(EyeGazeHeatmapParameters parameters)
         {
             var record = parameters.Record;
             var perObject = parameters.Granularity == EyeGazeGranularity.Object;
@@ -57,15 +57,15 @@ namespace PLUME.Viewer.Analysis.EyeGaze
                                          $"it is excluded because {report.Tally.MainReason}.\n" +
                                          string.Join("\n", report.Tally.DescribeExclusionsByLine()));
 
-            return new EyeGazeAnalysisResult(gazeDuration, report);
+            return new EyeGazeHeatmapResult(gazeDuration, report);
         }
 
-        protected override string EmptyWarning(EyeGazeAnalysisModuleParameters parameters) =>
+        protected override string EmptyWarning(EyeGazeHeatmapParameters parameters) =>
             parameters.Granularity == EyeGazeGranularity.Object
                 ? "The gaze hits no object in this time range."
                 : "No heat on any receiver. The gaze never hits these receivers.";
 
-        protected override void Describe(EyeGazeAnalysisResult result, ResultCard card)
+        protected override void Describe(EyeGazeHeatmapResult result, ResultCard card)
         {
             card.AddRow("Peak gaze duration", $"{result.GazeDuration.Max():0.###} s",
                 result.GazeDuration.Sampler is ObjectSampler
@@ -77,7 +77,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         }
 
         // The gaze used, part of the result's provenance.
-        protected override void AddNotes(VisualElement notes, EyeGazeAnalysisResult result)
+        protected override void AddNotes(VisualElement notes, EyeGazeHeatmapResult result)
         {
             var exclusions = new EyeGazeExclusionsBox();
             exclusions.Show(result.GazeFrame?.Tally);

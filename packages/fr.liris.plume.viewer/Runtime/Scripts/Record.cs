@@ -12,6 +12,21 @@ using PLUME.Sample.Unity.XRITK;
 
 namespace PLUME.Viewer
 {
+    /// <summary>A marker of a <see cref="Record"/>, e.g. the start of a task.</summary>
+    public readonly struct MarkerSample
+    {
+        public MarkerSample(double time, string label)
+        {
+            Time = time;
+            Label = label;
+        }
+
+        /// <summary>When it was recorded, in seconds from the record's start.</summary>
+        public double Time { get; }
+
+        public string Label { get; }
+    }
+
     /// <summary>
     /// A record: its frames are listed, their data decoded on demand from the record file by keyframe segment, see
     /// <see cref="FrameSample.Data"/>. Disposing it stops their decoding.
@@ -97,7 +112,11 @@ namespace PLUME.Viewer
 
         public readonly IReadOnlySamplesSortedList<FrameSample> Frames;
         public readonly IReadOnlySamplesSortedList<FrameSample> Keyframes;
-        public readonly IReadOnlySamplesSortedList<RawSample<Marker>> Markers;
+        internal readonly IReadOnlySamplesSortedList<RawSample<Marker>> MarkerSamples;
+
+        /// <summary>Its markers, in time order.</summary>
+        public IEnumerable<MarkerSample> Markers => MarkerSamples.Select(sample =>
+            new MarkerSample(TimeRange.ToSeconds(sample.Timestamp), sample.Payload.Label));
         public readonly IReadOnlySamplesSortedList<RawSample<InputAction>> InputActions;
         public readonly IReadOnlySamplesSortedList<RawSample<StreamSample>> LslStreamSamples;
         public readonly IReadOnlySamplesSortedList<RawSample<StreamOpen>> LslStreamOpenSamples;
@@ -141,7 +160,7 @@ namespace PLUME.Viewer
 
             Frames = _frames.AsReadOnly();
             Keyframes = _keyframes.AsReadOnly();
-            Markers = _markers.AsReadOnly();
+            MarkerSamples = _markers.AsReadOnly();
             InputActions = _inputActions.AsReadOnly();
             LslStreamSamples = _lslStreamSamples.AsReadOnly();
             LslStreamOpenSamples = _lslStreamOpenSamples.AsReadOnly();

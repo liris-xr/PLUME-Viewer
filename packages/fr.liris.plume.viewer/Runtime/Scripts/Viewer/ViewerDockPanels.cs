@@ -35,14 +35,14 @@ namespace PLUME.Viewer
 
         private readonly MainWindowUI _ui;
         private readonly Player.Player _player;
-        private readonly Analyses _analyses;
+        private readonly AnalysisPanels _analyses;
         private readonly Dictionary<DockPanel, Viewport> _previews = new();
         private DockPanel _hierarchy;
 
         // The view the preview being opened shows.
         private IViewportView _openedView;
 
-        public ViewerDockPanels(MainWindowUI ui, Player.Player player, Analyses analyses)
+        public ViewerDockPanels(MainWindowUI ui, Player.Player player, AnalysisPanels analyses)
         {
             _ui = ui;
             _player = player;

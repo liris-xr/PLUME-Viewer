@@ -4,7 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using NUnit.Framework;
-using PLUME.Viewer.Analysis.Interaction;
+using PLUME.Viewer.Analyses.Interaction;
 using PLUME.Viewer.Player;
 using PLUME.Viewer;
 using UnityEngine;
@@ -83,7 +83,7 @@ namespace PLUME.Tests
             values.Add(Handle, 0);
             values.Add(Building, 1);
             // Named and given its unit from the result's field.
-            new InteractionHeatmapAnalysisResult(values).Complete(default, new InteractionAnalysisModuleParameters());
+            new InteractionHeatmapResult(values).Complete(default, new InteractionHeatmapParameters());
 
             CollectionAssert.AreEqual(new[] { 0f, 2f, 4f }, values.SortedValues);
             Assert.That(values.Max(), Is.EqualTo(4));

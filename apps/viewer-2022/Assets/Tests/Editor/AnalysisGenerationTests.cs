@@ -3,8 +3,8 @@ using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using NUnit.Framework;
-using PLUME.Viewer.Analysis.Interaction;
-using PLUME.Viewer.Analysis.Trajectory;
+using PLUME.Viewer.Analyses.Interaction;
+using PLUME.Viewer.Analyses.Trajectory;
 using PLUME.Viewer;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -140,8 +140,8 @@ namespace PLUME.Tests
         public void ATrajectory_HasAPointAtItsRangesStart_AndAtItsEnd()
         {
             // The child is at 4, 6 then 8 along x from 10, 20 and 30: one segment, of no teleportation.
-            var result = RecordQueriesTests.Generate(new TrajectoryAnalysisModule(),
-                new TrajectoryAnalysisModuleParameters { Object = new RecordedObject<Transform>(RecordQueriesTests.Child), TeleportTolerance = 10 },
+            var result = RecordQueriesTests.Generate(new TrajectoryAnalysis(),
+                new TrajectoryParameters { Object = new RecordedObject<Transform>(RecordQueriesTests.Child), TeleportTolerance = 10 },
                 _record, _modules, 15, 35);
 
             var points = result.Trajectory.Segments.Single();
@@ -154,8 +154,8 @@ namespace PLUME.Tests
         public void AnInteractionHeatmapWithoutInteractions_IsKeptWithAWarning()
         {
             // The only interaction is at 20.
-            var result = RecordQueriesTests.Generate(new InteractionHeatmapAnalysisModule(),
-                new InteractionAnalysisModuleParameters { Interactors = new[] { RecordQueriesTests.ParentObject } },
+            var result = RecordQueriesTests.Generate(new InteractionHeatmap(),
+                new InteractionHeatmapParameters { Interactors = new[] { RecordQueriesTests.ParentObject } },
                 _record, _modules, 0, 15);
 
             Assert.That(result.IsEmpty, Is.True);
@@ -167,9 +167,9 @@ namespace PLUME.Tests
         public void AnInteractionHeatmap_CountsTheInteractionsOfEachInteractable()
         {
             // The parent selects the child at 20.
-            var analysis = new InteractionHeatmapAnalysisModule();
+            var analysis = new InteractionHeatmap();
             var result = RecordQueriesTests.Generate(analysis,
-                new InteractionAnalysisModuleParameters { Interactors = new[] { RecordQueriesTests.ParentObject } },
+                new InteractionHeatmapParameters { Interactors = new[] { RecordQueriesTests.ParentObject } },
                 _record, _modules, 0, 35);
 
             Assert.That(result.Interactions.TableOf(_ => "Child").ToCsv(), Is.EqualTo(
@@ -182,8 +182,8 @@ namespace PLUME.Tests
         [Test]
         public void AnEmptyTrajectory_ClaimsNoSegment()
         {
-            var trajectory = new TrajectoryAnalysisModule();
-            var result = new TrajectoryAnalysisModuleResult(new PathOverTime());
+            var trajectory = new TrajectoryAnalysis();
+            var result = new TrajectoryResult(new PathOverTime());
 
             Assert.That(result.IsEmpty, Is.True);
             Assert.That(Described(trajectory, result).Outcome, Is.EqualTo("Segments: 0"));

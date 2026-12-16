@@ -2,22 +2,20 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-using PLUME.Sample;
-using PLUME.Sample.Common;
 using UnityEngine;
 using Quaternion = UnityEngine.Quaternion;
 
-namespace PLUME.Viewer.Analysis.Trajectory
+namespace PLUME.Viewer.Analyses.Trajectory
 {
-    public class TrajectoryAnalysisModule : Analysis<TrajectoryAnalysisModuleParameters,
-        TrajectoryAnalysisModuleResult>
+    public class TrajectoryAnalysis : Analysis<TrajectoryParameters,
+        TrajectoryResult>
     {
         public override string Title => "Trajectory";
 
         protected override int Order => 3;
 
-        public override async Task<TrajectoryAnalysisModuleResult> Generate(
-            TrajectoryAnalysisModuleParameters parameters)
+        public override async Task<TrajectoryResult> Generate(
+            TrajectoryParameters parameters)
         {
             var trajectory = new PathOverTime(parameters.TeleportSegments);
             var range = parameters.Range;
@@ -28,10 +26,9 @@ namespace PLUME.Viewer.Analysis.Trajectory
 
             // Each marker shown is at the first point at or after its time.
             var markers = parameters.Markers == null
-                ? new List<RawSample<Marker>>()
-                : parameters.Record.Markers.Where(sample =>
-                        TimeRange.ToSeconds(sample.Timestamp) is var time && time >= range.Start && time <= range.End &&
-                        parameters.Markers.Contains(sample.Payload.Label)).ToList();
+                ? new List<MarkerSample>()
+                : parameters.Record.Markers.Where(marker => marker.Time >= range.Start && marker.Time <= range.End &&
+                                                           parameters.Markers.Contains(marker.Label)).ToList();
             var nextMarker = 0;
 
             void AddPoint(double time, Pose pose)
@@ -44,10 +41,9 @@ namespace PLUME.Viewer.Analysis.Trajectory
                 if (points.Count > 0 && (points[^1].Position - point.Position).sqrMagnitude >= teleportationToleranceSq)
                     teleportationIndices.Add(points.Count);
 
-                for (; nextMarker < markers.Count && TimeRange.ToSeconds(markers[nextMarker].Timestamp) <= point.Time;
-                     nextMarker++)
+                for (; nextMarker < markers.Count && markers[nextMarker].Time <= point.Time; nextMarker++)
                 {
-                    point.Marker = markers[nextMarker].Payload;
+                    point.Marker = markers[nextMarker].Label;
                     markersIndices.Add(points.Count);
                 }
 
@@ -124,14 +120,14 @@ namespace PLUME.Viewer.Analysis.Trajectory
             {
                 trajectory.Break();
                 foreach (var point in segment)
-                    trajectory.Add(new PathPoint(point.Time, point.Position, point.Rotation, point.Marker?.Label));
+                    trajectory.Add(new PathPoint(point.Time, point.Position, point.Rotation, point.Marker));
             }
 
-            return new TrajectoryAnalysisModuleResult(trajectory);
+            return new TrajectoryResult(trajectory);
         }
 
         // The segments with points: an empty trajectory has none.
-        protected override void Describe(TrajectoryAnalysisModuleResult result, ResultCard card) =>
+        protected override void Describe(TrajectoryResult result, ResultCard card) =>
             card.AddRow("Segments", $"{result.Trajectory.Segments.Count(segment => segment.Count > 0)}");
     }
 }

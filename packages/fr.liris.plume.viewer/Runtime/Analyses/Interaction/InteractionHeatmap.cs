@@ -2,16 +2,16 @@ using System.Linq;
 using System.Threading.Tasks;
 using PLUME.Sample.Unity.XRITK;
 
-namespace PLUME.Viewer.Analysis.Interaction
+namespace PLUME.Viewer.Analyses.Interaction
 {
-    public class InteractionHeatmapAnalysisModule : Analysis<InteractionAnalysisModuleParameters,
-        InteractionHeatmapAnalysisResult>
+    public class InteractionHeatmap : Analysis<InteractionHeatmapParameters,
+        InteractionHeatmapResult>
     {
         public override string Title => "Interaction Heatmap";
 
         protected override int Order => 2;
 
-        public override Task<InteractionHeatmapAnalysisResult> Generate(InteractionAnalysisModuleParameters parameters)
+        public override Task<InteractionHeatmapResult> Generate(InteractionHeatmapParameters parameters)
         {
             var interactions = new SpatialValues(new ObjectSampler());
             foreach (var interaction in parameters.Record.Interactions(parameters.Range))
@@ -33,14 +33,14 @@ namespace PLUME.Viewer.Analysis.Interaction
                 interactions.Add(interaction.Interactable, 1);
             }
 
-            return Task.FromResult(new InteractionHeatmapAnalysisResult(interactions));
+            return Task.FromResult(new InteractionHeatmapResult(interactions));
         }
 
-        protected override string EmptyWarning(InteractionAnalysisModuleParameters parameters) =>
+        protected override string EmptyWarning(InteractionHeatmapParameters parameters) =>
             $"No {parameters.Interaction.ToString().ToLowerInvariant()} interaction of these interactors in this " +
             "time range.";
 
-        protected override void Describe(InteractionHeatmapAnalysisResult result, ResultCard card) =>
+        protected override void Describe(InteractionHeatmapResult result, ResultCard card) =>
             card.AddRow("Max interactions", $"{(int)result.Interactions.Max()}");
     }
 }

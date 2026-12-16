@@ -5,10 +5,10 @@ using System.Linq;
 using System.Threading;
 using NUnit.Framework;
 using PLUME.Sample.Unity;
-using PLUME.Viewer.Analysis.EyeGaze;
-using PLUME.Viewer.Analysis.Interaction;
-using PLUME.Viewer.Analysis.Position;
-using PLUME.Viewer.Analysis.Trajectory;
+using PLUME.Viewer.Analyses.EyeGaze;
+using PLUME.Viewer.Analyses.Interaction;
+using PLUME.Viewer.Analyses.Position;
+using PLUME.Viewer.Analyses.Trajectory;
 using PLUME.Viewer.Pickers;
 using PLUME.Viewer.Visualizers;
 using PLUME.Viewer;
@@ -195,7 +195,7 @@ namespace PLUME.Tests
             kit.Cameras = RecordedObjectSet.AllExcept<Camera>();
             Assert.That(kit.MissingInput(), Is.Null);
 
-            var gaze = new EyeGazeAnalysisModuleParameters();
+            var gaze = new EyeGazeHeatmapParameters();
             Assert.That(gaze.MissingInput(), Is.EqualTo("Choose the gaze to generate."));
             gaze.Gaze = new GazeSource(GazeRecord(), Guid.Empty, GazePosition, GazeRotation);
             Assert.That(gaze.MissingInput(), Is.EqualTo("Choose the XR camera to generate."));
@@ -349,7 +349,7 @@ namespace PLUME.Tests
             Assert.That(GazeSource.MissingSamples(actions, GazePosition, GazeRotation), Is.Null);
         }
 
-        private static EyeGazeAnalysisModuleParameters EyeGaze(EyeGazeGranularity granularity) => new()
+        private static EyeGazeHeatmapParameters EyeGaze(EyeGazeGranularity granularity) => new()
         {
             Gaze = new GazeSource(GazeRecord(), Main, GazePosition, GazeRotation),
             Receivers = Renderers(Ground, Wall, Main), Granularity = granularity
@@ -358,13 +358,13 @@ namespace PLUME.Tests
         [Test]
         public void PositionHeatmap_DescribesItsCasterReceiversAndPeak_ItsRadiusAmongItsParameters()
         {
-            var analysis = new PositionHeatmapAnalysisModule();
-            var parameters = new PositionHeatmapAnalysisModuleParameters
+            var analysis = new PositionHeatmap();
+            var parameters = new PositionHeatmapParameters
             {
                 Caster = new RecordedObject<Transform>(Main), CasterOffset = Vector3.up,
                 Receivers = Renderers(Ground, Wall)
             };
-            var result = new PositionHeatmapAnalysisResult(NoValues());
+            var result = new PositionHeatmapResult(NoValues());
 
             try
             {
@@ -392,8 +392,8 @@ namespace PLUME.Tests
         [Test]
         public void EyeGazeHeatmap_DescribesItsGazeSourceReceiversAndSettings_ThenTheFrameItsGazeWasReadIn()
         {
-            var analysis = new EyeGazeAnalysisModule();
-            var result = new EyeGazeAnalysisResult(NoValues(), new EyeGazeFrameReport(EyeGazeCoordinateSystem.World,
+            var analysis = new EyeGazeHeatmap();
+            var result = new EyeGazeHeatmapResult(NoValues(), new EyeGazeFrameReport(EyeGazeCoordinateSystem.World,
                 EyeGazeFrameProvenance.ChosenByUser, null));
 
             try
@@ -456,10 +456,10 @@ namespace PLUME.Tests
         [Test]
         public void InteractionHeatmap_WithoutInteractables_DescribesAllOfThem()
         {
-            var analysis = new InteractionHeatmapAnalysisModule();
-            var parameters = new InteractionAnalysisModuleParameters { Interactors = Objects(Main) };
+            var analysis = new InteractionHeatmap();
+            var parameters = new InteractionHeatmapParameters { Interactors = Objects(Main) };
 
-            var card = CardOf(analysis, new InteractionHeatmapAnalysisResult(new SpatialValues(new ObjectSampler())),
+            var card = CardOf(analysis, new InteractionHeatmapResult(new SpatialValues(new ObjectSampler())),
                 parameters);
 
             Assert.That(card.Source, Is.EqualTo("Main → all interactables"));
@@ -471,7 +471,7 @@ namespace PLUME.Tests
         [Test]
         public void InteractionHeatmap_WithSomeInteractablesOrAllExceptSome_DescribesThem()
         {
-            var parameters = new InteractionAnalysisModuleParameters
+            var parameters = new InteractionHeatmapParameters
             {
                 Interactors = Objects(Main), Interactables = RecordedObjectSet.AllExcept(Objects(Wall))
             };
@@ -505,7 +505,7 @@ namespace PLUME.Tests
         [Test]
         public void Trajectory_DescribesItsObjectMarkersAndTolerances()
         {
-            var card = ResultCard.Of(new TrajectoryAnalysisModuleParameters
+            var card = ResultCard.Of(new TrajectoryParameters
             {
                 Object = new RecordedObject<Transform>(Main), IncludeRotations = true, TeleportSegments = false
             }, NameOf);

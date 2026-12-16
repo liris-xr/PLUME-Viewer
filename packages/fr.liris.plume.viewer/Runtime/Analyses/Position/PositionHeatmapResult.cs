@@ -1,9 +1,9 @@
 ﻿using UnityEngine;
 
-namespace PLUME.Viewer.Analysis.Position
+namespace PLUME.Viewer.Analyses.Position
 {
     [ParametersLayout("position_heatmap_options")]
-    public class PositionHeatmapAnalysisModuleParameters : AnalysisParameters
+    public class PositionHeatmapParameters : AnalysisParameters
     {
         // The caster the viewer's scenes suggested by default, that of the record they were set up for: other records
         // do not have it, the hint falling back to the main camera.
@@ -40,11 +40,11 @@ namespace PLUME.Viewer.Analysis.Position
         public float Density = 1000;
     }
 
-    public class PositionHeatmapAnalysisResult : AnalysisResult
+    public class PositionHeatmapResult : AnalysisResult
     {
         [Unit("s")]
         public readonly SpatialValues PresenceDuration;
 
-        public PositionHeatmapAnalysisResult(SpatialValues presenceDuration) => PresenceDuration = presenceDuration;
+        public PositionHeatmapResult(SpatialValues presenceDuration) => PresenceDuration = presenceDuration;
     }
 }

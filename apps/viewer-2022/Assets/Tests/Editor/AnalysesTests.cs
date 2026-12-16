@@ -4,9 +4,9 @@ using System.Threading.Tasks;
 using NUnit.Framework;
 using PLUME.UI.Element;
 using PLUME.Viewer;
-using PLUME.Viewer.Analysis.EyeGaze;
-using PLUME.Viewer.Analysis.Interaction;
-using PLUME.Viewer.Analysis.Trajectory;
+using PLUME.Viewer.Analyses.EyeGaze;
+using PLUME.Viewer.Analyses.Interaction;
+using PLUME.Viewer.Analyses.Trajectory;
 using UnityEngine;
 using UnityEngine.UIElements;
 using Object = UnityEngine.Object;
@@ -111,7 +111,7 @@ namespace PLUME.Tests
 
         private GameObject _host;
         private Viewer.Player.Player _player;
-        private Analyses _analyses;
+        private AnalysisPanels _analyses;
         private ViewerDockPanels _panels;
 
         [SetUp]
@@ -119,7 +119,7 @@ namespace PLUME.Tests
         {
             _host = new GameObject("Player");
             _player = _host.AddComponent<Viewer.Player.Player>();
-            _analyses = new Analyses(_player, new[] { typeof(WordAnalysis) });
+            _analyses = new AnalysisPanels(_player, new[] { typeof(WordAnalysis) });
             _panels = new ViewerDockPanels(null, _player, _analyses);
         }
 
@@ -147,7 +147,7 @@ namespace PLUME.Tests
         [Test]
         public void TheBuiltInAnalyses_AreFoundInTheirOrder_ThenTheAddons()
         {
-            using var found = new Analyses(_player, Analyses.Find());
+            using var found = new AnalysisPanels(_player, AnalysisPanels.Find());
             found.Open(TenSeconds);
 
             // The package's sample addons are imported in this project (see ProximitySampleTests).
@@ -213,7 +213,7 @@ namespace PLUME.Tests
         [Test]
         public void TheViewerClosingWhileAnAnalysisGenerates_CancelsIt()
         {
-            var analyses = new Analyses(_player, new[] { typeof(FillingAnalysis) });
+            var analyses = new AnalysisPanels(_player, new[] { typeof(FillingAnalysis) });
             using var viewport = new TestViewport(_player.Views, ViewportViews.Analysis);
             analyses.Open(TenSeconds);
             var generate = analyses.PanelOf("Filling").Root.Q<Button>("generate-btn");
@@ -247,7 +247,7 @@ namespace PLUME.Tests
         public void AnEmptyResult_IsKeptWithAWarning_OnItsCardAndInItsViewport()
         {
             var titles = new[] { "Dwell", "Wear", "Path" };
-            using var analyses = new Analyses(_player,
+            using var analyses = new AnalysisPanels(_player,
                 new[] { typeof(DwellAnalysis), typeof(WearAnalysis), typeof(PathAnalysis) });
             var viewports = titles.Select(_ => new TestViewport(_player.Views, ViewportViews.Analysis)).ToList();
 
@@ -278,7 +278,7 @@ namespace PLUME.Tests
         [Test]
         public void EveryDataSetOfAResult_IsOnItsCard_AndTheViewportsShowTheirKinds()
         {
-            using var analyses = new Analyses(_player, new[] { typeof(MarksAnalysis) });
+            using var analyses = new AnalysisPanels(_player, new[] { typeof(MarksAnalysis) });
             using var viewport = new TestViewport(_player.Views, ViewportViews.Analysis);
 
             analyses.Open(TenSeconds);
@@ -298,7 +298,7 @@ namespace PLUME.Tests
         [Test]
         public void AnAddonsResultOnAPlotBrick_IsShownInViewports_AndExported()
         {
-            using var analyses = new Analyses(_player, new[] { typeof(DwellAnalysis), typeof(WearAnalysis) });
+            using var analyses = new AnalysisPanels(_player, new[] { typeof(DwellAnalysis), typeof(WearAnalysis) });
             // Empty Analysis viewports, where new results show.
             var viewports = new[]
             {

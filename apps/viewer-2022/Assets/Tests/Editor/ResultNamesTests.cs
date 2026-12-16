@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using NUnit.Framework;
 using PLUME.Viewer;
-using PLUME.Viewer.Analysis.Trajectory;
+using PLUME.Viewer.Analyses.Trajectory;
 using UnityEngine.UIElements;
 
 namespace PLUME.Tests
@@ -34,7 +34,7 @@ namespace PLUME.Tests
         [Test]
         public void TheCaptionIsTheNameAndSummary_AndAnEmptyNameRestoresTheDefaultOne()
         {
-            var view = new AnalysisResultView(new TrajectoryAnalysisModuleResult(new PathOverTime()), Position);
+            var view = new AnalysisResultView(new TrajectoryResult(new PathOverTime()), Position);
             Assert.That(view.Name, Is.EqualTo("Position Heatmap 2"));
             Assert.That(view.Caption, Is.EqualTo("Position Heatmap 2 · Main → PB Ground · 0:00–0:19.7"));
 
@@ -55,7 +55,7 @@ namespace PLUME.Tests
         [TestCase("gaze", false)]
         public void ResultsAreSearchedByNameAndParameters(string search, bool expected)
         {
-            var view = new AnalysisResultView(new TrajectoryAnalysisModuleResult(new PathOverTime()), Position)
+            var view = new AnalysisResultView(new TrajectoryResult(new PathOverTime()), Position)
                 { CustomName = "Participant 3" };
             Assert.That(ResultPickerField.Matches(view, search), Is.EqualTo(expected));
         }
