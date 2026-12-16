@@ -64,6 +64,10 @@ namespace PLUME.Viewer.Player
         /// <summary>The views the viewports can show, and the viewports open.</summary>
         public ViewportViews Views { get; } = new(BufferViewportView.All());
 
+        /// <summary>The visualizers, which the results' cards open visualizers of data with; null until the main
+        /// window is set up.</summary>
+        internal VisualizerHost Visualizers { get; set; }
+
         public Action<IHierarchyUpdateEvent> mainContextUpdatedHierarchy;
 
         /// <summary>Whether an analysis is generating a result: one at a time, the playback paused meanwhile.</summary>

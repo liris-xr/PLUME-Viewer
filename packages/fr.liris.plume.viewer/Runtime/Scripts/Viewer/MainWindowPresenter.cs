@@ -169,6 +169,7 @@ namespace PLUME.Viewer
 
             _analyses = new Analyses(player);
             _visualizers = new VisualizerHost(player, _mainWindowUI.VisualizersContainer.Q("visualizers"));
+            player.Visualizers = _visualizers;
             _panels = new ViewerDockPanels(_mainWindowUI, player, _analyses);
             _mainWindowUI.Dock.Initialize(_panels, ViewerDockPanels.DefaultLayout, LayoutPrefsKey);
             _playbackShortcuts = CreatePlaybackShortcuts();

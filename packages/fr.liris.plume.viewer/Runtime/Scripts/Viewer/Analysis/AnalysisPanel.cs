@@ -144,6 +144,8 @@ namespace PLUME.Viewer
         public override void Dispose()
         {
             _player.Views.Changed -= RefreshShownIn;
+            foreach (var result in _results.All)
+                CloseVisualizers(result);
             _results.Dispose();
             _analysis.CancelGeneration();
         }
@@ -241,7 +243,11 @@ namespace PLUME.Viewer
                 var outcome = resultEntry.Q<Label>("result-outcome");
                 outcome.text = card.Outcome;
                 outcome.tooltip = card.OutcomeTooltip;
-                resultEntry.Q<Button>("delete-btn").clicked += () => _results.Delete(result);
+                resultEntry.Q<Button>("delete-btn").clicked += () =>
+                {
+                    CloseVisualizers(result);
+                    _results.Delete(result);
+                };
 
                 var dataSets = result.DataSets;
                 if (AnalysisResultView.CanShow(result))
@@ -250,6 +256,8 @@ namespace PLUME.Viewer
                     for (var i = 0; i < views.Count; i++)
                         AddShowIn(resultEntry, views[i], i, views.Count > 1 ? result.ShownDataSets[i].Name : null);
                 }
+
+                AddVisualize(resultEntry, result, view.Name);
 
                 // Every data set is exported into a folder, the button hidden for results without any.
                 if (dataSets.Count > 0)
@@ -354,6 +362,46 @@ namespace PLUME.Viewer
                 label.text = prefix + (viewports.Count > 0 ? $"Shown in: {string.Join(", ", viewports)}" : "Not shown");
                 label.EnableInClassList("result-shown-in--none", viewports.Count == 0);
             }
+        }
+
+        // A menu of the data visualizers drawing the result or one of its data sets (see Visualizer{TParameters,
+        // TData}), each opened in the Visualizers panel; none without any.
+        private void AddVisualize(VisualElement resultEntry, TResult result, string resultName)
+        {
+            var visualizers = _player.Visualizers;
+            if (visualizers == null)
+                return;
+
+            var choices = new object[] { result }.Concat(result.DataSets)
+                .SelectMany(data => visualizers.VisualizersOf(data).Select(visualizer => (data, visualizer)))
+                .ToList();
+            if (choices.Count == 0)
+                return;
+
+            var visualize = new Button { text = "Visualize ▾", tooltip = "Draw this result with a visualizer" };
+            visualize.AddToClassList("result-controls__show-in");
+            visualize.clicked += () =>
+            {
+                var menu = new PopupMenu();
+                foreach (var (data, (title, type)) in choices)
+                {
+                    var dataSetName = (data as DataSet)?.Name;
+                    menu.AddItem(dataSetName == null ? title : $"{title} · {dataSetName}", false, () =>
+                        visualizers.Open(type, data, dataSetName == null ? resultName : $"{resultName} · {dataSetName}"));
+                }
+
+                menu.DropDown(visualize);
+            };
+            var controls = resultEntry.Q("result-controls");
+            controls.Insert(controls.IndexOf(resultEntry.Q("export-btn")), visualize);
+        }
+
+        // Closes the data visualizers of the result and of its data sets, e.g. once it is deleted.
+        private void CloseVisualizers(TResult result)
+        {
+            _player.Visualizers?.Close(result);
+            foreach (var dataSet in result.DataSets)
+                _player.Visualizers?.Close(dataSet);
         }
 
         /// <summary>

@@ -14,8 +14,10 @@ namespace PLUME.Viewer.Visualizers
     /// <summary>
     /// The visualizers of the viewer: every public <see cref="Visualizer"/> of the assemblies loaded, the viewer's and
     /// its addons', with no list to add them to, each in a foldout of the Visualizers panel (turned on there, its
-    /// options, its status) and a layer of every viewport, stacked in the panel's order. It calls them, each call
-    /// inside try/catch: a visualizer that throws is turned off with its message, the viewer goes on.
+    /// options, its status) and a layer of every viewport, stacked in the panel's order. A visualizer of data (see
+    /// <see cref="Visualizer{TParameters,TData}"/>) is opened through a result instead, one per data it draws (see
+    /// <see cref="Open"/>), its foldout added last. It calls them, each call inside try/catch: a visualizer that throws
+    /// is turned off with its message, the viewer goes on.
     /// </summary>
     internal sealed class VisualizerHost : IDisposable
     {
@@ -28,8 +30,12 @@ namespace PLUME.Viewer.Visualizers
         private const int LayerPass = 0;
 
         private readonly Player.Player _player;
+        private readonly VisualElement _list;
         private readonly List<Layer> _layers;
         private readonly Material _composite;
+
+        // The visualizers of data, by the type of data each draws, and their titles.
+        private readonly List<(Type Type, Type Data, string Title)> _ofData;
 
         // The viewports' cameras, as they ask for the layers: only their renders leave out what visualizers hid.
         private readonly HashSet<Camera> _viewportCameras = new();
@@ -38,14 +44,22 @@ namespace PLUME.Viewer.Visualizers
         private readonly List<Renderer> _leftOut = new();
 
         /// <param name="list">Where the foldouts are added, in the Visualizers panel.</param>
-        public VisualizerHost(Player.Player player, VisualElement list) : this(player, list, Find())
+        public VisualizerHost(Player.Player player, VisualElement list) : this(player, list, Find(), FindOfData())
         {
         }
 
         /// <param name="types">The visualizers to create, subclasses of <see cref="Visualizer"/>.</param>
-        internal VisualizerHost(Player.Player player, VisualElement list, IEnumerable<Type> types)
+        /// <param name="ofData">The visualizers of data to offer for results (see <see cref="VisualizersOf"/>).
+        /// </param>
+        internal VisualizerHost(Player.Player player, VisualElement list, IEnumerable<Type> types,
+            IEnumerable<Type> ofData = null)
         {
             _player = player;
+            _list = list;
+            // Created once for their titles; those opened are created again, one per data.
+            _ofData = (ofData ?? Enumerable.Empty<Type>())
+                .Select(type => (Type: type, Data: DataTypeOf(type), Title: Create(type)?.Title))
+                .Where(entry => entry.Title != null).ToList();
             _layers = types.Select(Create).Where(visualizer => visualizer != null)
                 .OrderBy(visualizer => visualizer.Order).ThenBy(visualizer => visualizer.Title, StringComparer.Ordinal)
                 .Select(visualizer => new Layer(visualizer)).ToList();
@@ -156,6 +170,48 @@ namespace PLUME.Viewer.Visualizers
             }
         }
 
+        /// <summary>The visualizers of data that draw <paramref name="data"/>, e.g. a result or one of its data sets,
+        /// by title.</summary>
+        internal IReadOnlyList<(string Title, Type Type)> VisualizersOf(object data) => _ofData
+            .Where(entry => entry.Data.IsInstanceOfType(data)).Select(entry => (entry.Title, entry.Type)).ToList();
+
+        /// <summary>
+        /// Opens a visualizer of data drawing <paramref name="data"/>: its foldout added last to the Visualizers panel,
+        /// titled after it and <paramref name="name"/>, e.g. "Gaze path · Eye Gaze 1", turned on. Opened again, the one
+        /// open is turned on.
+        /// </summary>
+        /// <param name="type">One of <see cref="VisualizersOf"/> the data.</param>
+        internal void Open(Type type, object data, string name)
+        {
+            if (_layers.FirstOrDefault(layer => layer.Data == data && layer.Visualizer.GetType() == type) is { } open)
+            {
+                open.Enabled.value = true;
+                return;
+            }
+
+            if (Create(type) is not { } visualizer)
+                return;
+
+            visualizer.Bind(data);
+            var layer = new Layer(visualizer, $"{visualizer.Title} · {name}") { Data = data };
+            layer.Enabled.value = true;
+            _layers.Add(layer);
+            _list.Add(layer.Root);
+        }
+
+        /// <summary>Closes the visualizers of data drawing <paramref name="data"/>, e.g. once its result is deleted.
+        /// </summary>
+        internal void Close(object data)
+        {
+            foreach (var layer in _layers.Where(layer => layer.Data == data).ToList())
+            {
+                if (layer.Started)
+                    Stop(layer);
+                layer.Root.RemoveFromHierarchy();
+                _layers.Remove(layer);
+            }
+        }
+
         /// <summary>Stops the visualizers on, e.g. once the viewer closes.</summary>
         public void Dispose()
         {
@@ -173,9 +229,15 @@ namespace PLUME.Viewer.Visualizers
         /// <summary>
         /// The public visualizers, not abstract, of the assemblies loaded that reference the viewer: each built-in
         /// visualizer's own, and the addons'. An internal one, e.g. of a test, is left out, and so is one of data
-        /// (see <see cref="Visualizer{TParameters,TData}"/>), shown with its data only.
+        /// (see <see cref="FindOfData"/>), shown with its data only.
         /// </summary>
-        internal static IEnumerable<Type> Find()
+        internal static IEnumerable<Type> Find() => Visualizers().Where(type => DataTypeOf(type) == null);
+
+        /// <summary>The public visualizers of data (see <see cref="Visualizer{TParameters,TData}"/>), as
+        /// <see cref="Find"/> finds the others.</summary>
+        internal static IEnumerable<Type> FindOfData() => Visualizers().Where(type => DataTypeOf(type) != null);
+
+        private static IEnumerable<Type> Visualizers()
         {
             var viewerName = typeof(VisualizerHost).Assembly.GetName().Name;
             return AppDomain.CurrentDomain.GetAssemblies()
@@ -183,15 +245,16 @@ namespace PLUME.Viewer.Visualizers
                                    assembly.GetReferencedAssemblies().Any(name => name.Name == viewerName))
                 .SelectMany(assembly => assembly.GetExportedTypes())
                 .Where(type => !type.IsAbstract && !type.ContainsGenericParameters &&
-                               typeof(Visualizer).IsAssignableFrom(type) && !IsOfData(type));
+                               typeof(Visualizer).IsAssignableFrom(type));
         }
 
-        private static bool IsOfData(Type type)
+        // The type of data a visualizer of data draws, its TData; null for another visualizer.
+        private static Type DataTypeOf(Type type)
         {
             for (var t = type; t != null; t = t.BaseType)
                 if (t.IsGenericType && t.GetGenericTypeDefinition() == typeof(Visualizer<,>))
-                    return true;
-            return false;
+                    return t.GetGenericArguments()[1];
+            return null;
         }
 
         // Its instance, or null when its constructor throws: the others are still shown.
@@ -414,12 +477,16 @@ namespace PLUME.Viewer.Visualizers
             // The play time and the options it was last updated with, null for none since it started.
             public (ulong Time, object[] Options)? Updated;
 
-            public Layer(Visualizer visualizer)
+            // What a visualizer of data draws, null for another.
+            public object Data;
+
+            /// <param name="title">Its foldout's, the visualizer's title by default.</param>
+            public Layer(Visualizer visualizer, string title = null)
             {
                 Visualizer = visualizer;
                 Root = Resources.Load<VisualTreeAsset>(ContainerTemplatePath).Instantiate();
                 Root.styleSheets.Add(Resources.Load<StyleSheet>(StyleSheetPath));
-                Root.Q<Toggle>().Q<Label>().text = visualizer.Title;
+                Root.Q<Toggle>().Q<Label>().text = title ?? visualizer.Title;
 
                 Error.style.display = DisplayStyle.None;
                 try

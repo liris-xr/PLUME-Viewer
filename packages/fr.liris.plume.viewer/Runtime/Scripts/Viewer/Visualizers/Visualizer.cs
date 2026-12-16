@@ -35,6 +35,12 @@ namespace PLUME.Viewer
         /// <summary>Its options, made from its parameters' public fields; null for none.</summary>
         internal virtual AnalysisParameters Options => null;
 
+        /// <summary>Gives a visualizer of data what it draws (see <see cref="Visualizer{TParameters,TData}"/>).
+        /// </summary>
+        /// <exception cref="System.InvalidOperationException">It draws no data.</exception>
+        internal virtual void Bind(object data) =>
+            throw new System.InvalidOperationException($"{GetType().Name} draws no data.");
+
         /// <summary>Once it is turned on, the record loaded and its options bound, before its first update.</summary>
         protected internal virtual void OnStart()
         {
@@ -120,8 +126,11 @@ namespace PLUME.Viewer
 
     /// <summary>
     /// A <see cref="Visualizer{TParameters}"/> of data: of a result or of one of its data sets, e.g. a
-    /// <see cref="SpatialValues"/>, drawn with the replay's frames, e.g. "looked at for 3.2 s" looked up by
-    /// <see cref="Frame.Time"/>. The viewer creates one per data shown, never one in the Visualizers panel.
+    /// <see cref="PathOverTime"/>, drawn with the replay's frames, e.g. "looked at for 3.2 s" looked up by
+    /// <see cref="Frame.Time"/>. It is reached through the result: the card of every result of
+    /// <typeparamref name="TData"/>, or holding a data set of it, offers it in its Visualize menu, which opens one for
+    /// that data in the Visualizers panel, turned on, under its title and the data's name; it closes once the result
+    /// is deleted. It never has a foldout of its own otherwise.
     /// </summary>
     /// <typeparam name="TData">The result or data set type it draws.</typeparam>
     public abstract class Visualizer<TParameters, TData> : Visualizer<TParameters>
@@ -130,5 +139,7 @@ namespace PLUME.Viewer
         /// <summary>What it draws, set before <see cref="Visualizer.OnStart"/>; read-only, as results are once
         /// generated.</summary>
         public TData Data { get; internal set; }
+
+        internal override void Bind(object data) => Data = (TData)data;
     }
 }
