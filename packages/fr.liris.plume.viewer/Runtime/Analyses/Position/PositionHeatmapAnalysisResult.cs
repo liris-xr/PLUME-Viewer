@@ -24,6 +24,10 @@ namespace PLUME.Viewer.Analysis.Position
 
         public bool IncludeChildren = true;
 
+        [AllowEmpty]
+        [Tooltip("Objects that neither block nor receive, e.g. a ceiling or a lamp above the caster.")]
+        public RecordedObject<GameObject>[] Ignored = { };
+
         [Unit("m")]
         [Tooltip("Half the side of the square projected around the caster, at the edge of the spread.")]
         public float Radius = 0.5f;

@@ -46,6 +46,7 @@ namespace PLUME.Viewer.Analysis.EyeGaze
             // No gaze to project or to hit anything before the first sample, while tracking is lost, or when left out.
             await queries.HeldFrames(frame =>
             {
+                frame.Hide(parameters.Ignored);
                 if (projection != null)
                     projection.Add(frame, gaze.At(frame).Pose, frame.Duration,
                         gaze.LensAt(frame, parameters.FovealAngle));

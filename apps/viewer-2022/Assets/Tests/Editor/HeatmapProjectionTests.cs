@@ -350,6 +350,20 @@ namespace PLUME.Tests
         }
 
         [Test]
+        public void APositionHeatmap_LeavesOutTheObjectsItIgnores()
+        {
+            // The plane under the caster, both a receiver and ignored.
+            var result = Generate(new PositionHeatmapAnalysisModule(), new PositionHeatmapAnalysisModuleParameters
+            {
+                Caster = new RecordedObject<Transform>(RecordQueriesTests.Late), CasterOffset = Vector3.up,
+                Receivers = new[] { RecordQueriesTests.ParentObject }, IncludeChildren = false,
+                Ignored = new[] { RecordQueriesTests.ParentObject }
+            });
+
+            Assert.That(result.MeshValues, Is.Empty);
+        }
+
+        [Test]
         public void APointOfViewThatSeesNoReceiver_LeavesNoHeat_WithAWarning()
         {
             // Under the plane, looking away from it.

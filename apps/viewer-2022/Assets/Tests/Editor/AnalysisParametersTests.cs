@@ -360,6 +360,7 @@ namespace PLUME.Tests
                     $"Caster offset (m): {Vector3.up}",
                     "Receivers: [Ground, Wall]",
                     "Include children: Yes",
+                    "Ignored: _None_",
                     "Radius (m): 0.5",
                     "Spread (σ): 4",
                     "Density (samples/m²): 1000"
@@ -395,6 +396,7 @@ namespace PLUME.Tests
                     "Granularity: Surface",
                     "Receivers: [Ground, Wall, Main]",
                     "Include children: Yes",
+                    "Ignored: _None_",
                     "Foveal angle (°): 2.5",
                     "Spread (σ): 4",
                     "Density (samples/m²): 1000",
@@ -423,6 +425,7 @@ namespace PLUME.Tests
                 $"Position action: {GazePosition}",
                 $"Rotation action: {GazeRotation}",
                 "Granularity: Object",
+                "Ignored: _None_",
                 "Gaze relative to: "
             }));
             foreach (var hidden in new[] { "Receivers", "IncludeChildren", "FovealAngle", "Spread", "Density" })

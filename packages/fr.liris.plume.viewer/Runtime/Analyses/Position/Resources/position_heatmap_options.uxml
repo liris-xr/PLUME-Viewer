@@ -3,6 +3,7 @@
     <plume:ParameterField name="CasterOffset"/>
     <plume:ParameterField name="Receivers"/>
     <plume:ParameterField name="IncludeChildren"/>
+    <plume:ParameterField name="Ignored"/>
     <ui:Label text="Settings" class="module-section__title"/>
     <ui:Foldout text="Advanced" value="false" class="module-advanced">
         <plume:ParameterField name="Radius"/>

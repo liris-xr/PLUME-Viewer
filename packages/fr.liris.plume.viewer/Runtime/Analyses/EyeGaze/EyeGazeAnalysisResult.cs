@@ -65,6 +65,10 @@ namespace PLUME.Viewer.Analysis.EyeGaze
         [RelevantIf(nameof(IsProjected))]
         public bool IncludeChildren = true;
 
+        [AllowEmpty]
+        [Tooltip("Objects that neither block nor receive, e.g. a HUD or a vignette in front of the camera.")]
+        public RecordedObject<GameObject>[] Ignored = { };
+
         /// <summary>
         /// Angle in degrees between the optical axis of the eye and the fovea boundary (5° in total when considering
         /// both sides). The fovea is a small region in the retina where visual acuity is the highest. 2.5° is made to

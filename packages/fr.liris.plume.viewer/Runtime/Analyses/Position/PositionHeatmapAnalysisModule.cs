@@ -26,11 +26,12 @@ namespace PLUME.Viewer.Analysis.Position
             using var projection = new HeatmapProjection();
             projection.Begin(result, queries, parameters.Receivers, parameters.IncludeChildren,
                 Matrix4x4.Ortho(-radius, radius, -radius, radius, 0.3f, 1000));
-            // From above the caster, looking down, for the seconds each frame is held; without the caster and its
-            // children, e.g. the participant's body, which would shadow the receivers under it.
+            // From above the caster, looking down, for the seconds each frame is held; without the objects ignored, nor
+            // the caster and its children, e.g. the participant's body, which would shadow the receivers under it.
             await queries.HeldFrames(frame =>
             {
                 frame.Hide(parameters.Caster);
+                frame.Hide(parameters.Ignored);
                 projection.Add(frame,
                     frame.PoseOf(parameters.Caster) is { } caster
                         ? new Pose(caster.Position + parameters.CasterOffset, Quaternion.Euler(90, 0, 0))
