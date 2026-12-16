@@ -66,6 +66,8 @@ namespace PLUME.Tests
         [TestCase("Assets/URP.asset", BufferView.WorldPosition, TestName = "UniversalWorldPosition")]
         [TestCase("Assets/HDRP.asset", BufferView.WorldPosition, TestName = "HighDefinitionWorldPosition")]
         [TestCase(null, BufferView.ViewPosition, TestName = "BuiltInViewPosition")]
+        [TestCase("Assets/URP.asset", BufferView.ViewPosition, TestName = "UniversalViewPosition")]
+        [TestCase("Assets/HDRP.asset", BufferView.ViewPosition, TestName = "HighDefinitionViewPosition")]
         public void PositionViewsGiveEachSurfacePointItsPositionFromAnyPose(string pipelinePath, BufferView view)
         {
             var pipeline = pipelinePath == null ? null : AssetDatabase.LoadAssetAtPath<RenderPipelineAsset>(pipelinePath);
@@ -109,15 +111,17 @@ namespace PLUME.Tests
                     read.ReadPixels(new Rect(0, 0, read.width, read.height), 0, 0);
                     RenderTexture.active = null;
 
-                    // Above and below the centre, where the pixel's ray meets the wall.
-                    foreach (var v in new[] { 0.25f, 0.75f })
+                    // Rows above and below the centre, read exact, where the ray through the pixel's centre meets
+                    // the wall: a pixel is 7 cm high there, half a pixel off is 3.6 cm off.
+                    foreach (var row in new[] { 16, 48 })
                     {
+                        var v = (row + 0.5f) / read.height;
                         var ray = camera.ViewportPointToRay(new Vector3(0.5f, v));
                         var expected = ray.GetPoint((4 - ray.origin.z) / ray.direction.z);
                         // The camera looks along +Z: its view axes are the world's, from its position.
                         if (view == BufferView.ViewPosition)
                             expected -= camera.transform.position;
-                        var color = read.GetPixelBilinear(0.5f, v);
+                        var color = read.GetPixel(read.width / 2, row);
                         var gamma = QualitySettings.activeColorSpace == ColorSpace.Linear ? 1 / 2.2f : 1;
                         // Back from frac(p / 100), below 0 wrapped above 50.
                         var y = Mathf.Pow(color.g, gamma) * 100;
@@ -125,8 +129,8 @@ namespace PLUME.Tests
                         var z = Mathf.Pow(color.b, gamma) * 100;
                         Debug.Log($"[PreviewBufferTests] {pipelinePath ?? "Built-in"} {view}: camera at {height} m, " +
                                   $"v {v}: y {y}, z {z}, expected {expected}");
-                        Assert.That(y, Is.EqualTo(expected.y).Within(0.1f), $"camera at {height} m, v {v}");
-                        Assert.That(z, Is.EqualTo(4f).Within(0.1f), $"camera at {height} m, v {v}");
+                        Assert.That(y, Is.EqualTo(expected.y).Within(0.01f), $"camera at {height} m, v {v}");
+                        Assert.That(z, Is.EqualTo(4f).Within(0.01f), $"camera at {height} m, v {v}");
                     }
 
                     Object.DestroyImmediate(read);
