@@ -27,15 +27,17 @@ frame only, neither blocking nor receiving, e.g. a caster's body, or the objects
 ignore ("Ignored"). Valid only during its iteration.
 
 **Recorded object** (`RecordedObject<T>`):
-A GameObject of the recorded scene with a T, e.g. a `Transform` or a `Camera`, by its record identifier: what
-**Parameters** reference, their picker offering only the objects with a T.
+A GameObject of the recorded scene with a T, e.g. a `Transform` or a `Camera`, by its record identifier: how the
+addon interface names an object, in **Parameters** (their picker offering only the objects with a T), **Frames**,
+**Pick hits** and **Spatial values**. Empty for none (`IsEmpty`).
 
 **Recorded object set** (`RecordedObjectSet<T>`):
 The **Recorded objects** with a T a parameter counts: all of them, only some, or all except some.
 
 **Record queries** (`RecordQueries`):
 What a **Generation** asks of the record, behind its **Parameters**' `Record`: the replay of its **Frames**, the objects
-missing from them. The viewer makes one per generation.
+missing from them. The viewer makes one per generation; each **Frame** it replays carries it, which is how values are
+added through a **Projection** or a **Region** in that frame.
 
 ## Analyses
 
