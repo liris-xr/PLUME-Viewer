@@ -66,13 +66,15 @@ each frame it awaits; Cancel stops it there.
 
 **Result** (`AnalysisResult`):
 What a **Generation** produced: its data sets in public readonly fields, each labelled by its field's name and unit
-(`[Unit]`), with its time range and warnings. Complete once `Generate` returns it. An empty one is kept, with a warning.
+(`[Unit]`), with its time range and warnings. Complete once `Generate` returns it. Every data set is shown, on its card
+and in the viewports, and exported. An empty one, all its data sets without a value, is kept, with a warning.
 
 **Result card** (`ResultCard`):
 What the analysis panel shows of a **Result**: what it was generated from, its outcome and its **Parameters**.
 
-**Plot brick**:
-A data set the viewer already shows and exports, so that an analysis only adds values: **Spatial values**.
+**Plot brick** (`DataSet`):
+A data set the viewer already shows and exports, so that an analysis only adds values: **Spatial values**, a table
+(`ValueTable`), or a path over time (`PathOverTime`), positions at times drawn as lines colored by time.
 
 **Spatial values** (`SpatialValues`):
 A **Plot brick** of values at places, kept by a **Sampler** on each receiver: one value per object, the object as a

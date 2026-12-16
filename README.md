@@ -48,7 +48,7 @@ An analysis is three plain classes: its parameters (deriving from `AnalysisParam
 
 ### Fields you can use
 
-An analysis' options are the public fields of its parameters, a class deriving from `AnalysisParameters`: the panel shows a field for each, in the order declared, labelled from its name (`XRCamera` → "XR camera") and starting at its initializer, and each result's card lists them. The panel already has the time range, Generate, its progress and Cancel. A result of values per object, built on `SpatialValues`, gets its value table, Copy and Export CSV on its card; another one gets them by overriding `TableOf`.
+An analysis' options are the public fields of its parameters, a class deriving from `AnalysisParameters`: the panel shows a field for each, in the order declared, labelled from its name (`XRCamera` → "XR camera") and starting at its initializer, and each result's card lists them. The panel already has the time range, Generate, its progress and Cancel. A result's data sets are `SpatialValues`, `ValueTable` (e.g. quantities or a matrix) or `PathOverTime` (positions at times, drawn as lines colored by time) fields: each one gets its table, Copy and Export CSV on its card, the viewports show every one but the tables, and Export writes them all.
 
 - `bool`, `int`, `float`, `double`, `string`, `Vector3`, an enum: Unity's fields; `Colormap`: a color map, shown by its gradient.
 - `Record`, `TimeRange`: the record analysed, the viewer's by default, and the time range, the whole record by default.
