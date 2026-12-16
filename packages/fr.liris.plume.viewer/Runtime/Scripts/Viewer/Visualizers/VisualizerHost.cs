@@ -177,7 +177,8 @@ namespace PLUME.Viewer.Visualizers
 
         /// <summary>
         /// The public visualizers, not abstract, of the assemblies loaded that reference the viewer: each built-in
-        /// visualizer's own, and the addons'. An internal one, e.g. of a test, is left out.
+        /// visualizer's own, and the addons'. An internal one, e.g. of a test, is left out, and so is one of data
+        /// (see <see cref="Visualizer{TParameters,TData}"/>), shown with its data only.
         /// </summary>
         internal static IEnumerable<Type> Find()
         {
@@ -187,7 +188,15 @@ namespace PLUME.Viewer.Visualizers
                                    assembly.GetReferencedAssemblies().Any(name => name.Name == viewerName))
                 .SelectMany(assembly => assembly.GetExportedTypes())
                 .Where(type => !type.IsAbstract && !type.ContainsGenericParameters &&
-                               typeof(Visualizer).IsAssignableFrom(type));
+                               typeof(Visualizer).IsAssignableFrom(type) && !IsOfData(type));
+        }
+
+        private static bool IsOfData(Type type)
+        {
+            for (var t = type; t != null; t = t.BaseType)
+                if (t.IsGenericType && t.GetGenericTypeDefinition() == typeof(Visualizer<,>))
+                    return true;
+            return false;
         }
 
         // Its instance, or null when its constructor throws: the others are still shown.

@@ -118,4 +118,18 @@ namespace PLUME.Viewer.Visualizers
 
         internal override AnalysisParameters Options => Parameters;
     }
+
+    /// <summary>
+    /// A <see cref="Visualizer{TParameters}"/> of data: of a result or of one of its data sets, e.g. a
+    /// <see cref="SpatialValues"/>, drawn with the replay's frames, e.g. "looked at for 3.2 s" looked up by
+    /// <see cref="Frame.Time"/>. The viewer creates one per data shown, never one in the Visualizers panel.
+    /// </summary>
+    /// <typeparam name="TData">The result or data set type it draws.</typeparam>
+    public abstract class Visualizer<TParameters, TData> : Visualizer<TParameters>
+        where TParameters : AnalysisParameters, new() where TData : class
+    {
+        /// <summary>What it draws, set before <see cref="Visualizer.OnStart"/>; read-only, as results are once
+        /// generated.</summary>
+        public TData Data { get; internal set; }
+    }
 }
