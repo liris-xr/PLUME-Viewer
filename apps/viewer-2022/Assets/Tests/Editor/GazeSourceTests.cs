@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using Google.Protobuf;
 using NUnit.Framework;
 using PLUME.Sample;
@@ -9,6 +11,7 @@ using PLUME.Sample.Unity.Settings;
 using PLUME.Sample.Unity.XR;
 using PLUME.Viewer;
 using UnityEngine;
+using UnityEngine.TestTools;
 using InputDevice = PLUME.Sample.Unity.InputDevice;
 using Object = UnityEngine.Object;
 
@@ -362,6 +365,58 @@ namespace PLUME.Tests
             Assert.IsTrue(visualizer.Gaze.CameraObjectsSeen);
             Assert.AreEqual(EyeGazeCoordinateSystem.Camera, otherPerson.Gaze.Reading.Frame);
             Assert.IsFalse(otherPerson.Gaze.CameraObjectsSeen);
+        }
+
+        [Test]
+        public void AChoice_IsBackOnceItsRecordIsOpenedAgain_ForItsSourceOnly()
+        {
+            var folder = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+            Directory.CreateDirectory(folder);
+            var recordPath = Path.Combine(folder, "record.plm");
+            var otherCamera = Guid.NewGuid();
+            try
+            {
+                var opened = new Record(null);
+                GazeChoices.Load(opened, recordPath);
+                GazeChoices.Set(opened, (CameraId, Action, Action), (EyeGazeCoordinateSystem.World, false, true));
+
+                var openedAgain = new Record(null);
+                GazeChoices.Load(openedAgain, recordPath);
+                var another = new Record(null);
+                GazeChoices.Load(another, Path.Combine(folder, "another.plm"));
+
+                Assert.IsTrue(File.Exists(recordPath + ".viewer.json"));
+                Assert.AreEqual((EyeGazeCoordinateSystem.World, false, true),
+                    GazeChoices.Of(openedAgain, (CameraId, Action, Action)));
+                Assert.AreEqual(default((EyeGazeCoordinateSystem?, bool, bool)),
+                    GazeChoices.Of(openedAgain, (otherCamera, Action, Action)));
+                Assert.AreEqual(default((EyeGazeCoordinateSystem?, bool, bool)),
+                    GazeChoices.Of(another, (CameraId, Action, Action)));
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+        }
+
+        [Test]
+        public void AChoiceFileUnreadable_IsNoChoice()
+        {
+            var recordPath = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".plm");
+            File.WriteAllText(recordPath + ".viewer.json", "{ not json");
+            try
+            {
+                var record = new Record(null);
+                LogAssert.Expect(LogType.Warning, new Regex("could not be read"));
+                GazeChoices.Load(record, recordPath);
+
+                Assert.AreEqual(default((EyeGazeCoordinateSystem?, bool, bool)),
+                    GazeChoices.Of(record, (CameraId, Action, Action)));
+            }
+            finally
+            {
+                File.Delete(recordPath + ".viewer.json");
+            }
         }
     }
 }
