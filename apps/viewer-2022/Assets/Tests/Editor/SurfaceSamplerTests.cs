@@ -1,3 +1,5 @@
+using System;
+using System.Linq;
 using NUnit.Framework;
 using PLUME.Viewer;
 using UnityEngine;
@@ -75,6 +77,32 @@ namespace PLUME.Tests
 
             Assert.That(_sampler.SampleCount, Is.EqualTo(3));
             Assert.That(_sampler.ReadPositions(), Is.EqualTo(new[] { P0, P1, P2 }));
+        }
+
+        // As a record's asset bundle loads meshes: the projection reads its vertices, and it is drawn as before.
+        [Test]
+        public void AMeshThatIsNotReadable_KeepsItsVertices_ReadByTheProjection()
+        {
+            _mesh.UploadMeshData(true);
+            var receiver = new GameObject("Receiver", typeof(MeshFilter), typeof(MeshRenderer));
+            receiver.GetComponent<MeshFilter>().sharedMesh = _mesh;
+            using var copies = new RendererGeometry.Copies();
+
+            using (var geometry = RendererGeometry.Of(receiver.GetComponent<MeshRenderer>(), copies))
+                Assert.That(Positions(geometry.Vertices, geometry.PositionOffset), Is.EqualTo(new[] { P0, P1, P2 }));
+
+            Object.DestroyImmediate(receiver);
+            using var drawn = _mesh.GetVertexBuffer(0);
+            Assert.That(Positions(drawn, 0), Is.EqualTo(new[] { P0, P1, P2 }), "the mesh as drawn");
+        }
+
+        private static Vector3[] Positions(GraphicsBuffer vertices, int offset)
+        {
+            var data = new byte[vertices.count * vertices.stride];
+            vertices.GetData(data);
+            return Enumerable.Range(0, vertices.count).Select(i => i * vertices.stride + offset)
+                .Select(at => new Vector3(BitConverter.ToSingle(data, at), BitConverter.ToSingle(data, at + 4),
+                    BitConverter.ToSingle(data, at + 8))).ToArray();
         }
     }
 }
