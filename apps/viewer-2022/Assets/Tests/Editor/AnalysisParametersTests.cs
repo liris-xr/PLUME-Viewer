@@ -337,16 +337,17 @@ namespace PLUME.Tests
         [Test]
         public void EyeGaze_TellsAnActionNotRecorded_AndOneOfTheWrongType()
         {
-            var actions = GazeRecord().InputActions;
+            string Missing(string position, string rotation) =>
+                new GazeSource(GazeRecord(), Main, position, rotation).Missing;
 
-            Assert.That(GazeSource.MissingSamples(actions, "Missing", GazeRotation), Is.EqualTo(
+            Assert.That(Missing("Missing", GazeRotation), Is.EqualTo(
                 "No gaze position samples for this action. \"Missing\" isn't in this record. Vector3 actions in " +
                 $"this record: {GazePosition}."));
-            Assert.That(GazeSource.MissingSamples(actions, GazePosition, GazePosition), Is.EqualTo(
+            Assert.That(Missing(GazePosition, GazePosition), Is.EqualTo(
                 $"No gaze rotation samples for this action. \"{GazePosition}\" records Vector3 values, and this " +
                 "needs Quaternion. Are position and rotation swapped? Quaternion actions in this record: " +
                 $"{GazeRotation}."));
-            Assert.That(GazeSource.MissingSamples(actions, GazePosition, GazeRotation), Is.Null);
+            Assert.That(Missing(GazePosition, GazeRotation), Is.Null);
         }
 
         private static EyeGazeHeatmapParameters EyeGaze(EyeGazeGranularity granularity) => new()
@@ -393,12 +394,17 @@ namespace PLUME.Tests
         public void EyeGazeHeatmap_DescribesItsGazeSourceReceiversAndSettings_ThenTheFrameItsGazeWasReadIn()
         {
             var analysis = new EyeGazeHeatmap();
-            var result = new EyeGazeHeatmapResult(NoValues(), new EyeGazeFrameReport(EyeGazeCoordinateSystem.World,
-                EyeGazeFrameProvenance.ChosenByUser, null));
+            var result = new EyeGazeHeatmapResult(NoValues());
+            // Generated from a record of one frame, in the frame the user chose.
+            var record = GazeRecord();
+            record.AddFrame(new PLUME.Sample.FrameSample(1, 1, false, false, null, 1));
+            var parameters = EyeGaze(EyeGazeGranularity.Surface);
+            parameters.Gaze = new GazeSource(record, Main, GazePosition, GazeRotation, EyeGazeCoordinateSystem.World)
+                .Serving();
 
             try
             {
-                var card = CardOf(analysis, result, EyeGaze(EyeGazeGranularity.Surface));
+                var card = CardOf(analysis, result, parameters);
 
                 Assert.That(card.Source, Is.EqualTo("Main → 3 receivers"));
                 Assert.That(card.OutcomeTooltip, Does.StartWith("Accumulated gaze duration"));

@@ -135,14 +135,19 @@ The sample points of the Eye Gaze heatmap's **Spatial values**: each object as a
 ## Gaze
 
 **Gaze source** (`GazeSource`):
-The eye gaze of a **Record** from one source, an XR camera and its gaze input actions, as a parameter the viewer fills
-and shares with every gaze panel: where it is at a frame, the samples a frame holds at the eye tracker's rate, and the
-**Fixations** among them. It sees what its XR camera draws, on the layers the camera draws, from the camera's near plane
+The eye gaze of one person in a **Record**, from one sensor, an XR camera and its gaze input actions, as a parameter the
+viewer fills and shares with every gaze panel that reads it. A record may hold several: one per person, or a headset's
+eye tracker and a separate sensor. Its frame, the space its poses are given in, holds for the whole record; only
+whether a sample is usable varies over time. Each one: where it is at a frame, and the samples a frame holds at the eye
+tracker's rate. It sees what its XR camera draws, on the layers the camera draws, from the camera's near plane
 on. What the centre of the gaze lands on is a **Pick hit**: the object the gaze visualizer names, the Eye Gaze heatmap
 per object.
 
-**Fixation** (`Fixation`):
-Gaze samples in a row that hold still, by velocity threshold (I-VT): slower than 30°/s, lasting at least 100 ms.
+**Gaze reading** (`GazeReading`):
+How a **Gaze source** is read, decided once for its whole record: no gaze, its frame recorded, a frame needed then
+chosen by the user, or the head pose needing the user's OK then accepted; and why, e.g. OpenXR eye gaze in the rig's
+tracking space. The user's choice is the source's (`GazeChoices`): it follows the source into every panel reading it. A
+sample unusable at its moment, e.g. while tracking is lost or right after a recenter, is left out; the frame holds.
 
 **Gaze fixation** (`GazeFixation`):
 Gaze samples in a row that stay on one spot of what they hit, the spot kept from the first **Surface point** hit, in the

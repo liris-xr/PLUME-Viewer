@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using Cysharp.Threading.Tasks;
 using UnityEngine;
@@ -137,12 +138,17 @@ namespace PLUME.Viewer
 
                 if (record != null)
                     record.Generation = queries;
+                parameters.ServeGaze();
                 var generating = Generate(parameters);
                 if (!generating.IsCompleted)
                     ResumeEveryFrame(generating).Forget();
 
                 result = await generating ??
                          throw new InvalidOperationException($"{GetType().Name}.Generate returned no result.");
+                // Any analysis of gaze fails without a usable sample, its result telling the gaze left out otherwise.
+                if (parameters.GazeSources.Select(gaze => gaze.Unusable(queries.TimeRange))
+                        .FirstOrDefault(unusable => unusable != null) is { } noGaze)
+                    throw new AddonException(noGaze);
                 result.Complete(queries.TimeRange, parameters);
                 if (result.IsEmpty)
                     result.Warn(EmptyWarning(parameters));

@@ -9,10 +9,10 @@ namespace PLUME.Viewer
 {
     /// <summary>
     /// The field of a <see cref="GazeSource"/> parameter: the XR camera and the input actions of the gaze position and
-    /// rotation, suggested from the record, then the frame of the gaze, told by the record when it guarantees it, else
-    /// chosen by the user, nothing being chosen beforehand. Generating waits for that choice, or, without an eye
-    /// tracker, for the head pose to be accepted as the gaze. One source per record: editing it in one panel edits it
-    /// in every panel (see <see cref="EyeGazeSourceSettings"/>).
+    /// rotation, suggested from the record, each panel reading its own, then the frame of the gaze, told by the record
+    /// when it can, else chosen by the user, nothing being chosen beforehand. Generating waits for that choice, or,
+    /// without an eye tracker, for the head pose to be accepted as the gaze. The choice is the source's: every panel
+    /// reading the same source shows it (see <see cref="GazeChoices"/>).
     /// </summary>
     internal class GazeSourceField : VisualElement
     {
@@ -51,14 +51,15 @@ namespace PLUME.Viewer
         };
 
         private readonly VisualElement _recorded = new();
+        private readonly Label _recordedFrame = new();
         private readonly DropdownField _frame = new("Gaze relative to:", FrameNames.ToList(), -1,
             name => Array.IndexOf(FrameNames, name) >= 0 ? name : Placeholder);
         private readonly HelpBox _warning = new("", HelpBoxMessageType.Warning);
         private readonly Toggle _useHeadPose = new("Use head pose as gaze:");
         private readonly EyeGazeExclusionsBox _exclusions = new();
-        private Record _boundRecord;
-        private string _shownSource;
-        private string _shownInputs;
+        // The source shown, the user's choice for it and the time range whose gaze left out is shown.
+        private (Record Record, (Guid Camera, string Position, string Rotation) Source,
+            (EyeGazeCoordinateSystem? Frame, bool HeadPoseAccepted) Choice, TimeRange Range) _shown;
 
         /// <param name="label">Its title, e.g. "Gaze".</param>
         public GazeSourceField(string label)
@@ -69,7 +70,7 @@ namespace PLUME.Viewer
             header.AddToClassList("module-section__header");
             var title = new Label(label);
             title.AddToClassList("module-section__title");
-            var hint = new Label("Shared with every gaze panel");
+            var hint = new Label("Shared with every panel reading this gaze");
             hint.AddToClassList("module-section__hint");
             header.Add(title);
             header.Add(hint);
@@ -79,8 +80,7 @@ namespace PLUME.Viewer
             var recordedLabel = new Label("Gaze relative to:");
             recordedLabel.AddToClassList(BaseField<string>.labelUssClassName);
             _recorded.Add(recordedLabel);
-            _recorded.Add(new Label("XR rig · recorded (OpenXR)")
-                { tooltip = "OpenXR eye gaze is in the XR tracking space; the record guarantees its source." });
+            _recorded.Add(_recordedFrame);
 
             _frame.tooltip = string.Join("\n", FrameHints);
             Add(header);
@@ -92,69 +92,42 @@ namespace PLUME.Viewer
             Add(_warning);
             Add(_useHeadPose);
             Add(_exclusions);
-            _frame.RegisterValueChangedCallback(_ =>
-            {
-                Gaze = Gaze?.WithChoice(FrameChoice, _useHeadPose.value);
-                ShowState();
-                changed?.Invoke();
-            });
-            _useHeadPose.RegisterValueChangedCallback(_ =>
-            {
-                Gaze = Gaze?.WithChoice(FrameChoice, _useHeadPose.value);
-                changed?.Invoke();
-            });
+            _frame.RegisterValueChangedCallback(_ => Choose());
+            _useHeadPose.RegisterValueChangedCallback(_ => Choose());
             ShowState();
         }
 
-        /// <summary>Index of the frame chosen in the list, whether or not the list shows, -1 for none.</summary>
-        public int ChoiceIndex
+        /// <summary>How a gaze was read, for a result's card, e.g. "World, chosen by the user"; null when it wasn't.
+        /// </summary>
+        public static string Describe(GazeReading reading)
         {
-            get => _frame.index;
-            set => _frame.index = value;
-        }
-
-        /// <summary>Whether "use head pose as gaze" is checked, whether or not it shows.</summary>
-        public bool HeadPoseAccepted
-        {
-            get => _useHeadPose.value;
-            set => _useHeadPose.value = value;
+            var frame = FrameNames[(int)reading.Frame];
+            return reading.State switch
+            {
+                GazeReadingState.FrameRecorded => $"{frame}, recorded ({reading.Reason})",
+                GazeReadingState.FrameChosen => $"{frame}, chosen by the user",
+                GazeReadingState.HeadPoseAccepted => $"{frame}, head pose used as gaze",
+                _ => null
+            };
         }
 
         /// <summary>The time range whose gaze left out it tells, e.g. the one analysed; the whole record by default.
         /// </summary>
         public Func<Record, TimeRange> RangeOf { get; set; } = record => record.FullRange;
 
-        /// <summary>The fields of the gaze's foveal angle and spread in its panel, shared as the source; null for
-        /// none.</summary>
-        public (FloatField FovealAngle, FloatField Spread) Footprint { get; set; }
-
-        /// <summary>Raised when the user changes <see cref="ChoiceIndex"/> or <see cref="HeadPoseAccepted"/>.
-        /// </summary>
-        public event Action changed;
-
         /// <summary>The gaze of the source last refreshed, read with the user's choice; null without a record.
         /// </summary>
         public GazeSource Gaze { get; private set; }
 
-        private EyeGazeFrameState State => Gaze?.FrameState ?? EyeGazeFrameState.NoGaze;
+        private GazeReading Reading => Gaze?.Reading ?? default;
 
-        private EyeGazeCoordinateSystem? FrameChoice =>
-            _frame.index >= 0 ? (EyeGazeCoordinateSystem)_frame.index : null;
-
-        /// <summary>The gaze of the record loaded, as the fields tell it, once bound to the record's shared source;
-        /// the one shown last while no record is loaded.</summary>
+        /// <summary>The gaze of the record loaded, as the fields tell it, read with the user's choice for it; the one
+        /// shown last while no record is loaded.</summary>
         public GazeSource Read()
         {
             var record = ReplayObjects.IsAvailable ? ReplayObjects.Record : null;
             if (record == null)
                 return Gaze;
-
-            if (record != _boundRecord)
-            {
-                _boundRecord = record;
-                EyeGazeSourceSettings.For(record).Bind(_camera, _position, _rotation, this, Footprint.FovealAngle,
-                    Footprint.Spread);
-            }
 
             Refresh(record, GuidList.Parse(_camera.value).FirstOrDefault(), _position.ActionName, _rotation.ActionName);
             return Gaze;
@@ -168,57 +141,72 @@ namespace PLUME.Viewer
 
             Gaze = gaze;
             _camera.SetValueWithoutNotify(GuidList.Format(new[] { gaze.Camera.Guid }));
-            _position.SetValueWithoutNotify(gaze.PositionAction);
-            _rotation.SetValueWithoutNotify(gaze.RotationAction);
+            _position.SetValueWithoutNotify(gaze.Source.Position);
+            _rotation.SetValueWithoutNotify(gaze.Source.Rotation);
         }
 
         /// <summary>
-        /// Shows how the gaze of these bindings is read, once they change: whether the record tells its frame, decided
-        /// over the whole record as in every panel, and the gaze the time range leaves out.
+        /// Shows how the gaze of these bindings is read, once they or the user's choice for them change, a choice made
+        /// in another panel included: whether the record tells its frame, decided over the whole record, and the gaze
+        /// the time range leaves out.
         /// </summary>
         public void Refresh(Record record, Guid camera, string positionAction, string rotationAction)
         {
-            var timeRange = record == null ? default : RangeOf(record);
-            var source = $"{record?.GetHashCode()}|{camera}|{positionAction}|{rotationAction}";
-            var inputs = $"{source}|{timeRange.Start}|{timeRange.End}";
-            if (inputs == _shownInputs)
+            var source = (camera, positionAction, rotationAction);
+            var choice = record == null ? default : GazeChoices.Of(record, source);
+            var range = record == null ? default : RangeOf(record);
+            var shown = (Record: record, Source: source, Choice: choice, Range: range);
+            if (shown.Equals(_shown))
                 return;
 
-            _shownInputs = inputs;
-            // The whole record is judged again only when the source changes, not the time range.
-            if (source != _shownSource)
-            {
-                _shownSource = source;
+            if ((record, source, choice) != (_shown.Record, _shown.Source, _shown.Choice))
                 Gaze = record == null
                     ? null
-                    : new GazeSource(record, camera, positionAction, rotationAction, FrameChoice, _useHeadPose.value);
-            }
+                    : new GazeSource(record, camera, positionAction, rotationAction, choice.Frame,
+                        choice.HeadPoseAccepted);
+            _shown = shown;
+            _frame.SetValueWithoutNotify(choice.Frame is { } frame ? FrameNames[(int)frame] : null);
+            _useHeadPose.SetValueWithoutNotify(choice.HeadPoseAccepted);
 
-            var tally = Gaze?.RecordTally;
-            _warning.text = State switch
+            var reading = Reading;
+            _warning.text = reading.State switch
             {
-                EyeGazeFrameState.HeadPose => "This record has no eye tracker. The only gaze is the head direction. " +
-                                              "Use it only if head direction suits your analysis.",
-                EyeGazeFrameState.Choice => tally.NoMetadata > 0
-                    ? "This record doesn't say which frame the gaze is in. Choose the frame its eye tracker reports."
-                    : $"The gaze frame can't be confirmed: {tally.MainReason}. Choose the frame its eye tracker " +
-                      "reports.",
+                GazeReadingState.HeadPoseNeeded or GazeReadingState.HeadPoseAccepted =>
+                    "This record has no eye tracker. The only gaze is the head direction. Use it only if head " +
+                    "direction suits your analysis.",
+                GazeReadingState.FrameNeeded or GazeReadingState.FrameChosen =>
+                    $"The gaze frame can't be confirmed: {reading.Reason}. Choose the frame its eye tracker reports.",
                 _ => ""
             };
-            _exclusions.Show(State == EyeGazeFrameState.Recorded ? Gaze.Tally(timeRange) : null);
+            _recordedFrame.text = $"{FrameNames[(int)reading.Frame]} · recorded";
+            _recordedFrame.tooltip = reading.Reason;
+            _exclusions.Show(reading.IsRead ? Gaze.Tally(range) : null);
             ShowState();
+        }
+
+        // The user chose how to read the source shown: for every panel reading it.
+        private void Choose()
+        {
+            if (_shown.Record == null)
+                return;
+
+            GazeChoices.Set(_shown.Record, _shown.Source,
+                (_frame.index >= 0 ? (EyeGazeCoordinateSystem?)_frame.index : null, _useHeadPose.value));
+            Refresh(_shown.Record, _shown.Source.Camera, _shown.Source.Position, _shown.Source.Rotation);
         }
 
         private void ShowState()
         {
-            var unchosen = State == EyeGazeFrameState.Choice && _frame.index < 0;
-            _recorded.style.display = State == EyeGazeFrameState.Recorded ? DisplayStyle.Flex : DisplayStyle.None;
-            _frame.style.display = State == EyeGazeFrameState.Choice ? DisplayStyle.Flex : DisplayStyle.None;
-            _frame.EnableInClassList("dropdown--placeholder", unchosen);
+            var state = Reading.State;
+            var frameShown = state is GazeReadingState.FrameNeeded or GazeReadingState.FrameChosen;
+            var headPose = state is GazeReadingState.HeadPoseNeeded or GazeReadingState.HeadPoseAccepted;
+            _recorded.style.display = state == GazeReadingState.FrameRecorded ? DisplayStyle.Flex : DisplayStyle.None;
+            _frame.style.display = frameShown ? DisplayStyle.Flex : DisplayStyle.None;
+            _frame.EnableInClassList("dropdown--placeholder", state == GazeReadingState.FrameNeeded);
             // The choice made, the warning has done its part.
             _warning.style.display =
-                unchosen || State == EyeGazeFrameState.HeadPose ? DisplayStyle.Flex : DisplayStyle.None;
-            _useHeadPose.style.display = State == EyeGazeFrameState.HeadPose ? DisplayStyle.Flex : DisplayStyle.None;
+                state == GazeReadingState.FrameNeeded || headPose ? DisplayStyle.Flex : DisplayStyle.None;
+            _useHeadPose.style.display = headPose ? DisplayStyle.Flex : DisplayStyle.None;
         }
     }
 }
