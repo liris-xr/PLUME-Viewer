@@ -289,12 +289,36 @@ namespace PLUME.Tests
                 // Later, the cube moved and turned.
                 var moved = new Pose(PoseA.position + new Vector3(2, 0.5f, -1), Quaternion.Euler(20, 150, 0));
                 Assert.That(Vector3.Distance(DrawnAt(moved), Place(moved, SpotA)), Is.LessThan(0.001f));
+                // In its layer's own image, over the render or a heatmap alike.
+                Assert.That(scanpath.Draw.HasImage);
             }
             finally
             {
                 scanpath.OnStop();
                 PlayerContext.Destroy(replay);
             }
+        }
+
+        [Test]
+        public void TheScanpath_DrawsNoSaccadeToOrFromTheSky()
+        {
+            Scanpath.Mark On(Vector3 spot, bool sky = false) =>
+                new(spot, Vector3.back, 0.05f, sky, Vector3.zero, Color.white);
+            var a = new Vector3(0, 0, 2);
+            var sky = new Vector3(1, 0, 1);
+            var b = new Vector3(0, 1, 2);
+            var c = new Vector3(1, 1, 2);
+
+            var (points, _) = Scanpath.Segments(new[] { On(a), On(sky, true), On(b), On(c) }, false);
+
+            var spots = new[] { a, sky, b, c };
+            var saccades = Enumerable.Range(0, points.Count / 2)
+                .Select(i => (From: points[2 * i], To: points[2 * i + 1]))
+                .Where(segment => spots.Contains(segment.From) && spots.Contains(segment.To)).ToList();
+            Assert.That(saccades, Is.EqualTo(new[] { (b, c) }));
+            // The sky's spot is 1 m along the gaze: a dash on from it, away from the eye.
+            Assert.That(Enumerable.Range(0, points.Count / 2)
+                .Any(i => points[2 * i] == sky && points[2 * i + 1] == sky + Vector3.forward * 0.1f));
         }
     }
 }
