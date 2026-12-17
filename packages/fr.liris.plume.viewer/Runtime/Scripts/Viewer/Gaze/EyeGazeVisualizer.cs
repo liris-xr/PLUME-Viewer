@@ -130,8 +130,12 @@ namespace PLUME.Viewer.Visualizers
 
             // From the XR camera's near plane on, as the eye gaze heatmap.
             var projection = GazeSource.Lens(Parameters.FovealAngle, _xrCamera.nearClipPlane);
+            // As the gaze sees in an analysis' frame: through the objects on its XR camera, unless they catch it.
+            var gaze = Parameters.Gaze;
+            var hidden = Parameters.Ignored.Select(ignored => ignored.Guid)
+                .Concat(gaze.CameraObjectsSeen ? Enumerable.Empty<Guid>() : new[] { gaze.Camera.Guid });
             _hits.Draw(replay, _xrCamera.cullingMask, _gaze.Value, projection, _hitReadPending ? null : OnHit,
-                VisibilityBuffer.HiddenOf(replay, Parameters.Ignored.Select(ignored => ignored.Guid)));
+                VisibilityBuffer.HiddenOf(replay, hidden));
             _hitReadPending = true;
             _material.SetMatrix(GazeViewProperty, _hits.View);
             _material.SetMatrix(GazeProjectionProperty, projection);

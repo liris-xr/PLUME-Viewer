@@ -11,7 +11,8 @@ namespace PLUME.Viewer
     /// The field of a <see cref="GazeSource"/> parameter: the XR camera and the input actions of the gaze position and
     /// rotation, suggested from the record, each panel reading its own, then the frame of the gaze, told by the record
     /// when it can, else chosen by the user, nothing being chosen beforehand. Generating waits for that choice, or,
-    /// without an eye tracker, for the head pose to be accepted as the gaze. The choice is the source's: every panel
+    /// without an eye tracker, for the head pose to be accepted as the gaze. Then whether the objects on the camera
+    /// catch the gaze, off by default. The choice is the source's: every panel
     /// reading the same source shows it (see <see cref="GazeChoices"/>).
     /// </summary>
     internal class GazeSourceField : VisualElement
@@ -56,10 +57,18 @@ namespace PLUME.Viewer
             name => Array.IndexOf(FrameNames, name) >= 0 ? name : Placeholder);
         private readonly HelpBox _warning = new("", HelpBoxMessageType.Warning);
         private readonly Toggle _useHeadPose = new("Use head pose as gaze:");
+
+        private readonly Toggle _cameraObjectsSeen = new("Objects on the camera catch the gaze:")
+        {
+            tooltip = "Off by default: the gaze sees through the objects attached to the XR camera, which move with " +
+                      "the eye, e.g. a vignette, a fade quad or a head-locked HUD."
+        };
+
         private readonly EyeGazeExclusionsBox _exclusions = new();
         // The source shown, the user's choice for it and the time range whose gaze left out is shown.
         private (Record Record, (Guid Camera, string Position, string Rotation) Source,
-            (EyeGazeCoordinateSystem? Frame, bool HeadPoseAccepted) Choice, TimeRange Range) _shown;
+            (EyeGazeCoordinateSystem? Frame, bool HeadPoseAccepted, bool CameraObjectsSeen) Choice, TimeRange Range)
+            _shown;
 
         /// <param name="label">Its title, e.g. "Gaze".</param>
         public GazeSourceField(string label)
@@ -91,9 +100,11 @@ namespace PLUME.Viewer
             Add(_frame);
             Add(_warning);
             Add(_useHeadPose);
+            Add(_cameraObjectsSeen);
             Add(_exclusions);
             _frame.RegisterValueChangedCallback(_ => Choose());
             _useHeadPose.RegisterValueChangedCallback(_ => Choose());
+            _cameraObjectsSeen.RegisterValueChangedCallback(_ => Choose());
             ShowState();
         }
 
@@ -163,10 +174,11 @@ namespace PLUME.Viewer
                 Gaze = record == null
                     ? null
                     : new GazeSource(record, camera, positionAction, rotationAction, choice.Frame,
-                        choice.HeadPoseAccepted);
+                        choice.HeadPoseAccepted, choice.CameraObjectsSeen);
             _shown = shown;
             _frame.SetValueWithoutNotify(choice.Frame is { } frame ? FrameNames[(int)frame] : null);
             _useHeadPose.SetValueWithoutNotify(choice.HeadPoseAccepted);
+            _cameraObjectsSeen.SetValueWithoutNotify(choice.CameraObjectsSeen);
 
             var reading = Reading;
             _warning.text = reading.State switch
@@ -191,7 +203,8 @@ namespace PLUME.Viewer
                 return;
 
             GazeChoices.Set(_shown.Record, _shown.Source,
-                (_frame.index >= 0 ? (EyeGazeCoordinateSystem?)_frame.index : null, _useHeadPose.value));
+                (_frame.index >= 0 ? (EyeGazeCoordinateSystem?)_frame.index : null, _useHeadPose.value,
+                    _cameraObjectsSeen.value));
             Refresh(_shown.Record, _shown.Source.Camera, _shown.Source.Position, _shown.Source.Rotation);
         }
 

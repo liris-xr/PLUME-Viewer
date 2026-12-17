@@ -339,8 +339,8 @@ namespace PLUME.Tests
         {
             var record = NewRecord(Array.Empty<IMessage>(), GazeFrom15Ms);
             var otherCamera = Guid.NewGuid();
-            GazeChoices.Set(record, (CameraId, Action, Action), (EyeGazeCoordinateSystem.World, false));
-            GazeChoices.Set(record, (otherCamera, Action, Action), (EyeGazeCoordinateSystem.Camera, false));
+            GazeChoices.Set(record, (CameraId, Action, Action), (EyeGazeCoordinateSystem.World, false, false));
+            GazeChoices.Set(record, (otherCamera, Action, Action), (EyeGazeCoordinateSystem.Camera, false, false));
             var heatmap = new GazeSourceField("Gaze");
             var visualizer = new GazeSourceField("Gaze");
             var otherPerson = new GazeSourceField("Gaze");
@@ -356,10 +356,12 @@ namespace PLUME.Tests
             Assert.AreEqual(EyeGazeCoordinateSystem.Camera, otherPerson.Gaze.Reading.Frame);
 
             // Chosen again in another panel: read at the next refresh.
-            GazeChoices.Set(record, (CameraId, Action, Action), (EyeGazeCoordinateSystem.TrackingSpace, false));
+            GazeChoices.Set(record, (CameraId, Action, Action), (EyeGazeCoordinateSystem.TrackingSpace, false, true));
             visualizer.Refresh(record, CameraId, Action, Action);
             Assert.AreEqual(EyeGazeCoordinateSystem.TrackingSpace, visualizer.Gaze.Reading.Frame);
+            Assert.IsTrue(visualizer.Gaze.CameraObjectsSeen);
             Assert.AreEqual(EyeGazeCoordinateSystem.Camera, otherPerson.Gaze.Reading.Frame);
+            Assert.IsFalse(otherPerson.Gaze.CameraObjectsSeen);
         }
     }
 }

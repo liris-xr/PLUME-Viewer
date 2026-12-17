@@ -86,8 +86,10 @@ namespace PLUME.Viewer
         /// <param name="frameChoice">The frame the user chose, read only when the record doesn't tell it.</param>
         /// <param name="headPoseAccepted">Whether the user accepts the head pose as the gaze, read only when there is
         /// no eye tracker.</param>
+        /// <param name="cameraObjectsSeen">Whether the objects on the XR camera catch the gaze (see
+        /// <see cref="CameraObjectsSeen"/>).</param>
         internal GazeSource(Record record, Guid camera, string positionAction, string rotationAction,
-            EyeGazeCoordinateSystem? frameChoice = null, bool headPoseAccepted = false)
+            EyeGazeCoordinateSystem? frameChoice = null, bool headPoseAccepted = false, bool cameraObjectsSeen = false)
         {
             _record = record;
             Camera = new RecordedObject<Camera>(camera);
@@ -95,11 +97,20 @@ namespace PLUME.Viewer
             _actions = InputActionGaze.Of(record, Source);
             _frameChoice = frameChoice;
             _headPoseAccepted = headPoseAccepted;
+            CameraObjectsSeen = cameraObjectsSeen;
         }
 
         /// <summary>The XR camera the gaze is placed with, through its rig, and sees through: from its near plane
-        /// on, on its layers.</summary>
+        /// on, on its layers, not the objects on it unless <see cref="CameraObjectsSeen"/>.</summary>
         public RecordedObject<Camera> Camera { get; }
+
+        /// <summary>
+        /// Whether the objects on the XR camera, its children at a frame, catch the gaze, as the user chose; false by
+        /// default: they move with the eye, so it can't look at them, e.g. a vignette, a fade quad or a head-locked
+        /// HUD. Left out, they neither catch nor block it: the gaze sees through them in the frames it is read in (see
+        /// <see cref="Frame.Hide{T}(RecordedObject{T})"/>).
+        /// </summary>
+        internal bool CameraObjectsSeen { get; }
 
         /// <summary>What it reads in its record, which tells it from the other gaze sources there: its XR camera's
         /// record identifier, and the names of its gaze position and rotation actions.</summary>
@@ -157,7 +168,7 @@ namespace PLUME.Viewer
         /// lost, left out, or no XR camera in the frame.</summary>
         public GazeSample? At(Frame frame)
         {
-            var camera = CameraAt(frame);
+            var camera = SeeingCameraAt(frame);
             var held = _actions.HeldAt(frame.Timestamp);
             var reading = Reading;
             var leftOut = camera == null ? NoCamera : LeftOut(_actions.Moment(held), reading);
@@ -173,7 +184,7 @@ namespace PLUME.Viewer
         public IReadOnlyList<GazeSample> SamplesIn(Frame frame)
         {
             var samples = new List<GazeSample>();
-            var camera = CameraAt(frame);
+            var camera = SeeingCameraAt(frame);
             var from = Math.Max(frame.Timestamp, frame.Generation?.TimeRange.StartNanoseconds ?? 0);
             var to = from + TimeRange.ToNanoseconds(frame.Duration);
             var reading = Reading;
@@ -203,12 +214,13 @@ namespace PLUME.Viewer
         /// The surface the centre of a gaze hits in a frame (see <see cref="Frame.Pick"/>), or null for none, or
         /// without an XR camera: the first its XR camera draws, on the layers it draws, from its near plane on, nothing
         /// nearer being drawn for the eye, each LOD group at its finest level, through the objects hidden in the frame
-        /// so far (see <see cref="Frame.Hide{T}(RecordedObject{T})"/>); its distance from the eye.
+        /// so far (see <see cref="Frame.Hide{T}(RecordedObject{T})"/>) and the objects on the XR camera (see
+        /// <see cref="CameraObjectsSeen"/>); its distance from the eye.
         /// </summary>
         /// <param name="eye">A gaze, e.g. the <see cref="GazeSample.Pose"/> of a sample the frame holds.</param>
         public PickHit? Pick(Frame frame, Pose eye)
         {
-            var camera = CameraAt(frame);
+            var camera = SeeingCameraAt(frame);
             if (camera == null)
                 return null;
 
@@ -257,6 +269,15 @@ namespace PLUME.Viewer
         // The XR camera at a frame held, null while the frame has none, or has it without its Camera.
         private UnityEngine.Camera CameraAt(Frame frame) =>
             frame.ObjectOf(Camera) is { } go && go.TryGetComponent<UnityEngine.Camera>(out var camera) ? camera : null;
+
+        // The XR camera at a frame the gaze is read in, its objects hidden in the frame unless they catch the gaze.
+        private UnityEngine.Camera SeeingCameraAt(Frame frame)
+        {
+            var camera = CameraAt(frame);
+            if (camera != null && !CameraObjectsSeen)
+                frame.Hide(Camera);
+            return camera;
+        }
 
         /// <summary>
         /// How much of <paramref name="timeRange"/> has gaze used, and why the rest is left out: the gaze at each frame
