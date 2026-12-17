@@ -3,10 +3,13 @@
     <plume:ParameterField name="Granularity"/>
     <plume:ParameterField name="Receivers"/>
     <plume:ParameterField name="Ignored"/>
+    <plume:ParameterField name="Fixations"/>
     <plume:ParameterGroup display-if="IsProjected">
         <ui:VisualElement class="module-section__header">
             <ui:Label text="Settings" class="module-section__title"/>
-            <ui:Label text="Foveal angle and spread shared with the Eye Gaze visualizer" class="module-section__hint"/>
+            <plume:ParameterGroup display-if="IsFoveal" style="flex-shrink: 1;">
+                <ui:Label text="Foveal angle and spread shared with the Eye Gaze visualizer" class="module-section__hint"/>
+            </plume:ParameterGroup>
         </ui:VisualElement>
         <plume:ParameterField name="FovealAngle"/>
         <ui:Foldout text="Advanced" value="false" class="module-advanced">

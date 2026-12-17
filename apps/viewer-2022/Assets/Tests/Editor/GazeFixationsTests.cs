@@ -398,6 +398,33 @@ namespace PLUME.Tests
             Assert.That(Segments(annotations), Is.EqualTo(new[] { (points[1], points[2]) }));
         }
 
+        [Test]
+        public void ThePerObjectTable_CountsEachObjectsFixations_TheTimeToTheFirst_AndTheRevisits()
+        {
+            GazeFixation On(RecordedObject<GameObject> obj, string name, double start) => new(start, start + 0.2,
+                FixationTarget.Object, obj, Vector3.zero, Vector3.back, Vector3.zero, Vector3.zero, 2, 0.5f, 24)
+            {
+                Name = name
+            };
+
+            // A twice in a row, B, then A again: back on A once.
+            var table = ObjectFixations.Table(new[] { On(CubeA, "A", 1), On(CubeA, "A", 1.3), On(CubeB, "B", 1.6),
+                On(CubeA, "A", 1.9) }, 0.5);
+
+            Assert.That(table.Columns, Is.EqualTo(new[]
+            {
+                "Object", "Object id", "Fixations", "Fixation time (s)", "Mean duration (s)",
+                "Time to first fixation (s)", "Revisits"
+            }));
+            Assert.That(table.Rows.Select(row => (row[0], row[1], row[2], row[6])), Is.EqualTo(new[]
+            {
+                ((object)"A", (object)CubeA.ToString(), (object)3, (object)1),
+                ("B", CubeB.ToString(), 1, 0)
+            }));
+            Assert.That((double)table.Rows[0][3], Is.EqualTo(0.6).Within(1e-9));
+            Assert.That((double)table.Rows[1][5], Is.EqualTo(1.1).Within(1e-9));
+        }
+
         [TestCase(0.25, 0.75f)]
         [TestCase(1, 1.5f)]
         // Within bounds: a long one does not cover the others, a short one stays visible.

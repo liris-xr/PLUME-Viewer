@@ -509,6 +509,7 @@ namespace PLUME.Tests
                     "Granularity: Surface",
                     "Receivers: [Ground, Wall, Main]",
                     "Ignored: _None_",
+                    "Fixations: _Off_",
                     "Foveal angle (°): 2.5",
                     "Spread (σ): 4",
                     "Density (samples/m²): 1000"
@@ -536,11 +537,53 @@ namespace PLUME.Tests
                 $"Position action: {GazePosition}",
                 $"Rotation action: {GazeRotation}",
                 "Granularity: Object",
-                "Ignored: _None_"
+                "Ignored: _None_",
+                "Fixations: _Off_"
             }));
             foreach (var hidden in new[] { "Receivers", "FovealAngle", "Spread", "Density" })
                 Assert.That(Display(form, hidden), Is.EqualTo(DisplayStyle.None), hidden);
             Assert.That(form.Root.Q<ParameterGroup>().style.display.value, Is.EqualTo(DisplayStyle.None));
+        }
+
+        [Test]
+        public void EyeGazeHeatmapWithFixations_ReadsTheirRules_InsteadOfTheFovealLens()
+        {
+            var analysis = new EyeGazeHeatmap();
+            var parameters = EyeGaze(EyeGazeGranularity.Surface);
+            var form = new ParametersForm(parameters);
+
+            form.Root.Q<ParameterField>("Fixations").Q<Toggle>().value = true;
+            form.Refresh();
+
+            Assert.That(parameters.Fixations, Is.Not.Null);
+            foreach (var hidden in new[] { "FovealAngle", "Spread" })
+                Assert.That(Display(form, hidden), Is.EqualTo(DisplayStyle.None), hidden);
+            Assert.That(Display(form, "Density"), Is.EqualTo(DisplayStyle.Flex));
+            Assert.That(Rows(ResultCard.Of(parameters, NameOf).Parameters).Skip(5), Is.EqualTo(new[]
+            {
+                "Ignored: _None_",
+                "Fixations: On",
+                "Dispersion (°): 1",
+                "Min duration (s): 0.1",
+                "Max gap (s): 0.075",
+                "Max outliers: 1",
+                "Merge gap (s): 0.075",
+                "Merge angle (°): 1",
+                "Density (samples/m²): 1000"
+            }));
+
+            var result = new EyeGazeHeatmapResult(NoValues(), new ValueTable(new[] { "Object" },
+                Array.Empty<IReadOnlyList<object>>()));
+            try
+            {
+                var card = CardOf(analysis, result, parameters);
+                Assert.That(card.Outcome, Does.StartWith("Peak fixation time: "));
+                Assert.That(result.GazeDuration, Is.Null);
+            }
+            finally
+            {
+                result.Release();
+            }
         }
 
         [Test]

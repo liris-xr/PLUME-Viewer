@@ -3,6 +3,7 @@
     "rootNamespace": "PLUME.Viewer.Analyses.EyeGaze",
     "references": [
         "Liris.SymbolicFormulas",
-        "PLUME.Viewer"
+        "PLUME.Viewer",
+        "PLUME.Viewer.Analyses.GazeFixations"
     ]
 }
