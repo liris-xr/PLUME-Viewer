@@ -178,6 +178,12 @@ namespace PLUME.Viewer
             var to = from + TimeRange.ToNanoseconds(frame.Duration);
             var reading = Reading;
             var times = _actions.SampleTimesIn(from, to);
+            // Until its first sample, the gaze held from before, or none sampled yet: served as by At, for the report
+            // to tell the whole time range.
+            var first = times.Count > 0 ? times[0] : to;
+            if (first > from)
+                Serve(from, first - from,
+                    camera == null ? NoCamera : LeftOut(_actions.Moment(_actions.HeldAt(from)), reading));
             for (var i = 0; i < times.Count; i++)
             {
                 // Read just after it is sampled.

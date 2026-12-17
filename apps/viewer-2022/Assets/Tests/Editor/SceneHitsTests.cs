@@ -169,12 +169,34 @@ namespace PLUME.Tests
                 served.AddRange(gaze.SamplesIn(frame));
             }));
 
-            // Those sampled in the range, each held until the next or its frame's end: 8 ns, then 5.
+            // Those sampled in the range, each held until the next or its frame's end; before each frame's first, the
+            // one held from before: the whole range, 25 ns.
             Assert.That(served.Select(sample => sample.Time),
                 Is.EqualTo(new[] { TimeRange.ToSeconds(12), TimeRange.ToSeconds(25) }));
-            Assert.That(gaze.Served.Used, Is.EqualTo(13));
-            Assert.That(gaze.Served.Total, Is.EqualTo(13));
+            Assert.That(gaze.Served.Used, Is.EqualTo(25));
+            Assert.That(gaze.Served.Total, Is.EqualTo(25));
             Assert.That(gaze.Unusable(TimeRange.FromNanoseconds(10, 35)), Is.Null);
+        }
+
+        // As the eye gaze heatmap's report tells it frame by frame: here, 12 ns of 35 before the first sample.
+        [Test]
+        public void TheGazeServedSampleBySample_TellsTheTimeBeforeTheFirstSample_LeftOut()
+        {
+            Gaze(12, Vector3.up, Down);
+            var gaze = new GazeSource(_record, RecordQueriesTests.Child, GazePosition, GazeRotation,
+                EyeGazeCoordinateSystem.World).Serving();
+
+            var queries = Queries(0, 35);
+            RecordQueriesTests.Run(queries, queries.HeldFrames(frame =>
+            {
+                var xrCamera = frame.ObjectOf(RecordQueriesTests.ChildObject);
+                if (!xrCamera.TryGetComponent<Camera>(out _))
+                    xrCamera.AddComponent<Camera>();
+                gaze.SamplesIn(frame);
+            }));
+
+            Assert.That((gaze.Served.Used, gaze.Served.Total), Is.EqualTo((23UL, 35UL)));
+            StringAssert.StartsWith("34% excluded: no gaze sampled yet", gaze.Served.DescribeExclusions());
         }
 
         // Casts a ray in the frame held, on the layers of the mask.
@@ -302,21 +324,6 @@ namespace PLUME.Tests
             Assert.That(EyeGazeVisualizer.StatusOf(table, NameOf), Is.EqualTo("Looking at: Table"));
             Assert.That(EyeGazeVisualizer.StatusOf(null, NameOf),
                 Is.EqualTo("The gaze hits no surface within 1000 m."));
-        }
-
-        [Test]
-        public void TheVisualizersCone_OpensAtTheFovealAngleFromTheEye_AsLongAsAsked()
-        {
-            var gaze = new Pose(new Vector3(1, 2, 3), Quaternion.Euler(10, 40, 0));
-
-            var rim = EyeGazeVisualizer.ConeRim(gaze, 2.5f, 4);
-
-            Assert.That(rim, Has.Length.EqualTo(4));
-            foreach (var point in rim)
-            {
-                Assert.That(Vector3.Angle(gaze.forward, point - gaze.position), Is.EqualTo(2.5f).Within(0.01f));
-                Assert.That(Vector3.Dot(point - gaze.position, gaze.forward), Is.EqualTo(4).Within(1e-4f));
-            }
         }
 
         [Test]

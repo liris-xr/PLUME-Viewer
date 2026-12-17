@@ -72,6 +72,9 @@ namespace PLUME.Viewer
         // The GPU buffers of the amount formulas, by program: recorded every frame, only their constants change.
         private readonly SymbolicFormulaCache _amounts = new();
 
+        // The vertices of the receivers' meshes that are not readable, copied once per generation.
+        private readonly RendererGeometry.Copies _copies = new();
+
         /// <summary>
         /// Adds to <paramref name="values"/>, at its receivers replayed in <paramref name="frame"/>, through a
         /// projection or a region, the amount formula at each sample reached (see
@@ -238,7 +241,7 @@ namespace PLUME.Viewer
                     continue;
                 }
 
-                using var geometry = RendererGeometry.Of(r);
+                using var geometry = RendererGeometry.Of(r, _copies);
                 if (geometry == null)
                     continue;
 
@@ -276,7 +279,7 @@ namespace PLUME.Viewer
         // its vertices no longer match its values'.
         private RendererGeometry Geometry(Renderer r, int vertexCount)
         {
-            var geometry = RendererGeometry.Of(r);
+            var geometry = RendererGeometry.Of(r, _copies);
             if (geometry != null && geometry.Vertices.count == vertexCount)
                 return geometry;
 
@@ -389,6 +392,7 @@ namespace PLUME.Viewer
             // The weights not read yet, e.g. of the generation's last frames.
             ReadWeights();
             _amounts.Dispose();
+            _copies.Dispose();
             _objectWeights?.Release();
             _seen.Dispose();
         }

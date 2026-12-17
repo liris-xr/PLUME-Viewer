@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
 using NUnit.Framework;
 using PLUME.Viewer.Pickers;
+using UnityEngine.UIElements;
 
 namespace PLUME.Tests
 {
@@ -193,6 +195,22 @@ namespace PLUME.Tests
 
             Assert.AreEqual((FileDialog.PathKind.Folder, Home), ParseFolder(Home));
             Assert.AreEqual(FileDialog.PathKind.Invalid, ParseFolder(Record).Item1);
+        }
+
+        [Test]
+        public void ADialogAskedNoMore_IsClosed_Unanswered()
+        {
+            var root = new VisualElement();
+            using var asking = new CancellationTokenSource();
+            var answered = false;
+            FileDialog.Show(root, "Open record", "plm", Path.GetTempPath(), _ => answered = true,
+                () => answered = true, asking.Token);
+            Assert.That(root.Q(className: "file-dialog"), Is.Not.Null);
+
+            asking.Cancel();
+
+            Assert.That(root.Q(className: "file-dialog"), Is.Null);
+            Assert.That(answered, Is.False);
         }
 
         [TestCase(null, 3, "3 files", "already exist. Replace?")]

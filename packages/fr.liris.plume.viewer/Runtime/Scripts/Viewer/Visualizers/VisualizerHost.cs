@@ -399,8 +399,7 @@ namespace PLUME.Viewer.Visualizers
                     return;
 
                 var empty = AnalysisParameter.Of(options.GetType()).FirstOrDefault(p => p.IsMissing(options));
-                // A gaze source tells what generating waits for: a visualizer waits for it to show.
-                missing = options.Validate()?.Message.Replace(" to generate.", " to show.") ??
+                missing = ParametersForm.ToShow(options.Validate()?.Message) ??
                           (empty != null ? $"Choose the {empty.Noun} to show." : null);
             });
             return missing;
@@ -495,7 +494,7 @@ namespace PLUME.Viewer.Visualizers
                 Error.style.display = DisplayStyle.None;
                 try
                 {
-                    Form = visualizer.Options != null ? new ParametersForm(visualizer.Options) : null;
+                    Form = visualizer.Options != null ? new ParametersForm(visualizer.Options, true) : null;
                 }
                 catch (Exception e)
                 {

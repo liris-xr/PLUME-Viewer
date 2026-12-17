@@ -105,6 +105,7 @@ namespace PLUME.Viewer
             triangles.SetData(pending.Select(entry => (uint)entry.Point.Sample.TriangleIndex).ToArray());
             shader.SetBuffer(kernel, TrianglesProperty, triangles);
             shader.SetBuffer(kernel, CornersProperty, cornersBuffer);
+            using var copies = new RendererGeometry.Copies();
             for (var first = 0; first < pending.Count;)
             {
                 var (_, r, mesh) = pending[first];
@@ -113,7 +114,7 @@ namespace PLUME.Viewer
                     count++;
 
                 // Null for a skinned renderer Unity has never skinned.
-                using var geometry = RendererGeometry.Of(r);
+                using var geometry = RendererGeometry.Of(r, copies);
                 if (geometry != null)
                 {
                     if ((mesh.indexBufferTarget & GraphicsBuffer.Target.Raw) == 0)

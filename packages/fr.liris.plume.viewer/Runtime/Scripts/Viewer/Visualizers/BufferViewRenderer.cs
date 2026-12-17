@@ -365,10 +365,7 @@ namespace PLUME.Viewer.Visualizers
 
             if (mesh.HasVertexAttribute(VertexAttribute.Position) &&
                 mesh.GetVertexAttributeFormat(VertexAttribute.Position) == VertexAttributeFormat.Float32)
-            {
-                mesh.vertexBufferTarget |= GraphicsBuffer.Target.Raw;
-                buffer = mesh.GetVertexBuffer(mesh.GetVertexAttributeStream(VertexAttribute.Position));
-            }
+                buffer = RendererGeometry.RawVertices(mesh, mesh.GetVertexAttributeStream(VertexAttribute.Position));
 
             return _restPositions[mesh] = buffer;
         }

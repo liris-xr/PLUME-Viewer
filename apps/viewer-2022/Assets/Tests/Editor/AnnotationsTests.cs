@@ -172,6 +172,20 @@ namespace PLUME.Tests
         }
 
         [Test]
+        public void ACone_IsASegmentFromItsApex_OfNoWidth_ToItsBase_AsWideAsIt()
+        {
+            var strokes = new StrokeMesh();
+
+            strokes.AddCone(Vector3.zero, Vector3.forward, 0.25f, Color.yellow, 0.3f);
+
+            Assert.That(strokes.LineVertices, Is.EqualTo(new[] { Vector3.zero, Vector3.zero, Vector3.forward,
+                Vector3.forward }));
+            // Each corner's width in metres, then the other end's.
+            Assert.That(strokes.LineCorners.Select(corner => corner.w), Is.EqualTo(new[] { 0, 0, 0.5f, 0.5f }));
+            Assert.That(strokes.LineStyles.Select(style => style.w), Is.EqualTo(new[] { 0.5f, 0.5f, 0, 0 }));
+        }
+
+        [Test]
         public void ADisc_IsAQuadInItsPlane_AsWideAsItsDiameter()
         {
             var strokes = new StrokeMesh();
@@ -238,6 +252,32 @@ namespace PLUME.Tests
             Object.DestroyImmediate(image);
             Assert.That(behindCube, Is.EqualTo(behind).Within(0.02f));
             Assert.That(inFront, Is.EqualTo(1).Within(0.02f));
+        }
+
+        // From behind the camera, as an eye gaze seen from afar, far into the view over a wide wall 4 m away: where it
+        // is drawn over the wall, it is in front of it, as its depth is taken in perspective, not linearly on screen.
+        [Test]
+        public void ALineGoingAwayInFrontOfTheRendersGeometry_IsShown()
+        {
+            var wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            wall.transform.position = new Vector3(0, 0, 4.5f);
+            wall.transform.localScale = new Vector3(3, 3, 1);
+            using var annotations = new Annotations();
+
+            for (var frame = 0; frame < 3; frame++)
+            {
+                annotations.AddScreenLine(new[] { new Vector3(0, 0.4f, -1), new Vector3(0, 0, 20) },
+                    new[] { Color.white, Color.white }, 6, Color.clear, Occlusion.Hidden);
+                annotations.Draw(_camera);
+                _camera.Render();
+            }
+
+            Object.DestroyImmediate(wall);
+            // 0.2 above the centre of the view, of tan(30°) at its top: where the line is 1.74 m from the camera.
+            var image = Read(annotations.Image);
+            var overWall = image.GetPixel(image.width / 2, image.height / 2 + 11).a;
+            Object.DestroyImmediate(image);
+            Assert.That(overWall, Is.EqualTo(1).Within(0.02f));
         }
 
         [Test]

@@ -131,7 +131,7 @@ namespace PLUME.Viewer
         {
             var answer = new UniTaskCompletionSource<string>();
             FileDialog.Show(_mainWindowUI.LoadingPanel.panel.visualTree, title, extension, folder,
-                path => answer.TrySetResult(path), () => answer.TrySetResult(null));
+                path => answer.TrySetResult(path), () => answer.TrySetResult(null), cancellation);
             return answer.Task.AttachExternalCancellation(cancellation);
         }
 

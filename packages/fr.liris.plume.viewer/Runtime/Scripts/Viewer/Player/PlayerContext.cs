@@ -248,25 +248,27 @@ namespace PLUME.Viewer.Player
         private void DestroyObjectsNotInKeyframe()
         {
             // Objects only: the assets loaded stay, a keyframe holding only the objects using them.
-            var objects = _idMap.Where(entry => _gameObjectsByInstanceId.ContainsKey(entry.Value) ||
-                                                _transformsByInstanceId.ContainsKey(entry.Value) ||
-                                                _componentByInstanceId.ContainsKey(entry.Value)).ToList();
-            foreach (var (guid, instanceId) in objects)
+            var objects = _idMap.Where(entry => !_keyframeObjects.Contains(entry.Key) &&
+                                                (_gameObjectsByInstanceId.ContainsKey(entry.Value) ||
+                                                 _transformsByInstanceId.ContainsKey(entry.Value) ||
+                                                 _componentByInstanceId.ContainsKey(entry.Value))).ToList();
+            // The GameObjects first, whole: their components go with them.
+            foreach (var (_, instanceId) in objects)
             {
-                if (_keyframeObjects.Contains(guid))
-                    continue;
-
                 if (_gameObjectsByInstanceId.TryGetValue(instanceId, out var go) && go != null)
                 {
                     ForgetGameObjectHierarchy(go);
                     Object.DestroyImmediate(go);
                 }
-                else if (_componentByInstanceId.TryGetValue(instanceId, out var component))
+            }
+
+            foreach (var (guid, instanceId) in objects)
+            {
+                if (_componentByInstanceId.TryGetValue(instanceId, out var component))
                 {
                     _componentByInstanceId.Remove(instanceId);
                     ComponentsVersion++;
-                    if (component != null)
-                        Object.DestroyImmediate(component);
+                    DestroyComponent(component);
                 }
 
                 RemoveIdentifierCorrespondence(guid);
@@ -993,9 +995,39 @@ namespace PLUME.Viewer.Player
             {
                 _componentByInstanceId.Remove(component.GetInstanceID());
                 ComponentsVersion++;
-                Object.DestroyImmediate(component);
+                DestroyComponent(component);
             }
         }
+
+        /// <summary>
+        /// Destroys a component as the recorded app could: first those of its GameObject that require it, which Unity
+        /// would not let it outlive, e.g. an Image its CanvasRenderer; a Transform, never removed alone, goes with its
+        /// GameObject.
+        /// </summary>
+        internal static void DestroyComponent(Component component) =>
+            DestroyComponent(component, new HashSet<Component>());
+
+        // Those being destroyed are skipped: components may require each other.
+        private static void DestroyComponent(Component component, HashSet<Component> destroying)
+        {
+            if (component == null || component is Transform || !destroying.Add(component))
+                return;
+
+            var type = component.GetType();
+            foreach (var other in component.GetComponents<Component>())
+            {
+                // Null for a missing script.
+                if (other != null && other != component && Requires(other.GetType(), type))
+                    DestroyComponent(other, destroying);
+            }
+
+            Object.DestroyImmediate(component);
+        }
+
+        private static bool Requires(Type dependent, Type required) =>
+            dependent.GetCustomAttributes(typeof(RequireComponent), true).Cast<RequireComponent>().Any(attribute =>
+                new[] { attribute.m_Type0, attribute.m_Type1, attribute.m_Type2 }
+                    .Any(type => type != null && type.IsAssignableFrom(required)));
 
         public Guid GetRecordIdentifier(int replayInstanceId)
         {

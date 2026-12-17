@@ -172,6 +172,12 @@ namespace PLUME.Viewer
             _strokes.AddDisc(center, normal, radius, Drawn(fill), Drawn(outline), outline.a > 0 ? OutlineWidth : 0,
                 Opacity(occlusion));
 
+        /// <summary>Adds, for this frame, a cone from <paramref name="apex"/> to a base of <paramref name="radius"/>
+        /// metres around <paramref name="baseCentre"/>, filled with <paramref name="color"/> (in sRGB, its alpha its
+        /// opacity): from its apex, widening to its base, drawn round, facing the camera.</summary>
+        public void AddCone(Vector3 apex, Vector3 baseCentre, float radius, Color color, Occlusion occlusion) =>
+            _strokes.AddCone(apex, baseCentre, radius, Drawn(color), Opacity(occlusion));
+
         /// <summary>Adds, for this frame, <paramref name="text"/> above <paramref name="point"/>. Where labels would
         /// overlap, the first and the last added keep their place, then the others in order: along a path, its ends
         /// first; the others move aside, a label's size at a time (see <see cref="LabelOffsets"/>).</summary>
@@ -563,8 +569,13 @@ namespace PLUME.Viewer
                 viewportPoint.y > 1)
                 return null;
 
-            var size = label.MeasureTextSize(label.text, 0, VisualElement.MeasureMode.Undefined, 0,
-                VisualElement.MeasureMode.Undefined) + new Vector2(LabelPadding.x * 2, LabelPadding.y * 2);
+            var text = label.MeasureTextSize(label.text, 0, VisualElement.MeasureMode.Undefined, 0,
+                VisualElement.MeasureMode.Undefined);
+            // Not a number for a label made this frame, its style not resolved yet: measured empty until it is, for its
+            // leader not to be placed at no point.
+            if (!float.IsFinite(text.x) || !float.IsFinite(text.y))
+                text = Vector2.zero;
+            var size = text + new Vector2(LabelPadding.x * 2, LabelPadding.y * 2);
             var anchor = new Vector2(viewportPoint.x * overlay.x, (1 - viewportPoint.y) * overlay.y - LabelMargin);
             return new Rect(anchor.x - size.x / 2, anchor.y - size.y, size.x, size.y);
         }
@@ -603,7 +614,7 @@ namespace PLUME.Viewer
         public readonly List<Color> LineColors = new();
         // Per line vertex: (-1 at its segment's start, 1 at its end; its side, -1 or 1; width in pixels; in metres),
         // (the segment's other end; metres along the line), outline color, (outline width in pixels; opacity behind
-        // the geometry; dash period in metres, 0 for none; 0).
+        // the geometry; dash period in metres, 0 for none; width in metres at the segment's other end).
         public readonly List<Vector4> LineCorners = new();
         public readonly List<Vector4> LineOthers = new();
         public readonly List<Vector4> LineOutlines = new();
@@ -628,28 +639,40 @@ namespace PLUME.Viewer
             if (points.Count == 0)
                 return;
 
-            var style = new Vector4(outlineWidth, behind, dotted ? 2 * Mathf.Max(metres, 0.005f) : 0, 0);
+            var dash = dotted ? 2 * Mathf.Max(metres, 0.005f) : 0;
             var along = 0f;
             for (var i = 0; i < Math.Max(points.Count - 1, 1); i++)
             {
                 var j = Math.Min(i + 1, points.Count - 1);
-                var length = Vector3.Distance(points[i], points[j]);
-                foreach (var end in new[] { -1, 1 })
-                {
-                    var (self, other) = end < 0 ? (i, j) : (j, i);
-                    foreach (var side in new[] { -1, 1 })
-                    {
-                        LineVertices.Add(points[self]);
-                        LineColors.Add(colors[self]);
-                        LineCorners.Add(new Vector4(end, side, pixels, metres));
-                        var p = points[other];
-                        LineOthers.Add(new Vector4(p.x, p.y, p.z, end < 0 ? along : along + length));
-                        LineOutlines.Add(outline);
-                        LineStyles.Add(style);
-                    }
-                }
+                AddSegment(points[i], points[j], colors[i], colors[j], pixels, metres, metres, along, outline,
+                    outlineWidth, behind, dash);
+                along += Vector3.Distance(points[i], points[j]);
+            }
+        }
 
-                along += length;
+        /// <summary>A cone as its outline on screen: a segment from its apex, of no width, to its base's centre, as
+        /// wide as the base there, round at it.</summary>
+        public void AddCone(Vector3 apex, Vector3 baseCentre, float radius, Color color, float behind) =>
+            AddSegment(apex, baseCentre, color, color, 0, 0, 2 * radius, 0, Color.clear, 0, behind, 0);
+
+        private void AddSegment(Vector3 start, Vector3 end, Color startColor, Color endColor, float pixels,
+            float startMetres, float endMetres, float along, Color outline, float outlineWidth, float behind,
+            float dash)
+        {
+            var length = Vector3.Distance(start, end);
+            foreach (var atEnd in new[] { false, true })
+            {
+                var (self, other) = atEnd ? (end, start) : (start, end);
+                var (metres, otherMetres) = atEnd ? (endMetres, startMetres) : (startMetres, endMetres);
+                foreach (var side in new[] { -1, 1 })
+                {
+                    LineVertices.Add(self);
+                    LineColors.Add(atEnd ? endColor : startColor);
+                    LineCorners.Add(new Vector4(atEnd ? 1 : -1, side, pixels, metres));
+                    LineOthers.Add(new Vector4(other.x, other.y, other.z, atEnd ? along + length : along));
+                    LineOutlines.Add(outline);
+                    LineStyles.Add(new Vector4(outlineWidth, behind, dash, otherMetres));
+                }
             }
         }
 

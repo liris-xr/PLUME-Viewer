@@ -252,5 +252,21 @@ namespace PLUME.Tests
             Assert.IsNull(Find(main, B));
             Assert.IsNull(Find(range, B));
         }
+
+        // As a UI item created at runtime is destroyed, its components each destroyed in any order: without errors.
+        [Test]
+        public void AComponentOthersRequire_IsDestroyedAfterThem_ATransformWithItsGameObject()
+        {
+            var item = new GameObject("Item", typeof(RectTransform));
+            var image = item.AddComponent<UnityEngine.UI.Image>();
+            var canvasRenderer = item.GetComponent<CanvasRenderer>();
+
+            PlayerContext.DestroyComponent(item.transform);
+            PlayerContext.DestroyComponent(canvasRenderer);
+
+            Assert.That(item.GetComponent<RectTransform>(), Is.Not.Null);
+            Assert.That(image == null && canvasRenderer == null, Is.True);
+            Object.DestroyImmediate(item);
+        }
     }
 }
