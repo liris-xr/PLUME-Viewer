@@ -46,7 +46,10 @@ namespace PLUME.Viewer
 
         // The title and tooltip last told.
         private (string Title, string Tooltip) _tab;
-        private int _aspect;
+        // 16:9, the first preset after the recorded aspect, for a viewport with no saved state.
+        private const int DefaultAspect = 1;
+
+        private int _aspect = DefaultAspect;
 
         /// <param name="host">Shows its views, disposed with it.</param>
         /// <param name="state">The <see cref="SaveState"/> of a saved layout, or null.</param>
@@ -323,7 +326,8 @@ namespace PLUME.Viewer
             if (state == null || !state.StartsWith("{"))
             {
                 var parts = (state ?? "").Split(';');
-                return (int.TryParse(parts[^1], out var aspect) ? aspect : 0, nameof(ViewKind.Rgb), null, null);
+                return (int.TryParse(parts[^1], out var aspect) ? aspect : DefaultAspect, nameof(ViewKind.Rgb), null,
+                    null);
             }
 
             var parsed = JsonUtility.FromJson<State>(state);
