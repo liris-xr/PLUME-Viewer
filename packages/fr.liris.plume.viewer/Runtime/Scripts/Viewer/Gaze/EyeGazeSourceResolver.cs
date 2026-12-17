@@ -12,7 +12,7 @@ namespace PLUME.Viewer
     /// <summary>
     /// Tells from the metadata the recorder writes whether the gaze of input actions is OpenXR eye gaze in the XR
     /// tracking space of the camera's rig, whose anchor is the camera's parent: decided once for the whole record (see
-    /// <see cref="Read(string, string, Guid)"/>), from the controls the actions are first bound to and the rig. Unity's
+    /// <see cref="Read(string, string, Guid)"/>), from the controls the actions are bound to and the rig. Unity's
     /// OpenXR plugin locates the gaze and the HMD against the same base space at the same time, in every tracking
     /// origin mode, so the mode does not matter (e.g. "Floor" maps to the STAGE space at session start, but to
     /// LOCAL_FLOOR on an explicit switch). Then it tells the moments a sample is left out (see <see cref="LeftOut"/>):
@@ -168,8 +168,8 @@ namespace PLUME.Viewer
         /// <summary>
         /// How the gaze of these actions is read over the whole record, before any choice of the user: in the tracking
         /// space of the camera's rig when both are OpenXR eye gaze, the head pose when both fall back to the headset,
-        /// else in a frame the record doesn't tell. Judged from the controls each is first bound to, and the rig from
-        /// the first frame on.
+        /// else in a frame the record doesn't tell. Judged from the eye tracker when each is ever bound to one, else
+        /// from the controls it is first bound to, and the rig from then and the first frame on.
         /// </summary>
         /// <param name="camera">The XR camera's GameObject.</param>
         public GazeReading Read(string positionAction, string rotationAction, Guid camera)
@@ -188,11 +188,16 @@ namespace PLUME.Viewer
             if (!_controls.TryGetValue(action, out var history))
                 return Needed("the record doesn't say where the gaze comes from");
 
-            var first = history.FindIndex(entry => InputBindings.SourceControls(entry.Controls, out _).Count > 0);
+            // The controls bound to the eye tracker whenever the action ever is, as last written at their time: XRI's
+            // composite falls back to the headset until the eye tracker is present, e.g. while the XR runtime starts.
+            // Else the controls first bound.
+            var first = history.FindIndex(entry =>
+                InputBindings.SourceControls(Latest(history, entry.Time), out var fellBack).Count > 0 && !fellBack);
+            if (first < 0)
+                first = history.FindIndex(entry => InputBindings.SourceControls(entry.Controls, out _).Count > 0);
             if (first < 0)
                 return Needed("the action has no bound control");
 
-            // The controls first bound, as last written at that time.
             var bound = history[first].Time;
             var source = InputBindings.SourceControls(Latest(history, bound), out var fallback);
             if (source.Count == 0)
@@ -254,7 +259,7 @@ namespace PLUME.Viewer
             if (!headPose)
             {
                 if (fallback)
-                    return ("eye tracker unbound", "the eye tracker isn't bound: the gaze falls back to the head pose");
+                    return ("eye tracker not bound", "eye tracker not bound (head fallback)");
                 foreach (var control in source)
                 {
                     var tracking = _trackingStates.TryGetValue(control.Device, out var states)
