@@ -145,7 +145,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         /// <param name="mergeGap">In seconds.</param>
         /// <param name="mergeAngle">In degrees.</param>
         public GazeFixationDetector(float dispersion = 1, double minDuration = 0.1, double maxGap = 0.075,
-            int maxOutliers = 1, double mergeGap = 0.075, float mergeAngle = 0.5f)
+            int maxOutliers = 1, double mergeGap = 0.075, float mergeAngle = 1)
         {
             Dispersion = dispersion;
             MinDuration = minDuration;
@@ -171,7 +171,9 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         /// <summary>The longest gap between two fixations on the same spot that merges them, in seconds.</summary>
         public double MergeGap { get; }
 
-        /// <summary>The largest angle between the spots of two fixations that merges them, in degrees.</summary>
+        /// <summary>The largest angle between the spots of two fixations that merges them, in degrees: by default the
+        /// dispersion, the upper end of the 0.5–1° Hooge et al. (2022) report, for the noise of VR eye trackers not to
+        /// split a fixation where two samples in a row stray past the dispersion.</summary>
         public float MergeAngle { get; }
 
         /// <summary>Adds the next gaze sample.</summary>

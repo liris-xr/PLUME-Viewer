@@ -223,6 +223,31 @@ namespace PLUME.Tests
             Assert.That(fixations[0].Duration, Is.EqualTo(times[^1]).Within(1e-9));
         }
 
+        // The gaze around a spot of A, a yaw of so many degrees from it, from the eye.
+        private static Vector3 Around(Vector3 spot, float degrees) =>
+            Eye + Quaternion.AngleAxis(degrees, Vector3.up) * (spot - Eye);
+
+        [Test]
+        public void TrackerNoiseStrayingPastTheDispersion_DoesNotSplitAFixation()
+        {
+            // 0.4° left of the spot, two samples 1.1° from there, then 0.3° right of it: two windows in a row, one
+            // sample apart, their spots 0.7° apart, which merge within 1° (Hooge et al. 2022).
+            var spot = Place(PoseA, SpotA);
+            var samples = Times(0, 0.6).Select((t, i) =>
+                Looking(t, Eye, CubeA, Around(spot, i < 36 ? -0.4f : i < 38 ? 0.7f : 0.3f)));
+
+            Assert.That(Detect(samples, Static), Has.Count.EqualTo(1));
+        }
+
+        [Test]
+        public void ARefixation1Point5DegreesAway_IsAFixationOfItsOwn()
+        {
+            var spot = Place(PoseA, SpotA);
+            var samples = Times(0, 0.6).Select((t, i) => Looking(t, Eye, CubeA, Around(spot, i < 36 ? -0.75f : 0.75f)));
+
+            Assert.That(Detect(samples, Static), Has.Count.EqualTo(2));
+        }
+
         [Test]
         public void AFixationAtAnEdge_GoesToTheObjectMostSamplesHit()
         {

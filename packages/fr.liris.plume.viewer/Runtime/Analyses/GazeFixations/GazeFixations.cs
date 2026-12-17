@@ -46,8 +46,9 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         public float MergeGap = 0.075f;
 
         [Unit("°")]
-        [Tooltip("Two fixations closer in time than the merge gap, on spots closer than this, merge.")]
-        public float MergeAngle = 0.5f;
+        [Tooltip("Two fixations closer in time than the merge gap, on spots closer than this, merge: as wide as the " +
+                 "dispersion, for the eye tracker's noise not to split a fixation.")]
+        public float MergeAngle = 1;
     }
 
     /// <summary>The fixations on one object, or on the sky or unidentified geometry.</summary>
