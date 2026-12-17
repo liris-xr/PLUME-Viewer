@@ -591,18 +591,31 @@ namespace PLUME.Tests
                     ? Centre + point
                     : new Vector3(point.x, point.z, 10 - point.y);
                 var color = PixelAt(drawn, point);
-                // Back from frac(p / 100) in linear colors, below 0 wrapped above 50.
+                // Back from frac(p / 100 + 0.5) in linear colors: cells centred on 0, from -50 to 50.
                 var position = new Vector3(color.r, color.g, color.b);
                 for (var axis = 0; axis < 3; axis++)
-                {
-                    var value = Mathf.Pow(position[axis], 1 / 2.2f) * 100;
-                    position[axis] = value > 50 ? value - 100 : value;
-                }
+                    position[axis] = Mathf.Pow(position[axis], 1 / 2.2f) * 100 - 50;
 
                 // Absolute: the comparer's error is relative beyond 1.
                 Assert.That(Vector3.Distance(position, expected), Is.LessThan(0.01f),
                     $"at {point}: {position.x:F4}, {position.y:F4}, {position.z:F4}, expected {expected}");
             }
+        }
+
+        // A floor at a round height, the plane's 1 m, mid-cell: on a cells' boundary the depth's jitter would flip it
+        // between both ends of the colors, in bands.
+        [Test]
+        public void WorldPositionView_CentresTheCellsOnRoundCoordinates()
+        {
+            CreateScene();
+            ShowPlane();
+
+            var (_, drawn) = DrawCameraBufferView(new BufferViewSettings
+                { view = BufferView.WorldPosition, cellSize = 1 }, default);
+
+            foreach (var point in new[] { FirstTriangle, SecondTriangle })
+                Assert.That(Mathf.Pow(PixelAt(drawn, point).g, 1 / 2.2f), Is.EqualTo(0.5f).Within(0.05f),
+                    $"at {point}");
         }
 
         // The data of the address views, which an export writes: the object's id and the triangle's index, the

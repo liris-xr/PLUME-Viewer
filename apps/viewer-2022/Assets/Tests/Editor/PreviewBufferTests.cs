@@ -123,10 +123,9 @@ namespace PLUME.Tests
                             expected -= camera.transform.position;
                         var color = read.GetPixel(read.width / 2, row);
                         var gamma = QualitySettings.activeColorSpace == ColorSpace.Linear ? 1 / 2.2f : 1;
-                        // Back from frac(p / 100), below 0 wrapped above 50.
-                        var y = Mathf.Pow(color.g, gamma) * 100;
-                        y = y > 50 ? y - 100 : y;
-                        var z = Mathf.Pow(color.b, gamma) * 100;
+                        // Back from frac(p / 100 + 0.5): cells centred on 0, from -50 to 50.
+                        var y = Mathf.Pow(color.g, gamma) * 100 - 50;
+                        var z = Mathf.Pow(color.b, gamma) * 100 - 50;
                         Debug.Log($"[PreviewBufferTests] {pipelinePath ?? "Built-in"} {view}: camera at {height} m, " +
                                   $"v {v}: y {y}, z {z}, expected {expected}");
                         Assert.That(y, Is.EqualTo(expected.y).Within(0.01f), $"camera at {height} m, v {v}");
