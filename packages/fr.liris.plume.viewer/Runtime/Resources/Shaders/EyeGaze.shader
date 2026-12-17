@@ -10,7 +10,7 @@ Shader "Hidden/PLUME/EyeGaze"
     #include "UnityCG.cginc"
 
     float4x4 _PlumeViewProjection;
-    // (id of the component in what the gaze sees, 0, 0, 0) for the footprint, the color of the ray or the cone.
+    // (id of the component in what the gaze sees, 0, 0, 0).
     float4 _PlumeObjectId;
 
     // World to the gaze's view space (looking along -Z) and its projection, in OpenGL convention as the heatmap's.
@@ -44,36 +44,6 @@ Shader "Hidden/PLUME/EyeGaze"
             return false;
         float4 seen = _PlumeGazeDepth.Load(int3(texel, 0));
         return seen.g == id && abs(seen.r - depth) <= max(0.001, 0.004 * depth);
-    }
-
-    // The length of the ray and the cone, at most: the far plane for the ray.
-    float _PlumeFar;
-
-    struct v2fRay
-    {
-        float4 vertex : SV_POSITION;
-        float4 color : COLOR;
-    };
-
-    // The mesh scaled along the gaze to the surface at the center of the gaze depth, or to _PlumeFar; its color that of
-    // _PlumeObjectId, faded without a surface.
-    v2fRay vertRay(float4 vertex : POSITION)
-    {
-        uint width, height;
-        _PlumeGazeDepth.GetDimensions(width, height);
-        float4 center = _PlumeGazeDepth.Load(int3(width / 2, height / 2, 0));
-        bool hit = center.g > 0;
-        float3 local = vertex.xyz * (hit ? min(center.r, _PlumeFar) : _PlumeFar);
-
-        v2fRay o;
-        o.vertex = mul(_PlumeViewProjection, mul(unity_ObjectToWorld, float4(local, 1)));
-        o.color = float4(_PlumeObjectId.rgb, _PlumeObjectId.a * (hit ? 1 : 0.5));
-        return o;
-    }
-
-    float4 fragRay(v2fRay i) : SV_Target
-    {
-        return i.color;
     }
     ENDCG
 
@@ -122,35 +92,6 @@ Shader "Hidden/PLUME/EyeGaze"
                 float3 color = _PlumeColormap.SampleLevel(sampler_linear_clamp, float2(weight * 2.50662827, 0.5), 0).rgb;
                 return float4(color, 0.6);
             }
-            ENDCG
-        }
-
-        // 1: the ray, in a flat color, hidden by the surfaces drawn before it. Its far end, at z = 1 in the gaze's
-        // space, goes to the surface at the center of the gaze depth, as the heatmap reads it, or faded to the far plane.
-        Pass
-        {
-            Cull Off
-            ZWrite Off
-            ZTest LEqual
-            Blend SrcAlpha OneMinusSrcAlpha
-
-            CGPROGRAM
-            #pragma vertex vertRay
-            #pragma fragment fragRay
-            ENDCG
-        }
-
-        // 2: the foveal cone, its base at z = 1 as the ray's end; only its outside, for its color not to add up.
-        Pass
-        {
-            Cull Back
-            ZWrite Off
-            ZTest LEqual
-            Blend SrcAlpha OneMinusSrcAlpha
-
-            CGPROGRAM
-            #pragma vertex vertRay
-            #pragma fragment fragRay
             ENDCG
         }
     }

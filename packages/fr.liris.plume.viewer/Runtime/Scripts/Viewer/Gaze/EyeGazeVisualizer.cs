@@ -4,7 +4,6 @@ using System.Linq;
 using PLUME.Viewer.Pickers;
 using PLUME.Viewer.Player;
 using UnityEngine;
-using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
 
 namespace PLUME.Viewer.Visualizers
@@ -35,30 +34,29 @@ namespace PLUME.Viewer.Visualizers
 
     /// <summary>
     /// The eye gaze at the current frame, drawn in every viewport: its footprint on the surfaces, weighted as the eye
-    /// gaze heatmap weights the sample with its foveal angle and spread, a ray to the surface it lands on and, looking
-    /// through the XR camera, a circle of the foveal angle; and the foveal cone, from the eye to that surface. Its status names the object it
-    /// looks at (see <see cref="VisibilityBuffer"/>).
+    /// gaze heatmap weights the sample with its foveal angle and spread, by a shader of its own; a ray to the surface
+    /// it lands on, as last read, and, looking through the XR camera, a circle of the foveal angle; and the foveal cone,
+    /// from the eye to that surface, as lines and a disc of its <see cref="Visualizer.Draw"/>. Its status names the
+    /// object it looks at (see <see cref="VisibilityBuffer"/>).
     /// </summary>
     public class EyeGazeVisualizer : Visualizer<EyeGazeVisualizerParameters>
     {
         private static readonly Color RayColor = new(1f, 0.85f, 0.2f);
+        private static readonly Color Outline = new(0, 0, 0, 0.6f);
+        private const float RayWidth = 2;
         private const float ConeOpacity = 0.25f;
+        private const float ConeFillOpacity = 0.1f;
 
         // As far as the cone goes, past it the gaze's surface or none: at the far plane, it would hide the view.
         private const float ConeMaxLength = 10f;
-        private const int ConeSegments = 32;
 
-        // Hidden/PLUME/EyeGaze's passes.
+        // Hidden/PLUME/EyeGaze's pass.
         private const int FootprintPass = 0;
-        private const int RayPass = 1;
-        private const int ConePass = 2;
 
         private static readonly int GazeViewProperty = Shader.PropertyToID("_PlumeGazeView");
         private static readonly int GazeProjectionProperty = Shader.PropertyToID("_PlumeGazeProjection");
         private static readonly int NSigmasProperty = Shader.PropertyToID("_PlumeNSigmas");
         private static readonly int GazeDepthProperty = Shader.PropertyToID("_PlumeGazeDepth");
-        private static readonly int ObjectIdProperty = Shader.PropertyToID("_PlumeObjectId");
-        private static readonly int FarProperty = Shader.PropertyToID("_PlumeFar");
         private static readonly int ColormapProperty = Shader.PropertyToID("_PlumeColormap");
 
         // The world pose of the gaze at the current frame, looking along +Z; null when none is shown, and why.
@@ -72,9 +70,6 @@ namespace PLUME.Viewer.Visualizers
         private Material _material;
         private VisibilityBuffer _hits;
         private bool _hitReadPending;
-        private Mesh _ray;
-        private Mesh _cone;
-        private MaterialPropertyBlock _coneProperties;
 
         // The replay, and what a viewport draws of it, each with the id it has in what the gaze sees.
         private PlayerContext _replay;
@@ -106,6 +101,7 @@ namespace PLUME.Viewer.Visualizers
             _gaze = pose;
             DrawGazeView(frame.Context);
             Draw.Custom(DrawFootprint);
+            DrawRayAndCone(pose);
         }
 
         protected internal override void OnStop()
@@ -117,8 +113,6 @@ namespace PLUME.Viewer.Visualizers
                 return;
 
             Object.Destroy(_material);
-            Object.Destroy(_ray);
-            Object.Destroy(_cone);
             _hits.Dispose();
             _material = null;
             _hits = null;
@@ -132,14 +126,7 @@ namespace PLUME.Viewer.Visualizers
                 _material = new Material(Resources.Load<Shader>("Shaders/EyeGaze"))
                     { hideFlags = HideFlags.HideAndDontSave };
                 _hits = new VisibilityBuffer(GazeSource.Resolution);
-                _material.SetFloat(FarProperty, GazeSource.Far);
                 _material.SetTexture(GazeDepthProperty, _hits.Image);
-                _ray = new Mesh { name = "EyeGazeRay", hideFlags = HideFlags.HideAndDontSave };
-                _ray.vertices = new[] { Vector3.zero, Vector3.forward };
-                _ray.SetIndices(new[] { 0, 1 }, MeshTopology.Lines, 0);
-                _cone = ConeMesh(ConeSegments);
-                _coneProperties = new MaterialPropertyBlock();
-                _coneProperties.SetFloat(FarProperty, ConeMaxLength);
             }
 
             // From the XR camera's near plane on, as the eye gaze heatmap.
@@ -161,8 +148,8 @@ namespace PLUME.Viewer.Visualizers
                 _hit = hit;
         }
 
-        // For a viewport: the footprint and the ray its camera sees and, when it looks through the XR camera, the
-        // circle of the foveal angle around where the gaze lands.
+        // For a viewport: the footprint its camera sees and, when it looks through the XR camera, the circle of the
+        // foveal angle around where the gaze lands.
         private void DrawFootprint(DrawTarget target)
         {
             var camera = target.Camera;
@@ -177,22 +164,6 @@ namespace PLUME.Viewer.Visualizers
 
             ObjectIdRenderer.Draw(target.Image, camera.worldToCameraMatrix, camera.projectionMatrix, _drawn,
                 index => new Vector4(_drawnIds[index], 0, 0, 0), _material, FootprintPass);
-
-            var color = QualitySettings.activeColorSpace == ColorSpace.Linear ? RayColor.linear : RayColor;
-
-            // The shader ends the ray on the surface in the gaze depth, without reading it back.
-            var cmd = new CommandBuffer { name = "PLUME eye gaze ray" };
-            cmd.SetRenderTarget(target.Image);
-            cmd.SetGlobalVector(ObjectIdProperty, color);
-            cmd.DrawMesh(_ray, Matrix4x4.TRS(gaze.position, gaze.rotation, Vector3.one), _material, 0, RayPass);
-            if (Parameters.ShowCone)
-            {
-                cmd.SetGlobalVector(ObjectIdProperty, new Color(color.r, color.g, color.b, ConeOpacity));
-                cmd.DrawMesh(_cone, ConeMatrix(gaze, Parameters.FovealAngle), _material, 0, ConePass, _coneProperties);
-            }
-
-            Graphics.ExecuteCommandBuffer(cmd);
-            cmd.Release();
 
             var xrCamera = _xrCamera.transform;
             var looksThrough = Vector3.Distance(camera.transform.position, xrCamera.position) < 0.001f &&
@@ -211,35 +182,37 @@ namespace PLUME.Viewer.Visualizers
             ? $"Looking at: {nameOf(h.Object.Guid)}"
             : $"The gaze hits no surface within {GazeSource.Far:0} m.";
 
-        /// <summary>
-        /// The side of a cone, its apex at the origin and its base the unit circle at z = 1, its faces outwards. Open:
-        /// the footprint shows its end.
-        /// </summary>
-        public static Mesh ConeMesh(int segments)
+        // The ray to the surface hit, as last read, faded to the far plane without one, then the cone to that surface,
+        // or as far as it goes: its edges and its base, hidden behind the render's geometry as surfaces would be.
+        private void DrawRayAndCone(Pose gaze)
         {
-            var vertices = new Vector3[segments + 1];
-            var triangles = new int[segments * 3];
-            for (var i = 0; i < segments; i++)
-            {
-                var angle = 2 * Mathf.PI * i / segments;
-                vertices[i + 1] = new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 1);
-                // Clockwise seen from outside, as Unity's front faces.
-                triangles[i * 3 + 1] = (i + 1) % segments + 1;
-                triangles[i * 3 + 2] = i + 1;
-            }
+            var length = _hit?.Distance ?? GazeSource.Far;
+            var color = _hit != null ? RayColor : new Color(RayColor.r, RayColor.g, RayColor.b, 0.5f);
+            Draw.ScreenLine(new[] { gaze.position, gaze.position + gaze.forward * length }, color, RayWidth, Outline,
+                Occlusion.Hidden);
+            if (!Parameters.ShowCone)
+                return;
 
-            var mesh = new Mesh { name = "EyeGazeCone", hideFlags = HideFlags.HideAndDontSave };
-            mesh.vertices = vertices;
-            mesh.triangles = triangles;
-            return mesh;
+            var coneLength = Mathf.Min(length, ConeMaxLength);
+            var edge = new Color(RayColor.r, RayColor.g, RayColor.b, ConeOpacity);
+            foreach (var rim in ConeRim(gaze, Parameters.FovealAngle, coneLength))
+                Draw.ScreenLine(new[] { gaze.position, rim }, edge, 1, default, Occlusion.Hidden);
+            Draw.Disc(gaze.position + gaze.forward * coneLength, -gaze.forward,
+                coneLength * Mathf.Tan(Parameters.FovealAngle * Mathf.Deg2Rad),
+                new Color(RayColor.r, RayColor.g, RayColor.b, ConeFillOpacity), edge, Occlusion.Hidden);
         }
 
-        /// <summary>Places the <see cref="ConeMesh"/> at the eye along <paramref name="gaze"/>, opening at the foveal
-        /// angle; the shader sets its length.</summary>
-        public static Matrix4x4 ConeMatrix(Pose gaze, float halfAngleDeg)
+        /// <summary>
+        /// Four points of the rim of the foveal cone, its apex at the eye of <paramref name="gaze"/> along it, opening
+        /// at <paramref name="halfAngleDeg"/>, <paramref name="length"/> long: above, right of, below and left of its
+        /// axis, the ends of the edges drawn.
+        /// </summary>
+        public static Vector3[] ConeRim(Pose gaze, float halfAngleDeg, float length)
         {
-            var radius = Mathf.Tan(halfAngleDeg * Mathf.Deg2Rad);
-            return Matrix4x4.TRS(gaze.position, gaze.rotation, new Vector3(radius, radius, 1));
+            var radius = length * Mathf.Tan(halfAngleDeg * Mathf.Deg2Rad);
+            var center = gaze.position + gaze.forward * length;
+            return new[] { gaze.up, gaze.right, -gaze.up, -gaze.right }.Select(side => center + side * radius)
+                .ToArray();
         }
 
         // As the per-object heatmap's table names it.

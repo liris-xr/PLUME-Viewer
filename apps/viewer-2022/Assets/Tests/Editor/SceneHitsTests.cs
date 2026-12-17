@@ -278,23 +278,18 @@ namespace PLUME.Tests
         }
 
         [Test]
-        public void TheVisualizersCone_OpensAtTheFovealAngleFromTheEye_ItsFacesOutwards()
+        public void TheVisualizersCone_OpensAtTheFovealAngleFromTheEye_AsLongAsAsked()
         {
             var gaze = new Pose(new Vector3(1, 2, 3), Quaternion.Euler(10, 40, 0));
-            var cone = EyeGazeVisualizer.ConeMesh(16);
-            cone.RecalculateNormals();
-            var matrix = EyeGazeVisualizer.ConeMatrix(gaze, 2.5f);
 
-            Assert.That(matrix.MultiplyPoint3x4(cone.vertices[0]), Is.EqualTo(gaze.position));
-            for (var i = 1; i < cone.vertexCount; i++)
+            var rim = EyeGazeVisualizer.ConeRim(gaze, 2.5f, 4);
+
+            Assert.That(rim, Has.Length.EqualTo(4));
+            foreach (var point in rim)
             {
-                var rim = matrix.MultiplyPoint3x4(cone.vertices[i]) - gaze.position;
-                Assert.That(Vector3.Angle(gaze.forward, rim), Is.EqualTo(2.5f).Within(0.01f));
-                var local = cone.vertices[i];
-                Assert.That(Vector2.Dot(cone.normals[i], new Vector2(local.x, local.y)), Is.GreaterThan(0));
+                Assert.That(Vector3.Angle(gaze.forward, point - gaze.position), Is.EqualTo(2.5f).Within(0.01f));
+                Assert.That(Vector3.Dot(point - gaze.position, gaze.forward), Is.EqualTo(4).Within(1e-4f));
             }
-
-            Object.DestroyImmediate(cone);
         }
 
         [Test]
