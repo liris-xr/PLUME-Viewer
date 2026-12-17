@@ -16,7 +16,6 @@ namespace PLUME.Viewer.Samples.ControllerPointing
     /// <summary>The time the controllers' rays pointed at each part of the scene's surfaces, or at each object.</summary>
     public class ControllerPointingParameters : AnalysisParameters
     {
-        public Record Record;
         public TimeRange Range;
 
         [Hint("LeftHand Controller", "RightHand Controller")]
@@ -49,10 +48,10 @@ namespace PLUME.Viewer.Samples.ControllerPointing
             var perSurface = parameters.Mode == PointingMode.Surface;
             var pointingDuration = perSurface
                 ? new SpatialValues(new TriangleGridSampler { Density = parameters.SampleDensity },
-                    parameters.Record.Resolve(parameters.Receivers))
+                    Record.Resolve(parameters.Receivers))
                 : new SpatialValues(new ObjectSampler());
 
-            await foreach (var frame in parameters.Record.ReplayFramesAsync(parameters.Range))
+            await foreach (var frame in Record.ReplayFramesAsync(parameters.Range))
             {
                 // The controllers' own models must not block their rays.
                 frame.Hide(parameters.Controllers);

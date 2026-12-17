@@ -19,7 +19,7 @@ namespace PLUME.Viewer.Analyses.EyeGaze
 
         public override async Task<EyeGazeHeatmapResult> Generate(EyeGazeHeatmapParameters parameters)
         {
-            var record = parameters.Record;
+            var record = Record;
             var perObject = parameters.Granularity == EyeGazeGranularity.Object;
             var gazeDuration = perObject
                 ? new SpatialValues(new ObjectSampler())

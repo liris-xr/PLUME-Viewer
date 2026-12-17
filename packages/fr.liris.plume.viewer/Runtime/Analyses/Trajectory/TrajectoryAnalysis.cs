@@ -27,8 +27,8 @@ namespace PLUME.Viewer.Analyses.Trajectory
             // Each marker shown is at the first point at or after its time.
             var markers = parameters.Markers == null
                 ? new List<MarkerSample>()
-                : parameters.Record.Markers.Where(marker => marker.Time >= range.Start && marker.Time <= range.End &&
-                                                           parameters.Markers.Contains(marker.Label)).ToList();
+                : Record.Markers.Where(marker => marker.Time >= range.Start && marker.Time <= range.End &&
+                                                parameters.Markers.Contains(marker.Label)).ToList();
             var nextMarker = 0;
 
             void AddPoint(double time, Pose pose)
@@ -52,7 +52,7 @@ namespace PLUME.Viewer.Analyses.Trajectory
 
             // Where the object is in the last frame held, null while it is not there.
             Pose? lastPose = null;
-            await foreach (var frame in parameters.Record.ReplayFramesAsync(range))
+            await foreach (var frame in Record.ReplayFramesAsync(range))
             {
                 lastPose = frame.PoseOf(parameters.Object);
                 // The frame holding the range's start is its first point, at the start.

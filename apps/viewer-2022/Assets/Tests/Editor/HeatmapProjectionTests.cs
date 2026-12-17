@@ -96,7 +96,6 @@ namespace PLUME.Tests
 
     internal sealed class LookParameters : AnalysisParameters
     {
-        public Record Record;
         public TimeRange Range;
     }
 
@@ -130,7 +129,7 @@ namespace PLUME.Tests
         public override async Task<LookResult> Generate(LookParameters parameters)
         {
             var lookDuration = OnParent();
-            await foreach (var frame in parameters.Record.ReplayFramesAsync(parameters.Range))
+            await foreach (var frame in Record.ReplayFramesAsync(parameters.Range))
                 lookDuration.Add(frame, LookingDown, Amount(frame.Duration));
             return new LookResult(lookDuration);
         }

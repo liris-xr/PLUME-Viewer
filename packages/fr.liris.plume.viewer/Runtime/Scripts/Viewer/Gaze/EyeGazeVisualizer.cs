@@ -24,7 +24,8 @@ namespace PLUME.Viewer.Visualizers
         public bool ShowCone = true;
 
         [AllowEmpty]
-        [Tooltip("Objects the gaze passes through, e.g. a HUD or a vignette in front of the camera.")]
+        [Tooltip("Objects the gaze passes through, e.g. a glass pane. Those attached to the XR camera already are, " +
+                 "unless \"Objects on the camera catch the gaze\" is on.")]
         public RecordedObject<GameObject>[] Ignored = { };
 
         [Unit("σ")]

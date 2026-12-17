@@ -15,7 +15,6 @@ namespace PLUME.Viewer.Analyses.Interaction
         // records do not have them, the field then left empty.
         private const string DefaultInteractorsIds = "d2b9aa1ad6df4749beda14904c7ff4b3,dc709be51b374502b87ecda1dffe4785";
 
-        public Record Record;
         public TimeRange Range;
 
         [Header("Source")]

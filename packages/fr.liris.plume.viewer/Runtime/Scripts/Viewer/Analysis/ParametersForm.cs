@@ -60,6 +60,7 @@ namespace PLUME.Viewer
 
         private readonly List<Binding> _bindings = new();
         private readonly List<(ParameterGroup Group, Func<AnalysisParameters, bool> DisplayIf)> _groups = new();
+        private readonly List<GroupField> _sections = new();
         private readonly bool _shows;
         private bool _validated;
 
@@ -133,6 +134,9 @@ namespace PLUME.Viewer
         /// what it fixed or rejected, and which parameters and groups to display.</summary>
         public void Refresh()
         {
+            foreach (var section in _sections)
+                section.Refresh();
+
             var edited = !_validated;
             foreach (var binding in _bindings)
             {
@@ -179,9 +183,11 @@ namespace PLUME.Viewer
                 field.Add(header);
             }
 
-            control ??= ControlOf(parameter, parameter.Field.GetValue(Parameters));
+            control ??= ControlOf(parameter, parameter.Field.GetValue(Parameters), _shows);
             if (control is GazeSourceField gaze)
                 gaze.RangeOf = Parameters.RangeIn;
+            if (control is GroupField group)
+                _sections.Add(group);
             var binding = control == null ? null : BindingOf(control, parameter.Type);
             if (binding == null)
             {
@@ -208,7 +214,7 @@ namespace PLUME.Viewer
         }
 
         // The field of a parameter's type, or null for none.
-        private static VisualElement ControlOf(AnalysisParameter parameter, object value)
+        private static VisualElement ControlOf(AnalysisParameter parameter, object value, bool shows)
         {
             var label = parameter.Label + ":";
             var type = parameter.Type;
@@ -238,8 +244,7 @@ namespace PLUME.Viewer
                     { ValueType = ((IRecordedInputAction)value).ValueType }
                 : type == typeof(GazeSource) ? new GazeSourceField(parameter.Label)
                 : type == typeof(TimeRange) ? TimeRangeFieldOf(parameter.Label)
-                // shortcut: shows the record analysed; a picker of several once the viewer loads more than one.
-                : type == typeof(Record) ? new TextField(label) { isReadOnly = true }
+                : parameter.IsGroup ? new GroupField(parameter, shows)
                 : null;
 
             if (control != null)
@@ -314,9 +319,9 @@ namespace PLUME.Viewer
                 value => Activator.CreateInstance(type, value), value => ((IRecordedInputAction)value).Name),
             GazeSourceField gaze when type == typeof(GazeSource) => new Binding(gaze.Read,
                 value => gaze.Show((GazeSource)value)),
+            GroupField group => new Binding(group.Read, group.Show),
             _ when type == typeof(TimeRange) && control.Q<TimeRangeField>() is { } range => new Binding(
                 () => range.value, value => range.SetValueWithoutNotify((TimeRange)value)),
-            TextField record when type == typeof(Record) => BindRecord(record),
             MarkerPickerField markers when type == typeof(string[]) => Bind(markers,
                 value => (value ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries),
                 value => string.Join("\n", (string[])value ?? Array.Empty<string>())),
@@ -358,17 +363,6 @@ namespace PLUME.Viewer
             });
         }
 
-        // The record shown by its name, read as it was last shown: it is set by the viewer, not edited.
-        private static Binding BindRecord(TextField field)
-        {
-            Record shown = null;
-            return new Binding(() => shown, value =>
-            {
-                shown = (Record)value;
-                field.SetValueWithoutNotify(shown?.metadata?.Name ?? "");
-            });
-        }
-
         private static Binding Bind<T>(BaseField<T> control, Func<T, object> toParameter, Func<object, T> toControl) =>
             new(() => toParameter(control.value), value =>
             {
@@ -377,6 +371,65 @@ namespace PLUME.Viewer
                 if (!EqualityComparer<T>.Default.Equals(control.value, shown))
                     control.SetValueWithoutNotify(shown);
             });
+
+        // A group's section: its title, a checkbox in it unless the group is always on, then a form of its fields
+        // while on. Off, its form is kept, for the group to come back as it was.
+        private sealed class GroupField : VisualElement
+        {
+            private readonly Type _type;
+            private readonly bool _shows;
+            private readonly Toggle _switch;
+            private ParametersForm _form;
+
+            public GroupField(AnalysisParameter parameter, bool shows)
+            {
+                _type = parameter.Type;
+                _shows = shows;
+                if (parameter.IsRequired)
+                {
+                    var title = new Label(parameter.Label);
+                    title.AddToClassList(HeaderClass);
+                    Add(title);
+                }
+                else
+                {
+                    _switch = new Toggle { text = parameter.Label };
+                    _switch.AddToClassList(HeaderClass);
+                    Add(_switch);
+                }
+            }
+
+            public object Read() => _switch is { value: false } ? null : Form().Parameters;
+
+            public void Show(object value)
+            {
+                if (value != null && value != _form?.Parameters)
+                    Rebuild((AnalysisParameters)value);
+                _switch?.SetValueWithoutNotify(value != null);
+                if (_form != null)
+                    _form.Root.style.display = Display(value != null);
+            }
+
+            public void Refresh()
+            {
+                if (_switch is not { value: false })
+                    _form?.Refresh();
+            }
+
+            private ParametersForm Form()
+            {
+                if (_form == null)
+                    Rebuild((AnalysisParameters)Activator.CreateInstance(_type));
+                return _form;
+            }
+
+            private void Rebuild(AnalysisParameters group)
+            {
+                _form?.Root.RemoveFromHierarchy();
+                _form = new ParametersForm(group, _shows);
+                Add(_form.Root);
+            }
+        }
 
         // A parameter's field: its value read, and shown.
         private sealed class Binding

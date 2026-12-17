@@ -36,7 +36,7 @@ addon interface names an object, in **Parameters** (their picker offering only t
 The **Recorded objects** with a T a parameter counts: all of them, only some, or all except some.
 
 **Record queries** (`RecordQueries`):
-What a **Generation** asks of the record, behind its **Parameters**' `Record`: the replay of its **Frames**, the objects
+What a **Generation** asks of the record, behind its **Analysis**' `Record`: the replay of its **Frames**, the objects
 missing from them. The viewer makes one per generation; each **Frame** it replays carries it, which is how values are
 added through a **Projection** or a **Region** in that frame.
 
@@ -44,7 +44,7 @@ added through a **Projection** or a **Region** in that frame.
 
 **Analysis** (`Analysis`):
 One measure over a time range, declared in one plain class: its title, **Parameters**, result and card. It computes:
-`Generate` makes a **Result** from **Parameters**. The viewer does the rest, and keeps the state of its last
+`Generate` makes a **Result** from **Parameters**, of the **Record** open (`Record`), which is not a parameter. The viewer does the rest, and keeps the state of its last
 **Generation**: its status (generating, done, failed, cancelled), progress and error.
 
 **Parameters** (`AnalysisParameters`):
@@ -55,6 +55,10 @@ them are its `OnValidate`.
 **Relevant parameter** (`RelevantIfAttribute`):
 A parameter that counts only while a bool of its **Parameters** is true; otherwise it is hidden, left out of the
 **Result card** and not waited for.
+
+**Optional parameter group** (an `AnalysisParameters` field with `[AllowEmpty]`):
+A group of **Parameters** within others, in a section of its own, switched on and off by a checkbox in its title: null
+while off, its values kept for when it is on again. Without `[AllowEmpty]`, the group is always on.
 
 **Parameters layout** (`ParametersLayoutAttribute`):
 A UXML placing the fields of **Parameters** (`ParameterField`) among other elements, e.g. a foldout, some displayed only

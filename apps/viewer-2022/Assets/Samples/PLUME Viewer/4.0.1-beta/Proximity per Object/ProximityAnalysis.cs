@@ -6,7 +6,6 @@ namespace PLUME.Viewer.Samples.ProximityPerObject
     /// <summary>The time each object spent within reach of the head.</summary>
     public class ProximityParameters : AnalysisParameters
     {
-        public Record Record;
         public TimeRange Range;
 
         [Hint(Tag = "MainCamera")]
@@ -23,7 +22,7 @@ namespace PLUME.Viewer.Samples.ProximityPerObject
         {
             var durationWithinReach = new SpatialValues(new ObjectSampler());
 
-            await foreach (var frame in parameters.Record.ReplayFramesAsync(parameters.Range))
+            await foreach (var frame in Record.ReplayFramesAsync(parameters.Range))
             {
                 var head = frame.Find(parameters.Head);
                 if (head == null)

@@ -20,7 +20,7 @@ namespace PLUME.Viewer
     /// <example>
     /// <code>
     /// var pointingDuration = new SpatialValues(new TriangleGridSampler { Density = 1000 }, receivers);
-    /// await foreach (var frame in parameters.Record.ReplayFramesAsync(parameters.Range))
+    /// await foreach (var frame in Record.ReplayFramesAsync(parameters.Range))
     /// {
     ///     var controller = frame.Find(parameters.Controller);
     ///     if (controller == null)

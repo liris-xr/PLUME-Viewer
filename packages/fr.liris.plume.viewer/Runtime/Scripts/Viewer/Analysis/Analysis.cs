@@ -66,14 +66,15 @@ namespace PLUME.Viewer
         /// </summary>
         internal event Action Discarded;
 
-        /// <summary>The record loaded, null while none is.</summary>
-        protected Record Record => player != null ? player.Record : null;
+        /// <summary>The record analysed: that of the generation running, else the record loaded; null while none is.
+        /// </summary>
+        protected Record Record => _running?.Record ?? player?.Record;
 
         /// <summary>
-        /// Generates a finished result with these parameters, e.g. by replaying their record's frames (see
-        /// <see cref="Record.ReplayFramesAsync"/>): warn of what to know with <see cref="AnalysisResult.Warn"/>,
-        /// fail with an <see cref="AddonException"/>. The viewer calls it with a copy of the panel's parameters,
-        /// their record and time range filled, and draws the result once it returns.
+        /// Generates a finished result with these parameters, e.g. by replaying the frames of <see cref="Record"/>
+        /// (see <see cref="Viewer.Record.ReplayFramesAsync"/>): warn of what to know with
+        /// <see cref="AnalysisResult.Warn"/>, fail with an <see cref="AddonException"/>. The viewer calls it with a
+        /// copy of the panel's parameters, their time range filled, and draws the result once it returns.
         /// </summary>
         public abstract Task<TResult> Generate(TParameters parameters);
 
@@ -111,7 +112,7 @@ namespace PLUME.Viewer
         /// Generates as the viewer does, with these parameters, a copy the panel's fields no longer change, the state
         /// of the run filled around <see cref="Generate"/>, however it ends: done, failed with an
         /// <see cref="AddonException"/>, cancelled (see <see cref="CancelGeneration"/>), or failed with an unexpected
-        /// exception, reported once as a warning. Their record and time range are filled if left empty, and the
+        /// exception, reported once as a warning. Their time range is filled if left empty, and the
         /// inputs checked again first, as they may have changed since Generate was offered, a required object absent
         /// from the record or the time range failing it. The result is added once done, else discarded.
         /// </summary>

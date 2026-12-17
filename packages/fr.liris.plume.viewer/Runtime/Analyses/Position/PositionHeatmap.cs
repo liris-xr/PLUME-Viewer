@@ -18,12 +18,12 @@ namespace PLUME.Viewer.Analyses.Position
         public override async Task<PositionHeatmapResult> Generate(
             PositionHeatmapParameters parameters)
         {
-            var receivers = parameters.Record.Resolve(parameters.Receivers);
+            var receivers = Record.Resolve(parameters.Receivers);
             var presenceDuration = new SpatialValues(new TriangleGridSampler { Density = parameters.Density },
                 receivers);
             var spread = parameters.Spread;
 
-            await foreach (var frame in parameters.Record.ReplayFramesAsync(parameters.Range))
+            await foreach (var frame in Record.ReplayFramesAsync(parameters.Range))
             {
                 // Neither the caster and its children, e.g. the participant's body, which would shadow the receivers
                 // under it, nor the objects ignored.

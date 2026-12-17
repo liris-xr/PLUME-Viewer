@@ -9,7 +9,6 @@ namespace PLUME.Viewer.Analyses.Position
         // do not have it, the hint falling back to the main camera.
         private const string DefaultCasterId = "33b60d91957b471caf8b05fbcfd37d5d";
 
-        public Record Record;
         public TimeRange Range;
 
         [Header("Source")]
