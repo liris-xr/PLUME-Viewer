@@ -8,9 +8,6 @@ namespace PLUME.Viewer.Analyses.GazeFixations
 {
     public class GazeFixationsParameters : AnalysisParameters
     {
-        public Record Record;
-        public TimeRange Range;
-
         public GazeSource Gaze;
 
         [AllowEmpty]
@@ -48,6 +45,10 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         [Tooltip("Two fixations closer in time than the merge gap, on spots closer than this, merge: as wide as the " +
                  "dispersion, for the eye tracker's noise not to split a fixation.")]
         public float MergeAngle = 1;
+
+        // Last, as the Eye Gaze Heatmap lays them out: the gaze first.
+        public Record Record;
+        public TimeRange Range;
     }
 
     /// <summary>The fixations on one object, or on the sky or unidentified geometry.</summary>
