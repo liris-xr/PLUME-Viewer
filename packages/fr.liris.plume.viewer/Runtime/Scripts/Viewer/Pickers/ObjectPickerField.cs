@@ -134,6 +134,8 @@ namespace PLUME.Viewer.Pickers
             tooltip = "Ctrl+V to paste copied references";
             RegisterCallback<KeyDownEvent>(OnKeyDown);
             RegisterCallback<AttachToPanelEvent>(_ => Refresh());
+            // The record may be loaded after the field is shown, e.g. a visualizer's: its hint comes with it.
+            schedule.Execute(Refresh).Every(500).Until(() => ReplayObjects.IsAvailable);
             BuildLayout(false);
         }
 
