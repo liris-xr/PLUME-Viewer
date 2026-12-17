@@ -153,7 +153,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
                     var hit = gaze.Pick(frame, sample.Pose);
                     if (hit is { Object: { IsEmpty: false } obj } && !names.ContainsKey(obj))
                         names[obj] = frame.Find(obj)?.name;
-                    detector.Add(sample, hit, recorded => frame.PoseOf(recorded));
+                    detector.Add(sample, hit, recorded => frame.PoseOf(recorded), frame.Locate);
                 }
             }
 
@@ -207,7 +207,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
                 perObjectTime.Add(on.First.Object, on.Total);
 
             // Fixations are known once they end, frames later: a second replay, without picks, spreads each at its
-            // start over its object, where the object is then.
+            // start over its object, where its spot is then on the object's surface.
             var fixationTime = new SpatialValues(new TriangleGridSampler { Density = parameters.Density },
                 record.Resolve(parameters.Receivers));
             var onObjects = fixations.Where(fixation => fixation.Target == FixationTarget.Object).ToList();
@@ -219,9 +219,9 @@ namespace PLUME.Viewer.Analyses.GazeFixations
                     for (; next < onObjects.Count && onObjects[next].Start < frame.Time + frame.Duration; next++)
                     {
                         var fixation = onObjects[next];
-                        if (frame.PoseOf(fixation.Object) is not { } pose)
+                        if (fixation.PlaceIn(frame) is not { } placed)
                             continue;
-                        var center = pose.position + pose.rotation * fixation.LocalCentroid;
+                        var center = placed.Spot;
                         var radius = fixation.Radius;
                         var duration = fixation.Duration;
                         fixationTime.Add(frame, Region.Object(fixation.Object), sample =>

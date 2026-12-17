@@ -406,6 +406,21 @@ namespace PLUME.Tests
             Run(tests.SetUp, tests.ARay_HitsTheFirstSurfaceAlongIt_OrNothing, tests.TearDown);
         }
 
+        // Drawn in the same pass as the hit, to a second target.
+        [Test]
+        public void Raycast_GivesTheTriangleAndBarycentricCoordinatesHit()
+        {
+            var tests = new SceneHitsTests();
+            Run(tests.SetUp, tests.ARay_GivesThePointOfTheSurfaceHit_AsItsTriangleAndBarycentricCoordinates,
+                tests.TearDown);
+        }
+
+        [Test]
+        public void SurfaceLocator_LocatesAPointOfASkinnedSurfaceInItsPose()
+        {
+            new SurfaceLocatorTests().ASkinnedSurfacePoint_IsLocatedInThePoseOfEachFrame();
+        }
+
         // Drawn as a heatmap view records it; its redraw culls the main replay's objects, which needs a player.
         [Test]
         public void HeatmapDisplay_DrawsTheValuesOfAReceiver()

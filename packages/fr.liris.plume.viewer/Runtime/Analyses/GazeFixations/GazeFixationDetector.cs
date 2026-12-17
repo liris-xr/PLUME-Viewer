@@ -24,8 +24,10 @@ namespace PLUME.Viewer.Analyses.GazeFixations
     {
         internal GazeFixation(double start, double end, FixationTarget target, RecordedObject<GameObject> obj,
             Vector3 localCentroid, Vector3 localNormal, Vector3? worldCentroid, Vector3 eye, float distance,
-            float dispersion, int sampleCount)
+            float dispersion, int sampleCount, SurfacePoint? surface = null, Vector3 surfaceOffset = default)
         {
+            Surface = surface;
+            SurfaceOffset = surfaceOffset;
             Start = start;
             End = end;
             Target = target;
@@ -81,14 +83,46 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         public float Radius => Distance * Mathf.Tan(Mathf.Max(Dispersion, 0.5f) * Mathf.Deg2Rad);
 
         public int SampleCount { get; }
+
+        /// <summary>The point of its object's surface its spot follows as the surface deforms, e.g. on a skinned hand;
+        /// null when its samples hit no mesh renderer of the object.</summary>
+        public SurfacePoint? Surface { get; }
+
+        /// <summary>From <see cref="Surface"/> to the spot, in metres along the object's axes.</summary>
+        public Vector3 SurfaceOffset { get; }
+
+        /// <summary>
+        /// Where its spot is in a frame, and the normal of its surface there: on its object's surface as the frame has
+        /// it, or where the object is when the surface cannot be located there (see <see cref="Frame.Locate"/>); null
+        /// while its object is gone.
+        /// </summary>
+        public (Vector3 Spot, Vector3 Normal)? PlaceIn(Frame frame)
+        {
+            switch (Target)
+            {
+                case FixationTarget.Sky:
+                    return (Eye + LocalCentroid, LocalNormal);
+                case FixationTarget.Unidentified:
+                    return (LocalCentroid, LocalNormal);
+            }
+
+            if (frame.PoseOf(Object) is not { } pose)
+                return null;
+            if (Surface is { } surface && frame.Locate(surface) is { } located)
+                return (located.Position + pose.rotation * SurfaceOffset, located.Normal);
+            return (pose.position + pose.rotation * LocalCentroid, pose.rotation * LocalNormal);
+        }
     }
 
     /// <summary>
     /// Finds gaze fixations by object-anchored dispersion threshold (I-DT, Salvucci and Goldberg 2000), fed the gaze
-    /// samples in time order with what each hits. Each hit is kept in the frame of the object hit; a window of samples
-    /// grows while the angle between the gaze and the window's spot, re-placed where its object is now, stays within
-    /// <see cref="Dispersion"/> from the current eye. Head motion, eye counter-rotation (VOR) and the motion of the
-    /// object looked at cancel out: following a spot of a moving object is one fixation. The window ends after more
+    /// samples in time order with what each hits. Each hit is kept in the frame of the object hit, from the point of
+    /// its surface the window first hit on it (see <see cref="PickHit.SurfacePoint"/>), along the object's axes; a
+    /// window of samples grows while the angle between the gaze and the window's spot, re-placed from where that
+    /// surface point is now, stays within <see cref="Dispersion"/> from the current eye. Head motion, eye
+    /// counter-rotation (VOR), the motion of the object looked at and the deformation of its surface, e.g. a skinned
+    /// hand bending, cancel out: following a spot of a moving object is one fixation. Where the surface point cannot be
+    /// located, e.g. once the record changed its mesh, the spot is placed where the object is. The window ends after more
     /// than <see cref="MaxOutliers"/> samples in a row outside it, a gap over <see cref="MaxGap"/>, or once its object
     /// is gone. Consecutive windows on the same spot are merged (Tobii's merge step), then those shorter than
     /// <see cref="MinDuration"/> dropped. A fixation goes to the object most of its samples hit, so samples flipping
@@ -144,12 +178,15 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         /// <param name="hit">What its gaze hits (see <see cref="GazeSource.Pick"/>), null for nothing.</param>
         /// <param name="poseOf">The world pose of a recorded object at the sample's time, null while it is gone, e.g.
         /// <c>frame.PoseOf</c>.</param>
-        public void Add(GazeSample sample, PickHit? hit, Func<RecordedObject<GameObject>, Pose?> poseOf)
+        /// <param name="locate">Where a point of a surface is at the sample's time, null when it cannot be located, e.g.
+        /// <c>frame.Locate</c>; none when null, the spots then placed where their objects are.</param>
+        public void Add(GazeSample sample, PickHit? hit, Func<RecordedObject<GameObject>, Pose?> poseOf,
+            Func<SurfacePoint, (Vector3 Position, Vector3 Normal)?> locate = null)
         {
             if (_window != null && sample.Time - _lastTime > MaxGap)
                 Close();
             _lastTime = sample.Time;
-            Step(Land(sample, hit, poseOf), poseOf);
+            Step(Land(sample, hit, poseOf), poseOf, locate);
         }
 
         /// <summary>The fixations found, in time order, once the last sample is added.</summary>
@@ -176,6 +213,12 @@ namespace PLUME.Viewer.Analyses.GazeFixations
 
         private static Vector3 Place(Pose pose, Vector3 local) => pose.position + pose.rotation * local;
 
+        // The frame of a window's spot on an object posed so: at its surface point where it is located now, or where
+        // the object places it when it is not, along the object's axes.
+        private static Pose SurfacePose((SurfacePoint Point, Vector3 Local) reference, Pose objectPose,
+            Func<SurfacePoint, (Vector3 Position, Vector3 Normal)?> locate) =>
+            new(locate?.Invoke(reference.Point)?.Position ?? Place(objectPose, reference.Local), objectPose.rotation);
+
         private static Landing Land(GazeSample sample, PickHit? hit, Func<RecordedObject<GameObject>, Pose?> poseOf)
         {
             if (hit is not { } h)
@@ -185,14 +228,15 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             {
                 var toLocal = Quaternion.Inverse(pose.rotation);
                 return new Landing(sample, new Anchor(FixationTarget.Object, h.Object),
-                    toLocal * (h.Point - pose.position), toLocal * h.Normal, pose);
+                    toLocal * (h.Point - pose.position), toLocal * h.Normal, pose, h.SurfacePoint);
             }
 
             return new Landing(sample, new Anchor(FixationTarget.Unidentified, default), h.Point, h.Normal,
                 Pose.identity);
         }
 
-        private void Step(Landing landing, Func<RecordedObject<GameObject>, Pose?> poseOf)
+        private void Step(Landing landing, Func<RecordedObject<GameObject>, Pose?> poseOf,
+            Func<SurfacePoint, (Vector3 Position, Vector3 Normal)?> locate)
         {
             if (_window == null)
             {
@@ -201,9 +245,8 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             }
 
             var anchor = _window.Majority;
-            Pose? anchorPose = anchor == landing.Own ? landing.OwnPose
-                : anchor.Target != FixationTarget.Object ? Pose.identity
-                : poseOf(anchor.Object);
+            var framed = _window.InFrame(landing, locate);
+            var anchorPose = anchor == framed.Own ? framed.OwnPose : _window.PoseOf(anchor, poseOf, locate);
             if (anchorPose is not { } now)
             {
                 // Its object is gone.
@@ -212,14 +255,15 @@ namespace PLUME.Viewer.Analyses.GazeFixations
                 return;
             }
 
-            landing = landing.Against(anchor, now);
-            if (Offset(landing.Sample.Pose, anchor, _window.Centroid(anchor), now) <= Dispersion)
+            framed = framed.Against(anchor, now);
+            if (Offset(framed.Sample.Pose, anchor, _window.Centroid(anchor), now) <= Dispersion)
             {
-                _window.Add(landing);
+                _window.Add(framed);
                 _held.Clear();
                 return;
             }
 
+            // Held as landed: the next window may frame them otherwise.
             if (_held.Count < MaxOutliers)
             {
                 _held.Add(landing);
@@ -230,7 +274,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             var next = _held.Append(landing).ToList();
             Close();
             foreach (var held in next)
-                Step(held, poseOf);
+                Step(held, poseOf, locate);
         }
 
         // Ends the window, outliers held at its tail dropped, merging it with the pending fixation or keeping it.
@@ -266,9 +310,10 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             var first = later.Samples.First(sample => sample.PoseFor(anchor) != null);
             var pose = first.PoseFor(anchor).Value;
             var eye = first.Sample.Pose;
+            // The earlier's spot in the later's frame.
             var direction = anchor.Target == FixationTarget.Sky
                 ? earlier.Centroid(anchor)
-                : Place(pose, earlier.Centroid(anchor)) - eye.position;
+                : Place(pose, earlier.Centroid(anchor) - later.Shift(earlier, anchor)) - eye.position;
             var otherDirection = anchor.Target == FixationTarget.Sky
                 ? later.Centroid(anchor)
                 : Place(pose, later.Centroid(anchor)) - eye.position;
@@ -294,18 +339,19 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             public static bool operator !=(Anchor left, Anchor right) => !left.Equals(right);
         }
 
-        // A sample, where its gaze lands in the frame of what it hits, and the window's anchor it was measured
-        // against, posed then: frames pass, so poses are kept.
+        // A sample, where its gaze lands in the frame of what it hits, the point of the surface hit, and the window's
+        // anchor it was measured against, posed then: frames pass, so poses are kept.
         private readonly struct Landing
         {
             public Landing(GazeSample sample, Anchor own, Vector3 local, Vector3 normal, Pose ownPose,
-                Anchor? measuredAgainst = null, Pose anchorPose = default)
+                SurfacePoint? surface = null, Anchor? measuredAgainst = null, Pose anchorPose = default)
             {
                 Sample = sample;
                 Own = own;
                 Local = local;
                 Normal = normal;
                 OwnPose = ownPose;
+                Surface = surface;
                 MeasuredAgainst = measuredAgainst;
                 AnchorPose = anchorPose;
             }
@@ -315,20 +361,40 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             public Vector3 Local { get; }
             public Vector3 Normal { get; }
             public Pose OwnPose { get; }
+            public SurfacePoint? Surface { get; }
             public Anchor? MeasuredAgainst { get; }
             public Pose AnchorPose { get; }
 
-            public Landing Against(Anchor anchor, Pose pose) => new(Sample, Own, Local, Normal, OwnPose, anchor, pose);
+            public Landing Against(Anchor anchor, Pose pose) =>
+                new(Sample, Own, Local, Normal, OwnPose, Surface, anchor, pose);
+
+            // Where it lands in another frame of what it hits.
+            public Landing Reframed(Pose pose) => new(Sample, Own,
+                Quaternion.Inverse(pose.rotation) * (Place(OwnPose, Local) - pose.position), Normal, pose, Surface,
+                MeasuredAgainst, AnchorPose);
+
+            // In the frame of an anchor moved by -delta along its axes, which adds delta to where it lands.
+            public Landing Shifted(Anchor anchor, Vector3 delta)
+            {
+                Pose Shift(Pose pose) => new(pose.position - pose.rotation * delta, pose.rotation);
+                var anchorPose = MeasuredAgainst == anchor ? Shift(AnchorPose) : AnchorPose;
+                return Own == anchor
+                    ? new Landing(Sample, Own, Local + delta, Normal, Shift(OwnPose), Surface, MeasuredAgainst,
+                        anchorPose)
+                    : new Landing(Sample, Own, Local, Normal, OwnPose, Surface, MeasuredAgainst, anchorPose);
+            }
 
             // The pose of an anchor at its time, if it was read.
             public Pose? PoseFor(Anchor anchor) =>
                 Own == anchor ? OwnPose : MeasuredAgainst == anchor ? AnchorPose : null;
         }
 
-        // Samples in a row, and the sum of where they land on each anchor, in the order first hit.
+        // Samples in a row, and the sum of where they land on each anchor, in the order first hit: on an object, from
+        // the first point of its surface hit, its reference, kept with where it was in the object then, or from the
+        // object's origin when the first sample on it hits no surface.
         private sealed class Window
         {
-            private readonly List<(Anchor Anchor, int Count, Vector3 Sum, Vector3 Normals)> _landings = new();
+            private readonly List<Entry> _landings = new();
 
             public Window(Landing first) => Add(first);
 
@@ -343,21 +409,66 @@ namespace PLUME.Viewer.Analyses.GazeFixations
 
             public Vector3 Centroid(Anchor anchor)
             {
-                var landing = _landings.First(entry => entry.Anchor == anchor);
+                var landing = EntryOf(anchor);
                 return landing.Sum / landing.Count;
             }
 
-            public void Add(Landing landing)
+            // How much farther from its reference than from the earlier window's a point of the anchor lands; none
+            // when the earlier did not land on it.
+            public Vector3 Shift(Window earlier, Anchor anchor) => earlier.EntryOf(anchor) != null
+                ? ReferenceLocal(anchor) - earlier.ReferenceLocal(anchor)
+                : Vector3.zero;
+
+            // The pose of an anchor's frame in the window at the sample's time, null while its object is gone.
+            public Pose? PoseOf(Anchor anchor, Func<RecordedObject<GameObject>, Pose?> poseOf,
+                Func<SurfacePoint, (Vector3 Position, Vector3 Normal)?> locate)
             {
-                Samples.Add(landing);
-                Count(landing.Own, 1, landing.Local, landing.Normal);
+                if (anchor.Target != FixationTarget.Object)
+                    return Pose.identity;
+                if (poseOf(anchor.Object) is not { } pose)
+                    return null;
+                return ReferenceOf(anchor) is { } reference ? SurfacePose(reference, pose, locate) : pose;
             }
 
+            // The landing in the window's frame of what it hits.
+            public Landing InFrame(Landing landing, Func<SurfacePoint, (Vector3 Position, Vector3 Normal)?> locate) =>
+                ReferenceOf(landing.Own) is { } reference
+                    ? landing.Reframed(SurfacePose(reference, landing.OwnPose, locate))
+                    : landing;
+
+            public void Add(Landing landing)
+            {
+                // The first on an object's surface is its reference.
+                (SurfacePoint, Vector3)? reference = null;
+                if (EntryOf(landing.Own) == null && landing.Surface is { } surface)
+                {
+                    reference = (surface, landing.Local);
+                    landing = landing.Reframed(new Pose(Place(landing.OwnPose, landing.Local),
+                        landing.OwnPose.rotation));
+                }
+
+                Samples.Add(landing);
+                Count(new Entry
+                {
+                    Anchor = landing.Own, Count = 1, Sum = landing.Local, Normals = landing.Normal,
+                    Reference = reference
+                });
+            }
+
+            // shortcut: from one reference to the other by where they were in their object, exact on rigid objects;
+            // the merge gap is too short for a surface to deform much.
             public void Merge(Window later)
             {
+                foreach (var entry in later._landings)
+                {
+                    var shift = later.Shift(this, entry.Anchor);
+                    for (var i = 0; i < later.Samples.Count; i++)
+                        later.Samples[i] = later.Samples[i].Shifted(entry.Anchor, shift);
+                    entry.Sum += entry.Count * shift;
+                    Count(entry);
+                }
+
                 Samples.AddRange(later.Samples);
-                foreach (var (anchor, count, sum, normals) in later._landings)
-                    Count(anchor, count, sum, normals);
             }
 
             // The spot of the majority anchor, re-placed at each sample its pose was read at.
@@ -375,21 +486,43 @@ namespace PLUME.Viewer.Analyses.GazeFixations
                     ? float.PositiveInfinity
                     : posed.Average(sample => Vector3.Distance(sample.Eye.position, Place(sample.Pose, centroid)));
                 var dispersion = posed.Max(sample => Offset(sample.Eye, anchor, centroid, sample.Pose));
-                var normal = _landings.First(entry => entry.Anchor == anchor).Normals.normalized;
+                var normal = EntryOf(anchor).Normals.normalized;
                 var eye = Samples.Aggregate(Vector3.zero, (sum, sample) => sum + sample.Sample.Pose.position) /
                           Samples.Count;
+                var reference = ReferenceOf(anchor);
                 return new GazeFixation(Start, End, anchor.Target, anchor.Object,
-                    sky ? centroid.normalized : centroid, normal, world, eye, distance, dispersion, Samples.Count);
+                    sky ? centroid.normalized : centroid + ReferenceLocal(anchor), normal, world, eye, distance,
+                    dispersion, Samples.Count, reference?.Point, reference != null ? centroid : Vector3.zero);
             }
 
-            private void Count(Anchor anchor, int count, Vector3 sum, Vector3 normals)
+            private Entry EntryOf(Anchor anchor) => _landings.Find(entry => entry.Anchor == anchor);
+
+            private (SurfacePoint Point, Vector3 Local)? ReferenceOf(Anchor anchor) => EntryOf(anchor)?.Reference;
+
+            // Where the reference of an anchor was in its object; its origin without one.
+            private Vector3 ReferenceLocal(Anchor anchor) => ReferenceOf(anchor)?.Local ?? Vector3.zero;
+
+            // An anchor keeps the reference of the first entry counted on it.
+            private void Count(Entry entry)
             {
-                var index = _landings.FindIndex(entry => entry.Anchor == anchor);
-                if (index < 0)
-                    _landings.Add((anchor, count, sum, normals));
-                else
-                    _landings[index] = (anchor, _landings[index].Count + count, _landings[index].Sum + sum,
-                        _landings[index].Normals + normals);
+                if (EntryOf(entry.Anchor) is not { } counted)
+                {
+                    _landings.Add(entry);
+                    return;
+                }
+
+                counted.Count += entry.Count;
+                counted.Sum += entry.Sum;
+                counted.Normals += entry.Normals;
+            }
+
+            private sealed class Entry
+            {
+                public Anchor Anchor;
+                public int Count;
+                public Vector3 Sum;
+                public Vector3 Normals;
+                public (SurfacePoint Point, Vector3 Local)? Reference;
             }
         }
     }

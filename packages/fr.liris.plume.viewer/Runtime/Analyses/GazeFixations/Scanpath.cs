@@ -19,7 +19,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
 
     /// <summary>
     /// The order of the gaze fixations, revealed with the replay: each fixation started by the replayed time as a disc
-    /// lying on its surface, as wide as its area, numbered, on its object where the object is now; the saccades
+    /// lying on its surface, as wide as its area, numbered, on its object's surface as it is now; the saccades
     /// between them as lines, faint where geometry hides them; older fixations fading, the last one highlighted. A
     /// fixation on the sky is a square marker 1 m from the eye along its gaze.
     /// </summary>
@@ -70,7 +70,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
                 color.a = isLast
                     ? 1
                     : Mathf.Lerp(1, FaintestAlpha, (float)(frame.Time - fixation.End) / Parameters.Fade);
-                if (PlaceOf(fixation, frame) is not { } placed)
+                if (fixation.PlaceIn(frame) is not { } placed)
                     continue;
 
                 var (spot, normal) = placed;
@@ -100,23 +100,6 @@ namespace PLUME.Viewer.Analyses.GazeFixations
                 if (frame.PoseOf(on.First.Object) is { } pose)
                     Draw.Label(pose.position, $"{frame.Find(on.First.Object)?.name}: {on.Count} fixations, " +
                                               $"{on.Total:0.##} s, first at {on.TimeToFirst:0.##} s");
-            }
-        }
-
-        /// <summary>Where a fixation is drawn at the frame's time, and the normal of its surface; null while its
-        /// object is gone.</summary>
-        private static (Vector3 Spot, Vector3 Normal)? PlaceOf(GazeFixation fixation, Frame frame)
-        {
-            switch (fixation.Target)
-            {
-                case FixationTarget.Sky:
-                    return (fixation.Eye + fixation.LocalCentroid, fixation.LocalNormal);
-                case FixationTarget.Unidentified:
-                    return (fixation.LocalCentroid, fixation.LocalNormal);
-                default:
-                    return frame.PoseOf(fixation.Object) is { } pose
-                        ? (pose.position + pose.rotation * fixation.LocalCentroid, pose.rotation * fixation.LocalNormal)
-                        : null;
             }
         }
 

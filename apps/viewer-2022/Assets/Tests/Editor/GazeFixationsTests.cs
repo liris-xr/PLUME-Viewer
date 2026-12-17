@@ -38,23 +38,89 @@ namespace PLUME.Tests
                 yield return from + i / Rate;
         }
 
-        // The gaze from the eye at that time, looking at a point of an object, hit there.
+        // The gaze from the eye at that time, looking at a point of an object, hit there, on that point of its surface.
         private static (GazeSample, PickHit?) Looking(double time, Vector3 eye, RecordedObject<GameObject> obj,
-            Vector3 point) =>
+            Vector3 point, SurfacePoint? surface = null) =>
             (new GazeSample(time, new Pose(eye, Quaternion.LookRotation(point - eye))),
-                new PickHit(obj, null, point, eye - point, Vector3.Distance(eye, point)));
+                new PickHit(obj, null, point, eye - point, Vector3.Distance(eye, point), surface));
 
         // The gaze from the eye at that time, looking along a direction at nothing.
         private static (GazeSample, PickHit?) LookingAtTheSky(double time, Vector3 eye, Vector3 direction) =>
             (new GazeSample(time, new Pose(eye, Quaternion.LookRotation(direction))), null);
 
+        // Fed where the objects are, and where the points of their surfaces are, unless locateAt is null.
         private static IReadOnlyList<GazeFixation> Detect(IEnumerable<(GazeSample Sample, PickHit? Hit)> samples,
-            Func<double, RecordedObject<GameObject>, Pose?> poseAt)
+            Func<double, RecordedObject<GameObject>, Pose?> poseAt,
+            Func<double, SurfacePoint, (Vector3 Position, Vector3 Normal)?> locateAt = null)
         {
             var detector = new GazeFixationDetector();
             foreach (var (sample, hit) in samples)
-                detector.Add(sample, hit, obj => poseAt(sample.Time, obj));
+                detector.Add(sample, hit, obj => poseAt(sample.Time, obj),
+                    locateAt == null ? null : point => locateAt(sample.Time, point));
             return detector.Finish();
+        }
+
+        private static readonly SurfacePoint SurfaceOfA =
+            new(new RecordedObject<Renderer>(Guid.NewGuid()), new MeshSample(3, new Vector3(0.2f, 0.3f, 0.5f)));
+
+        [Test]
+        public void FollowingASpotOfASurfaceDeformingUnderIt_IsOneFixation_WhichTheObjectsFrameWouldSplit()
+        {
+            // Cube A stays, its surface under the spot rising 0.15 m in 1 s as a skinned hand bends, about 4° from the
+            // eye 2 m away: the gaze follows the point of the surface.
+            Vector3 SurfaceAt(double time) => Place(PoseA, SpotA) + Vector3.up * 0.15f * (float)time;
+            (Vector3, Vector3)? Located(double time, SurfacePoint point) =>
+                point == SurfaceOfA ? (SurfaceAt(time), Vector3.back) : null;
+            var samples = Times(0, 1).Select(t => Looking(t, Eye, CubeA, SurfaceAt(t), SurfaceOfA)).ToList();
+
+            var fixations = Detect(samples, Static, Located);
+
+            Assert.That(fixations, Has.Count.EqualTo(1));
+            Assert.That(fixations[0].Duration, Is.EqualTo(1).Within(1 / Rate + 1e-9));
+            Assert.That(fixations[0].Surface, Is.EqualTo(SurfaceOfA));
+            Assert.That(fixations[0].SurfaceOffset.magnitude, Is.LessThan(0.001f));
+            Assert.That(fixations[0].Dispersion, Is.LessThan(0.05f));
+            Assert.That(Vector3.Distance(fixations[0].WorldCentroid!.Value, SurfaceAt(0.5)), Is.LessThan(0.002f));
+            // Placed where the object is, as when its surface cannot be located, the spot leaves the gaze.
+            Assert.That(Detect(samples, Static), Has.Count.GreaterThan(1));
+        }
+
+        [Test]
+        public void AFixationOnARigidObject_IsTheSame_LocatedOnItsSurface_OrNotFromSomeTimeOn()
+        {
+            // As in FollowingASpotOfAMovingObject_IsOneFixation, the gaze hitting A's surface, then a saccade to B.
+            Pose? Moving(double time, RecordedObject<GameObject> obj) => obj == CubeA
+                ? new Pose(PoseA.position + Vector3.right * (float)(time - 0.5), Quaternion.Euler(0, 90 * (float)time, 0))
+                : Static(time, obj);
+            var spot = SpotA + new Vector3(0.01f, -0.02f, 0);
+            var samples = Times(0, 1)
+                .Select(t => Looking(t, Eye, CubeA, Place(Moving(t, CubeA)!.Value, spot), SurfaceOfA))
+                .Concat(Times(1.03, 1.4).Select(t => Looking(t, Eye, CubeB, Place(PoseB, SpotB))))
+                .ToList();
+            (Vector3, Vector3)? Located(double time, SurfacePoint point) =>
+                (Place(Moving(time, CubeA)!.Value, spot), Vector3.back);
+            // Its mesh changed at 0.5 s: the point no longer located.
+            (Vector3, Vector3)? LocatedUntilHalf(double time, SurfacePoint point) =>
+                time < 0.5 ? Located(time, point) : null;
+
+            var expected = Detect(samples, Moving);
+            foreach (var located in new[] { Detect(samples, Moving, Located), Detect(samples, Moving, LocatedUntilHalf) })
+            {
+                Assert.That(located, Has.Count.EqualTo(2));
+                for (var i = 0; i < 2; i++)
+                {
+                    Assert.That(located[i].Object, Is.EqualTo(expected[i].Object));
+                    Assert.That(located[i].Start, Is.EqualTo(expected[i].Start));
+                    Assert.That(located[i].End, Is.EqualTo(expected[i].End));
+                    Assert.That(Vector3.Distance(located[i].LocalCentroid, expected[i].LocalCentroid),
+                        Is.LessThan(1e-4f));
+                    Assert.That(Vector3.Distance(located[i].WorldCentroid!.Value, expected[i].WorldCentroid!.Value),
+                        Is.LessThan(1e-4f));
+                    Assert.That(located[i].Dispersion, Is.EqualTo(expected[i].Dispersion).Within(0.05f));
+                }
+            }
+
+            Assert.That(Vector3.Distance(expected[0].LocalCentroid, spot), Is.LessThan(0.001f));
         }
 
         [Test]
