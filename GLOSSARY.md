@@ -135,8 +135,8 @@ per object.
 **Gaze reading** (`GazeReading`):
 How a **Gaze source** is read, decided once for its whole record: no gaze, its frame recorded, a frame needed then
 chosen by the user, or the head pose needing the user's OK then accepted; and why, e.g. OpenXR eye gaze in the rig's
-tracking space. A sample unusable at its moment, e.g. while tracking is lost or right after a recenter, is left out; the
-frame holds.
+tracking space. The user's choice is the source's (`GazeChoices`): it follows the source into every panel reading it. A
+sample unusable at its moment, e.g. while tracking is lost or right after a recenter, is left out; the frame holds.
 
 ## Viewports
 

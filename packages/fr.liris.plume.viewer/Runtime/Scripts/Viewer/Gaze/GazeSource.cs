@@ -51,12 +51,12 @@ namespace PLUME.Viewer
     /// <summary>
     /// The eye gaze of a record, as a parameter: an XR camera and the input actions of its gaze position and rotation,
     /// read in the frame the record tells, else in the frame the user chose, decided once for the whole record (see
-    /// <see cref="Reading"/>). The viewer shows its field, suggests its camera and actions from the record, shares it
-    /// with every gaze panel of the record, and waits for what it lacks before generating. It answers at the eye
-    /// tracker's rate: the samples a frame holds (see <see cref="SamplesIn"/>) and what each looks at (see
-    /// <see cref="Pick"/>); and the gaze at a frame's time (see <see cref="At"/>). Only whether a sample is usable
-    /// varies over time: one that isn't, e.g. while the eye tracker lost tracking, is left out (see
-    /// <see cref="Report"/>).
+    /// <see cref="Reading"/>). A record may hold several, e.g. one per person. The viewer shows its field, suggests its
+    /// camera and actions from the record, reads the user's choice for it in every panel (see
+    /// <see cref="GazeChoices"/>), and waits for what it lacks before generating. It answers at the eye tracker's rate:
+    /// the samples a frame holds (see <see cref="SamplesIn"/>) and what each looks at (see <see cref="Pick"/>); and the
+    /// gaze at a frame's time (see <see cref="At"/>). Only whether a sample is usable varies over time: one that isn't,
+    /// e.g. while the eye tracker lost tracking, is left out (see <see cref="Report"/>).
     /// </summary>
     public sealed class GazeSource
     {
@@ -75,8 +75,8 @@ namespace PLUME.Viewer
         private readonly Lazy<GazeReading> _recordReading;
         private readonly Lazy<string> _missingSamples;
 
-        private EyeGazeCoordinateSystem? _frameChoice;
-        private bool _headPoseAccepted;
+        private readonly EyeGazeCoordinateSystem? _frameChoice;
+        private readonly bool _headPoseAccepted;
 
         /// <param name="camera">The XR camera's record identifier.</param>
         /// <param name="positionAction">Name of the input action of the gaze position, e.g. "XRI Head/Eye Gaze
@@ -133,15 +133,6 @@ namespace PLUME.Viewer
         internal string Missing =>
             Camera.IsEmpty ? "Choose the XR camera to generate."
             : _missingSamples.Value ?? (MissingChoice(Reading) is { } choice ? $"{choice} to generate." : null);
-
-        /// <summary>The same gaze, read with another choice of the user.</summary>
-        internal GazeSource WithChoice(EyeGazeCoordinateSystem? frameChoice, bool headPoseAccepted)
-        {
-            var gaze = (GazeSource)MemberwiseClone();
-            gaze._frameChoice = frameChoice;
-            gaze._headPoseAccepted = headPoseAccepted;
-            return gaze;
-        }
 
         /// <summary>The gaze at a frame's time, with its XR camera then; null without one: none sampled yet, tracking
         /// lost, left out, or no XR camera in the frame.</summary>

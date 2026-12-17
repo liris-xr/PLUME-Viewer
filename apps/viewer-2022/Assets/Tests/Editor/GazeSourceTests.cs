@@ -198,8 +198,9 @@ namespace PLUME.Tests
         [Test]
         public void FrameNeeded_WaitsForTheUsersFrame_AndReadsTheGazeInIt()
         {
-            var gaze = Gaze(NewRecord(Array.Empty<IMessage>(), GazeFrom15Ms));
-            var chosen = gaze.WithChoice(EyeGazeCoordinateSystem.World, true);
+            var record = NewRecord(Array.Empty<IMessage>(), GazeFrom15Ms);
+            var gaze = Gaze(record);
+            var chosen = Gaze(record, EyeGazeCoordinateSystem.World, true);
 
             Assert.AreEqual(GazeReadingState.FrameNeeded, gaze.Reading.State);
             Assert.AreEqual("Choose the gaze frame to generate.", gaze.Missing);
@@ -212,8 +213,9 @@ namespace PLUME.Tests
         [Test]
         public void HeadPose_WaitsForTheUserToAcceptIt_NotForAFrame()
         {
-            var gaze = Gaze(NewRecord(StandardRig(false), GazeFrom15Ms), EyeGazeCoordinateSystem.World);
-            var accepted = gaze.WithChoice(EyeGazeCoordinateSystem.World, true);
+            var record = NewRecord(StandardRig(false), GazeFrom15Ms);
+            var gaze = Gaze(record, EyeGazeCoordinateSystem.World);
+            var accepted = Gaze(record, EyeGazeCoordinateSystem.World, true);
 
             Assert.AreEqual(GazeReadingState.HeadPoseNeeded, gaze.Reading.State);
             Assert.AreEqual("Tick \"Use head pose as gaze\" to generate.", gaze.Missing);
@@ -257,15 +259,17 @@ namespace PLUME.Tests
         [Test]
         public void At_HiddenGaze_TellsTheChoiceThatWouldShowIt()
         {
-            var unchosen = Gaze(NewRecord(Array.Empty<IMessage>(), GazeFrom15Ms));
-            var headPose = Gaze(NewRecord(StandardRig(false), GazeFrom15Ms));
+            var noMetadata = NewRecord(Array.Empty<IMessage>(), GazeFrom15Ms);
+            var noEyeTracker = NewRecord(StandardRig(false), GazeFrom15Ms);
+            var unchosen = Gaze(noMetadata);
+            var headPose = Gaze(noEyeTracker);
 
             Assert.AreEqual("Gaze hidden at this time: the record doesn't say where the gaze comes from. Choose the " +
                             "gaze frame to show it.", unchosen.At(Second, _camera).Reason);
-            Assert.IsNotNull(unchosen.WithChoice(EyeGazeCoordinateSystem.World, false).At(Second, _camera).Pose);
+            Assert.IsNotNull(Gaze(noMetadata, EyeGazeCoordinateSystem.World).At(Second, _camera).Pose);
             Assert.AreEqual("Gaze hidden at this time: no eye tracker: the gaze is the head pose. Tick \"Use head " +
                             "pose as gaze\" to show it.", headPose.At(Second, _camera).Reason);
-            Assert.IsNotNull(headPose.WithChoice(null, true).At(Second, _camera).Pose);
+            Assert.IsNotNull(Gaze(noEyeTracker, headPoseAccepted: true).At(Second, _camera).Pose);
         }
 
         [Test]
@@ -276,7 +280,8 @@ namespace PLUME.Tests
                     .ToArray(),
                 (3 * Second, new InputDeviceTrackingState { Device = EyeTracker, Position = true, Rotation = false }),
                 (4 * Second, new InputDeviceTrackingState { Device = EyeTracker, Position = true, Rotation = true }),
-                (6005 * Ms, new XRSettingsUpdate { TrackingOriginMode = TrackingOriginMode.Floor, TrackingOriginUpdates = 1 }));
+                (6005 * Ms,
+                    new XRSettingsUpdate { TrackingOriginMode = TrackingOriginMode.Floor, TrackingOriginUpdates = 1 }));
             var gaze = Gaze(record, EyeGazeCoordinateSystem.World);
 
             Assert.AreEqual(GazeReadingState.FrameRecorded, gaze.Reading.State);
@@ -330,28 +335,31 @@ namespace PLUME.Tests
         }
 
         [Test]
-        public void VisualizerAndAnalysis_ReadTheSameFrame_WhateverTheirTimeRange()
+        public void AChoice_FollowsItsSourceIntoEveryPanel_AnotherCameraKeepingItsOwn()
         {
-            // Guaranteed, then the eye tracker lost from 5 s: from 6 s to 9 s alone, the record wouldn't tell the
-            // frame.
-            var record = NewRecord(StandardRig(true), new[] { 15 * Ms, 5500 * Ms },
-                (5 * Second, new InputDeviceTrackingState { Device = EyeTracker, Position = true, Rotation = false }));
-            // A frame chosen beforehand, as the gaze source settings share it.
-            var analysis = new GazeSourceField("Gaze")
-            {
-                ChoiceIndex = (int)EyeGazeCoordinateSystem.World,
-                RangeOf = _ => TimeRange.FromNanoseconds(6 * Second, 9 * Second)
-            };
-            var visualizer = new GazeSourceField("Gaze") { ChoiceIndex = (int)EyeGazeCoordinateSystem.World };
+            var record = NewRecord(Array.Empty<IMessage>(), GazeFrom15Ms);
+            var otherCamera = Guid.NewGuid();
+            GazeChoices.Set(record, (CameraId, Action, Action), (EyeGazeCoordinateSystem.World, false));
+            GazeChoices.Set(record, (otherCamera, Action, Action), (EyeGazeCoordinateSystem.Camera, false));
+            var heatmap = new GazeSourceField("Gaze");
+            var visualizer = new GazeSourceField("Gaze");
+            var otherPerson = new GazeSourceField("Gaze");
 
-            analysis.Refresh(record, CameraId, Action, Action);
+            heatmap.Refresh(record, CameraId, Action, Action);
             visualizer.Refresh(record, CameraId, Action, Action);
+            otherPerson.Refresh(record, otherCamera, Action, Action);
 
-            foreach (var field in new[] { analysis, visualizer })
-            {
-                Assert.AreEqual(GazeReadingState.FrameRecorded, field.Gaze.Reading.State);
-                Assert.IsNull(field.Gaze.Missing);
-            }
+            var chosen = new GazeReading(GazeReadingState.FrameChosen, "the record doesn't say where the gaze comes from",
+                EyeGazeCoordinateSystem.World);
+            Assert.AreEqual(chosen, heatmap.Gaze.Reading);
+            Assert.AreEqual(chosen, visualizer.Gaze.Reading);
+            Assert.AreEqual(EyeGazeCoordinateSystem.Camera, otherPerson.Gaze.Reading.Frame);
+
+            // Chosen again in another panel: read at the next refresh.
+            GazeChoices.Set(record, (CameraId, Action, Action), (EyeGazeCoordinateSystem.TrackingSpace, false));
+            visualizer.Refresh(record, CameraId, Action, Action);
+            Assert.AreEqual(EyeGazeCoordinateSystem.TrackingSpace, visualizer.Gaze.Reading.Frame);
+            Assert.AreEqual(EyeGazeCoordinateSystem.Camera, otherPerson.Gaze.Reading.Frame);
         }
     }
 }
