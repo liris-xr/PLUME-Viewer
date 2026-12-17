@@ -7,6 +7,7 @@ using PLUME.Viewer;
 using PLUME.Viewer.Analyses.EyeGaze;
 using PLUME.Viewer.Analyses.Interaction;
 using PLUME.Viewer.Analyses.Trajectory;
+using PLUME.Viewer.Visualizers;
 using UnityEngine;
 using UnityEngine.UIElements;
 using Object = UnityEngine.Object;
@@ -161,6 +162,13 @@ namespace PLUME.Tests
                 Is.EqualTo(EyeGazeGranularity.Surface));
             Assert.That(found.PanelOf("Interaction Heatmap").Root.Q<EnumField>("Interaction").value,
                 Is.EqualTo(InteractionType.Select));
+        }
+
+        [Test]
+        public void TheViewersOwnVisualizers_AreFound_WithTheAddons()
+        {
+            // The viewer's assembly doesn't reference itself: it is searched as the addons' are.
+            Assert.That(VisualizerHost.Find(), Does.Contain(typeof(EyeGazeVisualizer)));
         }
 
         [Test]
