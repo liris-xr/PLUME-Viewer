@@ -161,23 +161,24 @@ namespace PLUME.Tests
             At(4000 * Ms, Controls(false));
 
             Assert.AreEqual(GazeReadingState.FrameRecorded, Read().State);
-            StringAssert.Contains("falls back to the head pose", LeftOut(6000 * Ms));
+            Assert.AreEqual("eye tracker not bound (head fallback)", LeftOut(6000 * Ms));
         }
 
         [Test]
-        public void EyeTrackerAppearingMidRecord_KeepsTheHeadPose_LeavingOutTheChange()
+        public void EyeTrackerBoundAfterTheHeadFallback_IsRecorded_LeavingOutTheFallback()
         {
+            // As XRI's composite binds the headset until the XR runtime's eye tracker appears, past the start.
             StandardRig();
             At(0, Controls(false));
             // Bound a few ms before the device is recorded.
             At(5003 * Ms, Controls(true));
 
-            Assert.AreEqual(GazeReadingState.HeadPoseNeeded, Read().State);
-            Assert.IsNull(LeftOut(4000 * Ms, true));
+            Assert.AreEqual(GazeReadingState.FrameRecorded, Read().State);
+            Assert.AreEqual("eye tracker not bound (head fallback)", LeftOut(4000 * Ms));
             // The frame of the change, and the next one.
-            Assert.AreEqual("its bound controls changed", LeftOut(5005 * Ms, true));
-            Assert.AreEqual("its bound controls changed", LeftOut(5015 * Ms, true));
-            Assert.IsNull(LeftOut(5025 * Ms, true));
+            Assert.AreEqual("its bound controls changed", LeftOut(5005 * Ms));
+            Assert.AreEqual("its bound controls changed", LeftOut(5015 * Ms));
+            Assert.IsNull(LeftOut(5025 * Ms));
         }
 
         [Test]
