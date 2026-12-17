@@ -27,8 +27,9 @@ namespace PLUME.Viewer
     /// <see cref="EveryViewport"/>). Over the view's layer, and in screenshots as on screen, from the bottom: an image
     /// drawn for the camera with the lines and discs over it, antialiased, hidden or dimmed behind the render's
     /// geometry as asked (see <see cref="Occlusion"/>); rings around points; then labels at points, dimmed behind the
-    /// render's geometry, fanned out where they would overlap. The render's depth is read as it was rendered last: a
-    /// frame late; over a view covering the render, which the camera then does not render, it is the view's own.
+    /// render's geometry, fanned out where they would overlap, a leader line from each moved to its point. The render's
+    /// depth is read as it was rendered last: a frame late; over a view covering the render, which the camera then does
+    /// not render, it is the view's own.
     /// </summary>
     public sealed class Annotations : IDisposable
     {
@@ -39,8 +40,13 @@ namespace PLUME.Viewer
         private const string OccludedClass = "viewport-label--occluded";
 
         // The viewport-label style's, in points.
-        private static readonly Vector2 LabelPadding = new(4, 1);
+        private static readonly Vector2 LabelPadding = new(6, 1);
         private const float LabelMargin = 4;
+
+        // From a label moved aside to its point: thin, light with a dark outline, to read on any background.
+        private const float LeaderWidth = 1;
+        private static readonly Color LeaderColor = new(1, 1, 1, 0.85f);
+        private static readonly Color LeaderOutline = new(0, 0, 0, 0.35f);
 
         // Each label's bottom centre at its point, as the viewport-label style places it.
         private static readonly Vector2 LabelPivot = new(0.5f, 1);
@@ -268,9 +274,10 @@ namespace PLUME.Viewer
             _depth?.Track(readsDepth && !covered ? camera : null);
             _sceneDepth = covered ? CoverDepth(camera, cover) : _depth?.Texture;
 
+            // The labels first: the leaders of those moved are lines of the image.
+            PlaceLabels(camera);
             UpdateImage(camera);
             PlaceRings(camera);
-            PlaceLabels(camera);
         }
 
         // The linear eye depth of the covering view's layer, as the camera's: far where it drew nothing.
@@ -492,7 +499,7 @@ namespace PLUME.Viewer
         }
 
         // Each label above its point, hidden behind the camera or outside its view, moved aside from those placed
-        // before it; dimmed when its point was behind the render's depth.
+        // before it, with a leader line to its point; dimmed when its point was behind the render's depth.
         private void PlaceLabels(Camera camera)
         {
             while (_pinned.Count < _labels.Count)
@@ -527,9 +534,25 @@ namespace PLUME.Viewer
                 label.style.top = Length.Percent((1 - points[i].y + shift.y) * 100);
                 label.EnableInClassList(OccludedClass, pinned.Occluded);
                 ReadDepth(pinned, points[i]);
+                // Moved, in an overlay laid out.
+                if (shift != Vector2.zero)
+                    AddLeader(camera, _labels[i].Point, points[i].z, rects[i].Value, moved, overlay);
             }
 
             _labels.Clear();
+        }
+
+        // From the point to the nearest edge of its label moved by offset, in the overlay's points: a line at the
+        // point's depth, which the camera sees as drawn on screen.
+        private void AddLeader(Camera camera, Vector3 point, float depth, Rect rect, Vector2 offset, Vector2 overlay)
+        {
+            var moved = new Rect(rect.position + offset, rect.size);
+            var from = new Vector2(rect.center.x, rect.yMax + LabelMargin);
+            var to = new Vector2(Mathf.Clamp(from.x, moved.xMin, moved.xMax),
+                Mathf.Clamp(from.y, moved.yMin, moved.yMax));
+            var end = camera.ViewportToWorldPoint(new Vector3(to.x / overlay.x, 1 - to.y / overlay.y, depth));
+            _strokes.AddLine(new[] { point, end }, new[] { Drawn(LeaderColor), Drawn(LeaderColor) }, LeaderWidth, 0,
+                Drawn(LeaderOutline), OutlineWidth, Opacity(Occlusion.None), false);
         }
 
         // The label's rectangle in the overlay, above its point, as the viewport-label style places it; null when the

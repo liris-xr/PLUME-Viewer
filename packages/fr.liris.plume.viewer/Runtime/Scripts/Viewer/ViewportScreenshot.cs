@@ -35,8 +35,35 @@ namespace PLUME.Viewer
         private const float MaxCaptionScale = 4;
 
         private static Material _material;
+        private static Texture2D _disc;
 
         private static Font Font => Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+
+        // White, its edge smoothed over a pixel.
+        private static Texture2D Disc
+        {
+            get
+            {
+                if (_disc != null)
+                    return _disc;
+
+                const int size = 64;
+                var pixels = new Color32[size * size];
+                for (var y = 0; y < size; y++)
+                for (var x = 0; x < size; x++)
+                {
+                    var distance = Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), Vector2.one * size / 2);
+                    pixels[y * size + x] = new Color32(255, 255, 255,
+                        (byte)(255 * Mathf.Clamp01(size / 2f - distance + 0.5f)));
+                }
+
+                _disc = new Texture2D(size, size, TextureFormat.RGBA32, false)
+                    { wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.HideAndDontSave };
+                _disc.SetPixels32(pixels);
+                _disc.Apply();
+                return _disc;
+            }
+        }
 
         private static Material CompositeMaterial => _material != null
             ? _material
@@ -180,7 +207,7 @@ namespace PLUME.Viewer
                 var box = new Rect(Vector2.Scale(pin, new Vector2(_image.width, _image.height)) + offset -
                                    Vector2.Scale(pivot, boxSize), boxSize);
 
-                DrawBox(box, Shown(style.backgroundColor, style.opacity));
+                DrawBox(box, Shown(style.backgroundColor, style.opacity), style.borderTopLeftRadius * scale);
                 DrawText(text, size, new Vector2(box.xMin + padding.x, box.yMin + padding.y),
                     Shown(style.color, style.opacity));
             }
@@ -234,18 +261,29 @@ namespace PLUME.Viewer
                 return read.Task;
             }
 
-            private void DrawBox(Rect box, Color color)
+            // Its corners rounded by radius pixels, as the UI's border radius: nine quads over the quarters and the
+            // middle of a disc.
+            private void DrawBox(Rect box, Color color, float radius = 0)
             {
                 if (color.a <= 0)
                     return;
 
-                DrawQuads(Texture2D.whiteTexture, () =>
+                radius = Mathf.Min(radius, box.width / 2, box.height / 2);
+                var xs = new[] { box.xMin, box.xMin + radius, box.xMax - radius, box.xMax };
+                var ys = new[] { box.yMin, box.yMin + radius, box.yMax - radius, box.yMax };
+                var uvs = new[] { 0, 0.5f, 0.5f, 1 };
+                DrawQuads(radius > 0 ? Disc : Texture2D.whiteTexture, () =>
                 {
                     GL.Color(color);
-                    GL.Vertex3(box.xMin, box.yMin, 0);
-                    GL.Vertex3(box.xMax, box.yMin, 0);
-                    GL.Vertex3(box.xMax, box.yMax, 0);
-                    GL.Vertex3(box.xMin, box.yMax, 0);
+                    for (var i = 0; i < 3; i++)
+                    for (var j = 0; j < 3; j++)
+                    {
+                        foreach (var (x, y) in new[] { (i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1) })
+                        {
+                            GL.TexCoord2(uvs[x], 1 - uvs[y]);
+                            GL.Vertex3(xs[x], ys[y], 0);
+                        }
+                    }
                 });
             }
 
