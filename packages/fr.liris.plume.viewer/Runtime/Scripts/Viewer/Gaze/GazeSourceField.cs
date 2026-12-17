@@ -184,8 +184,8 @@ namespace PLUME.Viewer
             _warning.text = reading.State switch
             {
                 GazeReadingState.HeadPoseNeeded or GazeReadingState.HeadPoseAccepted =>
-                    "This record has no eye tracker. The only gaze is the head direction. Use it only if head " +
-                    "direction suits your analysis.",
+                    "This record has no eye tracker: the only gaze is the head direction. Tick \"Use head pose as " +
+                    "gaze\" only if head direction suits your analysis.",
                 GazeReadingState.FrameNeeded or GazeReadingState.FrameChosen =>
                     $"The gaze frame can't be confirmed: {reading.Reason}. Choose the frame its eye tracker reports.",
                 _ => ""

@@ -418,5 +418,18 @@ namespace PLUME.Tests
                 File.Delete(recordPath + ".viewer.json");
             }
         }
+
+        [Test]
+        public void TheFrameAwaited_IsToldByTheGazeFieldOnly_NotAgainWithTheOtherInputs()
+        {
+            var record = NewRecord(Array.Empty<IMessage>(), GazeFrom15Ms);
+            var parameters = new EyeGazeHeatmapParameters
+            {
+                Gaze = Gaze(record), Receivers = RecordedObjectSet.Only<Renderer>()
+            };
+
+            Assert.AreEqual("Choose the gaze frame to generate.", parameters.MissingInput());
+            Assert.AreEqual("Choose the receivers to generate.", parameters.MissingInput(gazeChoice: false));
+        }
     }
 }

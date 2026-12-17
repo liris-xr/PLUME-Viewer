@@ -122,7 +122,8 @@ namespace PLUME.Viewer.Visualizers
                 }
 
                 // A slot kept while on, hidden but laid out without a status, for playback not to shift the panel.
-                var status = layer.Started ? MissingInput(layer) ?? Status(layer) : null;
+                // But the gaze choice it waits for, which the gaze field tells.
+                var status = layer.Started ? MissingInput(layer, gazeChoice: false) ?? Status(layer) : null;
                 layer.Status.text = status ?? "";
                 layer.Status.style.display = layer.Started ? DisplayStyle.Flex : DisplayStyle.None;
                 layer.Status.style.visibility = status != null ? Visibility.Visible : Visibility.Hidden;
@@ -391,8 +392,8 @@ namespace PLUME.Viewer.Visualizers
         }
 
         // What the visualizer waits for before it draws: the value its options reject, or else "Choose the XR camera
-        // to show.", or null.
-        private string MissingInput(Layer layer)
+        // to show.", or null; gazeChoice as for AnalysisParameters.Validate.
+        private string MissingInput(Layer layer, bool gazeChoice = true)
         {
             string missing = null;
             Call(layer, () =>
@@ -402,7 +403,7 @@ namespace PLUME.Viewer.Visualizers
                     return;
 
                 var empty = AnalysisParameter.Of(options.GetType()).FirstOrDefault(p => p.IsMissing(options));
-                missing = ParametersForm.ToShow(options.Validate()?.Message) ??
+                missing = ParametersForm.ToShow(options.Validate(gazeChoice)?.Message) ??
                           (empty != null ? $"Choose the {empty.Noun} to show." : null);
             });
             return missing;

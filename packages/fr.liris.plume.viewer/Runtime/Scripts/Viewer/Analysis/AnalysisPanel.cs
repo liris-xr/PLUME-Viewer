@@ -178,7 +178,8 @@ namespace PLUME.Viewer
         }
 
         // Generating is offered while no analysis generates, and once the inputs are complete, the first missing one
-        // named above the button; the generation of this analysis shows its progress instead, and can be cancelled.
+        // named above the button but the gaze choice, which its field tells; the generation of this analysis shows its
+        // progress instead, and can be cancelled.
         public override void Refresh()
         {
             _options.Refresh();
@@ -186,8 +187,9 @@ namespace PLUME.Viewer
             var otherAnalysisGenerating = _player.IsAnalysisGenerating && !generating;
             var missingInput = generating ? null : _parameters.MissingInput();
             _generateButton.SetEnabled(!generating && !otherAnalysisGenerating && missingInput == null);
+            var missingShown = missingInput == null ? null : _parameters.MissingInput(gazeChoice: false);
             SetGenerationMessage(generating ? null
-                : missingInput != null ? (missingInput, HelpBoxMessageType.Error)
+                : missingShown != null ? (missingShown, HelpBoxMessageType.Error)
                 : GenerationMessage);
 
             _generateButton.style.display = generating ? DisplayStyle.None : DisplayStyle.Flex;
