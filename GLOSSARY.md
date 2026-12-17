@@ -140,7 +140,9 @@ viewer fills and shares with every gaze panel that reads it. A record may hold s
 eye tracker and a separate sensor. Its frame, the space its poses are given in, holds for the whole record; only
 whether a sample is usable varies over time. Each one: where it is at a frame, and the samples a frame holds at the eye
 tracker's rate. It sees what its XR camera draws, on the layers the camera draws, from the camera's near plane
-on. What the centre of the gaze lands on is a **Pick hit**: the object the gaze visualizer names, the Eye Gaze heatmap
+on, but not the objects attached to the camera at that frame (its children: a vignette, a fade quad, a head-locked
+HUD), which move with the eye: they neither catch nor block the gaze, unless the user asks for them on the source.
+What the centre of the gaze lands on is a **Pick hit**: the object the gaze visualizer names, the Eye Gaze heatmap
 per object.
 
 **Gaze reading** (`GazeReading`):

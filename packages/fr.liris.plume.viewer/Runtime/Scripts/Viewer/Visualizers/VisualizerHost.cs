@@ -138,7 +138,10 @@ namespace PLUME.Viewer.Visualizers
             if (!_player.IsRecordLoaded)
                 return;
 
-            var time = _player.GetCurrentPlayTimeInNanoseconds();
+            // The scene's time, not the play time: during a jump, the play time is already the new one while the scene
+            // still shows the old one, and a frame read then would pair the new time with the old scene, kept once the
+            // jump is done as the time doesn't change again.
+            var time = _player.GetReplayedTimeInNanoseconds();
             foreach (var layer in _layers.Where(layer => layer.Started).ToList())
             {
                 var missing = MissingInput(layer);

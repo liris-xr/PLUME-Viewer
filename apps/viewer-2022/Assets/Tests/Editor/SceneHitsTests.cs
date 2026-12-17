@@ -55,6 +55,8 @@ namespace PLUME.Tests
 
         private static readonly Quaternion Down = Quaternion.Euler(90, 0, 0);
         private static readonly Guid Panel = Guid.NewGuid();
+        private static readonly Guid XRCamera = Guid.NewGuid();
+        private static readonly Guid Vignette = Guid.NewGuid();
         private static readonly Matrix4x4 Lens = GazeSource.Lens(2.5f, 0.3f);
 
         private string _path;
@@ -74,6 +76,18 @@ namespace PLUME.Tests
                 { Id = 10, Guid = Guid.NewGuid().ToString(), GameObject = new GameObjectIdentifier { Id = 1 } });
             _record.Ids.Declare(new ComponentDeclaration
                 { Id = 11, Guid = Guid.NewGuid().ToString(), GameObject = new GameObjectIdentifier { Id = 2 } });
+            // The gaze's XR camera, and a vignette with a renderer of its own, drawn in the tests that ask for it.
+            foreach (var (id, guid) in new[] { (5u, XRCamera), (6u, Vignette) })
+            {
+                var transform = Guid.NewGuid().ToString();
+                _record.Ids.Declare(new GameObjectDeclaration
+                    { Id = id, Guid = guid.ToString(), TransformGuid = transform });
+                _record.Ids.Declare(new ComponentDeclaration
+                    { Id = id, Guid = transform, GameObject = new GameObjectIdentifier { Id = id } });
+            }
+
+            _record.Ids.Declare(new ComponentDeclaration
+                { Id = 16, Guid = Guid.NewGuid().ToString(), GameObject = new GameObjectIdentifier { Id = 6 } });
 
             _modules = RecordQueriesTests.Modules();
             _plane = new Mesh
@@ -128,18 +142,19 @@ namespace PLUME.Tests
             }));
         }
 
-        // What the gaze hits at each frame held in [start, end], in order: its XR camera the child, with a camera
-        // drawing those layers from that near plane, each frame set up first.
+        // What the gaze hits at each frame held in [start, end], in order: its XR camera an object of its own, with a
+        // camera drawing those layers from that near plane, each frame set up first.
         private List<PickHit?> GazeHits(ulong start, ulong end, Action<Viewer.Frame> setUp = null, float near = 0.3f,
-            int cullingMask = ~0)
+            int cullingMask = ~0, bool cameraObjectsSeen = false)
         {
-            var gaze = new GazeSource(_record, RecordQueriesTests.Child, GazePosition, GazeRotation,
-                EyeGazeCoordinateSystem.World);
+            var gaze = new GazeSource(_record, XRCamera, GazePosition, GazeRotation, EyeGazeCoordinateSystem.World,
+                cameraObjectsSeen: cameraObjectsSeen);
             var hits = new List<PickHit?>();
             var queries = Queries(start, end);
             RecordQueriesTests.Run(queries, queries.HeldFrames(frame =>
             {
-                var xrCamera = frame.ObjectOf(RecordQueriesTests.ChildObject);
+                var xrCamera = frame.Context.GetOrCreateTransformByIdentifier(new ComponentIdentifier { Id = 5 })
+                    .gameObject;
                 if (!xrCamera.TryGetComponent<Camera>(out var camera))
                     camera = xrCamera.AddComponent<Camera>();
                 camera.nearClipPlane = near;
@@ -290,6 +305,41 @@ namespace PLUME.Tests
             var hits = GazeHits(10, 15, frame => frame.Hide(RecordQueriesTests.ParentObject));
 
             Assert.That(hits.Single(), Is.Null);
+        }
+
+        [Test]
+        public void TheGaze_SeesThroughTheObjectsOnItsCamera_UnlessTheyCatchIt([Values] bool cameraObjectsSeen)
+        {
+            // Down on the vignette's plane, under the XR camera 0.5 m above the parent's.
+            Gaze(5, new Vector3(0.25f, 1, 0.1f), Down);
+            _modules.GetComponent<RecordedPlanesPlayerModule>().renderers = new uint[] { 10, 11, 16 };
+
+            var hits = GazeHits(10, 15, frame => PutVignette(frame, onCamera: true),
+                cameraObjectsSeen: cameraObjectsSeen);
+
+            Assert.That(hits.Single()?.Object.Guid,
+                Is.EqualTo(cameraObjectsSeen ? Vignette : RecordQueriesTests.Parent));
+        }
+
+        [Test]
+        public void AnObjectTakenOffTheCamera_CatchesTheGazeFromThatFrame()
+        {
+            // Down on the vignette's plane, 0.5 m above the parent's, on the XR camera until the frame at 20.
+            Gaze(5, new Vector3(0.25f, 1, 0.1f), Down);
+            _modules.GetComponent<RecordedPlanesPlayerModule>().renderers = new uint[] { 10, 11, 16 };
+
+            var hits = GazeHits(10, 25, frame => PutVignette(frame, onCamera: frame.Timestamp < 20));
+
+            Assert.That(hits.Select(hit => hit?.Object.Guid),
+                Is.EqualTo(new Guid?[] { RecordQueriesTests.Parent, Vignette }));
+        }
+
+        // The vignette 0.5 m above the parent's plane, under the XR camera or not.
+        private static void PutVignette(Viewer.Frame frame, bool onCamera)
+        {
+            var vignette = frame.ObjectOf(new RecordedObject<GameObject>(Vignette)).transform;
+            vignette.SetParent(onCamera ? frame.ObjectOf(new RecordedObject<GameObject>(XRCamera)).transform : null);
+            vignette.position = new Vector3(0, 0.5f, 0);
         }
 
         [Test]
