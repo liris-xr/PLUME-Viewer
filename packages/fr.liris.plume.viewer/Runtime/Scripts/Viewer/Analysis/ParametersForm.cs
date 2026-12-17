@@ -60,11 +60,15 @@ namespace PLUME.Viewer
 
         private readonly List<Binding> _bindings = new();
         private readonly List<(ParameterGroup Group, Func<AnalysisParameters, bool> DisplayIf)> _groups = new();
+        private readonly bool _shows;
         private bool _validated;
 
-        public ParametersForm(AnalysisParameters parameters)
+        /// <param name="shows">Whether the parameters are a visualizer's, which shows rather than generates: what
+        /// they wait for is told so (see <see cref="ToShow"/>).</param>
+        public ParametersForm(AnalysisParameters parameters, bool shows = false)
         {
             Parameters = parameters;
+            _shows = shows;
             var type = parameters.GetType();
 
             if (type.GetCustomAttribute<ParametersLayoutAttribute>() is { } layout)
@@ -151,13 +155,17 @@ namespace PLUME.Viewer
                 binding.Write(binding.Parameter.Field.GetValue(Parameters));
                 binding.Field.style.display = Display(binding.Parameter.IsRelevant(Parameters));
                 var isRejected = rejected?.ParameterName == binding.Parameter.Name;
-                binding.Rejection.text = isRejected ? rejected.Message : "";
+                binding.Rejection.text = !isRejected ? "" : _shows ? ToShow(rejected.Message) : rejected.Message;
                 binding.Rejection.style.display = Display(isRejected);
             }
 
             foreach (var (group, displayIf) in _groups)
                 group.style.display = Display(displayIf == null || displayIf(Parameters));
         }
+
+        /// <summary>What a visualizer waits for, of what generating waits for, e.g. "Choose the XR camera to show." of
+        /// "Choose the XR camera to generate.": the parameters, e.g. a gaze source, tell it for an analysis.</summary>
+        internal static string ToShow(string message) => message?.Replace(" to generate.", " to show.");
 
         private static DisplayStyle Display(bool shown) => shown ? DisplayStyle.Flex : DisplayStyle.None;
 

@@ -70,6 +70,18 @@ namespace PLUME.Tests
         }
     }
 
+    // Waiting for its source, as a gaze source tells it.
+    internal sealed class SourceParameters : AnalysisParameters
+    {
+        public float Source = -1;
+
+        protected override void OnValidate()
+        {
+            if (Source < 0)
+                throw new ParameterException(nameof(Source), "Choose the source to generate.");
+        }
+    }
+
     // Laid out by a UXML of the tests' Resources.
     [ParametersLayout("parameters_layout_test")]
     internal sealed class LaidOutParameters : AnalysisParameters
@@ -238,6 +250,15 @@ namespace PLUME.Tests
 
             Assert.That(rejection.style.display.value, Is.EqualTo(DisplayStyle.None));
             Assert.That(parameters.MissingInput(), Is.Null);
+        }
+
+        [Test]
+        public void WhatAVisualizerWaitsFor_IsToldToShow_NotToGenerate()
+        {
+            Assert.That(new ParametersForm(new SourceParameters()).Root.Q<HelpBox>().text,
+                Is.EqualTo("Choose the source to generate."));
+            Assert.That(new ParametersForm(new SourceParameters(), true).Root.Q<HelpBox>().text,
+                Is.EqualTo("Choose the source to show."));
         }
 
         [Test]
