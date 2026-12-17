@@ -39,7 +39,9 @@ namespace PLUME.Viewer
         }
 
         /// <summary>Applies <see cref="OnValidate"/>: the value it rejected, or null.</summary>
-        internal ParameterException Validate()
+        /// <param name="gazeChoice">Whether a gaze source waiting for the user's choice of how to read it is rejected:
+        /// not to tell it again where its field tells it already.</param>
+        internal ParameterException Validate(bool gazeChoice = true)
         {
             try
             {
@@ -52,7 +54,8 @@ namespace PLUME.Viewer
 
             // A gaze source tells what it lacks, e.g. the frame to read it in.
             return AnalysisParameter.Of(GetType())
-                .Select(parameter => parameter.Field.GetValue(this) is GazeSource { Missing: { } missing }
+                .Select(parameter => parameter.Field.GetValue(this) is GazeSource gaze &&
+                                     (gazeChoice ? gaze.Missing : gaze.MissingBesidesChoice) is { } missing
                     ? new ParameterException(parameter.Name, missing)
                     : null)
                 .FirstOrDefault(rejected => rejected != null);
@@ -62,10 +65,12 @@ namespace PLUME.Viewer
         /// The first value rejected by <see cref="OnValidate"/>, or else missing, for the user, e.g. "Choose the
         /// caster to generate.", or null: generating waits for it. A group on tells its own.
         /// </summary>
-        internal string MissingInput() => Validate()?.Message ?? AnalysisParameter.Of(GetType())
+        /// <param name="gazeChoice">As for <see cref="Validate"/>.</param>
+        internal string MissingInput(bool gazeChoice = true) => Validate(gazeChoice)?.Message ?? AnalysisParameter
+            .Of(GetType())
             .Select(parameter => parameter.IsMissing(this) ? parameter.MissingMessage
                 : parameter.IsRelevant(this) && parameter.Field.GetValue(this) is AnalysisParameters group
-                    ? group.MissingInput()
+                    ? group.MissingInput(gazeChoice)
                     : null)
             .FirstOrDefault(missing => missing != null);
 

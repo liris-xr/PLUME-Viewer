@@ -231,6 +231,9 @@ namespace PLUME.Viewer.Player
                 SwitchToRecordRenderPipeline(_record, assets);
                 RegisterRecordDiffusionProfiles(assets);
 
+                stage = "reading the gaze choices kept with the record";
+                GazeChoices.Load(_record, recordPath);
+
                 Record = _record;
                 Assets = assets;
 

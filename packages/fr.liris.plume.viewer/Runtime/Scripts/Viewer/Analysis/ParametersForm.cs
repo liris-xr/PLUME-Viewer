@@ -153,7 +153,8 @@ namespace PLUME.Viewer
                 return;
 
             _validated = true;
-            var rejected = Parameters.Validate();
+            // A gaze source's field tells the choice it waits for itself.
+            var rejected = Parameters.Validate(gazeChoice: false);
             foreach (var binding in _bindings)
             {
                 binding.Write(binding.Parameter.Field.GetValue(Parameters));

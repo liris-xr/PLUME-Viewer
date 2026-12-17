@@ -146,8 +146,12 @@ namespace PLUME.Viewer
         /// <summary>What generating waits for, for the user, e.g. "Choose the gaze frame to generate."; null when
         /// nothing.</summary>
         internal string Missing =>
-            Camera.IsEmpty ? "Choose the XR camera to generate."
-            : _actions.MissingSamples ?? (MissingChoice(Reading) is { } choice ? $"{choice} to generate." : null);
+            MissingBesidesChoice ?? (MissingChoice(Reading) is { } choice ? $"{choice} to generate." : null);
+
+        /// <summary><see cref="Missing"/> but the user's choice of how to read the gaze, which its field tells next to
+        /// the choice, e.g. "Choose the XR camera to generate."; null when nothing else.</summary>
+        internal string MissingBesidesChoice =>
+            Camera.IsEmpty ? "Choose the XR camera to generate." : _actions.MissingSamples;
 
         /// <summary>The same source for a generation, telling what it serves it (see <see cref="Served"/>).</summary>
         internal GazeSource Serving()
