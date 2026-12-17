@@ -55,6 +55,11 @@ namespace PLUME.Viewer
         };
 
         private readonly DropdownField _cameraField;
+
+        // Offered while the main camera rendered to an XR display whose eyes' views were recorded.
+        private static readonly string[] EyeChoices = { "Left", "Right" };
+        private readonly DropdownField _eyeField;
+
         private readonly DropdownField _aspectField;
         // Below this width, the view's toolbar control moves into its settings popover.
         private const float NarrowWidth = 600;
@@ -135,6 +140,9 @@ namespace PLUME.Viewer
             _cameraField.choices = CameraChoices.Select(choice => choice.Name).ToList();
             _cameraField.index = 0;
             _cameraField.RegisterValueChangedCallback(_ => SetCamera(CameraChoices[_cameraField.index].Type));
+            _eyeField = Root.Q<DropdownField>("eye-selection");
+            _eyeField.choices = EyeChoices.ToList();
+            _eyeField.index = 0;
             _alignButton.clicked += () => Rig.Free.ResetView();
             _maximizeButton.toggled += _ => toggleMaximize();
 
@@ -221,6 +229,9 @@ namespace PLUME.Viewer
         /// <summary>Called every frame.</summary>
         public void Update(bool generating, bool buffering)
         {
+            RefreshEyes();
+
+
             // A viewport in a tab not shown renders nothing, for no cost; nor one a view covers.
             var visible = IsVisible;
             var camera = Rig.Current.GetCamera();
@@ -470,6 +481,19 @@ namespace PLUME.Viewer
             _alignButton.style.display = free ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
+        // The eye the main camera shows, chosen while it has the eyes' views of the recorded XR display.
+        private void RefreshEyes()
+        {
+            var offered = Rig.Current == Rig.Main && Rig.Main.HasEyeViews;
+            _eyeField.style.display = offered ? DisplayStyle.Flex : DisplayStyle.None;
+            Rig.Main.Eye = !offered ? null
+                : _eyeField.index == 1 ? Camera.StereoscopicEye.Right
+                : Camera.StereoscopicEye.Left;
+        }
+
+        // Shown at its texture's size, which its projection is for.
+        private bool ShowsEye => Rig.Current == Rig.Main && Rig.Main.Eye != null;
+
         private static void OnNavigationMove(NavigationMoveEvent evt)
         {
             // Navigation keys (WASD, arrows, joystick) move the camera, not the focus to another panel.
@@ -499,7 +523,8 @@ namespace PLUME.Viewer
                     _aspectField.SetValueWithoutNotify(recordedLabel);
             }
 
-            var selected = _aspectField.index;
+            _aspectField.SetEnabled(!ShowsEye);
+            var selected = ShowsEye ? 0 : _aspectField.index;
             var aspect = selected > 0 && selected <= AspectPresets.Length
                 ? AspectPresets[selected - 1]
                 : hasRecordedSize ? recordedSize : AspectPresets[0];

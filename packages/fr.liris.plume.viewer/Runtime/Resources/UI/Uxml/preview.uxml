@@ -5,6 +5,8 @@
     <ui:VisualElement name="preview" focusable="true">
         <ui:VisualElement name="preview-toolbar">
             <PLUME.UI.Element.FittedDropdownField label="Camera:" name="camera-selection"/>
+            <PLUME.UI.Element.FittedDropdownField label="Eye:" name="eye-selection"
+                              tooltip="The eye of the recorded XR display seen through: its view and projection, at its texture's size. Both shows each eye in a viewport of its own, side by side."/>
             <ui:Button name="align-to-main" class="preview-toolbar__btn"
                        tooltip="Align to Main Camera: moves the free camera to the main camera's current position and direction, without its roll. Its field of view is kept.">
                 <ui:VisualElement name="img" picking-mode="Ignore" class="img"/>
