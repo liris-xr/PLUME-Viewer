@@ -12,13 +12,18 @@ namespace PLUME.Viewer
 
         public EyeGazeExclusionsBox() : base("", HelpBoxMessageType.Info)
         {
-            // The details unfold under the summary, across the box.
-            style.flexWrap = Wrap.Wrap;
+            // The details unfold under the summary, aligned with it: not indented by the foldouts around the box,
+            // whose depth would push the toggle out of it.
+            var summary = this.Q<Label>(className: labelUssClassName);
+            var column = new VisualElement { style = { flexGrow = 1, flexShrink = 1 } };
+            Insert(IndexOf(summary), column);
+            column.Add(summary);
             var foldout = new Foldout { text = "Details", value = false };
-            foldout.style.width = Length.Percent(100);
+            foldout.Q(className: Foldout.toggleUssClassName).style.marginLeft = 0;
+            foldout.contentContainer.style.marginLeft = 0;
             _details.style.whiteSpace = WhiteSpace.Normal;
             foldout.Add(_details);
-            Add(foldout);
+            column.Add(foldout);
             Show(null);
         }
 
