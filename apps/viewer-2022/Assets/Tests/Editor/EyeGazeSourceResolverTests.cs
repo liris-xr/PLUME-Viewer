@@ -176,6 +176,57 @@ namespace PLUME.Tests
             Assert.AreEqual(EyeGazeSourceVerdict.Guaranteed, Resolve(3025 * Ms));
         }
 
+        // XRI 3's starter rig: its camera reads "XRI Head/Position" and "XRI Head/Rotation", bound to the headset and,
+        // as alternatives, to the phone of handheld AR.
+        private static readonly string[] XriHeadPosition =
+            { "<XRHMD>/centerEyePosition", "<HandheldARInputDevice>/devicePosition" };
+
+        private static readonly string[] XriHeadRotation =
+            { "<XRHMD>/centerEyeRotation", "<HandheldARInputDevice>/deviceRotation" };
+
+        private void XriStarterRig()
+        {
+            StandardRig();
+            At(0, new TrackedPoseDriverUpdate
+            {
+                Component = new ComponentIdentifier { Id = PoseDriver },
+                PositionInput = new InputBindingPaths { Paths = { XriHeadPosition } },
+                RotationInput = new InputBindingPaths { Paths = { XriHeadRotation } }
+            });
+        }
+
+        [Test]
+        public void XriStarterRig_WithAHandheldArAlternative_IsGuaranteed()
+        {
+            XriStarterRig();
+
+            Assert.AreEqual(EyeGazeSourceVerdict.Guaranteed, Resolve(2000 * Ms));
+        }
+
+        [Test]
+        public void PoseDriverActionBoundToAnotherDevice_IsNotGuaranteed_ThoughABindingNamesTheHeadset()
+        {
+            const uint phone = 3;
+            XriStarterRig();
+            At(0, new InputDevice { Id = phone, Layout = "HandheldARInputDevice", BaseLayouts = { "TrackedDevice" } });
+            At(0, new InputAction { Name = "XRI Head/Position", BindingPaths = { XriHeadPosition } });
+            At(0, new InputActionControls
+            {
+                Action = "XRI Head/Position",
+                Controls = { new InputActionControl { Path = "/HandheldARInputDevice/devicePosition", Device = phone } }
+            });
+            At(3000 * Ms, new InputActionControls
+            {
+                Action = "XRI Head/Position",
+                Controls = { new InputActionControl { Path = "/OculusHMD/centerEyePosition", Device = Hmd } }
+            });
+
+            var source = Resolver().Resolve(Action, 2000 * Ms, Camera);
+            Assert.AreEqual(EyeGazeSourceVerdict.NotGuaranteed, source.Verdict);
+            StringAssert.Contains("tracked pose driver", source.Reason);
+            Assert.AreEqual(EyeGazeSourceVerdict.Guaranteed, Resolve(4000 * Ms));
+        }
+
         [Test]
         public void RotationOnlyPoseDriver_IsNotGuaranteed()
         {
