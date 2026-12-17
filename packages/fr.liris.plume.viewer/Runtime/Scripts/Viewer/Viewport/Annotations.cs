@@ -569,8 +569,13 @@ namespace PLUME.Viewer
                 viewportPoint.y > 1)
                 return null;
 
-            var size = label.MeasureTextSize(label.text, 0, VisualElement.MeasureMode.Undefined, 0,
-                VisualElement.MeasureMode.Undefined) + new Vector2(LabelPadding.x * 2, LabelPadding.y * 2);
+            var text = label.MeasureTextSize(label.text, 0, VisualElement.MeasureMode.Undefined, 0,
+                VisualElement.MeasureMode.Undefined);
+            // Not a number for a label made this frame, its style not resolved yet: measured empty until it is, for its
+            // leader not to be placed at no point.
+            if (!float.IsFinite(text.x) || !float.IsFinite(text.y))
+                text = Vector2.zero;
+            var size = text + new Vector2(LabelPadding.x * 2, LabelPadding.y * 2);
             var anchor = new Vector2(viewportPoint.x * overlay.x, (1 - viewportPoint.y) * overlay.y - LabelMargin);
             return new Rect(anchor.x - size.x / 2, anchor.y - size.y, size.x, size.y);
         }
