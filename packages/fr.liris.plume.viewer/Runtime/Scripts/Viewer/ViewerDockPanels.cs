@@ -96,21 +96,21 @@ namespace PLUME.Viewer
         }
 
         /// <summary>
-        /// The preview in the middle, the hierarchy on the left, the inspector, visualizers and markers on the right, the
-        /// timeline with the playback controls at the bottom. No analysis: each is opened from Window > Analysis.
+        /// The preview in the middle, the hierarchy on the left, the inspector and visualizers on the right, the timeline
+        /// with the playback controls and the markers at the bottom. No analysis: each is opened from Window > Analysis.
         /// </summary>
         public static DockNode DefaultLayout(IDockPanelFactory factory)
         {
             DockTabs Tabs(params string[] kinds)
             {
-                return new DockTabs(kinds.Select(kind => factory.Create(kind, null)).Where(p => p != null).ToArray());
+                // The first one shown.
+                return new DockTabs(kinds.Select(kind => factory.Create(kind, null)).Where(p => p != null).ToArray())
+                    { Active = 0 };
             }
 
-            var right = Tabs(Inspector, Visualizers, Markers);
-            right.Active = 0;
-
-            var top = new DockSplit(false, 0, 280, Tabs(Hierarchy), new DockSplit(false, 1, 400, Tabs(Preview), right));
-            return new DockSplit(true, 1, 260, top, Tabs(Timeline));
+            var top = new DockSplit(false, 0, 280, Tabs(Hierarchy),
+                new DockSplit(false, 1, 400, Tabs(Preview), Tabs(Inspector, Visualizers)));
+            return new DockSplit(true, 1, 260, top, Tabs(Timeline, Markers));
         }
 
         public DockPanel Create(string kind, string state)
