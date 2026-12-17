@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -56,20 +57,21 @@ namespace PLUME.Viewer
         /// parameters kept, each data set named after its field and given its unit and time range, then completed,
         /// its warnings told on the result.
         /// </summary>
-        /// <param name="hidden">The objects the generation's frames hid, which its heatmaps leave out; none when null.
-        /// </param>
-        internal void Complete(TimeRange timeRange, AnalysisParameters parameters,
-            IReadOnlyCollection<Guid> hidden = null)
+        internal void Complete(TimeRange timeRange, AnalysisParameters parameters)
         {
             TimeRange = timeRange;
             GeneratedWith = parameters;
+            // The objects its parameters ignore (their Ignored field), which its heatmaps' views leave out, but not
+            // the others its generation hid, e.g. a position heatmap's caster.
+            var ignored = (parameters?.GetType().GetField("Ignored")?.GetValue(parameters) as IEnumerable)
+                ?.OfType<IRecordedObject>().Select(recordedObject => recordedObject.Guid).ToArray();
             foreach (var field in DataSetFields(GetType()))
             {
                 if (field.GetValue(this) is not DataSet dataSet)
                     continue;
 
-                if (dataSet is SpatialValues spatial && hidden != null)
-                    spatial.Hidden = hidden.ToArray();
+                if (dataSet is SpatialValues spatial && ignored != null)
+                    spatial.Hidden = ignored;
 
                 dataSet.Name = AnalysisParameter.LabelOf(field.Name);
                 dataSet.Unit = field.GetCustomAttribute<UnitAttribute>()?.Unit;

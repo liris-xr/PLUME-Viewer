@@ -389,6 +389,8 @@ namespace PLUME.Tests
             Assert.That(((SampleValues)result.PresenceDuration.Store).MeshValues, Is.Empty);
             // Its views draw it neither, e.g. a vignette in front of the camera would cover them.
             Assert.That(result.PresenceDuration.Hidden, Has.Member(RecordQueriesTests.ParentObject.Guid));
+            // Its caster, hidden from its projections only, is still drawn in its views.
+            Assert.That(result.PresenceDuration.Hidden, Has.No.Member(RecordQueriesTests.Late));
         }
 
         [Test]
