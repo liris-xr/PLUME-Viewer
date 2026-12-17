@@ -23,12 +23,39 @@ namespace PLUME.UI.Element
         }
     }
 
-    /// <summary>A dropdown field as wide as its widest choice.</summary>
+    /// <summary>
+    /// A dropdown field as wide as its widest choice, so that it keeps its width whatever the choice, as in a form; or,
+    /// with <see cref="FitsSelection"/>, as wide as the choice selected, as in a toolbar.
+    /// </summary>
     public class FittedDropdownField : DropdownField
     {
         [Preserve]
         public new class UxmlFactory : UxmlFactory<FittedDropdownField, UxmlTraits>
         {
+        }
+
+        public new class UxmlTraits : DropdownField.UxmlTraits
+        {
+            private readonly UxmlBoolAttributeDescription _fitsSelection = new() { name = "fits-selection" };
+
+            public override void Init(VisualElement element, IUxmlAttributes bag, CreationContext context)
+            {
+                base.Init(element, bag, context);
+                ((FittedDropdownField)element).FitsSelection = _fitsSelection.GetValueFromBag(bag, context);
+            }
+        }
+
+        private bool _fitsSelection;
+
+        /// <summary>As wide as the choice selected rather than as the widest choice.</summary>
+        public bool FitsSelection
+        {
+            get => _fitsSelection;
+            set
+            {
+                _fitsSelection = value;
+                PopupFitting.FitInput(this, choices, value);
+            }
         }
 
         public override List<string> choices
@@ -37,21 +64,27 @@ namespace PLUME.UI.Element
             set
             {
                 base.choices = value;
-                PopupFitting.FitInput(this, value);
+                PopupFitting.FitInput(this, value, _fitsSelection);
             }
         }
     }
 
     /// <summary>
-    /// Sizes the input of a popup field to its widest choice, so that it keeps its width whatever the choice, up to the
-    /// width of its menu (see <see cref="PopupMenuStyle"/>).
+    /// Sizes the input of a popup field to its widest choice, so that it keeps its width whatever the choice, or to the
+    /// choice selected; either up to the width of its menu (see <see cref="PopupMenuStyle"/>).
     /// </summary>
     internal static class PopupFitting
     {
-        // The choices each input is fitted to.
-        private static readonly ConditionalWeakTable<VisualElement, IReadOnlyCollection<string>> Fitted = new();
+        private sealed class Fitting
+        {
+            public IReadOnlyCollection<string> Choices;
+            public bool FitsSelection;
+        }
 
-        public static void FitInput(VisualElement field, IReadOnlyCollection<string> choices)
+        // How each input is fitted.
+        private static readonly ConditionalWeakTable<VisualElement, Fitting> Fitted = new();
+
+        public static void FitInput(VisualElement field, IReadOnlyCollection<string> choices, bool fitsSelection = false)
         {
             var input = field.Q(className: BaseField<string>.inputUssClassName);
             if (input == null || choices == null || choices.Count == 0)
@@ -63,18 +96,28 @@ namespace PLUME.UI.Element
             if (!Fitted.TryGetValue(input, out _))
                 input.RegisterCallback<GeometryChangedEvent>(_ => Fit(input));
 
-            Fitted.AddOrUpdate(input, choices);
+            Fitted.AddOrUpdate(input, new Fitting { Choices = choices, FitsSelection = fitsSelection });
             Fit(input);
         }
 
         private static void Fit(VisualElement input)
         {
             var text = input.Q<TextElement>();
-            if (!(input.layout.width > 0) || !Fitted.TryGetValue(input, out var choices))
+            if (!(input.layout.width > 0) || !Fitted.TryGetValue(input, out var fitting))
                 return;
 
             // Cut as its menu style says, beyond the width it is capped to.
             PopupFieldMenus.ApplyOverflow(text);
+
+            // As wide as its text: the choice selected, up to its menu's width.
+            if (fitting.FitsSelection)
+            {
+                input.style.minWidth = StyleKeyword.Null;
+                input.style.maxWidth = PopupMenuStyle.Of(input).MaxWidth;
+                return;
+            }
+
+            var choices = fitting.Choices;
 
             var widest = choices.Max(choice => text.MeasureTextSize(choice, 0, VisualElement.MeasureMode.Undefined, 0,
                 VisualElement.MeasureMode.Undefined).x);
