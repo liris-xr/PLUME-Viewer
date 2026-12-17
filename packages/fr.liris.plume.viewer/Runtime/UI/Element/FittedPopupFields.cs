@@ -63,6 +63,9 @@ namespace PLUME.UI.Element
             if (!Fitted.TryGetValue(input, out _))
                 input.RegisterCallback<GeometryChangedEvent>(_ => Fit(input));
 
+            // Its fitted width, not all the room it is measured in: growing, a field measured within a row at most as
+            // wide as it (as when its text or state changes) takes that whole row as its size, and starves the others.
+            input.style.flexGrow = 0;
             Fitted.AddOrUpdate(input, choices);
             Fit(input);
         }
@@ -79,13 +82,30 @@ namespace PLUME.UI.Element
             var widest = choices.Max(choice => text.MeasureTextSize(choice, 0, VisualElement.MeasureMode.Undefined, 0,
                 VisualElement.MeasureMode.Undefined).x);
             // No wider than its menu, beyond which the text is cut.
-            var width = Mathf.Min(Mathf.Ceil(widest + input.layout.width - text.layout.width),
-                PopupMenuStyle.Of(input).MaxWidth);
+            var width = Mathf.Min(Mathf.Ceil(widest + Frame(input, text)), PopupMenuStyle.Of(input).MaxWidth);
             // Layouts snap to the pixel grid, which at a scaled panel's fractional scale is off by a pixel either
             // way with where the input lies: refitting to that would lay out again, endlessly.
             var current = input.resolvedStyle.minWidth.value;
             if (width > current || width < current - 2)
                 input.style.minWidth = width;
         }
+
+        // What the input adds around its text, from its styles: not the input's width less the text's, which counts
+        // the room the fitting itself gave a shorter choice, and so grows with every fitting.
+        private static float Frame(VisualElement input, TextElement text)
+        {
+            var frame = Horizontal(input.resolvedStyle) + Horizontal(text.resolvedStyle) + text.resolvedStyle.marginLeft +
+                        text.resolvedStyle.marginRight;
+            foreach (var child in input.Children())
+            {
+                if (child != text && child.resolvedStyle.display == DisplayStyle.Flex)
+                    frame += child.layout.width + child.resolvedStyle.marginLeft + child.resolvedStyle.marginRight;
+            }
+
+            return frame;
+        }
+
+        private static float Horizontal(IResolvedStyle style) =>
+            style.paddingLeft + style.paddingRight + style.borderLeftWidth + style.borderRightWidth;
     }
 }
