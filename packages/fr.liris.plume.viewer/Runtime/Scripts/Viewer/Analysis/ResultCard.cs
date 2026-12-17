@@ -54,17 +54,24 @@ namespace PLUME.Viewer
                                                       parameter.Type == typeof(GazeSource)))
                 .Select(parameter => SourceOf(parameter, parameter.Field.GetValue(parameters), nameOf))
                 .Where(text => text.Length > 0);
-            // A gaze source in the rows it names itself by.
-            var rows = relevant.Where(parameter => parameter.Type != typeof(TimeRange))
-                .SelectMany(parameter => parameter.Field.GetValue(parameters) is GazeSource gaze
-                    ? gaze.Rows
-                    : new[] { parameter.RowOf(parameters) }).ToList();
-            var card = new ResultCard(string.Join(" → ", source), rows);
+            var card = new ResultCard(string.Join(" → ", source), RowsOf(parameters).ToList());
             foreach (var gaze in parameters.GazeSources)
                 if (gaze.Served != null && GazeSourceField.Describe(gaze.Reading) is { } reading)
                     card._generationRows.Add(("Gaze relative to", reading, null));
             return card;
         }
+
+        // The rows of the parameters that count but the time ranges: a gaze source in the rows it names itself by, a
+        // group on in "On" then its own rows.
+        private static IEnumerable<ResultParameter> RowsOf(AnalysisParameters parameters) =>
+            AnalysisParameter.Of(parameters.GetType())
+                .Where(parameter => parameter.IsRelevant(parameters) && parameter.Type != typeof(TimeRange))
+                .SelectMany(parameter => parameter.Field.GetValue(parameters) switch
+                {
+                    GazeSource gaze => gaze.Rows,
+                    AnalysisParameters group => RowsOf(group).Prepend(new ResultParameter(parameter.Label, "On")),
+                    _ => new[] { parameter.RowOf(parameters) }
+                });
 
         // A required object or objects in a few words: their names up to two, else their count, e.g. "22 receivers".
         private static string SourceOf(AnalysisParameter parameter, object value, Func<Guid, string> nameOf)

@@ -98,6 +98,22 @@ namespace PLUME.Tests
         public float Last = 3;
     }
 
+    // A group of parameters.
+    internal sealed class SmoothingParameters : AnalysisParameters
+    {
+        [Unit("s")]
+        public float Window = 0.2f;
+    }
+
+    // A group always on, and one switched on and off.
+    internal sealed class GroupedParameters : AnalysisParameters
+    {
+        public SmoothingParameters Filter = new();
+
+        [AllowEmpty]
+        public SmoothingParameters Smoothing;
+    }
+
     // The parameters of an analysis as its panel's fields and its results' cards show them, made from their fields.
     public class AnalysisParametersTests
     {
@@ -338,6 +354,62 @@ namespace PLUME.Tests
 
             Assert.That(group.style.display.value, Is.EqualTo(DisplayStyle.Flex));
             Assert.That(Display(form, "First"), Is.EqualTo(DisplayStyle.None));
+        }
+
+        [Test]
+        public void AnOptionalGroup_IsOffUntilTickedInItsTitle_ThenReadsItsFields_AndComesBackAsItWas()
+        {
+            var parameters = new GroupedParameters();
+            var form = new ParametersForm(parameters);
+            var smoothing = form.Root.Q<ParameterField>("Smoothing");
+            var on = smoothing.Q<Toggle>();
+
+            Assert.That((on.text, on.value), Is.EqualTo(("Smoothing", false)));
+            Assert.That(parameters.Smoothing, Is.Null);
+            Assert.That(smoothing.Q<FloatField>("Window"), Is.Null);
+            Assert.That(Rows(ResultCard.Of(parameters, NameOf).Parameters), Has.Member("Smoothing: _Off_"));
+
+            on.value = true;
+            form.Refresh();
+            smoothing.Q<FloatField>("Window").value = 0.5f;
+            form.Refresh();
+
+            Assert.That(parameters.Smoothing.Window, Is.EqualTo(0.5f));
+            Assert.That(Rows(ResultCard.Of(parameters, NameOf).Parameters).Skip(2),
+                Is.EqualTo(new[] { "Smoothing: On", "Window (s): 0.5" }));
+
+            on.value = false;
+            form.Refresh();
+            Assert.That(parameters.Smoothing, Is.Null);
+
+            on.value = true;
+            form.Refresh();
+            Assert.That(parameters.Smoothing.Window, Is.EqualTo(0.5f));
+        }
+
+        [Test]
+        public void AGroupAlwaysOn_IsASectionTitledByItsName_WithoutACheckbox()
+        {
+            var parameters = new GroupedParameters();
+            var filter = new ParametersForm(parameters).Root.Q<ParameterField>("Filter");
+
+            Assert.That(filter.Q<Toggle>(), Is.Null);
+            Assert.That(filter.Q<Label>(className: "module-section__title").text, Is.EqualTo("Filter"));
+            Assert.That(filter.Q<FloatField>("Window").value, Is.EqualTo(0.2f));
+            Assert.That(Rows(ResultCard.Of(parameters, NameOf).Parameters).Take(2),
+                Is.EqualTo(new[] { "Filter: On", "Window (s): 0.2" }));
+        }
+
+        [Test]
+        public void AGeneration_RunsWithACopyOfTheGroups_ThatThePanelNoLongerChanges()
+        {
+            var parameters = new GroupedParameters { Smoothing = new SmoothingParameters() };
+
+            var copy = (GroupedParameters)parameters.Copy();
+            parameters.Filter.Window = 1;
+            parameters.Smoothing.Window = 1;
+
+            Assert.That((copy.Filter.Window, copy.Smoothing.Window), Is.EqualTo((0.2f, 0.2f)));
         }
 
         // A record of nothing but a gaze position and rotation.

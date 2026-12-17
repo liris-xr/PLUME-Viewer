@@ -55,6 +55,10 @@ them are its `OnValidate`.
 A parameter that counts only while a bool of its **Parameters** is true; otherwise it is hidden, left out of the
 **Result card** and not waited for.
 
+**Optional parameter group** (an `AnalysisParameters` field with `[AllowEmpty]`):
+A group of **Parameters** within others, in a section of its own, switched on and off by a checkbox in its title: null
+while off, its values kept for when it is on again. Without `[AllowEmpty]`, the group is always on.
+
 **Parameters layout** (`ParametersLayoutAttribute`):
 A UXML placing the fields of **Parameters** (`ParameterField`) among other elements, e.g. a foldout, some displayed only
 while a bool of the parameters is true (`ParameterGroup`).

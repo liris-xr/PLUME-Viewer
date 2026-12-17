@@ -18,7 +18,9 @@ namespace PLUME.Viewer
     /// <see cref="GazeSource"/> disables it until it can be read. A <see cref="TimeRange"/> left empty takes the whole
     /// record, its bounds: the first time range is the one analysed. The record is not a parameter: an analysis
     /// analyses the record open (see <see cref="Analysis{TParameters,TResult}"/>). A required object absent from the
-    /// record or the time range fails the generation. Attributes only
+    /// record or the time range fails the generation. A field of another <see cref="AnalysisParameters"/> type is a
+    /// group: a section of its fields, always on, or with <see cref="AllowEmptyAttribute"/> switched on and off by a
+    /// checkbox in its title, null while off. Attributes only
     /// describe them: Unity's <see cref="HeaderAttribute"/>, <see cref="TooltipAttribute"/> and
     /// <see cref="RangeAttribute"/>, <see cref="UnitAttribute"/>, <see cref="HintAttribute"/>,
     /// <see cref="RequiredComponentsAttribute"/>, <see cref="AllowEmptyAttribute"/> and
@@ -58,10 +60,14 @@ namespace PLUME.Viewer
 
         /// <summary>
         /// The first value rejected by <see cref="OnValidate"/>, or else missing, for the user, e.g. "Choose the
-        /// caster to generate.", or null: generating waits for it.
+        /// caster to generate.", or null: generating waits for it. A group on tells its own.
         /// </summary>
         internal string MissingInput() => Validate()?.Message ?? AnalysisParameter.Of(GetType())
-            .FirstOrDefault(parameter => parameter.IsMissing(this))?.MissingMessage;
+            .Select(parameter => parameter.IsMissing(this) ? parameter.MissingMessage
+                : parameter.IsRelevant(this) && parameter.Field.GetValue(this) is AnalysisParameters group
+                    ? group.MissingInput()
+                    : null)
+            .FirstOrDefault(missing => missing != null);
 
         /// <summary>Fills the parameters left empty: each <see cref="TimeRange"/> with the full range of
         /// <paramref name="record"/>, bounds included; none while no record is loaded.</summary>
@@ -129,8 +135,16 @@ namespace PLUME.Viewer
         }
 
         /// <summary>A copy of the values, e.g. those a generation runs with, whatever the panel's fields become: it is
-        /// validated again as the generation starts (see <see cref="MissingInput"/>).</summary>
-        internal AnalysisParameters Copy() => (AnalysisParameters)MemberwiseClone();
+        /// validated again as the generation starts (see <see cref="MissingInput"/>). Its groups are copied too.
+        /// </summary>
+        internal AnalysisParameters Copy()
+        {
+            var copy = (AnalysisParameters)MemberwiseClone();
+            foreach (var parameter in AnalysisParameter.Of(GetType()))
+                if (parameter.Field.GetValue(this) is AnalysisParameters group)
+                    parameter.Field.SetValue(copy, group.Copy());
+            return copy;
+        }
 
         /// <summary>Its gaze sources, e.g. those that served a generation (see <see cref="ServeGaze"/>).</summary>
         internal IEnumerable<GazeSource> GazeSources => AnalysisParameter.Of(GetType())
@@ -194,8 +208,8 @@ namespace PLUME.Viewer
             var allowEmpty = field.GetCustomAttribute<AllowEmptyAttribute>();
             IsRequired = allowEmpty == null && (RecordedType != null || Type == typeof(string) || Type.IsArray ||
                                                 typeof(IRecordedInputAction).IsAssignableFrom(Type) ||
-                                                Type == typeof(GazeSource));
-            EmptyText = allowEmpty?.Text ?? (IsRequired ? "required" : "None");
+                                                Type == typeof(GazeSource) || IsGroup);
+            EmptyText = IsGroup ? "Off" : allowEmpty?.Text ?? (IsRequired ? "required" : "None");
             // "XR camera" stays as it is, "Caster" becomes "caster".
             Noun = label.Length > 1 && char.IsUpper(label[1]) ? label : char.ToLowerInvariant(label[0]) + label[1..];
             MissingMessage = $"Choose the {Noun} to generate.";
@@ -210,6 +224,10 @@ namespace PLUME.Viewer
         public string Name => Field.Name;
 
         public Type Type => Field.FieldType;
+
+        /// <summary>Whether it is a group of parameters, of another <see cref="AnalysisParameters"/> type: off, null,
+        /// only with <see cref="AllowEmptyAttribute"/>.</summary>
+        public bool IsGroup => typeof(AnalysisParameters).IsAssignableFrom(Type);
 
         /// <summary>From its name, its unit after it, e.g. "Reach (m)".</summary>
         public string Label { get; }
@@ -230,7 +248,7 @@ namespace PLUME.Viewer
         /// object.</summary>
         public string[] RequiredComponents { get; }
 
-        /// <summary>Whether generating waits for a value: a recorded object or set, a string or an array, unless
+        /// <summary>Whether generating waits for a value: a recorded object or set, a string, an array or a group, unless
         /// <see cref="AllowEmptyAttribute"/>.</summary>
         public bool IsRequired { get; }
 
