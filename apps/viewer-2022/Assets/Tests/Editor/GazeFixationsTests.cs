@@ -309,7 +309,7 @@ namespace PLUME.Tests
             Pose? cubeA = null)
         {
             var scanpath = new Scanpath();
-            scanpath.Bind(new GazeFixationsResult(null, null, null, null, null, fixations));
+            scanpath.Bind(new GazeFixationsResult(null, null, null, null, fixations));
             var record = new Record(null);
             record.Ids.Declare(new GameObjectDeclaration
                 { Id = 1, Guid = CubeA.ToString(), TransformGuid = Guid.NewGuid().ToString() });

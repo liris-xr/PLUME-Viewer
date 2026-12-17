@@ -2,7 +2,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using UnityEngine;
-using UnityEngine.UIElements;
 using static Liris.SymbolicFormulas.SymbolicMath;
 
 namespace PLUME.Viewer.Analyses.GazeFixations
@@ -105,20 +104,16 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         /// <summary>One row per object fixated: how often, how long, how soon and how many times again.</summary>
         public readonly ValueTable PerObject;
 
-        /// <summary>The frame the gaze was read in, and the gaze left out.</summary>
-        public readonly EyeGazeFrameReport GazeFrame;
-
         /// <summary>The fixations found, in time order, drawn by the <see cref="Scanpath"/>.</summary>
         public readonly IReadOnlyList<GazeFixation> Found;
 
         public GazeFixationsResult(SpatialValues fixationTime, SpatialValues fixationTimePerObject,
-            ValueTable fixations, ValueTable perObject, EyeGazeFrameReport gazeFrame, IReadOnlyList<GazeFixation> found)
+            ValueTable fixations, ValueTable perObject, IReadOnlyList<GazeFixation> found)
         {
             FixationTime = fixationTime;
             FixationTimePerObject = fixationTimePerObject;
             Fixations = fixations;
             PerObject = perObject;
-            GazeFrame = gazeFrame;
             Found = found;
         }
     }
@@ -157,12 +152,6 @@ namespace PLUME.Viewer.Analyses.GazeFixations
                     detector.Add(sample, hit, recorded => frame.PoseOf(recorded), frame.Locate);
                 }
             }
-
-            var report = gaze.Report(parameters.Range);
-            if (report.Tally.WithGaze > 0 && report.Tally.Used == 0)
-                throw new AddonException($"No usable gaze {RecordQueries.Between(parameters.Range)}. Most of " +
-                                         $"it is excluded because {report.Tally.MainReason}.\n" +
-                                         string.Join("\n", report.Tally.DescribeExclusionsByLine()));
 
             var fixations = detector.Finish();
             string NameOf(GazeFixation fixation) => fixation.Target switch
@@ -231,7 +220,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
                 }
             }
 
-            return new GazeFixationsResult(fixationTime, perObjectTime, table, perObjectTable, report, fixations);
+            return new GazeFixationsResult(fixationTime, perObjectTime, table, perObjectTable, fixations);
         }
 
         protected override string EmptyWarning(GazeFixationsParameters parameters) =>
@@ -242,15 +231,6 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             card.AddRow("Fixations", $"{result.Found.Count}");
             card.AddRow("Mean duration",
                 result.Found.Count > 0 ? $"{result.Found.Average(fixation => fixation.Duration):0.###} s" : "");
-            card.AddRow("Gaze relative to", result.GazeFrame?.ToString() ?? "");
-        }
-
-        // The gaze used, part of the result's provenance.
-        protected override void AddNotes(VisualElement notes, GazeFixationsResult result)
-        {
-            var exclusions = new EyeGazeExclusionsBox();
-            exclusions.Show(result.GazeFrame?.Tally);
-            notes.Add(exclusions);
         }
     }
 }
