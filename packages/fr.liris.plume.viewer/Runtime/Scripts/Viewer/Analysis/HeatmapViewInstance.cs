@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using PLUME.Viewer.Pickers;
 using PLUME.Viewer.Player;
 using PLUME.Viewer.Visualizers;
@@ -119,7 +120,9 @@ namespace PLUME.Viewer
             // While the result fills, only the values and the range change: the draws are executed again, unrecorded.
             var imageVersion = HashCode.Combine(_mapping.ShaderParameters, _settings.opacity, _settings.colormap,
                 _source.Version);
-            _redraw.Draw(target, camera, frame.ReplayVersion, _drawing.Version,
+            // The objects the generation hid are known once it ends.
+            _redraw.Draw(target, camera, frame.ReplayVersion,
+                HashCode.Combine(_drawing.Version, _source.Hidden.Count),
                 (cmd, drawn) => Record(cmd, target, camera, replay, drawn), cmd => SetParameters(cmd, camera),
                 imageVersion);
             _slots.Layer = target;
@@ -175,10 +178,14 @@ namespace PLUME.Viewer
             cmd.SetGlobalTexture(ColormapProperty, _settings.ColormapTexture);
         }
 
-        // The objects of the replay with their values, then the no surface style behind them.
+        // The objects of the replay with their values, but those the generation hid, e.g. a vignette in front of the
+        // camera that would cover the view, then the no surface style behind them.
         private void Record(CommandBuffer cmd, RenderTexture target, Camera camera, PlayerContext replay,
             IReadOnlyList<Component> drawn)
         {
+            if (VisibilityBuffer.HiddenOf(replay, _source.Hidden) is { } hidden)
+                drawn = drawn.Where(component => !hidden(component)).ToList();
+
             // The value of each draw is the object's, as MeshHeatmap.cginc reads it.
             ObjectIdRenderer.Record(cmd, target, camera.worldToCameraMatrix, camera.projectionMatrix, drawn,
                 i => new Vector4(_drawing.ValueOf(replay, drawn[i]), 0, 0, 0), _objectValues, ValuesPass,

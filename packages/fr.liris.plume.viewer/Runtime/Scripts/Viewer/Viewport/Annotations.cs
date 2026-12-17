@@ -8,13 +8,27 @@ using UnityEngine.UIElements;
 
 namespace PLUME.Viewer
 {
+    /// <summary>What the render's geometry in front of a line or a disc does to it.</summary>
+    public enum Occlusion
+    {
+        /// <summary>Hides it, as a surface of the scene would be.</summary>
+        Hidden,
+
+        /// <summary>Dims it: what is behind the geometry still shows, faintly.</summary>
+        Dimmed,
+
+        /// <summary>Nothing: it is drawn over the geometry.</summary>
+        None
+    }
+
     /// <summary>
     /// What a viewport shows at points of the world, added anew every frame: by its view, in its update (see
     /// <see cref="ViewportSlots.Annotations"/>), and by what every viewport shows, e.g. the eye gaze (see
-    /// <see cref="EveryViewport"/>). Lines are drawn in the render, for the viewport's camera only, facing it, hidden by
-    /// the render's geometry. Over the view's layer, and in screenshots as on screen, from the bottom: an image drawn
-    /// for the camera, rings around points, then labels at points, dimmed behind the render's geometry and left out
-    /// where they overlap.
+    /// <see cref="EveryViewport"/>). Over the view's layer, and in screenshots as on screen, from the bottom: an image
+    /// drawn for the camera with the lines and discs over it, antialiased, hidden or dimmed behind the render's
+    /// geometry as asked (see <see cref="Occlusion"/>); rings around points; then labels at points, dimmed behind the
+    /// render's geometry, fanned out where they would overlap. The render's depth is read as it was rendered last: a
+    /// frame late.
     /// </summary>
     public sealed class Annotations : IDisposable
     {
@@ -31,24 +45,35 @@ namespace PLUME.Viewer
         // Each label's bottom centre at its point, as the viewport-label style places it.
         private static readonly Vector2 LabelPivot = new(0.5f, 1);
 
+        // How far a label moves to leave one kept before it, in label sizes, at most.
+        private const int LabelRings = 3;
+
         private const float RingBorderWidth = 2f;
 
-        private readonly Material _lineMaterial = Resources.Load<Material>("Materials/TrajectoryLine");
-        private readonly Material _dottedLineMaterial = Resources.Load<Material>("Materials/TrajectoryDottedLine");
+        // Around the screen lines and the discs, in pixels.
+        private const float OutlineWidth = 1.5f;
 
-        // The lines added this frame, their points one line after the other, and those the meshes were last built
-        // from, for that camera.
-        private List<Vector3> _points = new();
-        private List<Color> _colors = new();
-        private List<(int Count, float Width, bool Dotted)> _lines = new();
-        private List<Vector3> _builtPoints = new();
-        private List<Color> _builtColors = new();
-        private List<(int Count, float Width, bool Dotted)> _builtLines = new();
-        private (Matrix4x4 CameraToWorld, Matrix4x4 Projection)? _builtFor;
+        // Of a line or a disc dimmed behind the render's geometry.
+        private const float DimmedOpacity = 0.3f;
 
-        // In world space, facing the camera they were built for.
-        private Mesh _solid;
-        private Mesh _dotted;
+        // Hidden/PLUME/Annotation's passes.
+        private const int LinesPass = 0;
+        private const int DiscsPass = 1;
+
+        private static readonly int ViewProjectionProperty = Shader.PropertyToID("_PlumeViewProjection");
+        private static readonly int ViewProperty = Shader.PropertyToID("_PlumeView");
+        private static readonly int FlipYProperty = Shader.PropertyToID("_PlumeFlipY");
+        private static readonly int TargetProperty = Shader.PropertyToID("_PlumeTarget");
+        private static readonly int SceneDepthProperty = Shader.PropertyToID("_PlumeSceneDepth");
+        private static readonly int HasDepthProperty = Shader.PropertyToID("_PlumeHasDepth");
+
+        private readonly Material _material;
+
+        // The lines and discs added this frame, and those the meshes were last built from.
+        private StrokeMesh _strokes = new();
+        private StrokeMesh _built = new();
+        private Mesh _lineMesh;
+        private Mesh _discMesh;
 
         private readonly List<(Vector3 Center, float AngularRadius)> _rings = new();
         private readonly List<(Vector3 Point, string Text)> _labels = new();
@@ -69,12 +94,14 @@ namespace PLUME.Viewer
 
         private readonly List<PinnedLabel> _pinned = new();
 
-        // The render's depth, read a frame late under each label shown.
+        // The render's depth, read by the lines and discs, and a frame late under each label shown.
         private PreviewBuffer _depth;
         private bool _disposed;
 
         public Annotations()
         {
+            _material = new Material(Resources.Load<Shader>("Shaders/Annotation"))
+                { hideFlags = HideFlags.HideAndDontSave };
             Element.AddToClassList("viewport-overlay");
             foreach (var layer in new[] { _image, _ringLayer, _labelLayer })
             {
@@ -90,32 +117,56 @@ namespace PLUME.Viewer
         /// <summary>Stretched over the render, above the view's layer.</summary>
         internal VisualElement Element { get; } = new() { pickingMode = PickingMode.Ignore };
 
+        /// <summary>The image drawn this frame, with the lines and discs, e.g. for tests; null before any.</summary>
+        internal RenderTexture Image => _imageTarget;
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics() => EveryViewport = null;
 
         /// <summary>Adds, for this frame, a line through <paramref name="points"/> in the color of each, as a
-        /// <see cref="ColorScale{T}"/> gives them (in sRGB, their alpha their opacity): a ribbon
-        /// <paramref name="width"/> meters wide facing the camera, dotted or plain. A single point is a square as wide.
+        /// <see cref="ColorScale{T}"/> gives them (in sRGB, their alpha their opacity): <paramref name="width"/> metres
+        /// wide, as wide on screen as a ribbon facing the camera, dotted or plain, hidden behind the render's geometry.
+        /// A single point is a round dot as wide.
         /// </summary>
         /// <exception cref="ArgumentException">Not one color per point.</exception>
         public void AddLine(IReadOnlyList<Vector3> points, IReadOnlyList<Color> colors, float width, bool dotted = false)
         {
-            if (colors.Count != points.Count)
-                throw new ArgumentException("One color per point.", nameof(colors));
-            if (points.Count == 0)
-                return;
-
-            _points.AddRange(points);
-            _colors.AddRange(colors);
-            _lines.Add((points.Count, width, dotted));
+            CheckColors(points, colors);
+            _strokes.AddLine(points, colors.Select(Drawn).ToList(), 0, width, Color.clear, 0,
+                Opacity(Occlusion.Hidden), dotted);
         }
 
-        /// <summary>Adds, for this frame, <paramref name="text"/> above <paramref name="point"/>. Where labels overlap,
-        /// the first and the last added are kept, then the others in order: along a path, its ends first.</summary>
+        /// <summary>Adds, for this frame, a line through <paramref name="points"/> in the color of each (in sRGB, their
+        /// alpha their opacity), <paramref name="pixels"/> wide on screen whatever its distance, with an
+        /// <paramref name="outline"/> of a pixel and a half on each side, none when clear.</summary>
+        /// <exception cref="ArgumentException">Not one color per point.</exception>
+        public void AddScreenLine(IReadOnlyList<Vector3> points, IReadOnlyList<Color> colors, float pixels,
+            Color outline, Occlusion occlusion)
+        {
+            CheckColors(points, colors);
+            _strokes.AddLine(points, colors.Select(Drawn).ToList(), pixels, 0, Drawn(outline),
+                outline.a > 0 ? OutlineWidth : 0, Opacity(occlusion), false);
+        }
+
+        /// <summary>Adds, for this frame, a disc of <paramref name="radius"/> metres around <paramref name="center"/>,
+        /// facing <paramref name="normal"/>, e.g. lying on a surface: filled with <paramref name="fill"/> (in sRGB, its
+        /// alpha its opacity), with an <paramref name="outline"/> of a pixel and a half outside it, none when clear.
+        /// </summary>
+        public void AddDisc(Vector3 center, Vector3 normal, float radius, Color fill, Color outline,
+            Occlusion occlusion) =>
+            _strokes.AddDisc(center, normal, radius, Drawn(fill), Drawn(outline), outline.a > 0 ? OutlineWidth : 0,
+                Opacity(occlusion));
+
+        /// <summary>Adds, for this frame, <paramref name="text"/> above <paramref name="point"/>. Where labels would
+        /// overlap, the first and the last added keep their place, then the others in order: along a path, its ends
+        /// first; the others move aside, a label's size at a time (see <see cref="LabelOffsets"/>).</summary>
         public void AddLabel(Vector3 point, string text) => _labels.Add((point, text));
 
         /// <summary>The labels added for this frame so far, e.g. for tests.</summary>
         internal IReadOnlyList<(Vector3 Point, string Text)> Labels => _labels;
+
+        /// <summary>The lines and discs added for this frame so far, e.g. for tests.</summary>
+        internal StrokeMesh Strokes => _strokes;
 
         /// <summary>Adds, for this frame, a white ring around <paramref name="center"/>, its radius the angle
         /// <paramref name="angularRadius"/>, in degrees, as the camera sees it at the centre of its view; e.g. the
@@ -123,31 +174,66 @@ namespace PLUME.Viewer
         public void AddRing(Vector3 center, float angularRadius) => _rings.Add((center, angularRadius));
 
         /// <summary>Draws, for this frame, an image over the render: <paramref name="draw"/> clears and draws the
-        /// texture it is given, the size the render is shown at. The last one given is drawn.</summary>
+        /// texture it is given, the size the render is shown at. The last one given is drawn, the lines and discs over
+        /// it.</summary>
         public void DrawImage(Action<RenderTexture> draw) => _drawImage = draw;
 
         /// <summary>
-        /// Which labels are shown, of their rectangles in the order added, null for a label out of view: those not
-        /// overlapping a label kept before them, the first and the last added kept first, then the others in order.
+        /// Where each label goes from its place, in points, of their rectangles in the order added, null for a label
+        /// out of view: the first and the last added at their place, then the others in order, each at the first place
+        /// overlapping no label placed before it, around its own, nearest first: above, aside, then below it, a label's
+        /// size away, then two; where every place overlaps, the least overlapping. No label is hidden.
         /// </summary>
-        public static bool[] LabelsShown(IReadOnlyList<Rect?> rects)
+        public static Vector2?[] LabelOffsets(IReadOnlyList<Rect?> rects)
         {
-            var shown = new bool[rects.Count];
-            var kept = new List<Rect>();
+            var offsets = new Vector2?[rects.Count];
+            var placed = new List<Rect>();
             var byPriority = rects.Count > 1
                 ? new[] { 0, rects.Count - 1 }.Concat(Enumerable.Range(1, rects.Count - 2))
                 : Enumerable.Range(0, rects.Count);
             foreach (var i in byPriority)
             {
-                if (rects[i] is not { } rect || kept.Any(other => other.Overlaps(rect)))
+                if (rects[i] is not { } rect)
                     continue;
 
-                kept.Add(rect);
-                shown[i] = true;
+                var best = Vector2.zero;
+                var bestOverlap = float.PositiveInfinity;
+                foreach (var offset in LabelPlaces(rect.size))
+                {
+                    var moved = new Rect(rect.position + offset, rect.size);
+                    var overlap = placed.Sum(other => OverlapArea(other, moved));
+                    if (overlap >= bestOverlap)
+                        continue;
+
+                    (best, bestOverlap) = (offset, overlap);
+                    if (overlap == 0)
+                        break;
+                }
+
+                placed.Add(new Rect(rect.position + best, rect.size));
+                offsets[i] = best;
             }
 
-            return shown;
+            return offsets;
         }
+
+        // Its own place, then around it on rings a label's size apart: up first, the screen's y going down.
+        private static IEnumerable<Vector2> LabelPlaces(Vector2 size)
+        {
+            yield return Vector2.zero;
+            for (var ring = 1; ring <= LabelRings; ring++)
+            {
+                for (var step = 0; step < 8; step++)
+                {
+                    var angle = (step * 45 - 90) * Mathf.Deg2Rad;
+                    yield return new Vector2(Mathf.Cos(angle) * size.x, Mathf.Sin(angle) * size.y) * ring;
+                }
+            }
+        }
+
+        private static float OverlapArea(Rect a, Rect b) =>
+            Mathf.Max(0, Mathf.Min(a.xMax, b.xMax) - Mathf.Max(a.xMin, b.xMin)) *
+            Mathf.Max(0, Mathf.Min(a.yMax, b.yMax) - Mathf.Max(a.yMin, b.yMin));
 
         /// <summary>Draws what was added this frame, and what every viewport shows, for <paramref name="camera"/>
         /// about to render; what is added next is for the next frame. Called once a frame, after the view's update.
@@ -164,8 +250,12 @@ namespace PLUME.Viewer
                 Debug.LogException(e);
             }
 
-            DrawLines(camera);
-            UpdateImage();
+            var readsDepth = _labels.Count > 0 || !_strokes.IsEmpty;
+            if (readsDepth)
+                _depth ??= new PreviewBuffer();
+            _depth?.Track(readsDepth ? camera : null);
+
+            UpdateImage(camera);
             PlaceRings(camera);
             PlaceLabels(camera);
         }
@@ -199,8 +289,9 @@ namespace PLUME.Viewer
         {
             _disposed = true;
             _depth?.Dispose();
-            CoreUtils.Destroy(_solid);
-            CoreUtils.Destroy(_dotted);
+            CoreUtils.Destroy(_material);
+            CoreUtils.Destroy(_lineMesh);
+            CoreUtils.Destroy(_discMesh);
             if (_imageTarget == null)
                 return;
 
@@ -210,84 +301,38 @@ namespace PLUME.Viewer
 
         private static bool Shown(VisualElement element) => element.style.display != DisplayStyle.None;
 
-        // Built again only once the camera or the lines changed, then drawn for this frame and this camera only.
-        private void DrawLines(Camera camera)
+        private static void CheckColors(IReadOnlyList<Vector3> points, IReadOnlyList<Color> colors)
         {
-            var builtFor = (camera.cameraToWorldMatrix, camera.projectionMatrix);
-            var changed = !_lines.SequenceEqual(_builtLines) || !_points.SequenceEqual(_builtPoints) ||
-                          !_colors.SequenceEqual(_builtColors);
-            if (changed || _lines.Count > 0 && !_builtFor.Equals(builtFor))
-            {
-                BuildLines(camera);
-                _builtFor = builtFor;
-                (_builtLines, _lines) = (_lines, _builtLines);
-                (_builtPoints, _points) = (_points, _builtPoints);
-                (_builtColors, _colors) = (_colors, _builtColors);
-            }
-
-            _lines.Clear();
-            _points.Clear();
-            _colors.Clear();
-            Draw(_solid, _lineMaterial, camera);
-            Draw(_dotted, _dottedLineMaterial, camera);
+            if (colors.Count != points.Count)
+                throw new ArgumentException("One color per point.", nameof(colors));
         }
 
-        private void BuildLines(Camera camera)
+        private static float Opacity(Occlusion occlusion) => occlusion switch
         {
-            var eye = new RibbonEye(camera.transform.position, camera.transform.forward, camera.transform.up,
-                camera.orthographic);
-            var solid = new RibbonMesh();
-            var dotted = new RibbonMesh();
-            var colors = _colors.Select(Drawn).ToList();
-            var start = 0;
-            foreach (var (count, width, isDotted) in _lines)
-            {
-                (isDotted ? dotted : solid).Add(_points.GetRange(start, count), colors.GetRange(start, count), width,
-                    eye);
-                start += count;
-            }
-
-            solid.WriteTo(_solid ??=
-                new Mesh { name = "PLUME annotation lines", hideFlags = HideFlags.HideAndDontSave });
-            dotted.WriteTo(_dotted ??=
-                new Mesh { name = "PLUME annotation dotted lines", hideFlags = HideFlags.HideAndDontSave });
-        }
+            Occlusion.Hidden => 0,
+            Occlusion.Dimmed => DimmedOpacity,
+            _ => 1
+        };
 
         // Vertex colors are drawn as they are: in linear space, which the sRGB colors given are converted to.
         private static Color Drawn(Color color) =>
             QualitySettings.activeColorSpace == ColorSpace.Linear ? color.linear : color;
 
-        // For this frame and this camera only.
-        private static void Draw(Mesh mesh, Material material, Camera camera)
-        {
-            if (mesh == null || mesh.vertexCount == 0)
-                return;
-
-            // A layer the camera renders, whichever it is.
-            var layer = 0;
-            while (layer < 31 && (camera.cullingMask & (1 << layer)) == 0)
-                layer++;
-
-            Graphics.RenderMesh(new RenderParams(material)
-                {
-                    camera = camera, layer = layer, worldBounds = mesh.bounds,
-                    shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false
-                }, mesh, 0,
-                Matrix4x4.identity);
-        }
-
-        // At the size shown, not the camera's: scaled down, a line of a pixel breaks into dots or vanishes.
-        private void UpdateImage()
+        // At the size shown, not the camera's: scaled down, a line of a pixel breaks into dots or vanishes. The
+        // camera's before the element is laid out.
+        private void UpdateImage(Camera camera)
         {
             var draw = _drawImage;
             _drawImage = null;
-            _image.style.display = draw != null ? DisplayStyle.Flex : DisplayStyle.None;
-            if (draw == null)
+            var shown = draw != null || !_strokes.IsEmpty;
+            _image.style.display = shown ? DisplayStyle.Flex : DisplayStyle.None;
+            if (!shown)
                 return;
 
             // shortcut: in points, not pixels (Unity 2022 has no scaledPixelsPerPoint), a bit soft on scaled panels.
-            var width = Mathf.Max(1, Mathf.RoundToInt(Element.layout.width));
-            var height = Mathf.Max(1, Mathf.RoundToInt(Element.layout.height));
+            var layout = Element.layout.size;
+            var width = layout.x >= 1 ? Mathf.RoundToInt(layout.x) : camera.pixelWidth;
+            var height = layout.y >= 1 ? Mathf.RoundToInt(layout.y) : camera.pixelHeight;
             if (_imageTarget == null || _imageTarget.width != width || _imageTarget.height != height)
             {
                 if (_imageTarget != null)
@@ -303,14 +348,65 @@ namespace PLUME.Viewer
 
             try
             {
-                draw(_imageTarget);
+                if (draw != null)
+                    draw(_imageTarget);
+                else
+                    Clear(_imageTarget);
             }
             catch (Exception e)
             {
                 Debug.LogException(e);
             }
 
+            DrawStrokes(camera);
             _image.MarkDirtyRepaint();
+        }
+
+        private static void Clear(RenderTexture target)
+        {
+            var cmd = new CommandBuffer { name = "PLUME annotations clear" };
+            cmd.SetRenderTarget(target);
+            cmd.ClearRenderTarget(true, true, Color.clear);
+            Graphics.ExecuteCommandBuffer(cmd);
+            cmd.Release();
+        }
+
+        // Built again only once they changed, then drawn over the image with the camera's matrices.
+        private void DrawStrokes(Camera camera)
+        {
+            if (!_strokes.Equals(_built))
+            {
+                _lineMesh ??= new Mesh { name = "PLUME annotation lines", hideFlags = HideFlags.HideAndDontSave };
+                _discMesh ??= new Mesh { name = "PLUME annotation discs", hideFlags = HideFlags.HideAndDontSave };
+                _strokes.WriteTo(_lineMesh, _discMesh);
+                (_strokes, _built) = (_built, _strokes);
+            }
+
+            _strokes.Clear();
+            if (_built.IsEmpty)
+                return;
+
+            var projection = camera.projectionMatrix;
+            var gpuProjection = GL.GetGPUProjectionMatrix(projection, true);
+            _material.SetMatrix(ViewProjectionProperty, projection * camera.worldToCameraMatrix);
+            _material.SetMatrix(ViewProperty, camera.worldToCameraMatrix);
+            _material.SetFloat(FlipYProperty, Mathf.Sign(gpuProjection.m11 * projection.m11));
+            // m11 is 1 / tan(half the vertical field of view), or 2 / the orthographic height.
+            _material.SetVector(TargetProperty, new Vector4(_imageTarget.width, _imageTarget.height,
+                projection.m11 * _imageTarget.height / 2, 0));
+            var depth = _depth?.Texture;
+            _material.SetFloat(HasDepthProperty, depth != null ? 1 : 0);
+            if (depth != null)
+                _material.SetTexture(SceneDepthProperty, depth);
+
+            var cmd = new CommandBuffer { name = "PLUME annotation lines and discs" };
+            cmd.SetRenderTarget(_imageTarget);
+            if (_lineMesh.vertexCount > 0)
+                cmd.DrawMesh(_lineMesh, Matrix4x4.identity, _material, 0, LinesPass);
+            if (_discMesh.vertexCount > 0)
+                cmd.DrawMesh(_discMesh, Matrix4x4.identity, _material, 0, DiscsPass);
+            Graphics.ExecuteCommandBuffer(cmd);
+            cmd.Release();
         }
 
         // Around its centre, its radius the angle on the camera's vertical field of view; hidden behind the camera.
@@ -349,14 +445,10 @@ namespace PLUME.Viewer
             _rings.Clear();
         }
 
-        // Each label above its point, hidden behind the camera, outside its view, or where it overlaps a label kept
+        // Each label above its point, hidden behind the camera or outside its view, moved aside from those placed
         // before it; dimmed when its point was behind the render's depth.
         private void PlaceLabels(Camera camera)
         {
-            if (_labels.Count > 0)
-                _depth ??= new PreviewBuffer();
-            _depth?.Track(_labels.Count > 0 ? camera : null);
-
             while (_pinned.Count < _labels.Count)
             {
                 var label = new Label { pickingMode = PickingMode.Ignore };
@@ -374,17 +466,19 @@ namespace PLUME.Viewer
                 rects[i] = LabelRect(_pinned[i].Element, points[i], overlay);
             }
 
-            var shown = LabelsShown(rects);
+            var offsets = LabelOffsets(rects);
             for (var i = 0; i < _pinned.Count; i++)
             {
                 var pinned = _pinned[i];
                 var label = pinned.Element;
-                label.style.display = i < shown.Length && shown[i] ? DisplayStyle.Flex : DisplayStyle.None;
-                if (!Shown(label))
+                var offset = i < offsets.Length ? offsets[i] : null;
+                label.style.display = offset != null ? DisplayStyle.Flex : DisplayStyle.None;
+                if (offset is not { } moved)
                     continue;
 
-                label.style.left = Length.Percent(points[i].x * 100);
-                label.style.top = Length.Percent((1 - points[i].y) * 100);
+                var shift = overlay.x > 0 && overlay.y > 0 ? moved / overlay : Vector2.zero;
+                label.style.left = Length.Percent((points[i].x + shift.x) * 100);
+                label.style.top = Length.Percent((1 - points[i].y + shift.y) * 100);
                 label.EnableInClassList(OccludedClass, pinned.Occluded);
                 ReadDepth(pinned, points[i]);
             }
@@ -409,7 +503,7 @@ namespace PLUME.Viewer
         // Whether the label's point is behind the render's depth there, read a frame or so late, one read at a time.
         private void ReadDepth(PinnedLabel label, Vector3 viewportPoint)
         {
-            var depth = _depth.Texture;
+            var depth = _depth?.Texture;
             if (label.Reading || depth == null)
                 return;
 
@@ -430,86 +524,139 @@ namespace PLUME.Viewer
         }
     }
 
-    /// <summary>Where a ribbon is seen from, which it faces.</summary>
-    internal readonly struct RibbonEye
-    {
-        public Vector3 Position { get; }
-        public Vector3 Forward { get; }
-        public Vector3 Up { get; }
-        public bool Orthographic { get; }
-
-        public RibbonEye(Vector3 position, Vector3 forward, Vector3 up, bool orthographic)
-        {
-            Position = position;
-            Forward = forward;
-            Up = up;
-            Orthographic = orthographic;
-        }
-
-        /// <summary>The direction from <paramref name="point"/> to the eye.</summary>
-        public Vector3 ToEye(Vector3 point) => Orthographic ? -Forward : (Position - point).normalized;
-    }
-
     /// <summary>
-    /// Polylines as ribbons of a width facing an eye, as a line renderer aligned to the view draws them, with their
-    /// colors and, along them, a texture coordinate in widths, which repeats a dotted texture.
+    /// The lines and discs of the annotations as the vertices <c>Hidden/PLUME/Annotation</c> reads: a quad per segment
+    /// and per disc, which its vertex shader places on screen, of any camera.
     /// </summary>
-    internal sealed class RibbonMesh
+    internal sealed class StrokeMesh : IEquatable<StrokeMesh>
     {
-        public readonly List<Vector3> Vertices = new();
-        public readonly List<Color> Colors = new();
-        public readonly List<Vector2> Uvs = new();
-        public readonly List<int> Triangles = new();
+        public readonly List<Vector3> LineVertices = new();
+        public readonly List<Color> LineColors = new();
+        // Per line vertex: (-1 at its segment's start, 1 at its end; its side, -1 or 1; width in pixels; in metres),
+        // (the segment's other end; metres along the line), outline color, (outline width in pixels; opacity behind
+        // the geometry; dash period in metres, 0 for none; 0).
+        public readonly List<Vector4> LineCorners = new();
+        public readonly List<Vector4> LineOthers = new();
+        public readonly List<Vector4> LineOutlines = new();
+        public readonly List<Vector4> LineStyles = new();
 
-        /// <summary>Adds a ribbon along <paramref name="points"/>; a single point is a square, as wide.</summary>
-        public void Add(IReadOnlyList<Vector3> points, IReadOnlyList<Color> colors, float width, RibbonEye eye)
+        public readonly List<Vector3> DiscVertices = new();
+        public readonly List<Color> DiscColors = new();
+        // Per disc vertex: (corner along its axes, in radii; radius in metres; 0), (centre; 0), outline color,
+        // (outline width in pixels; opacity behind the geometry; 0; 0).
+        public readonly List<Vector4> DiscCorners = new();
+        public readonly List<Vector4> DiscCentres = new();
+        public readonly List<Vector4> DiscOutlines = new();
+        public readonly List<Vector4> DiscStyles = new();
+
+        public bool IsEmpty => LineVertices.Count == 0 && DiscVertices.Count == 0;
+
+        /// <summary>A segment between each two points in a row; a single point is a segment of no length, a dot.
+        /// Dotted, a dash and a gap of a width each.</summary>
+        public void AddLine(IReadOnlyList<Vector3> points, IReadOnlyList<Color> colors, float pixels, float metres,
+            Color outline, float outlineWidth, float behind, bool dotted)
         {
-            if (points.Count == 1)
-            {
-                var half = eye.Up * (width / 2);
-                Add(new[] { points[0] - half, points[0] + half }, new[] { colors[0], colors[0] }, width, eye);
+            if (points.Count == 0)
                 return;
-            }
 
-            var first = Vertices.Count;
-            var length = 0f;
-            var side = Vector3.zero;
-            for (var i = 0; i < points.Count; i++)
+            var style = new Vector4(outlineWidth, behind, dotted ? 2 * Mathf.Max(metres, 0.005f) : 0, 0);
+            var along = 0f;
+            for (var i = 0; i < Math.Max(points.Count - 1, 1); i++)
             {
-                var tangent = points[Math.Min(i + 1, points.Count - 1)] - points[Math.Max(i - 1, 0)];
-                var across = Vector3.Cross(tangent, eye.ToEye(points[i]));
-                // Kept from the point before where the line runs towards the eye, or doubles back.
-                if (across.sqrMagnitude > 1e-12f)
-                    side = across.normalized * (width / 2);
+                var j = Math.Min(i + 1, points.Count - 1);
+                var length = Vector3.Distance(points[i], points[j]);
+                foreach (var end in new[] { -1, 1 })
+                {
+                    var (self, other) = end < 0 ? (i, j) : (j, i);
+                    foreach (var side in new[] { -1, 1 })
+                    {
+                        LineVertices.Add(points[self]);
+                        LineColors.Add(colors[self]);
+                        LineCorners.Add(new Vector4(end, side, pixels, metres));
+                        var p = points[other];
+                        LineOthers.Add(new Vector4(p.x, p.y, p.z, end < 0 ? along : along + length));
+                        LineOutlines.Add(outline);
+                        LineStyles.Add(style);
+                    }
+                }
 
-                if (i > 0)
-                    length += Vector3.Distance(points[i - 1], points[i]);
-
-                Vertices.Add(points[i] - side);
-                Vertices.Add(points[i] + side);
-                Colors.Add(colors[i]);
-                Colors.Add(colors[i]);
-                Uvs.Add(new Vector2(length / width, 0));
-                Uvs.Add(new Vector2(length / width, 1));
-
-                if (i == 0)
-                    continue;
-
-                var v = first + 2 * i;
-                Triangles.AddRange(new[] { v - 2, v - 1, v, v - 1, v + 1, v });
+                along += length;
             }
         }
 
-        /// <summary>Replaces what <paramref name="mesh"/> holds.</summary>
-        public void WriteTo(Mesh mesh)
+        /// <summary>A quad around the disc in its plane.</summary>
+        public void AddDisc(Vector3 center, Vector3 normal, float radius, Color fill, Color outline,
+            float outlineWidth, float behind)
+        {
+            var rotation = Quaternion.LookRotation(normal.sqrMagnitude > 0 ? normal : Vector3.forward);
+            var style = new Vector4(outlineWidth, behind, 0, 0);
+            foreach (var corner in new[]
+                         { new Vector2(-1, -1), new Vector2(1, -1), new Vector2(-1, 1), new Vector2(1, 1) })
+            {
+                DiscVertices.Add(center + rotation * new Vector3(corner.x, corner.y, 0) * radius);
+                DiscColors.Add(fill);
+                DiscCorners.Add(new Vector4(corner.x, corner.y, radius, 0));
+                DiscCentres.Add(new Vector4(center.x, center.y, center.z, 0));
+                DiscOutlines.Add(outline);
+                DiscStyles.Add(style);
+            }
+        }
+
+        public void Clear()
+        {
+            foreach (var list in new System.Collections.IList[]
+                     {
+                         LineVertices, LineColors, LineCorners, LineOthers, LineOutlines, LineStyles, DiscVertices,
+                         DiscColors, DiscCorners, DiscCentres, DiscOutlines, DiscStyles
+                     })
+                list.Clear();
+        }
+
+        /// <summary>Replaces what the meshes hold: two triangles per quad.</summary>
+        public void WriteTo(Mesh lines, Mesh discs)
+        {
+            Write(lines, LineVertices, LineColors, LineCorners, LineOthers, LineOutlines, LineStyles);
+            Write(discs, DiscVertices, DiscColors, DiscCorners, DiscCentres, DiscOutlines, DiscStyles);
+        }
+
+        private static void Write(Mesh mesh, List<Vector3> vertices, List<Color> colors, List<Vector4> uv0,
+            List<Vector4> uv1, List<Vector4> uv2, List<Vector4> uv3)
         {
             mesh.Clear();
-            mesh.indexFormat = Vertices.Count > ushort.MaxValue ? IndexFormat.UInt32 : IndexFormat.UInt16;
-            mesh.SetVertices(Vertices);
-            mesh.SetColors(Colors);
-            mesh.SetUVs(0, Uvs);
-            mesh.SetTriangles(Triangles, 0);
-            mesh.RecalculateBounds();
+            mesh.indexFormat = vertices.Count > ushort.MaxValue ? IndexFormat.UInt32 : IndexFormat.UInt16;
+            mesh.SetVertices(vertices);
+            mesh.SetColors(colors);
+            mesh.SetUVs(0, uv0);
+            mesh.SetUVs(1, uv1);
+            mesh.SetUVs(2, uv2);
+            mesh.SetUVs(3, uv3);
+            var triangles = new int[vertices.Count / 4 * 6];
+            for (var quad = 0; quad < vertices.Count / 4; quad++)
+            {
+                var v = quad * 4;
+                // The corners in the order added: start or bottom first, then the side.
+                triangles[quad * 6] = v;
+                triangles[quad * 6 + 1] = v + 1;
+                triangles[quad * 6 + 2] = v + 2;
+                triangles[quad * 6 + 3] = v + 1;
+                triangles[quad * 6 + 4] = v + 3;
+                triangles[quad * 6 + 5] = v + 2;
+            }
+
+            mesh.SetTriangles(triangles, 0);
         }
+
+        public bool Equals(StrokeMesh other) =>
+            other != null && LineVertices.SequenceEqual(other.LineVertices) &&
+            LineColors.SequenceEqual(other.LineColors) && LineCorners.SequenceEqual(other.LineCorners) &&
+            LineOthers.SequenceEqual(other.LineOthers) && LineOutlines.SequenceEqual(other.LineOutlines) &&
+            LineStyles.SequenceEqual(other.LineStyles) && DiscVertices.SequenceEqual(other.DiscVertices) &&
+            DiscColors.SequenceEqual(other.DiscColors) && DiscCorners.SequenceEqual(other.DiscCorners) &&
+            DiscCentres.SequenceEqual(other.DiscCentres) && DiscOutlines.SequenceEqual(other.DiscOutlines) &&
+            DiscStyles.SequenceEqual(other.DiscStyles);
+
+        public override bool Equals(object obj) => Equals(obj as StrokeMesh);
+
+        public override int GetHashCode() => LineVertices.Count ^ DiscVertices.Count << 16;
     }
 }

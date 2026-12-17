@@ -143,7 +143,7 @@ namespace PLUME.Viewer
 
                 result = await generating ??
                          throw new InvalidOperationException($"{GetType().Name}.Generate returned no result.");
-                result.Complete(queries.TimeRange, parameters);
+                result.Complete(queries.TimeRange, parameters, queries.Hidden);
                 if (result.IsEmpty)
                     result.Warn(EmptyWarning(parameters));
                 Status = AnalysisStatus.Done;

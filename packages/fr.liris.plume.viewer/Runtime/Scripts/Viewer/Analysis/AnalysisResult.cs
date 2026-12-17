@@ -56,7 +56,10 @@ namespace PLUME.Viewer
         /// parameters kept, each data set named after its field and given its unit and time range, then completed,
         /// its warnings told on the result.
         /// </summary>
-        internal void Complete(TimeRange timeRange, AnalysisParameters parameters)
+        /// <param name="hidden">The objects the generation's frames hid, which its heatmaps leave out; none when null.
+        /// </param>
+        internal void Complete(TimeRange timeRange, AnalysisParameters parameters,
+            IReadOnlyCollection<Guid> hidden = null)
         {
             TimeRange = timeRange;
             GeneratedWith = parameters;
@@ -64,6 +67,9 @@ namespace PLUME.Viewer
             {
                 if (field.GetValue(this) is not DataSet dataSet)
                     continue;
+
+                if (dataSet is SpatialValues spatial && hidden != null)
+                    spatial.Hidden = hidden.ToArray();
 
                 dataSet.Name = AnalysisParameter.LabelOf(field.Name);
                 dataSet.Unit = field.GetCustomAttribute<UnitAttribute>()?.Unit;

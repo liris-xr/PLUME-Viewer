@@ -661,6 +661,30 @@ namespace PLUME.Tests
             Assert.That(nothing.a, Is.EqualTo(0), "no surface");
         }
 
+        // A line 6 pixels wide across the view and a disc of 8 pixels' radius beside it, drawn by the annotations over
+        // the render: their edges partly cover pixels, smoothed rather than stair-stepped, whatever the multisampling.
+        [Test]
+        public void Annotations_DrawThickLinesAndDiscs_Antialiased()
+        {
+            CreateScene();
+            using var annotations = new Annotations();
+
+            annotations.AddScreenLine(new[] { Centre + new Vector3(-2, 0, -2), Centre + new Vector3(2, 0, 2) },
+                new[] { Color.white, Color.white }, 6, Color.clear, Occlusion.None);
+            annotations.AddDisc(Centre + new Vector3(-1.5f, 0, 1.5f), Vector3.up, 0.8f, Color.white, Color.clear,
+                Occlusion.None);
+            annotations.Draw(_camera);
+
+            var image = Created(new Texture2D(annotations.Image.width, annotations.Image.height,
+                TextureFormat.RGBA32, false));
+            RenderTexture.active = annotations.Image;
+            image.ReadPixels(new Rect(0, 0, image.width, image.height), 0, 0);
+            RenderTexture.active = null;
+            var alphas = image.GetPixels().Select(pixel => pixel.a).ToList();
+            Assert.That(alphas.Count(alpha => alpha > 0.99f), Is.GreaterThan(200), "covered");
+            Assert.That(alphas.Count(alpha => alpha > 0.05f && alpha < 0.95f), Is.GreaterThan(60), "edges smoothed");
+        }
+
         // In the order of SurfaceIds' passes; shown linear.
         [Test]
         public void AddressViews_ColorEachSurfacePoint(

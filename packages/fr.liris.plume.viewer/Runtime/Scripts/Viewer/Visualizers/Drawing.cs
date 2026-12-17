@@ -6,20 +6,27 @@ using UnityEngine.Rendering;
 namespace PLUME.Viewer
 {
     /// <summary>
-    /// What a visualizer draws in every viewport (its <see cref="Visualizer.Draw"/>), kept until its next update. Lines,
-    /// points, labels and rings are the viewports' annotations (see <see cref="Annotations"/>): lines in the render,
-    /// hidden by its geometry, labels and rings over it. Meshes, the visualizer's own objects and custom parts are drawn
-    /// into its layer's image, over the render, in the order added.
+    /// What a visualizer draws in every viewport (its <see cref="Visualizer.Draw"/>), kept until its next update.
+    /// Lines, points, discs, labels and rings are the viewports' annotations (see <see cref="Annotations"/>),
+    /// antialiased, over whatever the viewport shows: lines, points and discs hidden or dimmed behind the render's
+    /// geometry, labels and rings over it. Meshes, the visualizer's own objects and custom parts are drawn into its
+    /// layer's image, over the render, in the order added, under the lines and discs.
     /// </summary>
     public sealed class Drawing
     {
         private readonly List<(Vector3[] Points, Color[] Colors, float Width, bool Dotted)> _lines = new();
+
+        private readonly List<(Vector3[] Points, Color[] Colors, float Pixels, Color Outline, Occlusion Occlusion)>
+            _screenLines = new();
+
+        private readonly List<(Vector3 Center, Vector3 Normal, float Radius, Color Fill, Color Outline,
+            Occlusion Occlusion)> _discs = new();
         private readonly List<(Vector3 Point, string Text)> _labels = new();
         private readonly List<(Vector3 Center, float AngularRadius)> _rings = new();
         private readonly List<Action<DrawTarget>> _imageParts = new();
 
-        /// <summary>A line through <paramref name="points"/>, a ribbon <paramref name="width"/> metres wide facing the
-        /// camera, in one color (in sRGB, its alpha its opacity).</summary>
+        /// <summary>A line through <paramref name="points"/>, <paramref name="width"/> metres wide, in one color (in
+        /// sRGB, its alpha its opacity), hidden behind the render's geometry.</summary>
         public void Line(IReadOnlyList<Vector3> points, Color color, float width = 0.01f, bool dotted = false)
         {
             var colors = new Color[points.Count];
@@ -38,12 +45,42 @@ namespace PLUME.Viewer
             _lines.Add((ToArray(points), ToArray(colors), width, dotted));
         }
 
-        /// <summary>A square marker at <paramref name="position"/>, <paramref name="size"/> metres wide, facing the
-        /// camera.</summary>
+        /// <summary>A round marker at <paramref name="position"/>, <paramref name="size"/> metres wide.</summary>
         public void Point(Vector3 position, Color color, float size = 0.02f) =>
             _lines.Add((new[] { position }, new[] { color }, size, false));
 
-        /// <summary><paramref name="text"/> above <paramref name="position"/>.</summary>
+        /// <summary>A line through <paramref name="points"/>, <paramref name="pixels"/> wide on screen whatever its
+        /// distance, in one color (in sRGB, its alpha its opacity), with an <paramref name="outline"/> on each side,
+        /// none when clear, e.g. black for it to stand out on any background.</summary>
+        public void ScreenLine(IReadOnlyList<Vector3> points, Color color, float pixels = 2, Color outline = default,
+            Occlusion occlusion = Occlusion.Dimmed)
+        {
+            var colors = new Color[points.Count];
+            Array.Fill(colors, color);
+            ScreenLine(points, colors, pixels, outline, occlusion);
+        }
+
+        /// <summary>A line through <paramref name="points"/> in the color of each, <paramref name="pixels"/> wide on
+        /// screen.</summary>
+        /// <exception cref="ArgumentException">Not one color per point.</exception>
+        public void ScreenLine(IReadOnlyList<Vector3> points, IReadOnlyList<Color> colors, float pixels = 2,
+            Color outline = default, Occlusion occlusion = Occlusion.Dimmed)
+        {
+            if (colors.Count != points.Count)
+                throw new ArgumentException("One color per point.", nameof(colors));
+
+            _screenLines.Add((ToArray(points), ToArray(colors), pixels, outline, occlusion));
+        }
+
+        /// <summary>A disc of <paramref name="radius"/> metres around <paramref name="center"/>, facing
+        /// <paramref name="normal"/>, e.g. lying on a surface: filled with <paramref name="fill"/> (in sRGB, its alpha
+        /// its opacity, clear for a ring), with an <paramref name="outline"/> outside it, none when clear.</summary>
+        public void Disc(Vector3 center, Vector3 normal, float radius, Color fill, Color outline = default,
+            Occlusion occlusion = Occlusion.Dimmed) =>
+            _discs.Add((center, normal, radius, fill, outline, occlusion));
+
+        /// <summary><paramref name="text"/> above <paramref name="position"/>; moved aside where it would overlap
+        /// another label.</summary>
         public void Label(Vector3 position, string text) => _labels.Add((position, text));
 
         /// <summary>A white ring around <paramref name="center"/>, its radius the angle
@@ -79,16 +116,23 @@ namespace PLUME.Viewer
         internal void Clear()
         {
             _lines.Clear();
+            _screenLines.Clear();
+            _discs.Clear();
             _labels.Clear();
             _rings.Clear();
             _imageParts.Clear();
         }
 
-        /// <summary>Adds the lines, points, labels and rings to a viewport's annotations, for this frame.</summary>
+        /// <summary>Adds the lines, points, discs, labels and rings to a viewport's annotations, for this frame.
+        /// </summary>
         internal void Annotate(Annotations annotations)
         {
             foreach (var (points, colors, width, dotted) in _lines)
                 annotations.AddLine(points, colors, width, dotted);
+            foreach (var (points, colors, pixels, outline, occlusion) in _screenLines)
+                annotations.AddScreenLine(points, colors, pixels, outline, occlusion);
+            foreach (var (center, normal, radius, fill, outline, occlusion) in _discs)
+                annotations.AddDisc(center, normal, radius, fill, outline, occlusion);
             foreach (var (point, text) in _labels)
                 annotations.AddLabel(point, text);
             foreach (var (center, angularRadius) in _rings)
