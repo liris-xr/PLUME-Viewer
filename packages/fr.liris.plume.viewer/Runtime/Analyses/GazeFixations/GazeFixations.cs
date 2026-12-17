@@ -11,7 +11,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         public GazeSource Gaze;
 
         [AllowEmpty]
-        [Tooltip("Objects the gaze sees through, e.g. a HUD or a vignette in front of the camera.")]
+        [Tooltip("Objects the gaze sees through, e.g. a glass pane.")]
         public RecordedObject<GameObject>[] Ignored = { };
 
         [Tooltip("The surfaces the fixation time heatmap is kept on.")]
@@ -21,70 +21,10 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         [Tooltip("The density of the heatmap's points over the receivers' surfaces.")]
         public float Density = 1000;
 
-        [Header("Settings")]
-        [Unit("°")]
-        [Tooltip("The largest angle between a gaze sample and the spot of its fixation, from the eye.")]
-        public float Dispersion = 1;
-
-        [Unit("s")]
-        [Tooltip("Shorter fixations are dropped.")]
-        public float MinDuration = 0.1f;
-
-        [Unit("s")]
-        [Tooltip("A longer time without gaze, e.g. a blink, ends a fixation.")]
-        public float MaxGap = 0.075f;
-
-        [Tooltip("How many gaze samples in a row may stray from a fixation without ending it.")]
-        public int MaxOutliers = 1;
-
-        [Unit("s")]
-        [Tooltip("Two fixations on the same spot closer in time merge.")]
-        public float MergeGap = 0.075f;
-
-        [Unit("°")]
-        [Tooltip("Two fixations closer in time than the merge gap, on spots closer than this, merge: as wide as the " +
-                 "dispersion, for the eye tracker's noise not to split a fixation.")]
-        public float MergeAngle = 1;
+        public FixationParameters Fixations = new();
 
         // Last, as the Eye Gaze Heatmap lays them out: the gaze first.
-        public Record Record;
         public TimeRange Range;
-    }
-
-    /// <summary>The fixations on one object, or on the sky or unidentified geometry.</summary>
-    internal sealed class ObjectFixations
-    {
-        /// <summary>The first of them.</summary>
-        public GazeFixation First;
-
-        public int Count;
-
-        /// <summary>The sum of their durations, in seconds.</summary>
-        public double Total;
-
-        /// <summary>From the time range's start to the first, in seconds.</summary>
-        public double TimeToFirst;
-
-        /// <summary>The runs of fixations in a row on it, after the first.</summary>
-        public int Revisits;
-
-        /// <summary>Those of each target fixated, in the order first fixated.</summary>
-        /// <param name="fixations">In time order.</param>
-        /// <param name="start">The time range's start, in seconds.</param>
-        public static List<ObjectFixations> Of(IReadOnlyList<GazeFixation> fixations, double start) =>
-            fixations.Select((fixation, index) => (fixation, index))
-                .GroupBy(entry => (entry.fixation.Target, entry.fixation.Object))
-                .Select(group =>
-                {
-                    var on = group.ToList();
-                    return new ObjectFixations
-                    {
-                        First = on[0].fixation, Count = on.Count, Total = on.Sum(entry => entry.fixation.Duration),
-                        TimeToFirst = on[0].fixation.Start - start,
-                        // A visit is a run of fixations in a row on the same target.
-                        Revisits = on.Where((entry, i) => i > 0 && on[i - 1].index != entry.index - 1).Count()
-                    };
-                }).ToList();
     }
 
     /// <summary>The gaze fixations of a time range, on the objects' surfaces, per fixation and per object.</summary>
@@ -120,49 +60,20 @@ namespace PLUME.Viewer.Analyses.GazeFixations
     }
 
     /// <summary>
-    /// The gaze fixations, anchored to the objects looked at (see <see cref="GazeFixationDetector"/>): each gaze sample,
-    /// at the eye tracker's rate, picks what its centre hits (see <see cref="GazeSource.Pick"/>), the first surface
-    /// drawn along it, through the ignored objects. Following a spot of a moving object, or holding a spot while the
-    /// head turns, is one fixation.
+    /// The gaze fixations, anchored to the objects looked at (see <see cref="GazeFixationDetector.DetectAsync"/>).
+    /// Following a spot of a moving object, or holding a spot while the head turns, is one fixation.
     /// </summary>
     public class GazeFixations : Analysis<GazeFixationsParameters, GazeFixationsResult>
     {
-        private const string Sky = "(sky)";
-        private const string Unidentified = "(unidentified)";
-
         public override string Title => "Gaze Fixations";
 
         protected override int Order => 4;
 
         public override async Task<GazeFixationsResult> Generate(GazeFixationsParameters parameters)
         {
-            var record = parameters.Record;
-            var gaze = parameters.Gaze;
-            var detector = new GazeFixationDetector(parameters.Dispersion, parameters.MinDuration,
-                parameters.MaxGap, parameters.MaxOutliers, parameters.MergeGap, parameters.MergeAngle);
-            // As the hierarchy named each object hit when first hit.
-            var names = new Dictionary<RecordedObject<GameObject>, string>();
-            await foreach (var frame in record.ReplayFramesAsync(parameters.Range))
-            {
-                frame.Hide(parameters.Ignored);
-                foreach (var sample in gaze.SamplesIn(frame))
-                {
-                    var hit = gaze.Pick(frame, sample.Pose);
-                    if (hit is { Object: { IsEmpty: false } obj } && !names.ContainsKey(obj))
-                        names[obj] = frame.Find(obj)?.name;
-                    detector.Add(sample, hit, recorded => frame.PoseOf(recorded), frame.Locate);
-                }
-            }
-
-            var fixations = detector.Finish();
-            string NameOf(GazeFixation fixation) => fixation.Target switch
-            {
-                FixationTarget.Sky => Sky,
-                FixationTarget.Unidentified => Unidentified,
-                _ => names.TryGetValue(fixation.Object, out var name) && name != null ? name : fixation.Object.ToString()
-            };
-            string IdOf(GazeFixation fixation) =>
-                fixation.Target == FixationTarget.Object ? fixation.Object.ToString() : null;
+            var record = Record;
+            var fixations = await GazeFixationDetector.DetectAsync(record, parameters.Range, parameters.Gaze,
+                parameters.Ignored, parameters.Fixations);
 
             var rows = fixations.Select((fixation, index) =>
             {
@@ -170,7 +81,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
                 var local = world.HasValue ? fixation.LocalCentroid : (Vector3?)null;
                 return (IReadOnlyList<object>)new object[]
                 {
-                    index + 1, fixation.Start, fixation.Duration, NameOf(fixation), IdOf(fixation),
+                    index + 1, fixation.Start, fixation.Duration, fixation.Name, ObjectFixations.IdOf(fixation),
                     local?.x, local?.y, local?.z, world?.x, world?.y, world?.z,
                     world.HasValue ? fixation.Radius : (float?)null, fixation.Dispersion
                 };
@@ -183,16 +94,6 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             }, rows);
 
             var objects = ObjectFixations.Of(fixations, parameters.Range.Start);
-            var perObjectTable = new ValueTable(new[]
-            {
-                "Object", "Object id", "Fixations", "Total fixation time (s)", "Mean duration (s)",
-                "Time to first fixation (s)", "Revisits"
-            }, objects.Select(on => (IReadOnlyList<object>)new object[]
-            {
-                NameOf(on.First), IdOf(on.First), on.Count, on.Total, on.Total / on.Count, on.TimeToFirst,
-                on.Revisits
-            }).ToList());
-
             var perObjectTime = new SpatialValues(new ObjectSampler());
             foreach (var on in objects.Where(on => on.First.Target == FixationTarget.Object))
                 perObjectTime.Add(on.First.Object, on.Total);
@@ -221,7 +122,8 @@ namespace PLUME.Viewer.Analyses.GazeFixations
                 }
             }
 
-            return new GazeFixationsResult(fixationTime, perObjectTime, table, perObjectTable, fixations);
+            return new GazeFixationsResult(fixationTime, perObjectTime, table,
+                ObjectFixations.Table(fixations, parameters.Range.Start), fixations);
         }
 
         protected override string EmptyWarning(GazeFixationsParameters parameters) =>

@@ -1,10 +1,45 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using UnityEngine;
 
 namespace PLUME.Viewer.Analyses.GazeFixations
 {
+    /// <summary>
+    /// The rules a <see cref="GazeFixationDetector"/> finds gaze fixations by, a group of parameters of every analysis
+    /// of fixations: within 1° for at least 100 ms, windows closed by a gap or stray samples, those on the same spot
+    /// merged.
+    /// </summary>
+    public class FixationParameters : AnalysisParameters
+    {
+        [Unit("°")]
+        [Tooltip("The largest angle between a gaze sample and the spot of its fixation, from the eye.")]
+        public float Dispersion = 1;
+
+        [Unit("s")]
+        [Tooltip("Shorter fixations are dropped.")]
+        public float MinDuration = 0.1f;
+
+        [Unit("s")]
+        [Tooltip("A longer time without gaze, e.g. a blink, ends a fixation.")]
+        public float MaxGap = 0.075f;
+
+        [Tooltip("How many gaze samples in a row may stray from a fixation without ending it.")]
+        public int MaxOutliers = 1;
+
+        [Unit("s")]
+        [Tooltip("Two fixations on the same spot closer in time merge.")]
+        public float MergeGap = 0.075f;
+
+        /// <summary>By default the dispersion, the upper end of the 0.5–1° Hooge et al. (2022) report, for the noise of
+        /// VR eye trackers not to split a fixation where two samples in a row stray past the dispersion.</summary>
+        [Unit("°")]
+        [Tooltip("Two fixations closer in time than the merge gap, on spots closer than this, merge: as wide as the " +
+                 "dispersion, for the eye tracker's noise not to split a fixation.")]
+        public float MergeAngle = 1;
+    }
+
     /// <summary>What a gaze fixation is anchored to.</summary>
     public enum FixationTarget
     {
@@ -84,6 +119,10 @@ namespace PLUME.Viewer.Analyses.GazeFixations
 
         public int SampleCount { get; }
 
+        /// <summary>Its object's name, as the hierarchy named it when first hit, "(sky)" or "(unidentified)"; null
+        /// unless found by <see cref="GazeFixationDetector.DetectAsync"/>.</summary>
+        public string Name { get; internal set; }
+
         /// <summary>The point of its object's surface its spot follows as the surface deforms, e.g. on a skinned hand;
         /// null when its samples hit no mesh renderer of the object.</summary>
         public SurfacePoint? Surface { get; }
@@ -114,18 +153,69 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         }
     }
 
+    /// <summary>The gaze fixations on one object, or on the sky or unidentified geometry.</summary>
+    public sealed class ObjectFixations
+    {
+        /// <summary>The first of them.</summary>
+        public GazeFixation First;
+
+        public int Count;
+
+        /// <summary>The sum of their durations, in seconds.</summary>
+        public double Total;
+
+        /// <summary>From the time range's start to the first, in seconds.</summary>
+        public double TimeToFirst;
+
+        /// <summary>The runs of fixations in a row on it, after the first.</summary>
+        public int Revisits;
+
+        /// <summary>Those of each target fixated, in the order first fixated.</summary>
+        /// <param name="fixations">In time order.</param>
+        /// <param name="start">The time range's start, in seconds.</param>
+        public static List<ObjectFixations> Of(IReadOnlyList<GazeFixation> fixations, double start) =>
+            fixations.Select((fixation, index) => (fixation, index))
+                .GroupBy(entry => (entry.fixation.Target, entry.fixation.Object))
+                .Select(group =>
+                {
+                    var on = group.ToList();
+                    return new ObjectFixations
+                    {
+                        First = on[0].fixation, Count = on.Count, Total = on.Sum(entry => entry.fixation.Duration),
+                        TimeToFirst = on[0].fixation.Start - start,
+                        // A visit is a run of fixations in a row on the same target.
+                        Revisits = on.Where((entry, i) => i > 0 && on[i - 1].index != entry.index - 1).Count()
+                    };
+                }).ToList();
+
+        /// <summary>One row per target fixated, by its name (see <see cref="GazeFixation.Name"/>): how often, how
+        /// long, how soon and how many times again.</summary>
+        public static ValueTable Table(IReadOnlyList<GazeFixation> fixations, double start) => new(new[]
+        {
+            "Object", "Object id", "Fixations", "Fixation time (s)", "Mean duration (s)",
+            "Time to first fixation (s)", "Revisits"
+        }, Of(fixations, start).Select(on => (IReadOnlyList<object>)new object[]
+        {
+            on.First.Name, IdOf(on.First), on.Count, on.Total, on.Total / on.Count, on.TimeToFirst, on.Revisits
+        }).ToList());
+
+        /// <summary>Its object's record identifier, null for the sky or unidentified geometry.</summary>
+        public static string IdOf(GazeFixation fixation) =>
+            fixation.Target == FixationTarget.Object ? fixation.Object.ToString() : null;
+    }
+
     /// <summary>
     /// Finds gaze fixations by object-anchored dispersion threshold (I-DT, Salvucci and Goldberg 2000), fed the gaze
     /// samples in time order with what each hits. Each hit is kept in the frame of the object hit, from the point of
     /// its surface the window first hit on it (see <see cref="PickHit.SurfacePoint"/>), along the object's axes; a
     /// window of samples grows while the angle between the gaze and the window's spot, re-placed from where that
-    /// surface point is now, stays within <see cref="Dispersion"/> from the current eye. Head motion, eye
+    /// surface point is now, stays within <see cref="FixationParameters.Dispersion"/> from the current eye. Head motion, eye
     /// counter-rotation (VOR), the motion of the object looked at and the deformation of its surface, e.g. a skinned
     /// hand bending, cancel out: following a spot of a moving object is one fixation. Where the surface point cannot be
     /// located, e.g. once the record changed its mesh, the spot is placed where the object is. The window ends after more
-    /// than <see cref="MaxOutliers"/> samples in a row outside it, a gap over <see cref="MaxGap"/>, or once its object
-    /// is gone. Consecutive windows on the same spot are merged (Tobii's merge step), then those shorter than
-    /// <see cref="MinDuration"/> dropped; a fixation so merged is then merged with the one before when their spots,
+    /// than <see cref="FixationParameters.MaxOutliers"/> samples in a row outside it, a gap over
+    /// <see cref="FixationParameters.MaxGap"/>, or once its object is gone. Consecutive windows on the same spot are
+    /// merged (Tobii's merge step), then those shorter than <see cref="FixationParameters.MinDuration"/> dropped; a fixation so merged is then merged with the one before when their spots,
     /// each of all its windows, are close enough: its first window alone, e.g. the end of a corrective saccade, may not
     /// be. A fixation goes to the object most of its samples hit, so samples flipping to the background at an edge
     /// stay in it. What a sample hits is the first surface drawn along its gaze: an object passing in front of the spot
@@ -143,42 +233,60 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         private Window _previous;
         private double _lastTime = double.NegativeInfinity;
 
-        /// <param name="dispersion">In degrees.</param>
-        /// <param name="minDuration">In seconds.</param>
-        /// <param name="maxGap">In seconds.</param>
-        /// <param name="mergeGap">In seconds.</param>
-        /// <param name="mergeAngle">In degrees.</param>
-        public GazeFixationDetector(float dispersion = 1, double minDuration = 0.1, double maxGap = 0.075,
-            int maxOutliers = 1, double mergeGap = 0.075, float mergeAngle = 1)
+        /// <param name="parameters">Its rules, the defaults when null.</param>
+        public GazeFixationDetector(FixationParameters parameters = null)
         {
-            Dispersion = dispersion;
-            MinDuration = minDuration;
-            MaxGap = maxGap;
-            MaxOutliers = maxOutliers;
-            MergeGap = mergeGap;
-            MergeAngle = mergeAngle;
+            parameters ??= new FixationParameters();
+            Dispersion = parameters.Dispersion;
+            MinDuration = parameters.MinDuration;
+            MaxGap = parameters.MaxGap;
+            MaxOutliers = parameters.MaxOutliers;
+            MergeGap = parameters.MergeGap;
+            MergeAngle = parameters.MergeAngle;
         }
 
-        /// <summary>The largest angle between a sample's gaze and the fixation's spot, in degrees.</summary>
-        public float Dispersion { get; }
+        // Its rules (see FixationParameters), fixed once it is made.
+        private float Dispersion { get; }
+        private double MinDuration { get; }
+        private double MaxGap { get; }
+        private int MaxOutliers { get; }
+        private double MergeGap { get; }
+        private float MergeAngle { get; }
 
-        /// <summary>The shortest fixation kept, in seconds.</summary>
-        public double MinDuration { get; }
-
-        /// <summary>The longest time without samples within a fixation, in seconds, e.g. a short loss of tracking.
+        /// <summary>
+        /// The gaze fixations of a time range of a record, replaying it: each gaze sample, at the eye tracker's rate,
+        /// picks what its centre hits (see <see cref="GazeSource.Pick"/>), the first surface drawn along it, through
+        /// the objects ignored. In time order, each named after its object as the hierarchy named it when first hit.
         /// </summary>
-        public double MaxGap { get; }
+        public static async Task<IReadOnlyList<GazeFixation>> DetectAsync(Record record, TimeRange range,
+            GazeSource gaze, RecordedObject<GameObject>[] ignored, FixationParameters parameters)
+        {
+            var detector = new GazeFixationDetector(parameters);
+            var names = new Dictionary<RecordedObject<GameObject>, string>();
+            await foreach (var frame in record.ReplayFramesAsync(range))
+            {
+                frame.Hide(ignored);
+                foreach (var sample in gaze.SamplesIn(frame))
+                {
+                    var hit = gaze.Pick(frame, sample.Pose);
+                    if (hit is { Object: { IsEmpty: false } obj } && !names.ContainsKey(obj))
+                        names[obj] = frame.Find(obj)?.name;
+                    detector.Add(sample, hit, recorded => frame.PoseOf(recorded), frame.Locate);
+                }
+            }
 
-        /// <summary>How many samples in a row may stray from a fixation without ending it.</summary>
-        public int MaxOutliers { get; }
-
-        /// <summary>The longest gap between two fixations on the same spot that merges them, in seconds.</summary>
-        public double MergeGap { get; }
-
-        /// <summary>The largest angle between the spots of two fixations that merges them, in degrees: by default the
-        /// dispersion, the upper end of the 0.5–1° Hooge et al. (2022) report, for the noise of VR eye trackers not to
-        /// split a fixation where two samples in a row stray past the dispersion.</summary>
-        public float MergeAngle { get; }
+            var fixations = detector.Finish();
+            foreach (var fixation in fixations)
+                fixation.Name = fixation.Target switch
+                {
+                    FixationTarget.Sky => "(sky)",
+                    FixationTarget.Unidentified => "(unidentified)",
+                    _ => names.TryGetValue(fixation.Object, out var name) && name != null
+                        ? name
+                        : fixation.Object.ToString()
+                };
+            return fixations;
+        }
 
         /// <summary>Adds the next gaze sample.</summary>
         /// <param name="hit">What its gaze hits (see <see cref="GazeSource.Pick"/>), null for nothing.</param>
