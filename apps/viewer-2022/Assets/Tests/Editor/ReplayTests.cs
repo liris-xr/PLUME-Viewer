@@ -16,7 +16,10 @@ using PLUME.Sample.Unity.Settings;
 using PLUME.Viewer.Player;
 using PLUME.Viewer.Player.Module.Unity;
 using PLUME.Viewer;
+using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using Frame = PLUME.Sample.Unity.Frame;
 using Object = UnityEngine.Object;
 
@@ -39,6 +42,8 @@ namespace PLUME.Tests
         private static readonly Guid ATransform = Guid.NewGuid();
         private static readonly Guid B = Guid.NewGuid();
         private static readonly Guid BTransform = Guid.NewGuid();
+
+        private static readonly Color AmbientLight = new(0.5f, 0.25f, 0.125f);
 
         private string _path;
         private Record _record;
@@ -66,7 +71,12 @@ namespace PLUME.Tests
                         { Id = 2, Guid = BTransform.ToString(), GameObject = new GameObjectIdentifier { Id = 2 } });
 
                     Write(segment, FrameOf(true, Create(1, "A"), Move(1, 0),
-                        new RenderSettingsUpdate { FogDensity = 0.1f }), 0);
+                        new RenderSettingsUpdate
+                        {
+                            FogDensity = 0.1f,
+                            AmbientLightColor = new PLUME.Sample.Common.Color
+                                { R = AmbientLight.r, G = AmbientLight.g, B = AmbientLight.b, A = AmbientLight.a }
+                        }), 0);
                     Write(segment, FrameOf(false, Move(1, 1)), 10);
                     Write(segment, FrameOf(false, Create(2, "B"), Move(2, 5), Move(1, 2)), 20);
                 }
@@ -90,9 +100,11 @@ namespace PLUME.Tests
 
             using var loader = new RecordLoader(_path, Registry);
             _record = loader.Load();
-            _modules = new GameObject("Modules", typeof(GameObjectPlayerModule), typeof(TransformPlayerModule),
-                typeof(RenderSettingsPlayerModule));
+            _modules = NewModules();
         }
+
+        private static GameObject NewModules() => new("Modules", typeof(GameObjectPlayerModule),
+            typeof(TransformPlayerModule), typeof(RenderSettingsPlayerModule));
 
         [TearDown]
         public void DisposeRecord()
@@ -251,6 +263,36 @@ namespace PLUME.Tests
                 range.Context.GetRecordedUpdates(ATransform)[TransformUpdate.Descriptor]);
             Assert.IsNull(Find(main, B));
             Assert.IsNull(Find(range, B));
+        }
+
+        // Unity keeps render settings per scene and renders with the active scene's, which the player switches, e.g.
+        // to create objects in their scene.
+        [Test]
+        public void RecordedRenderSettings_AreRenderedWith_WhicheverSceneIsActive()
+        {
+            const string scenePath = "Assets/ReplayTestsScene.unity";
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            // Saved: only one untitled scene can be open.
+            EditorSceneManager.SaveScene(SceneManager.GetActiveScene(), scenePath);
+            // Created again: closed with the scenes.
+            _modules = NewModules();
+            var otherScene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+
+            try
+            {
+                var replay = Open(true);
+                Seek(replay, 0);
+                SceneManager.SetActiveScene(otherScene);
+                Seek(replay, 10);
+
+                Assert.AreEqual(AmbientLight, RenderSettings.ambientLight);
+                Assert.AreEqual(0.1f, RenderSettings.fogDensity);
+            }
+            finally
+            {
+                EditorSceneManager.CloseScene(otherScene, true);
+                AssetDatabase.DeleteAsset(scenePath);
+            }
         }
 
         // As a UI item created at runtime is destroyed, its components each destroyed in any order: without errors.

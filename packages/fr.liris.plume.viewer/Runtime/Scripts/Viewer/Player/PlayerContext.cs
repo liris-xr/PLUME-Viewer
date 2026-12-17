@@ -7,6 +7,8 @@ using Google.Protobuf;
 using Google.Protobuf.Reflection;
 using PLUME.Sample;
 using PLUME.Sample.Unity;
+using PLUME.Sample.Unity.Settings;
+using PLUME.Viewer.Player.Module.Unity;
 using UnityEngine;
 using UnityEngine.Pool;
 using UnityEngine.SceneManagement;
@@ -91,6 +93,12 @@ namespace PLUME.Viewer.Player
         // GUID of the scene that was active in the recorded application (ChangeActiveScene samples). Unity's own
         // active scene is not meaningful here: the player switches it to create objects in their scene.
         private int _recordedActiveSceneRuntimeId;
+
+        // The render settings played so far, merged. Unity keeps them per scene and renders with the active scene's,
+        // which the player switches (e.g. to create objects in their scene), as Unity does when it unloads the active
+        // scene: they are applied again to the scene active since, see ApplyRenderSettingsToActiveScene.
+        private readonly RenderSettingsUpdate _recordedRenderSettings = new();
+        private Scene _renderSettingsScene;
 
         // Assets created by the player for the record's runtime assets (e.g. material instances), not in the bundle.
         private readonly Dictionary<Guid, Object> _runtimeAssets = new();
@@ -382,6 +390,22 @@ namespace PLUME.Viewer.Player
                 else
                     PlayFrame(playerModules, frames[frameIdx++]);
             }
+
+            ApplyRenderSettingsToActiveScene();
+        }
+
+        /// <summary>
+        /// Applies the render settings played so far to Unity's active scene, when it changed since they were last:
+        /// whichever scene is active, the replay renders with its recorded render settings.
+        /// </summary>
+        internal void ApplyRenderSettingsToActiveScene()
+        {
+            var activeScene = SceneManager.GetActiveScene();
+            if (activeScene == _renderSettingsScene)
+                return;
+
+            _renderSettingsScene = activeScene;
+            RenderSettingsPlayerModule.Apply(this, _recordedRenderSettings);
         }
 
         // The data a keyframe refers to rather than repeating it: the samples about the asset in the frame holding it.
@@ -455,6 +479,12 @@ namespace PLUME.Viewer.Player
 
         private void KeepRecordedUpdate(IMessage payload)
         {
+            if (payload is RenderSettingsUpdate renderSettings)
+            {
+                MergeRecordedFields(_recordedRenderSettings, renderSettings);
+                return;
+            }
+
             var descriptor = payload.Descriptor;
 
             if (!_updatedComponentFields.TryGetValue(descriptor, out var componentField))
