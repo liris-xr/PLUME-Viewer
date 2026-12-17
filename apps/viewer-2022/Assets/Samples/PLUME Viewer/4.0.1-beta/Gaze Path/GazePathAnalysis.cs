@@ -9,6 +9,10 @@ namespace PLUME.Viewer.Samples.GazePath
         public Record Record;
         public TimeRange Range;
         public GazeSource Gaze;
+
+        [AllowEmpty]
+        [Tooltip("Objects that neither block nor receive, e.g. a HUD in front of the camera.")]
+        public RecordedObject<GameObject>[] Ignored = { };
     }
 
     /// <summary>Where the gaze lands over time: the surface it looks at, at each frame.</summary>
@@ -21,6 +25,7 @@ namespace PLUME.Viewer.Samples.GazePath
             var landings = new PathOverTime(drawJumps: false);
             await foreach (var frame in parameters.Record.ReplayFramesAsync(parameters.Range))
             {
+                frame.Hide(parameters.Ignored);
                 if (parameters.Gaze.At(frame)?.Pose is { } eye && parameters.Gaze.Pick(frame, eye) is { } hit)
                     landings.Add(new PathPoint(frame.Time, hit.Point));
                 else
