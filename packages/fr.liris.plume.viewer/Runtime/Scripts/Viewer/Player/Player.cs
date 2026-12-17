@@ -312,6 +312,12 @@ namespace PLUME.Viewer.Player
             return _pendingSeekTime ?? _mainReplay?.Time ?? 0;
         }
 
+        /// <summary>The time the replayed scene shows: the previous one until a jump is done.</summary>
+        internal ulong GetReplayedTimeInNanoseconds()
+        {
+            return _mainReplay?.Time ?? 0;
+        }
+
         public PlayerContext GetMainPlayerContext()
         {
             return _mainReplay?.Context;
