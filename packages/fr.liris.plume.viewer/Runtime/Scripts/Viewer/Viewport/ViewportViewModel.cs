@@ -47,21 +47,16 @@ namespace PLUME.Viewer
         // The title and tooltip last told.
         private (string Title, string Tooltip) _tab;
         private int _aspect;
-        private readonly bool _listed;
 
         /// <param name="host">Shows its views, disposed with it.</param>
         /// <param name="state">The <see cref="SaveState"/> of a saved layout, or null.</param>
-        /// <param name="listed">Whether it is one of <see cref="ViewportViews.Viewports"/>, numbered and given new
-        /// results: not one mirroring another (see <see cref="Mirror"/>).</param>
-        public ViewportViewModel(ViewportViews views, ViewportViewHost host, string state, bool listed = true)
+        public ViewportViewModel(ViewportViews views, ViewportViewHost host, string state)
         {
             _views = views;
             _host = host;
-            _listed = listed;
             _host.Closed += OnViewClosed;
             Restore(ParseState(state));
-            if (_listed)
-                _views.Add(this);
+            _views.Add(this);
             _tab = (Title, TitleTooltip);
             _views.Changed += OnViewsChanged;
         }
@@ -197,16 +192,7 @@ namespace PLUME.Viewer
             _host.Closed -= OnViewClosed;
             _views.Changed -= OnViewsChanged;
             _host.Dispose();
-            if (_listed)
-                _views.Remove(this);
-        }
-
-        /// <summary>Shows what another viewport's <see cref="SaveState"/> saved, e.g. the left eye's in the right eye's
-        /// viewport beside it: the kind, the view with its display settings and the aspect ratio.</summary>
-        public void Mirror(string state)
-        {
-            Restore(ParseState(state));
-            RefreshTitle();
+            _views.Remove(this);
         }
 
         private static ViewKind KindOf(IViewportView view) =>
@@ -274,22 +260,23 @@ namespace PLUME.Viewer
         }
 
         // The view saved, its kind's field showing nothing when it no longer exists, e.g. a result of an earlier
-        // session; the render for an unknown kind, hiding the view shown when mirroring.
+        // session; the render for an unknown kind.
         private void Restore((int Aspect, string ViewKind, string ViewId, string ViewState) saved)
         {
             _aspect = saved.Aspect;
             Kind = Enum.TryParse(saved.ViewKind, out ViewKind kind) && Enum.IsDefined(typeof(ViewKind), kind)
                 ? kind
                 : ViewKind.Rgb;
-            if (saved.ViewId != null)
-            {
-                _viewStates[saved.ViewId] = saved.ViewState;
-                var view = _views.Find(saved.ViewId);
-                if (view != null)
-                    _lastShown[KindOf(view)] = view;
-            }
+            if (saved.ViewId == null)
+                return;
 
-            _host.Restore(Kind != ViewKind.Rgb ? saved.ViewId : null, saved.ViewState);
+            _viewStates[saved.ViewId] = saved.ViewState;
+            var view = _views.Find(saved.ViewId);
+            if (view != null)
+                _lastShown[KindOf(view)] = view;
+
+            if (Kind != ViewKind.Rgb)
+                _host.Restore(saved.ViewId, saved.ViewState);
         }
 
         [Serializable]

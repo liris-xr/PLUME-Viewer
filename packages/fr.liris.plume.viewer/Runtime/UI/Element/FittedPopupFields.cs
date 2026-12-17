@@ -79,8 +79,13 @@ namespace PLUME.UI.Element
             var widest = choices.Max(choice => text.MeasureTextSize(choice, 0, VisualElement.MeasureMode.Undefined, 0,
                 VisualElement.MeasureMode.Undefined).x);
             // No wider than its menu, beyond which the text is cut.
-            input.style.minWidth = Mathf.Min(Mathf.Ceil(widest + input.layout.width - text.layout.width),
+            var width = Mathf.Min(Mathf.Ceil(widest + input.layout.width - text.layout.width),
                 PopupMenuStyle.Of(input).MaxWidth);
+            // Layouts snap to the pixel grid, which at a scaled panel's fractional scale is off by a pixel either
+            // way with where the input lies: refitting to that would lay out again, endlessly.
+            var current = input.resolvedStyle.minWidth.value;
+            if (width > current || width < current - 2)
+                input.style.minWidth = width;
         }
     }
 }
