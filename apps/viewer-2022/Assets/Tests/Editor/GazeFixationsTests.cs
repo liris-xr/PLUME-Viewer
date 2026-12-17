@@ -400,6 +400,9 @@ namespace PLUME.Tests
 
         [TestCase(0.25, 0.75f)]
         [TestCase(1, 1.5f)]
+        // Within bounds: a long one does not cover the others, a short one stays visible.
+        [TestCase(4, 2f)]
+        [TestCase(0.05, 0.5f)]
         public void AFixationsDisc_HasItsDurationAsArea(double duration, float degrees)
         {
             var fixation = new GazeFixation(0, duration, FixationTarget.Unidentified, default, Vector3.forward * 4,
