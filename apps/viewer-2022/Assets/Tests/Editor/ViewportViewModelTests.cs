@@ -345,7 +345,8 @@ namespace PLUME.Tests
         {
             var viewport = Viewport(state);
 
-            Assert.That(viewport.Aspect, Is.EqualTo(state == null ? 0 : 3));
+            // 16:9 without a saved state.
+            Assert.That(viewport.Aspect, Is.EqualTo(state == null ? 1 : 3));
             Assert.That(viewport.Kind, Is.EqualTo(ViewKind.Rgb));
             Assert.That(viewport.View, Is.Null);
             Assert.That(viewport.Title, Is.EqualTo("Viewport"));
