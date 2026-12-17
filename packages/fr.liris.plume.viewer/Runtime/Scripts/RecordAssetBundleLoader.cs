@@ -1,22 +1,38 @@
 ﻿using System;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
+using System.Threading.Tasks;
 using Cysharp.Threading.Tasks;
 using Unity.IO.LowLevel.Unsafe;
 using UnityEngine;
+#if UNITY_EDITOR
+using UnityEditor;
+#endif
+using Debug = UnityEngine.Debug;
 
 namespace PLUME.Viewer.Player
 {
     public class BundleLoader
     {
+        private const string ExtractionPrefix = "plume_bundle_";
+
+        // Named in the folders extracted, so that a viewer deletes only those of viewers no longer running.
+        private static readonly int ProcessId = Process.GetCurrentProcess().Id;
+
+        // Those whose extracted files are not deleted yet: deleted when the viewer quits if never unloaded.
+        private static readonly HashSet<BundleLoader> Extracting = new();
+
         private readonly string _bundlePath;
 
         private UniTask _loading = UniTask.CompletedTask;
         private UniTask? _unloading;
 
         // Unique per load: another viewer instance, or a previous load still unloading, may use its own.
-        private readonly string _tempDirectory =
-            Path.Combine(Path.GetTempPath(), "plume_bundle_" + Guid.NewGuid().ToString("N"));
+        private readonly string _tempDirectory = Path.Combine(Path.GetTempPath(),
+            ExtractionPrefix + ProcessId + "_" + Guid.NewGuid().ToString("N"));
 
         private AssetBundleCreateRequest _assetBundleCreateRequest;
         private AssetBundleCreateRequest _sceneBundleCreateRequest;
@@ -37,9 +53,78 @@ namespace PLUME.Viewer.Player
                 throw new System.Exception("Bundle path should be a zip file");
         }
 
+        // Quitting, or stopping play mode, never completes an unload under way, nor starts one: the player loop stops.
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void DeleteOnQuit()
+        {
+            Application.quitting -= DeleteAllExtracted;
+            Application.quitting += DeleteAllExtracted;
+            // Those of viewers killed or crashed before, even if this one opens no record.
+            Task.Run(() => DeleteStaleExtractions(Path.GetTempPath()));
+        }
+
+#if UNITY_EDITOR
+        [InitializeOnLoadMethod]
+        private static void DeleteOnExitingPlayMode()
+        {
+            EditorApplication.playModeStateChanged += state =>
+            {
+                if (state == PlayModeStateChange.ExitingPlayMode)
+                    DeleteAllExtracted();
+            };
+        }
+#endif
+
+        /// <summary>Unloads every bundle and deletes its extracted files, as when the viewer quits.</summary>
+        internal static void DeleteAllExtracted()
+        {
+            foreach (var loader in Extracting.ToList())
+                loader.Release();
+        }
+
+        /// <summary>
+        /// Deletes the bundles extracted to <paramref name="folder"/> by viewers no longer running, e.g. killed or
+        /// crashed. Those of a viewer running, or with a file still open, are left.
+        /// </summary>
+        internal static void DeleteStaleExtractions(string folder)
+        {
+            foreach (var directory in Directory.GetDirectories(folder, ExtractionPrefix + "*"))
+            {
+                // Named "<process id>_<guid>"; with no process id, by a viewer since updated, so no longer running.
+                var owner = Path.GetFileName(directory).Substring(ExtractionPrefix.Length).Split('_');
+                if (owner.Length == 2 && int.TryParse(owner[0], out var ownerId) &&
+                    (ownerId == ProcessId || IsRunning(ownerId)))
+                    continue;
+
+                try
+                {
+                    Directory.Delete(directory, true);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    // Still open, or deleted by another viewer meanwhile: left for the next viewer.
+                }
+            }
+        }
+
+        // shortcut: a process id reused by another process keeps the folder, until that process ends.
+        private static bool IsRunning(int processId)
+        {
+            try
+            {
+                using var process = Process.GetProcessById(processId);
+                return true;
+            }
+            catch (ArgumentException)
+            {
+                return false;
+            }
+        }
+
         /// <exception cref="OperationCanceledException">Unloaded while loading.</exception>
         public UniTask<RecordAssetBundle> LoadAsync()
         {
+            Extracting.Add(this);
             var loading = LoadBundlesAsync().Preserve();
             _loading = loading.AsUniTask();
             return loading;
@@ -50,7 +135,11 @@ namespace PLUME.Viewer.Player
             var tempDirectory = _tempDirectory;
             Directory.CreateDirectory(tempDirectory);
 
-            await UniTask.RunOnThreadPool(() => ZipFile.ExtractToDirectory(_bundlePath, tempDirectory));
+            await UniTask.RunOnThreadPool(() =>
+            {
+                DeleteStaleExtractions(Path.GetTempPath());
+                ZipFile.ExtractToDirectory(_bundlePath, tempDirectory);
+            });
             ThrowIfUnloaded();
 
             var assetBundlePath = Path.Combine(tempDirectory, "plume_assets");
@@ -115,6 +204,15 @@ namespace PLUME.Viewer.Player
             {
                 // Reported by the caller of LoadAsync: whatever loaded before the failure is unloaded all the same.
             }
+
+            Release();
+        }
+
+        // Unloads the bundles and deletes their extracted files, once.
+        private void Release()
+        {
+            if (!Extracting.Remove(this))
+                return;
 
             // Unloaded first: Windows does not delete files that are still open.
             foreach (var request in new[] { _assetBundleCreateRequest, _sceneBundleCreateRequest })
