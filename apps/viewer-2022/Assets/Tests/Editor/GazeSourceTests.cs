@@ -387,7 +387,7 @@ namespace PLUME.Tests
                 GazeChoices.Load(another, Path.Combine(folder, "another.plm"));
 
                 Assert.IsTrue(File.Exists(recordPath + ".viewer.json"));
-                Assert.AreEqual((EyeGazeCoordinateSystem.World, false, true),
+                Assert.AreEqual(((EyeGazeCoordinateSystem?)EyeGazeCoordinateSystem.World, false, true),
                     GazeChoices.Of(openedAgain, (CameraId, Action, Action)));
                 Assert.AreEqual(default((EyeGazeCoordinateSystem?, bool, bool)),
                     GazeChoices.Of(openedAgain, (otherCamera, Action, Action)));
