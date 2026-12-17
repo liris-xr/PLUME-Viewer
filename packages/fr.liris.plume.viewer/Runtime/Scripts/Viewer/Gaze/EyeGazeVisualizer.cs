@@ -36,7 +36,7 @@ namespace PLUME.Viewer.Visualizers
     /// The eye gaze at the current frame, drawn in every viewport: its footprint on the surfaces, weighted as the eye
     /// gaze heatmap weights the sample with its foveal angle and spread, by a shader of its own; a ray to the surface
     /// it lands on, as last read, and, looking through the XR camera, a circle of the foveal angle; and the foveal cone,
-    /// from the eye to that surface, as lines and a disc of its <see cref="Visualizer.Draw"/>. Its status names the
+    /// from the eye to that surface, as a line and a cone of its <see cref="Visualizer.Draw"/>. Its status names the
     /// object it looks at (see <see cref="VisibilityBuffer"/>).
     /// </summary>
     public class EyeGazeVisualizer : Visualizer<EyeGazeVisualizerParameters>
@@ -45,7 +45,6 @@ namespace PLUME.Viewer.Visualizers
         private static readonly Color Outline = new(0, 0, 0, 0.6f);
         private const float RayWidth = 2;
         private const float ConeOpacity = 0.25f;
-        private const float ConeFillOpacity = 0.1f;
 
         // As far as the cone goes, past it the gaze's surface or none: at the far plane, it would hide the view.
         private const float ConeMaxLength = 10f;
@@ -182,37 +181,21 @@ namespace PLUME.Viewer.Visualizers
             ? $"Looking at: {nameOf(h.Object.Guid)}"
             : $"The gaze hits no surface within {GazeSource.Far:0} m.";
 
-        // The ray to the surface hit, as last read, faded to the far plane without one, then the cone to that surface,
-        // or as far as it goes: its edges and its base, hidden behind the render's geometry as surfaces would be.
+        // From the eye: the ray to the surface hit, as last read, faded to the far plane without one, over the cone to
+        // that surface, or as far as it goes; dimmed behind the render's geometry, as the scanpath.
         private void DrawRayAndCone(Pose gaze)
         {
             var length = _hit?.Distance ?? GazeSource.Far;
+            if (Parameters.ShowCone)
+            {
+                var coneLength = Mathf.Min(length, ConeMaxLength);
+                Draw.Cone(gaze.position, gaze.position + gaze.forward * coneLength,
+                    coneLength * Mathf.Tan(Parameters.FovealAngle * Mathf.Deg2Rad),
+                    new Color(RayColor.r, RayColor.g, RayColor.b, ConeOpacity));
+            }
+
             var color = _hit != null ? RayColor : new Color(RayColor.r, RayColor.g, RayColor.b, 0.5f);
-            Draw.ScreenLine(new[] { gaze.position, gaze.position + gaze.forward * length }, color, RayWidth, Outline,
-                Occlusion.Hidden);
-            if (!Parameters.ShowCone)
-                return;
-
-            var coneLength = Mathf.Min(length, ConeMaxLength);
-            var edge = new Color(RayColor.r, RayColor.g, RayColor.b, ConeOpacity);
-            foreach (var rim in ConeRim(gaze, Parameters.FovealAngle, coneLength))
-                Draw.ScreenLine(new[] { gaze.position, rim }, edge, 1, default, Occlusion.Hidden);
-            Draw.Disc(gaze.position + gaze.forward * coneLength, -gaze.forward,
-                coneLength * Mathf.Tan(Parameters.FovealAngle * Mathf.Deg2Rad),
-                new Color(RayColor.r, RayColor.g, RayColor.b, ConeFillOpacity), edge, Occlusion.Hidden);
-        }
-
-        /// <summary>
-        /// Four points of the rim of the foveal cone, its apex at the eye of <paramref name="gaze"/> along it, opening
-        /// at <paramref name="halfAngleDeg"/>, <paramref name="length"/> long: above, right of, below and left of its
-        /// axis, the ends of the edges drawn.
-        /// </summary>
-        public static Vector3[] ConeRim(Pose gaze, float halfAngleDeg, float length)
-        {
-            var radius = length * Mathf.Tan(halfAngleDeg * Mathf.Deg2Rad);
-            var center = gaze.position + gaze.forward * length;
-            return new[] { gaze.up, gaze.right, -gaze.up, -gaze.right }.Select(side => center + side * radius)
-                .ToArray();
+            Draw.ScreenLine(new[] { gaze.position, gaze.position + gaze.forward * length }, color, RayWidth, Outline);
         }
 
         // As the per-object heatmap's table names it.

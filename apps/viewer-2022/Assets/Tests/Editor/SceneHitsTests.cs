@@ -305,21 +305,6 @@ namespace PLUME.Tests
         }
 
         [Test]
-        public void TheVisualizersCone_OpensAtTheFovealAngleFromTheEye_AsLongAsAsked()
-        {
-            var gaze = new Pose(new Vector3(1, 2, 3), Quaternion.Euler(10, 40, 0));
-
-            var rim = EyeGazeVisualizer.ConeRim(gaze, 2.5f, 4);
-
-            Assert.That(rim, Has.Length.EqualTo(4));
-            foreach (var point in rim)
-            {
-                Assert.That(Vector3.Angle(gaze.forward, point - gaze.position), Is.EqualTo(2.5f).Within(0.01f));
-                Assert.That(Vector3.Dot(point - gaze.position, gaze.forward), Is.EqualTo(4).Within(1e-4f));
-            }
-        }
-
-        [Test]
         public void ARay_HitsTheFirstSurfaceAlongIt_OrNothing()
         {
             // The child's plane 0.5 m above the parent's: a ray down at 45° through both, one up, and one down from

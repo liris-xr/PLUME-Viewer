@@ -7,9 +7,9 @@ namespace PLUME.Viewer
 {
     /// <summary>
     /// What a visualizer draws in every viewport (its <see cref="Visualizer.Draw"/>), kept until its next update.
-    /// Lines, points, discs, labels and rings are the viewports' annotations (see <see cref="Annotations"/>),
-    /// antialiased, over whatever the viewport shows: lines, points and discs hidden or dimmed behind the render's
-    /// geometry, labels and rings over it. Meshes, the visualizer's own objects and custom parts are drawn into its
+    /// Lines, points, discs, cones, labels and rings are the viewports' annotations (see <see cref="Annotations"/>),
+    /// antialiased, over whatever the viewport shows: lines, points, discs and cones hidden or dimmed behind the
+    /// render's geometry, labels and rings over it. Meshes, the visualizer's own objects and custom parts are drawn into its
     /// layer's image, over the render, in the order added, under the lines and discs.
     /// </summary>
     public sealed class Drawing
@@ -21,6 +21,10 @@ namespace PLUME.Viewer
 
         private readonly List<(Vector3 Center, Vector3 Normal, float Radius, Color Fill, Color Outline,
             Occlusion Occlusion)> _discs = new();
+
+        private readonly List<(Vector3 Apex, Vector3 BaseCentre, float Radius, Color Color, Occlusion Occlusion)>
+            _cones = new();
+
         private readonly List<(Vector3 Point, string Text)> _labels = new();
         private readonly List<(Vector3 Center, float AngularRadius)> _rings = new();
         private readonly List<Action<DrawTarget>> _imageParts = new();
@@ -79,6 +83,12 @@ namespace PLUME.Viewer
             Occlusion occlusion = Occlusion.Dimmed) =>
             _discs.Add((center, normal, radius, fill, outline, occlusion));
 
+        /// <summary>A cone from <paramref name="apex"/> to a base of <paramref name="radius"/> metres around
+        /// <paramref name="baseCentre"/>, filled with <paramref name="color"/> (in sRGB, its alpha its opacity), e.g.
+        /// a field of view: from its apex, widening to its base, drawn round, facing the camera.</summary>
+        public void Cone(Vector3 apex, Vector3 baseCentre, float radius, Color color,
+            Occlusion occlusion = Occlusion.Dimmed) => _cones.Add((apex, baseCentre, radius, color, occlusion));
+
         /// <summary><paramref name="text"/> above <paramref name="position"/>; moved aside where it would overlap
         /// another label.</summary>
         public void Label(Vector3 position, string text) => _labels.Add((position, text));
@@ -118,15 +128,19 @@ namespace PLUME.Viewer
             _lines.Clear();
             _screenLines.Clear();
             _discs.Clear();
+            _cones.Clear();
             _labels.Clear();
             _rings.Clear();
             _imageParts.Clear();
         }
 
-        /// <summary>Adds the lines, points, discs, labels and rings to a viewport's annotations, for this frame.
+        /// <summary>Adds the cones, lines, points, discs, labels and rings to a viewport's annotations, for this frame.
         /// </summary>
         internal void Annotate(Annotations annotations)
         {
+            // First: under the lines, e.g. a ray along a cone.
+            foreach (var (apex, baseCentre, radius, color, occlusion) in _cones)
+                annotations.AddCone(apex, baseCentre, radius, color, occlusion);
             foreach (var (points, colors, width, dotted) in _lines)
                 annotations.AddLine(points, colors, width, dotted);
             foreach (var (points, colors, pixels, outline, occlusion) in _screenLines)

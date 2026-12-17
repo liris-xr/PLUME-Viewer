@@ -58,7 +58,8 @@ Shader "Hidden/PLUME/Annotation"
         Blend SrcAlpha OneMinusSrcAlpha, One OneMinusSrcAlpha
 
         // 0: a segment as a quad around it on screen, its corners pushed out in the vertex shader by its half width,
-        // its outline and a pixel to smooth over; round ends, so that a polyline's segments join.
+        // its outline and a pixel to smooth over; round ends, so that a polyline's segments join. Its width may
+        // change from one end to the other, e.g. a cone seen from the side.
         Pass
         {
             CGPROGRAM
@@ -74,7 +75,8 @@ Shader "Hidden/PLUME/Annotation"
                 // xyz: the segment's other end; w: the metres along the line at this end.
                 float4 other : TEXCOORD1;
                 float4 outline : TEXCOORD2;
-                // x: outline width in pixels; y: opacity behind the geometry; z: dash period in metres, 0 for none.
+                // x: outline width in pixels; y: opacity behind the geometry; z: dash period in metres, 0 for none;
+                // w: the width in metres at the segment's other end.
                 float4 style : TEXCOORD3;
             };
 
@@ -83,12 +85,16 @@ Shader "Hidden/PLUME/Annotation"
                 float4 vertex : SV_POSITION;
                 float4 color : COLOR;
                 float4 outline : TEXCOORD0;
-                // Along the segment from its start and across it, in pixels; its length; its half width.
-                noperspective float4 local : TEXCOORD1;
+                // Along the segment from its start and across it, in pixels; its length.
+                noperspective float3 local : TEXCOORD1;
                 noperspective float2 uv : TEXCOORD2;
-                // Eye depth, metres along the line, opacity behind the geometry, dash period.
-                noperspective float4 depth : TEXCOORD3;
+                // Eye depth, metres along the line, opacity behind the geometry, dash period. Interpolated in
+                // perspective: on screen, the depth along a line going away does not change linearly, and taken as
+                // linear, a line drawn to a surface would sink behind it.
+                float4 depth : TEXCOORD3;
                 float outlineWidth : TEXCOORD4;
+                // The half width at the segment's start and at its end, in pixels.
+                noperspective float2 halfWidths : TEXCOORD5;
             };
 
             v2f vert(appdata v)
@@ -129,14 +135,17 @@ Shader "Hidden/PLUME/Annotation"
                 const float2 across = float2(-along.y, along.x);
 
                 const float4 self = atEnd ? end : start;
-                const float halfWidth = 0.5 * (v.corner.z + v.corner.w * _PlumeTarget.z / self.w);
-                const float extent = halfWidth + v.style.x + 1;
+                const float4 opposite = atEnd ? start : end;
+                const float selfHalf = 0.5 * (v.corner.z + v.corner.w * _PlumeTarget.z / self.w);
+                const float oppositeHalf = 0.5 * (v.corner.z + v.style.w * _PlumeTarget.z / opposite.w);
+                const float extent = max(selfHalf, oppositeHalf) + v.style.x + 1;
                 const float2 screen = (atEnd ? b : a) + across * v.corner.y * extent + along * v.corner.x * extent;
 
                 o.vertex = to_target(float4(screen / halfSize * self.w, self.z, self.w));
                 o.color = v.color;
                 o.outline = v.outline;
-                o.local = float4(atEnd ? len + extent : -extent, v.corner.y * extent, len, halfWidth);
+                o.local = float3(atEnd ? len + extent : -extent, v.corner.y * extent, len);
+                o.halfWidths = atEnd ? float2(oppositeHalf, selfHalf) : float2(selfHalf, oppositeHalf);
                 o.uv = screen / _PlumeTarget.xy + 0.5;
                 o.depth = float4(eye_depth(atEnd ? endWorld : startWorld), v.other.w, v.style.y, v.style.z);
                 o.outlineWidth = v.style.x;
@@ -145,10 +154,16 @@ Shader "Hidden/PLUME/Annotation"
 
             float4 frag(v2f i) : SV_Target
             {
-                const float overEnds = max(max(-i.local.x, i.local.x - i.local.z), 0);
-                const float distance = length(float2(overEnds, i.local.y));
-                const float core = saturate(i.local.w - distance + 0.5);
-                const float all = saturate(i.local.w + i.outlineWidth - distance + 0.5);
+                // Outside the shape, in pixels: across its body, its half width there, or around either round end.
+                const float t = i.local.z > 0 ? saturate(i.local.x / i.local.z) : 0;
+                const float body = i.local.x >= 0 && i.local.x <= i.local.z
+                    ? abs(i.local.y) - lerp(i.halfWidths.x, i.halfWidths.y, t)
+                    : 1e9;
+                const float atStart = length(i.local.xy) - i.halfWidths.x;
+                const float atEnd = length(float2(i.local.x - i.local.z, i.local.y)) - i.halfWidths.y;
+                const float outside = min(body, min(atStart, atEnd));
+                const float core = saturate(0.5 - outside);
+                const float all = saturate(i.outlineWidth - outside + 0.5);
                 float4 color = stroke(i.color, i.outline, core, all);
 
                 if (i.depth.w > 0)
