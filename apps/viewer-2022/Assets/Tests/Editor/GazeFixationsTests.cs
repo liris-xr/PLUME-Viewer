@@ -284,14 +284,20 @@ namespace PLUME.Tests
             Assert.That(Detect(samples, Static), Is.Empty);
         }
     
-        [Test]
-        public void AFixationOnAnObjectThatMovesLater_IsDrawnWhereTheObjectIsAtTheReplayedTime()
+        // The segments of the lines drawn, from start to end.
+        private static List<(Vector3 From, Vector3 To)> Segments(Annotations annotations)
         {
-            var fixations = Detect(Times(0, 0.5).Select(t => Looking(t, Eye, CubeA, Place(PoseA, SpotA))), Static);
+            var vertices = annotations.Strokes.LineVertices;
+            return Enumerable.Range(0, vertices.Count / 4).Select(q => (vertices[4 * q], vertices[4 * q + 2])).ToList();
+        }
+
+        // What the scanpath of these fixations adds to a viewport at that time, the replay holding cube A; moved there
+        // first, if given.
+        private static Annotations ScanpathAt(IReadOnlyList<GazeFixation> fixations, double time,
+            Pose? cubeA = null)
+        {
             var scanpath = new Scanpath();
             scanpath.Bind(new GazeFixationsResult(null, null, null, null, null, fixations));
-
-            // Cube A replayed, as the record declares it.
             var record = new Record(null);
             record.Ids.Declare(new GameObjectDeclaration
                 { Id = 1, Guid = CubeA.ToString(), TransformGuid = Guid.NewGuid().ToString() });
@@ -299,23 +305,13 @@ namespace PLUME.Tests
             try
             {
                 var cube = replay.GetOrCreateGameObjectByIdentifier(new GameObjectIdentifier { Id = 1 });
+                var pose = cubeA ?? PoseA;
+                cube.transform.SetPositionAndRotation(pose.position, pose.rotation);
                 scanpath.OnStart();
-                Vector3 DrawnAt(Pose pose)
-                {
-                    cube.transform.SetPositionAndRotation(pose.position, pose.rotation);
-                    scanpath.Draw.Clear();
-                    scanpath.OnReplayUpdate(new Viewer.Frame(replay, 2_000_000_000, 10_000_000, true));
-                    using var annotations = new Annotations();
-                    scanpath.Draw.Annotate(annotations);
-                    return annotations.Labels.Single(label => label.Text == "1").Point;
-                }
-
-                Assert.That(Vector3.Distance(DrawnAt(PoseA), Place(PoseA, SpotA)), Is.LessThan(0.001f));
-                // Later, the cube moved and turned.
-                var moved = new Pose(PoseA.position + new Vector3(2, 0.5f, -1), Quaternion.Euler(20, 150, 0));
-                Assert.That(Vector3.Distance(DrawnAt(moved), Place(moved, SpotA)), Is.LessThan(0.001f));
-                // In its layer's own image, over the render or a heatmap alike.
-                Assert.That(scanpath.Draw.HasImage);
+                scanpath.OnReplayUpdate(new Viewer.Frame(replay, (ulong)(time * 1e9), 10_000_000, true));
+                var annotations = new Annotations();
+                scanpath.Draw.Annotate(annotations);
+                return annotations;
             }
             finally
             {
@@ -324,26 +320,80 @@ namespace PLUME.Tests
             }
         }
 
+        // A fixation on a static point, unidentified geometry facing -Z, or on the sky along a direction from the
+        // origin.
+        private static GazeFixation At(double start, Vector3 point, bool sky = false) => sky
+            ? new GazeFixation(start, start + 0.2, FixationTarget.Sky, default, point.normalized, -point.normalized,
+                null, Vector3.zero, float.PositiveInfinity, 0.5f, 24)
+            : new GazeFixation(start, start + 0.2, FixationTarget.Unidentified, default, point, Vector3.back, point,
+                Vector3.zero, point.magnitude, 0.5f, 24);
+
+        [Test]
+        public void AFixationOnAnObjectThatMovesLater_IsDrawnWhereTheObjectIsAtTheReplayedTime_ItsSaccadesToo()
+        {
+            // Spot A of cube A, then 6° away its spot B.
+            var fixations = Detect(Times(0, 0.5).Select(t => Looking(t, Eye, CubeA, Place(PoseA, SpotA)))
+                .Concat(Times(0.5, 1).Select(t => Looking(t, Eye, CubeA, Place(PoseA, SpotB)))), Static);
+            Assert.That(fixations, Has.Count.EqualTo(2));
+
+            foreach (var pose in new[]
+                     {
+                         PoseA,
+                         // Later, the cube moved and turned.
+                         new Pose(PoseA.position + new Vector3(2, 0.5f, -1), Quaternion.Euler(20, 150, 0))
+                     })
+            {
+                using var annotations = ScanpathAt(fixations, 2, pose);
+                Assert.That(Vector3.Distance(annotations.Labels.Single(label => label.Text == "1").Point,
+                    Place(pose, SpotA)), Is.LessThan(0.001f));
+                var (from, to) = Segments(annotations).Single();
+                Assert.That(Vector3.Distance(from, Place(pose, SpotA)), Is.LessThan(0.001f), "saccade start");
+                Assert.That(Vector3.Distance(to, Place(pose, SpotB)), Is.LessThan(0.001f), "saccade end");
+                Assert.That(annotations.Strokes.DiscVertices, Has.Count.EqualTo(8), "a disc each");
+            }
+        }
+
         [Test]
         public void TheScanpath_DrawsNoSaccadeToOrFromTheSky()
         {
-            Scanpath.Mark On(Vector3 spot, bool sky = false) =>
-                new(spot, Vector3.back, 0.05f, sky, Vector3.zero, Color.white);
             var a = new Vector3(0, 0, 2);
             var sky = new Vector3(1, 0, 1);
             var b = new Vector3(0, 1, 2);
             var c = new Vector3(1, 1, 2);
 
-            var (points, _) = Scanpath.Segments(new[] { On(a), On(sky, true), On(b), On(c) }, false);
+            using var annotations = ScanpathAt(new[] { At(0, a), At(0.3, sky, true), At(0.6, b), At(0.9, c) }, 2);
 
-            var spots = new[] { a, sky, b, c };
-            var saccades = Enumerable.Range(0, points.Count / 2)
-                .Select(i => (From: points[2 * i], To: points[2 * i + 1]))
-                .Where(segment => spots.Contains(segment.From) && spots.Contains(segment.To)).ToList();
-            Assert.That(saccades, Is.EqualTo(new[] { (b, c) }));
+            var spots = new[] { a, sky.normalized, b, c };
+            var segments = Segments(annotations);
+            Assert.That(segments.Where(segment => spots.Contains(segment.From) && spots.Contains(segment.To)),
+                Is.EqualTo(new[] { (b, c) }));
             // The sky's spot is 1 m along the gaze: a dash on from it, away from the eye.
-            Assert.That(Enumerable.Range(0, points.Count / 2)
-                .Any(i => points[2 * i] == sky && points[2 * i + 1] == sky + Vector3.forward * 0.1f));
+            Assert.That(segments.Any(segment => segment.From == sky.normalized &&
+                                                Vector3.Distance(segment.To, sky.normalized * 1.1f) < 1e-5f));
+        }
+
+        [Test]
+        public void TheScanpath_DrawsTheFixationsStarted_AndEndedWithinTheFade_NumberedAll()
+        {
+            var points = new[] { new Vector3(0, 0, 2), new Vector3(0, 1, 2), new Vector3(1, 1, 2),
+                new Vector3(1, 0, 2) };
+            // Ended 19.9 s, 3.1 s and 0 s before, and one not started yet.
+            var fixations = new[] { At(0, points[0]), At(16.8, points[1]), At(19.9, points[2]), At(25, points[3]) };
+
+            using var annotations = ScanpathAt(fixations, 20.1);
+
+            Assert.That(annotations.Labels.Select(label => label.Text), Is.EqualTo(new[] { "2", "3" }));
+            Assert.That(Segments(annotations), Is.EqualTo(new[] { (points[1], points[2]) }));
+        }
+
+        [TestCase(0.25, 0.75f)]
+        [TestCase(1, 1.5f)]
+        public void AFixationsDisc_HasItsDurationAsArea(double duration, float degrees)
+        {
+            var fixation = new GazeFixation(0, duration, FixationTarget.Unidentified, default, Vector3.forward * 4,
+                Vector3.back, Vector3.forward * 4, Vector3.zero, 4, 0.5f, 24);
+
+            Assert.That(Scanpath.RadiusOf(fixation), Is.EqualTo(4 * Mathf.Tan(degrees * Mathf.Deg2Rad)).Within(1e-5f));
         }
     }
 }
