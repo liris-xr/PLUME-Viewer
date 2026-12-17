@@ -334,28 +334,5 @@ namespace PLUME.Tests
                 Assert.IsNull(field.Gaze.Missing);
             }
         }
-
-        // Samples every 10 ms looking ahead for 200 ms, then 20° aside for 50 ms.
-        [Test]
-        public void Fixations_AreSamplesHoldingStill_LongEnough()
-        {
-            var samples = Enumerable.Range(0, 20).Select(i => Sample(i * 0.01, 0))
-                .Concat(Enumerable.Range(20, 5).Select(i => Sample(i * 0.01, 20))).ToList();
-
-            var fixation = GazeSource.Fixations(samples).Single();
-
-            Assert.AreEqual(0, fixation.Start, 1e-9);
-            Assert.AreEqual(0.19, fixation.End, 1e-9);
-            Assert.AreEqual(0, fixation.FirstSample);
-            Assert.AreEqual(20, fixation.SampleCount);
-            AssertClose(Vector3.forward, fixation.Pose.forward);
-            // A gap in the samples ends a fixation: two of 90 ms, one second apart.
-            var gapped = samples.Take(10).Concat(samples.Skip(10).Take(10).Select(s => Sample(s.Time + 1, 0)))
-                .ToList();
-            Assert.AreEqual(2, GazeSource.Fixations(gapped, minDuration: 0.05).Count);
-        }
-
-        private static GazeSample Sample(double time, float yaw) =>
-            new(time, new Pose(Vector3.zero, Quaternion.Euler(0, yaw, 0)));
     }
 }

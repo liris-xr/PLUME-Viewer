@@ -124,14 +124,13 @@ The sample points of the Eye Gaze heatmap's **Spatial values**: each object as a
 ## Gaze
 
 **Gaze source** (`GazeSource`):
-The eye gaze of a **Record** from one source, an XR camera and its gaze input actions, as a parameter the viewer fills
-and shares with every gaze panel: where it is at a frame, the samples a frame holds at the eye tracker's rate, and the
-**Fixations** among them. It sees what its XR camera draws, on the layers the camera draws, from the camera's near plane
+The eye gaze of one person in a **Record**, from one sensor, an XR camera and its gaze input actions, as a parameter the
+viewer fills and shares with every gaze panel that reads it. A record may hold several: one per person, or a headset's
+eye tracker and a separate sensor. Its frame, the space its poses are given in, holds for the whole record; only
+whether a sample is usable varies over time. Each one: where it is at a frame, and the samples a frame holds at the eye
+tracker's rate. It sees what its XR camera draws, on the layers the camera draws, from the camera's near plane
 on. What the centre of the gaze lands on is a **Pick hit**: the object the gaze visualizer names, the Eye Gaze heatmap
 per object.
-
-**Fixation** (`Fixation`):
-Gaze samples in a row that hold still, by velocity threshold (I-VT): slower than 30°/s, lasting at least 100 ms.
 
 ## Viewports
 

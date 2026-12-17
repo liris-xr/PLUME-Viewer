@@ -64,43 +64,13 @@ namespace PLUME.Viewer
         public Pose Pose { get; }
     }
 
-    /// <summary>Gaze samples in a row that hold still (see <see cref="GazeSource.Fixations"/>).</summary>
-    public readonly struct Fixation
-    {
-        public Fixation(double start, double end, Pose pose, int firstSample, int sampleCount)
-        {
-            Start = start;
-            End = end;
-            Pose = pose;
-            FirstSample = firstSample;
-            SampleCount = sampleCount;
-        }
-
-        /// <summary>Its first sample's time, in seconds from the record's start.</summary>
-        public double Start { get; }
-
-        /// <summary>Its last sample's time, in seconds from the record's start.</summary>
-        public double End { get; }
-
-        /// <summary>In seconds.</summary>
-        public double Duration => End - Start;
-
-        /// <summary>Its mean gaze: at the mean eye position, looking along the mean direction (+Z).</summary>
-        public Pose Pose { get; }
-
-        /// <summary>The index of its first sample among the samples it was found in.</summary>
-        public int FirstSample { get; }
-
-        public int SampleCount { get; }
-    }
-
     /// <summary>
     /// The eye gaze of a record, as a parameter: an XR camera and the input actions of its gaze position and rotation,
     /// read in the frame the record guarantees, else in the frame the user chose, decided over the whole record. The
     /// viewer shows its field, suggests its camera and actions from the record, shares it with every gaze panel of the
     /// record, and waits for what it lacks before generating. It answers at the eye tracker's rate: the samples a
-    /// frame holds (see <see cref="SamplesIn"/>), the fixations among them (see <see cref="Fixations"/>) and what
-    /// each looks at (see <see cref="Pick"/>); and the gaze at a frame's time (see <see cref="At"/>). Gaze the record
+    /// frame holds (see <see cref="SamplesIn"/>) and what each looks at (see
+    /// <see cref="Pick"/>); and the gaze at a frame's time (see <see cref="At"/>). Gaze the record
     /// doesn't guarantee, e.g. while the eye tracker lost tracking, is left out (see <see cref="Report"/>).
     /// </summary>
     public sealed class GazeSource
@@ -111,9 +81,6 @@ namespace PLUME.Viewer
         /// <summary>The resolution of what the gaze sees (see <see cref="VisibilityBuffer"/>): the eye gaze heatmap's
         /// depth resolution, for the same occlusion.</summary>
         internal const int Resolution = 512;
-
-        // Samples further apart end a fixation, the gaze lost in between: Tobii's I-VT "max gap length".
-        private const double MaxFixationGap = 0.075;
 
         private readonly Record _record;
         private readonly EyeGazeSourceResolver _resolver;
@@ -245,8 +212,7 @@ namespace PLUME.Viewer
         /// nearer being drawn for the eye, each LOD group at its finest level, through the objects hidden in the frame
         /// so far (see <see cref="Frame.Hide{T}(RecordedObject{T})"/>); its distance from the eye.
         /// </summary>
-        /// <param name="eye">A gaze, e.g. the <see cref="GazeSample.Pose"/> of a sample the frame holds, or the
-        /// <see cref="Fixation.Pose"/> of a fixation.</param>
+        /// <param name="eye">A gaze, e.g. the <see cref="GazeSample.Pose"/> of a sample the frame holds.</param>
         public PickHit? Pick(Frame frame, Pose eye)
         {
             var camera = CameraAt(frame);
@@ -257,46 +223,6 @@ namespace PLUME.Viewer
             var hit = frame.Pick(new Ray(eye.position + eye.forward * near, eye.forward), camera.cullingMask);
             // Its distance from the eye, as the visualizer's.
             return hit is { } h ? new PickHit(h.Object, h.Renderer, h.Point, h.Normal, near + h.Distance) : null;
-        }
-
-        /// <summary>
-        /// The fixations among gaze samples in time order, by velocity threshold (I-VT, Salvucci and Goldberg 2000):
-        /// samples in a row whose gaze turns slower than <paramref name="maxSpeed"/>, with no gap over 75 ms between
-        /// them, lasting at least <paramref name="minDuration"/>. Turns are measured in the world: a turn of the rig
-        /// counts as eye movement. What a fixation looks at is what its samples hit (see <see cref="Pick"/>).
-        /// </summary>
-        /// <param name="samples">E.g. those of each frame replayed (see <see cref="SamplesIn"/>).</param>
-        /// <param name="maxSpeed">In degrees per second; 30 by default, as Tobii's I-VT filter.</param>
-        /// <param name="minDuration">In seconds; 0.1 by default.</param>
-        public static IReadOnlyList<Fixation> Fixations(IReadOnlyList<GazeSample> samples, float maxSpeed = 30,
-            double minDuration = 0.1)
-        {
-            var fixations = new List<Fixation>();
-            var first = 0;
-            for (var i = 1; i <= samples.Count; i++)
-            {
-                // A fixation goes on until a saccade, a gap or the last sample.
-                if (i < samples.Count)
-                {
-                    var elapsed = samples[i].Time - samples[i - 1].Time;
-                    var turn = Vector3.Angle(samples[i - 1].Pose.forward, samples[i].Pose.forward);
-                    if (elapsed <= MaxFixationGap && turn <= maxSpeed * elapsed)
-                        continue;
-                }
-
-                if (samples[i - 1].Time - samples[first].Time >= minDuration)
-                {
-                    var held = Enumerable.Range(first, i - first).Select(index => samples[index].Pose).ToList();
-                    var position = held.Aggregate(Vector3.zero, (sum, pose) => sum + pose.position) / held.Count;
-                    var forward = held.Aggregate(Vector3.zero, (sum, pose) => sum + pose.forward);
-                    fixations.Add(new Fixation(samples[first].Time, samples[i - 1].Time,
-                        new Pose(position, Quaternion.LookRotation(forward, held[0].up)), first, i - first));
-                }
-
-                first = i;
-            }
-
-            return fixations;
         }
 
         /// <summary>The frustum the gaze sees through, twice the foveal angle wide, from its XR camera's near plane on,
