@@ -11,8 +11,6 @@
 
 #render-container {
     flex-grow: 1;
-    /* Halves of the width while both eyes are shown. */
-    flex-basis: 0;
 }
 
 #aspect-ratio {
