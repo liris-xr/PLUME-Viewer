@@ -47,6 +47,12 @@
     text-overflow: ellipsis;
 }
 
+/* Its fitted width, not all the room it is measured in: growing, a field measured within a row at most as wide as
+   it (as when its text or state changes) takes that whole row as its size, and starves the others. */
+#preview-toolbar .unity-base-field__input {
+    flex-grow: 0;
+}
+
 #preview-toolbar .unity-base-field__label {
     padding: 0;
     margin: 0 5px 0 0;

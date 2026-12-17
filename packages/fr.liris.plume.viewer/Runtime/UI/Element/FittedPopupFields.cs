@@ -63,9 +63,6 @@ namespace PLUME.UI.Element
             if (!Fitted.TryGetValue(input, out _))
                 input.RegisterCallback<GeometryChangedEvent>(_ => Fit(input));
 
-            // Its fitted width, not all the room it is measured in: growing, a field measured within a row at most as
-            // wide as it (as when its text or state changes) takes that whole row as its size, and starves the others.
-            input.style.flexGrow = 0;
             Fitted.AddOrUpdate(input, choices);
             Fit(input);
         }
