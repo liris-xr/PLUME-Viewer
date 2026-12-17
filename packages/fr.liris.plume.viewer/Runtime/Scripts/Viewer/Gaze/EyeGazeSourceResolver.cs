@@ -10,63 +10,15 @@ using InputDevice = PLUME.Sample.Unity.InputDevice;
 
 namespace PLUME.Viewer
 {
-    internal enum EyeGazeSourceVerdict
-    {
-        /// <summary>An OpenXR eye gaze pose, in the XR tracking space of the camera's rig.</summary>
-        Guaranteed,
-
-        /// <summary>The head pose, read in place of the gaze when there is no eye tracker.</summary>
-        HeadPose,
-
-        /// <summary>Not known to be in the tracking space of the camera's rig, see the reason.</summary>
-        NotGuaranteed,
-
-        /// <summary>A record without the metadata telling where the gaze comes from (older recorders).</summary>
-        NoMetadata
-    }
-
-    internal readonly struct EyeGazeSource
-    {
-        public readonly EyeGazeSourceVerdict Verdict;
-
-        /// <summary>Why the source is not guaranteed, for the user; null otherwise.</summary>
-        public readonly string Reason;
-
-        /// <summary>The reason in a few words, for summaries, e.g. "not tracked"; null when there is none.</summary>
-        public readonly string ShortReason;
-
-        public EyeGazeSource(EyeGazeSourceVerdict verdict, string reason = null, string shortReason = null)
-        {
-            Verdict = verdict;
-            Reason = reason;
-            ShortReason = shortReason;
-        }
-
-        public static EyeGazeSource NotGuaranteed(string shortReason, string reason) =>
-            new(EyeGazeSourceVerdict.NotGuaranteed, reason, shortReason);
-
-        /// <summary>The source of a gaze whose position and rotation come from these sources.</summary>
-        public static EyeGazeSource Combine(EyeGazeSource position, EyeGazeSource rotation)
-        {
-            if (position.Verdict == rotation.Verdict)
-                return position;
-            if (position.Verdict == EyeGazeSourceVerdict.NoMetadata || rotation.Verdict == EyeGazeSourceVerdict.NoMetadata)
-                return new EyeGazeSource(EyeGazeSourceVerdict.NoMetadata);
-            if (position.Verdict == EyeGazeSourceVerdict.NotGuaranteed)
-                return position;
-            return rotation.Verdict == EyeGazeSourceVerdict.NotGuaranteed
-                ? rotation
-                : NotGuaranteed("mixed devices", "the gaze position and rotation come from different devices");
-        }
-    }
-
     /// <summary>
-    /// Tells from the metadata the recorder writes whether a gaze sample is an OpenXR eye gaze pose in the XR tracking
-    /// space of the camera's rig, whose anchor is the camera's parent. Unity's OpenXR plugin locates the gaze and the
-    /// HMD against the same base space at the same time, in every tracking origin mode, so the mode does not matter
-    /// (e.g. "Floor" maps to the STAGE space at session start, but to LOCAL_FLOOR on an explicit switch). Right after
-    /// a switch of that base (a mode change or a recenter), one frame's gaze is still located in the old one: the
-    /// samples of the frame of a change, and of the next, are not guaranteed.
+    /// Tells from the metadata the recorder writes whether the gaze of input actions is OpenXR eye gaze in the XR
+    /// tracking space of the camera's rig, whose anchor is the camera's parent: decided once for the whole record (see
+    /// <see cref="Read(string, string, Guid)"/>), from the controls the actions are first bound to and the rig. Unity's
+    /// OpenXR plugin locates the gaze and the HMD against the same base space at the same time, in every tracking
+    /// origin mode, so the mode does not matter (e.g. "Floor" maps to the STAGE space at session start, but to
+    /// LOCAL_FLOOR on an explicit switch). Then it tells the moments a sample is left out (see <see cref="LeftOut"/>):
+    /// right after a switch of that base (a mode change or a recenter), one frame's gaze is still located in the old
+    /// one, so the samples of the frame of a change, and of the next, are left out.
     /// </summary>
     internal sealed class EyeGazeSourceResolver
     {
@@ -214,60 +166,111 @@ namespace PLUME.Viewer
                 g => g == null || g.Id == 0 ? Guid.Empty : r.Ids.GetGuid(g)));
         }
 
-        /// <summary>Where the value of <paramref name="action"/> performed at <paramref name="time"/> comes from.</summary>
+        /// <summary>
+        /// How the gaze of these actions is read over the whole record, before any choice of the user: in the tracking
+        /// space of the camera's rig when both are OpenXR eye gaze, the head pose when both fall back to the headset,
+        /// else in a frame the record doesn't tell. Judged from the controls each is first bound to, and the rig from
+        /// the first frame on.
+        /// </summary>
         /// <param name="camera">The XR camera's GameObject.</param>
-        public EyeGazeSource Resolve(string action, ulong time, Guid camera)
+        public GazeReading Read(string positionAction, string rotationAction, Guid camera)
         {
-            if (!_controls.TryGetValue(action, out var controlsHistory))
-                return new EyeGazeSource(EyeGazeSourceVerdict.NoMetadata);
+            var position = Read(positionAction, camera);
+            var rotation = Read(rotationAction, camera);
+            if (position.State == rotation.State || position.State == GazeReadingState.FrameNeeded)
+                return position;
+            return rotation.State == GazeReadingState.FrameNeeded
+                ? rotation
+                : Needed("the gaze position and rotation come from different devices");
+        }
 
-            var controls = Latest(controlsHistory, time);
-            if (controls == null)
-                return EyeGazeSource.NotGuaranteed("controls not recorded", "its bound controls weren't recorded");
+        private GazeReading Read(string action, Guid camera)
+        {
+            if (!_controls.TryGetValue(action, out var history))
+                return Needed("the record doesn't say where the gaze comes from");
 
-            var source = RecordInputActions.SourceControls(controls, out var fallback);
+            var first = history.FindIndex(entry => RecordInputActions.SourceControls(entry.Controls, out _).Count > 0);
+            if (first < 0)
+                return Needed("the action has no bound control");
+
+            // The controls first bound, as last written at that time.
+            var bound = history[first].Time;
+            var source = RecordInputActions.SourceControls(Latest(history, bound), out var fallback);
             if (source.Count == 0)
-                return EyeGazeSource.NotGuaranteed("no control bound", "the action has no bound control");
+                return Needed("the action has no bound control");
 
-            // The kind of source first (eye tracker, or headset in its place), then the conditions they share: the head
-            // pose reaches the world through the same anchor as the gaze.
+            // The kind of source first (eye tracker, or headset in its place), then the rig they share: the head pose
+            // reaches the world through the same anchor as the gaze.
             foreach (var control in source)
             {
                 // Looked up over the whole record: the controls can be bound a few ms before the device is recorded.
                 if (!_devices.TryGetValue(control.Device, out var device))
-                    return EyeGazeSource.NotGuaranteed("device not recorded", "its device wasn't recorded");
+                    return Needed("its device wasn't recorded");
 
                 if (fallback)
                 {
                     if (!RecordInputActions.IsBasedOn(device, "XRHMD"))
-                        return EyeGazeSource.NotGuaranteed("not the headset",
-                            "it falls back to a device other than the headset");
+                        return Needed("it falls back to a device other than the headset");
                     continue;
                 }
 
                 if (!device.Native)
-                    return EyeGazeSource.NotGuaranteed("script device",
-                        "its device is created by a script, not the XR runtime");
+                    return Needed("its device is created by a script, not the XR runtime");
                 if (!RecordInputActions.IsBasedOn(device, "EyeGaze"))
-                    return EyeGazeSource.NotGuaranteed("not an eye tracker",
-                        $"its device is not an eye tracker ({device.Layout})");
+                    return Needed($"its device is not an eye tracker ({device.Layout})");
                 if (control.Space != ControlSpace.Tracking)
-                    return EyeGazeSource.NotGuaranteed("not tracking space",
-                        "its control isn't in XR tracking space");
+                    return Needed("its control isn't in XR tracking space");
+            }
 
-                var tracking = _trackingStates.TryGetValue(device.Id, out var states) ? Latest(states, time) : null;
-                if (tracking is not { Position: true, Rotation: true })
-                    return EyeGazeSource.NotGuaranteed("not tracked", "the eye tracker lost tracking");
+            // The rig as replayed, from the first frame on.
+            var time = Math.Max(bound, _frameTimes.Count > 0 ? _frameTimes[0] : 0);
+            return CheckRig(camera, time) is { } reason ? Needed(reason)
+                : fallback ? new GazeReading(GazeReadingState.HeadPoseNeeded, "no eye tracker: the gaze is the head pose")
+                : new GazeReading(GazeReadingState.FrameRecorded, "OpenXR eye gaze in the rig's tracking space");
+        }
+
+        private static GazeReading Needed(string reason) => new(GazeReadingState.FrameNeeded, reason);
+
+        /// <summary>
+        /// Why the value of <paramref name="action"/> performed at <paramref name="time"/> is left out, its frame
+        /// holding all the same (see <see cref="Read(string, string, Guid)"/>), or null when it is usable: no control
+        /// bound then, the eye tracker not tracked or not bound, or the tracking origin or the bound controls changed
+        /// in its frame or the one before.
+        /// </summary>
+        /// <param name="headPose">Whether the gaze read is the head pose, not an eye tracker's.</param>
+        /// <returns>The reason in a few words, for summaries, e.g. "not tracked", then for the user.</returns>
+        public (string ShortReason, string Reason)? LeftOut(string action, ulong time, bool headPose)
+        {
+            if (!_controls.TryGetValue(action, out var history))
+                return null;
+
+            var controls = Latest(history, time);
+            if (controls == null)
+                return ("controls not recorded", "its bound controls weren't recorded");
+
+            var source = RecordInputActions.SourceControls(controls, out var fallback);
+            if (source.Count == 0)
+                return ("no control bound", "the action has no bound control");
+
+            if (!headPose)
+            {
+                if (fallback)
+                    return ("eye tracker unbound", "the eye tracker isn't bound: the gaze falls back to the head pose");
+                foreach (var control in source)
+                {
+                    var tracking = _trackingStates.TryGetValue(control.Device, out var states)
+                        ? Latest(states, time)
+                        : null;
+                    if (tracking is not { Position: true, Rotation: true })
+                        return ("not tracked", "the eye tracker lost tracking");
+                }
             }
 
             if (ChangesNear(_originChanges, time))
-                return EyeGazeSource.NotGuaranteed("recenter", "the tracking origin was reset (recenter)");
+                return ("recenter", "the tracking origin was reset (recenter)");
             if (_controlsChanges.TryGetValue(action, out var changes) && ChangesNear(changes, time))
-                return EyeGazeSource.NotGuaranteed("controls changed", "its bound controls changed");
-
-            return CheckRig(camera, time) is { } reason ? EyeGazeSource.NotGuaranteed("non-standard rig", reason)
-                : fallback ? new EyeGazeSource(EyeGazeSourceVerdict.HeadPose)
-                : new EyeGazeSource(EyeGazeSourceVerdict.Guaranteed);
+                return ("controls changed", "its bound controls changed");
+            return null;
         }
 
         // Why the camera's rig is not a standard one, whose camera is posed by the HMD in the tracking space of its

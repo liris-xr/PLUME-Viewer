@@ -393,8 +393,8 @@ namespace PLUME.Tests
         public void EyeGazeHeatmap_DescribesItsGazeSourceReceiversAndSettings_ThenTheFrameItsGazeWasReadIn()
         {
             var analysis = new EyeGazeHeatmap();
-            var result = new EyeGazeHeatmapResult(NoValues(), new EyeGazeFrameReport(EyeGazeCoordinateSystem.World,
-                EyeGazeFrameProvenance.ChosenByUser, null));
+            var result = new EyeGazeHeatmapResult(NoValues(), new EyeGazeFrameReport(
+                new GazeReading(GazeReadingState.FrameChosen, null, EyeGazeCoordinateSystem.World), null));
 
             try
             {

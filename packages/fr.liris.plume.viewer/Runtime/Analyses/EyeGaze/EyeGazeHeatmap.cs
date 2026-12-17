@@ -52,7 +52,7 @@ namespace PLUME.Viewer.Analyses.EyeGaze
             }
 
             var report = gaze.Report(parameters.Range);
-            if (report.Tally.WithGaze > 0 && report.Tally.Used == 0)
+            if (report.Tally.Used == 0 && report.Tally.Total > 0)
                 throw new AddonException($"No usable gaze {RecordQueries.Between(parameters.Range)}. Most of " +
                                          $"it is excluded because {report.Tally.MainReason}.\n" +
                                          string.Join("\n", report.Tally.DescribeExclusionsByLine()));

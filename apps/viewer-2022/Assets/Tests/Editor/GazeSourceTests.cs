@@ -154,9 +154,9 @@ namespace PLUME.Tests
             var chosen = Gaze(NewRecord(Array.Empty<IMessage>(), GazeFrom15Ms), EyeGazeCoordinateSystem.TrackingSpace);
             var headPose = Gaze(NewRecord(StandardRig(false), GazeFrom15Ms), headPoseAccepted: true);
 
-            Assert.AreEqual(EyeGazeFrameState.Recorded, recorded.FrameState);
-            Assert.AreEqual(EyeGazeCoordinateSystem.TrackingSpace, chosen.ChosenFrame);
-            Assert.IsTrue(headPose.UseHeadPose);
+            Assert.AreEqual(GazeReadingState.FrameRecorded, recorded.Reading.State);
+            Assert.AreEqual(GazeReadingState.FrameChosen, chosen.Reading.State);
+            Assert.AreEqual(GazeReadingState.HeadPoseAccepted, headPose.Reading.State);
             foreach (var gaze in new[] { recorded, chosen, headPose })
             {
                 var pose = gaze.At(Second, _camera).Pose.Value;
@@ -184,29 +184,28 @@ namespace PLUME.Tests
         }
 
         [Test]
-        public void Recorded_ReadsTheFrameTheRecordGuarantees_WhateverTheUserChose()
+        public void Recorded_ReadsTheFrameTheRecordTells_WhateverTheUserChose()
         {
             var gaze = Gaze(NewRecord(StandardRig(true), GazeFrom15Ms), EyeGazeCoordinateSystem.World, true);
 
-            Assert.AreEqual(EyeGazeFrameState.Recorded, gaze.FrameState);
-            Assert.IsNull(gaze.ChosenFrame);
-            Assert.IsFalse(gaze.UseHeadPose);
-            Assert.IsNull(gaze.MissingChoice);
-            Assert.AreEqual("XR rig, recorded (OpenXR eye gaze)", gaze.Report(new TimeRange(0, 1)).ToString());
+            Assert.AreEqual(new GazeReading(GazeReadingState.FrameRecorded,
+                "OpenXR eye gaze in the rig's tracking space"), gaze.Reading);
+            Assert.IsNull(gaze.Missing);
+            Assert.AreEqual("XR rig, recorded (OpenXR eye gaze in the rig's tracking space)",
+                gaze.Report(new TimeRange(0, 1)).ToString());
         }
 
         [Test]
-        public void Choice_WaitsForTheUsersFrame_AndReadsTheGazeInIt()
+        public void FrameNeeded_WaitsForTheUsersFrame_AndReadsTheGazeInIt()
         {
             var gaze = Gaze(NewRecord(Array.Empty<IMessage>(), GazeFrom15Ms));
             var chosen = gaze.WithChoice(EyeGazeCoordinateSystem.World, true);
 
-            Assert.AreEqual(EyeGazeFrameState.Choice, gaze.FrameState);
-            Assert.AreEqual("Choose the gaze frame", gaze.MissingChoice);
-            Assert.IsNull(gaze.ChosenFrame);
-            Assert.AreEqual(EyeGazeCoordinateSystem.World, chosen.ChosenFrame);
-            Assert.IsFalse(chosen.UseHeadPose);
-            Assert.IsNull(chosen.MissingChoice);
+            Assert.AreEqual(GazeReadingState.FrameNeeded, gaze.Reading.State);
+            Assert.AreEqual("Choose the gaze frame to generate.", gaze.Missing);
+            Assert.AreEqual(new GazeReading(GazeReadingState.FrameChosen,
+                "the record doesn't say where the gaze comes from", EyeGazeCoordinateSystem.World), chosen.Reading);
+            Assert.IsNull(chosen.Missing);
             Assert.AreEqual("World, chosen by the user", chosen.Report(new TimeRange(0, 1)).ToString());
         }
 
@@ -216,11 +215,11 @@ namespace PLUME.Tests
             var gaze = Gaze(NewRecord(StandardRig(false), GazeFrom15Ms), EyeGazeCoordinateSystem.World);
             var accepted = gaze.WithChoice(EyeGazeCoordinateSystem.World, true);
 
-            Assert.AreEqual(EyeGazeFrameState.HeadPose, gaze.FrameState);
-            Assert.AreEqual("Tick \"Use head pose as gaze\"", gaze.MissingChoice);
-            Assert.IsNull(accepted.ChosenFrame);
-            Assert.IsTrue(accepted.UseHeadPose);
-            Assert.IsNull(accepted.MissingChoice);
+            Assert.AreEqual(GazeReadingState.HeadPoseNeeded, gaze.Reading.State);
+            Assert.AreEqual("Tick \"Use head pose as gaze\" to generate.", gaze.Missing);
+            Assert.AreEqual(GazeReadingState.HeadPoseAccepted, accepted.Reading.State);
+            Assert.AreEqual(EyeGazeCoordinateSystem.TrackingSpace, accepted.Reading.Frame);
+            Assert.IsNull(accepted.Missing);
             Assert.AreEqual("XR rig, head pose used as gaze", accepted.Report(new TimeRange(0, 1)).ToString());
         }
 
@@ -229,8 +228,8 @@ namespace PLUME.Tests
         {
             var gaze = Gaze(NewRecord(StandardRig(true), Array.Empty<ulong>()));
 
-            Assert.AreEqual(EyeGazeFrameState.NoGaze, gaze.FrameState);
-            Assert.IsNull(gaze.MissingChoice);
+            Assert.AreEqual(GazeReadingState.NoGaze, gaze.Reading.State);
+            StringAssert.StartsWith("No gaze position samples", gaze.Missing);
         }
 
         [Test]
@@ -243,11 +242,12 @@ namespace PLUME.Tests
                 new InputAction { Name = Action, Phase = InputActionPhase.Canceled, Vector3 = new() }));
             var gaze = Gaze(record);
 
+            Assert.AreEqual(GazeReadingState.FrameRecorded, gaze.Reading.State);
             Assert.AreEqual("The XR camera isn't in the scene at this time.", gaze.At(Second, null).Reason);
             Assert.AreEqual("No gaze sample at this time.", gaze.At(10 * Ms, _camera).Reason);
             Assert.IsNotNull(gaze.At(Second, _camera).Pose);
             Assert.IsNull(gaze.At(Second, _camera).Reason);
-            // Not guaranteed: no choice would show it.
+            // Left out a moment, the frame still recorded: no choice would show it.
             Assert.AreEqual("Gaze hidden at this time: the eye tracker lost tracking.",
                 gaze.At(6 * Second, _camera).Reason);
             // A value action holds its value until canceled.
@@ -266,6 +266,27 @@ namespace PLUME.Tests
             Assert.AreEqual("Gaze hidden at this time: no eye tracker: the gaze is the head pose. Tick \"Use head " +
                             "pose as gaze\" to show it.", headPose.At(Second, _camera).Reason);
             Assert.IsNotNull(headPose.WithChoice(null, true).At(Second, _camera).Pose);
+        }
+
+        [Test]
+        public void FrameDecidedOnce_ATrackingLossOrARecenter_LeavesOutAMoment()
+        {
+            // Sampled every 100 ms from 15 ms; tracking lost from 3 s to 4 s; a recenter at 6.005 s.
+            var record = NewRecord(StandardRig(true), Enumerable.Range(0, 100).Select(i => (15 + 100 * (ulong)i) * Ms)
+                    .ToArray(),
+                (3 * Second, new InputDeviceTrackingState { Device = EyeTracker, Position = true, Rotation = false }),
+                (4 * Second, new InputDeviceTrackingState { Device = EyeTracker, Position = true, Rotation = true }),
+                (6005 * Ms, new XRSettingsUpdate { TrackingOriginMode = TrackingOriginMode.Floor, TrackingOriginUpdates = 1 }));
+            var gaze = Gaze(record, EyeGazeCoordinateSystem.World);
+
+            Assert.AreEqual(GazeReadingState.FrameRecorded, gaze.Reading.State);
+            Assert.IsNotNull(gaze.At(2 * Second, _camera).Pose);
+            Assert.AreEqual("Gaze hidden at this time: the eye tracker lost tracking.",
+                gaze.At(3500 * Ms, _camera).Reason);
+            Assert.IsNotNull(gaze.At(5 * Second, _camera).Pose);
+            Assert.AreEqual("Gaze hidden at this time: the tracking origin was reset (recenter).",
+                gaze.At(6050 * Ms, _camera).Reason);
+            Assert.IsNotNull(gaze.At(6200 * Ms, _camera).Pose);
         }
 
         [Test]
@@ -288,8 +309,7 @@ namespace PLUME.Tests
             var tally = Gaze(NewRecord(StandardRig(true), GazeFrom15Ms)).Tally(TimeRange.FromNanoseconds(10 * Ms, 100 * Ms));
 
             Assert.AreEqual(90 * Ms, tally.Total);
-            Assert.AreEqual(80 * Ms, tally.WithGaze);
-            Assert.AreEqual(80 * Ms, tally.Guaranteed);
+            Assert.AreEqual(80 * Ms, tally.Used);
             StringAssert.StartsWith("11% excluded: no gaze sampled yet", tally.DescribeExclusions());
         }
 
@@ -329,8 +349,7 @@ namespace PLUME.Tests
 
             foreach (var field in new[] { analysis, visualizer })
             {
-                Assert.AreEqual(EyeGazeFrameState.Recorded, field.Gaze.FrameState);
-                Assert.IsNull(field.Gaze.ChosenFrame);
+                Assert.AreEqual(GazeReadingState.FrameRecorded, field.Gaze.Reading.State);
                 Assert.IsNull(field.Gaze.Missing);
             }
         }

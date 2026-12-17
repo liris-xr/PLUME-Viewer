@@ -15,22 +15,6 @@ namespace PLUME.Viewer
         Camera
     }
 
-    /// <summary>Whether the record tells the frame of a gaze source, over the whole record.</summary>
-    internal enum EyeGazeFrameState
-    {
-        /// <summary>No gaze is sampled.</summary>
-        NoGaze,
-
-        /// <summary>Some gaze is OpenXR eye gaze, in the XR tracking space: only that gaze is used.</summary>
-        Recorded,
-
-        /// <summary>No eye tracker: the only gaze is the head pose, used if the user accepts it.</summary>
-        HeadPose,
-
-        /// <summary>The record doesn't tell the frame: the user chooses it.</summary>
-        Choice
-    }
-
     /// <summary>The gaze in the world at a time, or why there is none.</summary>
     internal readonly struct WorldGaze
     {
@@ -66,12 +50,13 @@ namespace PLUME.Viewer
 
     /// <summary>
     /// The eye gaze of a record, as a parameter: an XR camera and the input actions of its gaze position and rotation,
-    /// read in the frame the record guarantees, else in the frame the user chose, decided over the whole record. The
-    /// viewer shows its field, suggests its camera and actions from the record, shares it with every gaze panel of the
-    /// record, and waits for what it lacks before generating. It answers at the eye tracker's rate: the samples a
-    /// frame holds (see <see cref="SamplesIn"/>) and what each looks at (see
-    /// <see cref="Pick"/>); and the gaze at a frame's time (see <see cref="At"/>). Gaze the record
-    /// doesn't guarantee, e.g. while the eye tracker lost tracking, is left out (see <see cref="Report"/>).
+    /// read in the frame the record tells, else in the frame the user chose, decided once for the whole record (see
+    /// <see cref="Reading"/>). The viewer shows its field, suggests its camera and actions from the record, shares it
+    /// with every gaze panel of the record, and waits for what it lacks before generating. It answers at the eye
+    /// tracker's rate: the samples a frame holds (see <see cref="SamplesIn"/>) and what each looks at (see
+    /// <see cref="Pick"/>); and the gaze at a frame's time (see <see cref="At"/>). Only whether a sample is usable
+    /// varies over time: one that isn't, e.g. while the eye tracker lost tracking, is left out (see
+    /// <see cref="Report"/>).
     /// </summary>
     public sealed class GazeSource
     {
@@ -87,8 +72,7 @@ namespace PLUME.Viewer
         private readonly IReadOnlySamplesSortedList<RawSample<InputAction>> _positions;
         private readonly IReadOnlySamplesSortedList<RawSample<InputAction>> _rotations;
 
-        // Counted once, shared with the same gaze read with another choice.
-        private readonly Lazy<EyeGazeSourceTally> _recordTally;
+        private readonly Lazy<GazeReading> _recordReading;
         private readonly Lazy<string> _missingSamples;
 
         private EyeGazeCoordinateSystem? _frameChoice;
@@ -114,7 +98,10 @@ namespace PLUME.Viewer
             _rotations = RecordInputActions.SamplesOf(record, rotationAction, InputAction.ValueOneofCase.Quaternion);
             _frameChoice = frameChoice;
             _headPoseAccepted = headPoseAccepted;
-            _recordTally = new Lazy<EyeGazeSourceTally>(() => TallyOf(0, record.Duration, null, false));
+            _recordReading = new Lazy<GazeReading>(() =>
+                record.Frames.Count == 0 || _positions.Count == 0 || _rotations.Count == 0
+                    ? new GazeReading(GazeReadingState.NoGaze, null)
+                    : _resolver.Read(positionAction, rotationAction, camera));
             _missingSamples = new Lazy<string>(() =>
                 MissingSamples(record.InputActions, positionAction, rotationAction));
         }
@@ -129,31 +116,15 @@ namespace PLUME.Viewer
         /// <summary>Name of the input action of the gaze rotation.</summary>
         internal string RotationAction { get; }
 
-        /// <summary>The gaze of the whole record as the record tells it, before any choice of the user: what
-        /// <see cref="FrameState"/> is decided on.</summary>
-        internal EyeGazeSourceTally RecordTally => _recordTally.Value;
-
-        /// <summary>Whether the record tells the frame of the gaze: some gaze guaranteed, only it is used.</summary>
-        internal EyeGazeFrameState FrameState =>
-            RecordTally.WithGaze == 0 ? EyeGazeFrameState.NoGaze
-            : RecordTally.Guaranteed > 0 ? EyeGazeFrameState.Recorded
-            : RecordTally.HeadPose > 0 ? EyeGazeFrameState.HeadPose
-            : EyeGazeFrameState.Choice;
-
-        /// <summary>The frame the user chose, when the record doesn't tell it; null when it does.</summary>
-        internal EyeGazeCoordinateSystem? ChosenFrame =>
-            _frameChoice != null && FrameState == EyeGazeFrameState.Choice ? _frameChoice : null;
-
-        /// <summary>Whether the head pose is read as the gaze: there is no eye tracker and the user accepts it.
+        /// <summary>How the gaze is read over the whole record, as the record tells it, then the user's choice.
         /// </summary>
-        internal bool UseHeadPose => _headPoseAccepted && FrameState == EyeGazeFrameState.HeadPose;
+        internal GazeReading Reading => _recordReading.Value.With(_frameChoice, _headPoseAccepted);
 
-        /// <summary>What the user must do for the gaze to be read, e.g. "Choose the gaze frame"; null when nothing.
-        /// </summary>
-        internal string MissingChoice => FrameState switch
+        // What the user must do for the gaze to be read, e.g. "Choose the gaze frame"; null when nothing.
+        private static string MissingChoice(GazeReading reading) => reading.State switch
         {
-            EyeGazeFrameState.Choice when _frameChoice == null => "Choose the gaze frame",
-            EyeGazeFrameState.HeadPose when !_headPoseAccepted => "Tick \"Use head pose as gaze\"",
+            GazeReadingState.FrameNeeded => "Choose the gaze frame",
+            GazeReadingState.HeadPoseNeeded => "Tick \"Use head pose as gaze\"",
             _ => null
         };
 
@@ -161,7 +132,7 @@ namespace PLUME.Viewer
         /// nothing.</summary>
         internal string Missing =>
             Camera.IsEmpty ? "Choose the XR camera to generate."
-            : _missingSamples.Value ?? (MissingChoice is { } choice ? $"{choice} to generate." : null);
+            : _missingSamples.Value ?? (MissingChoice(Reading) is { } choice ? $"{choice} to generate." : null);
 
         /// <summary>The same gaze, read with another choice of the user.</summary>
         internal GazeSource WithChoice(EyeGazeCoordinateSystem? frameChoice, bool headPoseAccepted)
@@ -191,16 +162,16 @@ namespace PLUME.Viewer
 
             var from = Math.Max(frame.Timestamp, frame.Generation?.TimeRange.StartNanoseconds ?? 0);
             var to = from + TimeRange.ToNanoseconds(frame.Duration);
-            var judged = new EyeGazeSourceTally();
+            var reading = Reading;
             // Each time either part of the gaze changes, read just after it.
             foreach (var time in TimesIn(_positions, from, to).Concat(TimesIn(_rotations, from, to)).Distinct()
                          .OrderBy(time => time))
             {
                 var position = RecordInputActions.HeldAt(_positions, time + 1);
                 var rotation = RecordInputActions.HeldAt(_rotations, time + 1);
-                if (Admits(position, rotation, time, 1, judged, ChosenFrame, UseHeadPose))
+                if (LeftOut(position, rotation, reading) == null)
                     samples.Add(new GazeSample(TimeRange.ToSeconds(time),
-                        Place(position, rotation, camera.transform)));
+                        Place(position, rotation, reading, camera.transform)));
             }
 
             return samples;
@@ -235,7 +206,7 @@ namespace PLUME.Viewer
 
         /// <summary>
         /// The gaze in the world at <paramref name="time"/>, or why there is none: no XR camera, no gaze sampled, or
-        /// the gaze left out, e.g. not guaranteed, telling the user what to choose when that would show it.
+        /// the gaze left out, e.g. its frame not read, telling the user what to choose when that would show it.
         /// </summary>
         /// <param name="xrCamera">The XR camera at that time, null when the scene has none.</param>
         internal WorldGaze At(ulong time, Transform xrCamera)
@@ -248,16 +219,12 @@ namespace PLUME.Viewer
             if (position == null || rotation == null)
                 return new WorldGaze(null, "No gaze sample at this time.");
 
-            // Held 1 ns, to read its source back.
-            var judged = new EyeGazeSourceTally();
-            if (Admits(position, rotation, time, 1, judged, ChosenFrame, UseHeadPose))
-                return new WorldGaze(Place(position, rotation, xrCamera), null);
+            var reading = Reading;
+            if (LeftOut(position, rotation, reading) is not { } leftOut)
+                return new WorldGaze(Place(position, rotation, reading, xrCamera), null);
 
-            // A chosen frame would show any gaze; accepting the head pose, only the head pose.
-            var fix = MissingChoice is { } choice && (FrameState == EyeGazeFrameState.Choice || judged.HeadPose > 0)
-                ? $" {choice} to show it."
-                : "";
-            return new WorldGaze(null, $"Gaze hidden at this time: {judged.MainReason}.{fix}");
+            var fix = MissingChoice(reading) is { } choice ? $" {choice} to show it." : "";
+            return new WorldGaze(null, $"Gaze hidden at this time: {leftOut.Reason}.{fix}");
         }
 
         /// <summary>The gaze in the world at a frame held, with its XR camera then (see
@@ -275,16 +242,11 @@ namespace PLUME.Viewer
         /// frame is held (see <see cref="HeldFrames"/>).
         /// </summary>
         internal EyeGazeSourceTally Tally(TimeRange timeRange) =>
-            TallyOf(timeRange.StartNanoseconds, timeRange.EndNanoseconds, ChosenFrame, UseHeadPose);
+            TallyOf(timeRange.StartNanoseconds, timeRange.EndNanoseconds);
 
         /// <summary>The frame the gaze is read in, where it comes from, how much of <paramref name="timeRange"/> has
         /// gaze used and why the rest is left out: what a result tells of its gaze.</summary>
-        public EyeGazeFrameReport Report(TimeRange timeRange) => new(
-            ChosenFrame ?? EyeGazeCoordinateSystem.TrackingSpace,
-            ChosenFrame != null ? EyeGazeFrameProvenance.ChosenByUser
-            : UseHeadPose ? EyeGazeFrameProvenance.HeadPose
-            : EyeGazeFrameProvenance.Recorded,
-            Tally(timeRange));
+        public EyeGazeFrameReport Report(TimeRange timeRange) => new(Reading, Tally(timeRange));
 
         /// <summary>Why the record has no gaze samples of these actions, for the user, or null if it has some.
         /// </summary>
@@ -339,63 +301,59 @@ namespace PLUME.Viewer
             ulong from, ulong to) =>
             to > from ? samples.GetInTimeRange(from, to - 1).Select(sample => sample.Timestamp) : Enumerable.Empty<ulong>();
 
-        private EyeGazeSourceTally TallyOf(ulong start, ulong end, EyeGazeCoordinateSystem? chosenFrame,
-            bool useHeadPose)
+        private EyeGazeSourceTally TallyOf(ulong start, ulong end)
         {
             var tally = new EyeGazeSourceTally();
+            var reading = Reading;
             var times = HeldFrames.Timestamps(_record, start, end);
             var held = HeldFrames.Weights(times, start, end);
             for (var i = 0; i < times.Count; i++)
             {
                 // As the analyses see them: frames held no time are not called back.
-                if (held[i] > 0)
-                    Admits(RecordInputActions.HeldAt(_positions, times[i]),
-                        RecordInputActions.HeldAt(_rotations, times[i]), times[i], held[i], tally, chosenFrame,
-                        useHeadPose);
+                if (held[i] == 0)
+                    continue;
+
+                if (LeftOut(RecordInputActions.HeldAt(_positions, times[i]),
+                        RecordInputActions.HeldAt(_rotations, times[i]), reading) is { } leftOut)
+                    tally.LeaveOut(times[i], held[i], leftOut.ShortReason, leftOut.Reason);
+                else
+                    tally.Use(held[i]);
             }
 
             return tally;
         }
 
-        // Judges the gaze held at a frame, null while none is sampled yet, and counts it in the tally for the time the
-        // frame is held: whether it is placed. Read in the record's frame, gaze sampled before the first recorded frame
-        // is outside the analysable timeline, there being no scene to place it in: not placed either.
-        private bool Admits(RawSample<InputAction> position, RawSample<InputAction> rotation, ulong time, ulong held,
-            EyeGazeSourceTally tally, EyeGazeCoordinateSystem? chosenFrame, bool useHeadPose)
+        // Why the gaze held, null while none is sampled yet, is left out, read as the reading tells, or null when it
+        // is used. The frame decided for the whole record, only whether this sample is usable is judged: read in the
+        // record's frame, gaze sampled before the first recorded frame is outside the analysable timeline, there being
+        // no scene to place it in.
+        private (string ShortReason, string Reason)? LeftOut(RawSample<InputAction> position,
+            RawSample<InputAction> rotation, GazeReading reading)
         {
             if (position == null || rotation == null)
-            {
-                tally.Exclude(time, held, "no gaze", "no gaze sampled yet");
-                return false;
-            }
-
-            if (chosenFrame != null)
-            {
-                tally.Add(time, held, new EyeGazeSource(EyeGazeSourceVerdict.Guaranteed), false);
-                return true;
-            }
+                return ("no gaze", "no gaze sampled yet");
+            if (!reading.IsRead)
+                return (reading.State == GazeReadingState.HeadPoseNeeded ? "head pose" : "frame unknown",
+                    reading.Reason);
+            if (reading.State == GazeReadingState.FrameChosen)
+                return null;
 
             var firstFrameTime = _record.Frames.Count > 0 ? _record.Frames[0].Timestamp : 0;
             if (position.Timestamp < firstFrameTime || rotation.Timestamp < firstFrameTime)
-            {
-                tally.Exclude(time, held, "before first frame", "gaze sampled before the record's first frame");
-                return false;
-            }
+                return ("before first frame", "gaze sampled before the record's first frame");
 
-            var source = EyeGazeSource.Combine(
-                _resolver.Resolve(position.Payload.Name, position.Timestamp, Camera.Guid),
-                _resolver.Resolve(rotation.Payload.Name, rotation.Timestamp, Camera.Guid));
-            tally.Add(time, held, source, useHeadPose);
-            return source.Verdict == EyeGazeSourceVerdict.Guaranteed ||
-                   useHeadPose && source.Verdict == EyeGazeSourceVerdict.HeadPose;
+            var headPose = reading.State == GazeReadingState.HeadPoseAccepted;
+            return _resolver.LeftOut(position.Payload.Name, position.Timestamp, headPose) ??
+                   _resolver.LeftOut(rotation.Payload.Name, rotation.Timestamp, headPose);
         }
 
         // The world pose of an admitted gaze, at the eye looking along +Z. Samples are in Unity's convention, in
         // metres, as OpenXR eye gaze reports them: a bridge feeding another tracker must provide the same.
-        private Pose Place(RawSample<InputAction> position, RawSample<InputAction> rotation, Transform xrCamera)
+        private static Pose Place(RawSample<InputAction> position, RawSample<InputAction> rotation, GazeReading reading,
+            Transform xrCamera)
         {
             // Scale included, so that a gaze relative to the head lands where the same gaze in the tracking space does.
-            var frame = ChosenFrame switch
+            var frame = reading.Frame switch
             {
                 EyeGazeCoordinateSystem.World => Matrix4x4.identity,
                 EyeGazeCoordinateSystem.Camera => xrCamera.localToWorldMatrix,

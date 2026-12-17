@@ -51,6 +51,7 @@ namespace PLUME.Viewer
         };
 
         private readonly VisualElement _recorded = new();
+        private readonly Label _recordedFrame = new();
         private readonly DropdownField _frame = new("Gaze relative to:", FrameNames.ToList(), -1,
             name => Array.IndexOf(FrameNames, name) >= 0 ? name : Placeholder);
         private readonly HelpBox _warning = new("", HelpBoxMessageType.Warning);
@@ -79,8 +80,7 @@ namespace PLUME.Viewer
             var recordedLabel = new Label("Gaze relative to:");
             recordedLabel.AddToClassList(BaseField<string>.labelUssClassName);
             _recorded.Add(recordedLabel);
-            _recorded.Add(new Label("XR rig · recorded (OpenXR)")
-                { tooltip = "OpenXR eye gaze is in the XR tracking space; the record guarantees its source." });
+            _recorded.Add(_recordedFrame);
 
             _frame.tooltip = string.Join("\n", FrameHints);
             Add(header);
@@ -136,7 +136,7 @@ namespace PLUME.Viewer
         /// </summary>
         public GazeSource Gaze { get; private set; }
 
-        private EyeGazeFrameState State => Gaze?.FrameState ?? EyeGazeFrameState.NoGaze;
+        private GazeReading Reading => Gaze?.Reading ?? default;
 
         private EyeGazeCoordinateSystem? FrameChoice =>
             _frame.index >= 0 ? (EyeGazeCoordinateSystem)_frame.index : null;
@@ -194,31 +194,34 @@ namespace PLUME.Viewer
                     : new GazeSource(record, camera, positionAction, rotationAction, FrameChoice, _useHeadPose.value);
             }
 
-            var tally = Gaze?.RecordTally;
-            _warning.text = State switch
+            var reading = Reading;
+            _warning.text = reading.State switch
             {
-                EyeGazeFrameState.HeadPose => "This record has no eye tracker. The only gaze is the head direction. " +
-                                              "Use it only if head direction suits your analysis.",
-                EyeGazeFrameState.Choice => tally.NoMetadata > 0
-                    ? "This record doesn't say which frame the gaze is in. Choose the frame its eye tracker reports."
-                    : $"The gaze frame can't be confirmed: {tally.MainReason}. Choose the frame its eye tracker " +
-                      "reports.",
+                GazeReadingState.HeadPoseNeeded or GazeReadingState.HeadPoseAccepted =>
+                    "This record has no eye tracker. The only gaze is the head direction. Use it only if head " +
+                    "direction suits your analysis.",
+                GazeReadingState.FrameNeeded or GazeReadingState.FrameChosen =>
+                    $"The gaze frame can't be confirmed: {reading.Reason}. Choose the frame its eye tracker reports.",
                 _ => ""
             };
-            _exclusions.Show(State == EyeGazeFrameState.Recorded ? Gaze.Tally(timeRange) : null);
+            _recordedFrame.text = $"{FrameNames[(int)reading.Frame]} · recorded";
+            _recordedFrame.tooltip = reading.Reason;
+            _exclusions.Show(reading.IsRead ? Gaze.Tally(timeRange) : null);
             ShowState();
         }
 
         private void ShowState()
         {
-            var unchosen = State == EyeGazeFrameState.Choice && _frame.index < 0;
-            _recorded.style.display = State == EyeGazeFrameState.Recorded ? DisplayStyle.Flex : DisplayStyle.None;
-            _frame.style.display = State == EyeGazeFrameState.Choice ? DisplayStyle.Flex : DisplayStyle.None;
-            _frame.EnableInClassList("dropdown--placeholder", unchosen);
+            var state = Reading.State;
+            var frameShown = state is GazeReadingState.FrameNeeded or GazeReadingState.FrameChosen;
+            var headPose = state is GazeReadingState.HeadPoseNeeded or GazeReadingState.HeadPoseAccepted;
+            _recorded.style.display = state == GazeReadingState.FrameRecorded ? DisplayStyle.Flex : DisplayStyle.None;
+            _frame.style.display = frameShown ? DisplayStyle.Flex : DisplayStyle.None;
+            _frame.EnableInClassList("dropdown--placeholder", state == GazeReadingState.FrameNeeded);
             // The choice made, the warning has done its part.
             _warning.style.display =
-                unchosen || State == EyeGazeFrameState.HeadPose ? DisplayStyle.Flex : DisplayStyle.None;
-            _useHeadPose.style.display = State == EyeGazeFrameState.HeadPose ? DisplayStyle.Flex : DisplayStyle.None;
+                state == GazeReadingState.FrameNeeded || headPose ? DisplayStyle.Flex : DisplayStyle.None;
+            _useHeadPose.style.display = headPose ? DisplayStyle.Flex : DisplayStyle.None;
         }
     }
 }

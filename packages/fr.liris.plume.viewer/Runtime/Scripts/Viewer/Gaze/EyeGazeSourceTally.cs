@@ -5,66 +5,41 @@ using PLUME.UI.Element;
 
 namespace PLUME.Viewer
 {
-    public enum EyeGazeFrameProvenance
-    {
-        /// <summary>The record guarantees the frame: OpenXR eye gaze in the XR tracking space.</summary>
-        Recorded,
-
-        /// <summary>The record does not tell the frame: the user chose it.</summary>
-        ChosenByUser,
-
-        /// <summary>No eye tracker: the head pose, read as the gaze at the user's request.</summary>
-        HeadPose
-    }
-
     /// <summary>The frame the gaze of a result was read in, and the gaze left out.</summary>
     public sealed class EyeGazeFrameReport
     {
-        public readonly EyeGazeCoordinateSystem Frame;
-        public readonly EyeGazeFrameProvenance Provenance;
-
         /// <summary>How much gaze was used, and why the rest was left out.</summary>
         public readonly EyeGazeSourceTally Tally;
 
-        public EyeGazeFrameReport(EyeGazeCoordinateSystem frame, EyeGazeFrameProvenance provenance,
-            EyeGazeSourceTally tally)
+        internal readonly GazeReading Reading;
+
+        internal EyeGazeFrameReport(GazeReading reading, EyeGazeSourceTally tally)
         {
-            Frame = frame;
-            Provenance = provenance;
+            Reading = reading;
             Tally = tally;
         }
 
         public override string ToString()
         {
-            var frame = GazeSourceField.FrameNames[(int)Frame];
-            var provenance = Provenance switch
+            var frame = GazeSourceField.FrameNames[(int)Reading.Frame];
+            return Reading.State switch
             {
-                EyeGazeFrameProvenance.Recorded => "recorded (OpenXR eye gaze)",
-                EyeGazeFrameProvenance.ChosenByUser => "chosen by the user",
-                _ => "head pose used as gaze"
+                GazeReadingState.FrameRecorded => $"{frame}, recorded ({Reading.Reason})",
+                GazeReadingState.FrameChosen => $"{frame}, chosen by the user",
+                _ => $"{frame}, head pose used as gaze"
             };
-            return $"{frame}, {provenance}";
         }
     }
 
     /// <summary>
-    /// Sums the time the gaze held at each frame is held, by source, and tells which is left out and why: in
-    /// nanoseconds, as the heatmaps weigh frames (see <see cref="HeldFrames"/>), so that shares are shares of
-    /// time. Used and left out time sum to <see cref="Total"/>.
+    /// Sums the time the gaze held at each frame is held, used or left out, and tells why it is left out: in
+    /// nanoseconds, as the heatmaps weigh frames (see <see cref="HeldFrames"/>), so that shares are shares of time.
+    /// Used and left out time sum to <see cref="Total"/>.
     /// </summary>
     public sealed class EyeGazeSourceTally
     {
-        private const string HeadPoseReason = "no eye tracker: the gaze is the head pose";
-
         public ulong Total { get; private set; }
         public ulong Used { get; private set; }
-
-        /// <summary>The time with a gaze sample, whether used or left out.</summary>
-        public ulong WithGaze { get; private set; }
-
-        public ulong Guaranteed { get; private set; }
-        public ulong HeadPose { get; private set; }
-        public ulong NoMetadata { get; private set; }
 
         private readonly Dictionary<(string ShortReason, string Reason), ulong> _excluded = new();
 
@@ -76,39 +51,20 @@ namespace PLUME.Viewer
         public string MainReason =>
             _excluded.OrderByDescending(e => e.Value).Select(e => e.Key.Reason).FirstOrDefault();
 
-        /// <param name="time">When the gaze starts being held.</param>
-        /// <param name="held">How long it is held, in nanoseconds.</param>
-        /// <param name="useHeadPose">Whether head pose samples are used as the gaze rather than left out.</param>
-        internal void Add(ulong time, ulong held, EyeGazeSource source, bool useHeadPose)
+        /// <summary>Counts time the gaze is used.</summary>
+        /// <param name="held">How long the gaze is held, in nanoseconds.</param>
+        internal void Use(ulong held)
         {
-            WithGaze += held;
-            if (source.Verdict == EyeGazeSourceVerdict.Guaranteed) Guaranteed += held;
-            if (source.Verdict == EyeGazeSourceVerdict.HeadPose) HeadPose += held;
-            if (source.Verdict == EyeGazeSourceVerdict.NoMetadata) NoMetadata += held;
-
-            var (shortReason, reason) = source.Verdict switch
-            {
-                EyeGazeSourceVerdict.Guaranteed => (null, null),
-                EyeGazeSourceVerdict.HeadPose => useHeadPose ? (null, null) : ("head pose", HeadPoseReason),
-                EyeGazeSourceVerdict.NoMetadata =>
-                    ("no metadata", "the record doesn't say where the gaze comes from"),
-                _ => (source.ShortReason, source.Reason)
-            };
-
-            if (reason == null)
-            {
-                Total += held;
-                Used += held;
-                _lastReason = null;
-                return;
-            }
-
-            Exclude(time, held, shortReason, reason);
+            Total += held;
+            Used += held;
+            _lastReason = null;
         }
 
-        /// <summary>Leaves out time, e.g. with no gaze to place: none sampled, or sampled before the first frame.
-        /// </summary>
-        internal void Exclude(ulong time, ulong held, string shortReason, string reason)
+        /// <summary>Leaves out time, e.g. while the eye tracker lost tracking.</summary>
+        /// <param name="time">When the gaze starts being held.</param>
+        /// <param name="shortReason">The reason in a few words, for summaries, e.g. "not tracked".</param>
+        /// <param name="reason">Why, for the user, e.g. "the eye tracker lost tracking".</param>
+        internal void LeaveOut(ulong time, ulong held, string shortReason, string reason)
         {
             Total += held;
             var key = (shortReason, reason);

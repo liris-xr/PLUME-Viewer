@@ -132,6 +132,12 @@ tracker's rate. It sees what its XR camera draws, on the layers the camera draws
 on. What the centre of the gaze lands on is a **Pick hit**: the object the gaze visualizer names, the Eye Gaze heatmap
 per object.
 
+**Gaze reading** (`GazeReading`):
+How a **Gaze source** is read, decided once for its whole record: no gaze, its frame recorded, a frame needed then
+chosen by the user, or the head pose needing the user's OK then accepted; and why, e.g. OpenXR eye gaze in the rig's
+tracking space. A sample unusable at its moment, e.g. while tracking is lost or right after a recenter, is left out; the
+frame holds.
+
 ## Viewports
 
 **Viewport** (`Viewport`):

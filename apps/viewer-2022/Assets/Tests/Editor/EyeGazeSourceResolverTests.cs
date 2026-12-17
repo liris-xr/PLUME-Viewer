@@ -45,7 +45,11 @@ namespace PLUME.Tests
 
         private void At(ulong time, IMessage sample) => _samples.Add(RawSampleUtils.Wrap(time, sample));
 
-        private EyeGazeSourceVerdict Resolve(ulong time) => Resolver().Resolve(Action, time, Camera).Verdict;
+        // How the gaze of the action, as position and rotation, is read over the whole record.
+        private GazeReading Read() => Resolver().Read(Action, Action, Camera);
+
+        // Why the eye tracker's sample at this time is left out, null when it is usable.
+        private string LeftOut(ulong time, bool headPose = false) => Resolver().LeftOut(Action, time, headPose)?.Reason;
 
         private EyeGazeSourceResolver Resolver() => new(_samples, Frames, c => GameObjectOf[c.Id],
             g => g.Id == 10 ? Offset : Guid.Empty);
@@ -118,14 +122,16 @@ namespace PLUME.Tests
         [TestCase("PICO 4 Enterprise")]
         [TestCase("Varjo XR-3")]
         [TestCase("VIVE Focus 3")]
-        public void OpenXrEyeGaze_InStandardRig_IsGuaranteed(string product)
+        public void OpenXrEyeGaze_InStandardRig_IsRecorded(string product)
         {
             StandardRig(product);
             // Written again at a keyframe: not a change.
             At(5000 * Ms, Controls(true));
 
-            Assert.AreEqual(EyeGazeSourceVerdict.Guaranteed, Resolve(2000 * Ms));
-            Assert.AreEqual(EyeGazeSourceVerdict.Guaranteed, Resolve(5000 * Ms));
+            Assert.AreEqual(GazeReadingState.FrameRecorded, Read().State);
+            Assert.AreEqual("OpenXR eye gaze in the rig's tracking space", Read().Reason);
+            Assert.IsNull(LeftOut(2000 * Ms));
+            Assert.IsNull(LeftOut(5000 * Ms));
         }
 
         [Test]
@@ -134,46 +140,57 @@ namespace PLUME.Tests
             StandardRig();
             At(0, Controls(false));
 
-            Assert.AreEqual(EyeGazeSourceVerdict.HeadPose, Resolve(2000 * Ms));
+            Assert.AreEqual(GazeReadingState.HeadPoseNeeded, Read().State);
         }
 
         [Test]
-        public void UntrackedEyeTracker_IsNotGuaranteed()
+        public void UntrackedEyeTracker_IsLeftOut_TheFrameStillRecorded()
         {
             StandardRig();
             At(3000 * Ms, new InputDeviceTrackingState { Device = EyeTracker, Position = true, Rotation = false });
 
-            Assert.AreEqual(EyeGazeSourceVerdict.Guaranteed, Resolve(2000 * Ms));
-            var source = Resolver().Resolve(Action, 4000 * Ms, Camera);
-            Assert.AreEqual(EyeGazeSourceVerdict.NotGuaranteed, source.Verdict);
-            StringAssert.Contains("lost tracking", source.Reason);
+            Assert.AreEqual(GazeReadingState.FrameRecorded, Read().State);
+            Assert.IsNull(LeftOut(2000 * Ms));
+            StringAssert.Contains("lost tracking", LeftOut(4000 * Ms));
         }
 
         [Test]
-        public void EyeTrackerAppearingMidRecord_GoesFromHeadToEye()
+        public void EyeTrackerUnboundMidRecord_IsLeftOut_NotReadAsTheHeadPose()
+        {
+            StandardRig();
+            At(4000 * Ms, Controls(false));
+
+            Assert.AreEqual(GazeReadingState.FrameRecorded, Read().State);
+            StringAssert.Contains("falls back to the head pose", LeftOut(6000 * Ms));
+        }
+
+        [Test]
+        public void EyeTrackerAppearingMidRecord_KeepsTheHeadPose_LeavingOutTheChange()
         {
             StandardRig();
             At(0, Controls(false));
             // Bound a few ms before the device is recorded.
             At(5003 * Ms, Controls(true));
 
-            Assert.AreEqual(EyeGazeSourceVerdict.HeadPose, Resolve(4000 * Ms));
+            Assert.AreEqual(GazeReadingState.HeadPoseNeeded, Read().State);
+            Assert.IsNull(LeftOut(4000 * Ms, true));
             // The frame of the change, and the next one.
-            Assert.AreEqual(EyeGazeSourceVerdict.NotGuaranteed, Resolve(5005 * Ms));
-            Assert.AreEqual(EyeGazeSourceVerdict.NotGuaranteed, Resolve(5015 * Ms));
-            Assert.AreEqual(EyeGazeSourceVerdict.Guaranteed, Resolve(5025 * Ms));
+            Assert.AreEqual("its bound controls changed", LeftOut(5005 * Ms, true));
+            Assert.AreEqual("its bound controls changed", LeftOut(5015 * Ms, true));
+            Assert.IsNull(LeftOut(5025 * Ms, true));
         }
 
         [Test]
-        public void Recenter_ExcludesItsFrameAndTheNext()
+        public void Recenter_LeavesOutItsFrameAndTheNext()
         {
             StandardRig();
             At(3005 * Ms, new XRSettingsUpdate { TrackingOriginMode = TrackingOriginMode.Floor, TrackingOriginUpdates = 1 });
 
-            Assert.AreEqual(EyeGazeSourceVerdict.Guaranteed, Resolve(2995 * Ms));
-            Assert.AreEqual(EyeGazeSourceVerdict.NotGuaranteed, Resolve(3008 * Ms));
-            Assert.AreEqual(EyeGazeSourceVerdict.NotGuaranteed, Resolve(3015 * Ms));
-            Assert.AreEqual(EyeGazeSourceVerdict.Guaranteed, Resolve(3025 * Ms));
+            Assert.AreEqual(GazeReadingState.FrameRecorded, Read().State);
+            Assert.IsNull(LeftOut(2995 * Ms));
+            Assert.AreEqual("the tracking origin was reset (recenter)", LeftOut(3008 * Ms));
+            Assert.AreEqual("the tracking origin was reset (recenter)", LeftOut(3015 * Ms));
+            Assert.IsNull(LeftOut(3025 * Ms));
         }
 
         // XRI 3's starter rig: its camera reads "XRI Head/Position" and "XRI Head/Rotation", bound to the headset and,
@@ -196,15 +213,15 @@ namespace PLUME.Tests
         }
 
         [Test]
-        public void XriStarterRig_WithAHandheldArAlternative_IsGuaranteed()
+        public void XriStarterRig_WithAHandheldArAlternative_IsRecorded()
         {
             XriStarterRig();
 
-            Assert.AreEqual(EyeGazeSourceVerdict.Guaranteed, Resolve(2000 * Ms));
+            Assert.AreEqual(GazeReadingState.FrameRecorded, Read().State);
         }
 
         [Test]
-        public void PoseDriverActionBoundToAnotherDevice_IsNotGuaranteed_ThoughABindingNamesTheHeadset()
+        public void PoseDriverActionBoundToAnotherDevice_NeedsAFrame_ThoughABindingNamesTheHeadset()
         {
             const uint phone = 3;
             XriStarterRig();
@@ -215,20 +232,26 @@ namespace PLUME.Tests
                 Action = "XRI Head/Position",
                 Controls = { new InputActionControl { Path = "/HandheldARInputDevice/devicePosition", Device = phone } }
             });
-            At(3000 * Ms, new InputActionControls
-            {
-                Action = "XRI Head/Position",
-                Controls = { new InputActionControl { Path = "/OculusHMD/centerEyePosition", Device = Hmd } }
-            });
 
-            var source = Resolver().Resolve(Action, 2000 * Ms, Camera);
-            Assert.AreEqual(EyeGazeSourceVerdict.NotGuaranteed, source.Verdict);
-            StringAssert.Contains("tracked pose driver", source.Reason);
-            Assert.AreEqual(EyeGazeSourceVerdict.Guaranteed, Resolve(4000 * Ms));
+            var reading = Read();
+            Assert.AreEqual(GazeReadingState.FrameNeeded, reading.State);
+            StringAssert.Contains("tracked pose driver", reading.Reason);
         }
 
         [Test]
-        public void RotationOnlyPoseDriver_IsNotGuaranteed()
+        public void RotationOnlyPoseDriver_NeedsAFrame()
+        {
+            StandardRig();
+            At(0, new TrackedPoseDriverUpdate
+            {
+                Component = new ComponentIdentifier { Id = PoseDriver }, TrackingType = TrackingType.RotationOnly
+            });
+
+            Assert.AreEqual(GazeReadingState.FrameNeeded, Read().State);
+        }
+
+        [Test]
+        public void RigChangedMidRecord_KeepsTheFrameDecidedAtTheStart()
         {
             StandardRig();
             At(1000 * Ms, new TrackedPoseDriverUpdate
@@ -236,12 +259,12 @@ namespace PLUME.Tests
                 Component = new ComponentIdentifier { Id = PoseDriver }, TrackingType = TrackingType.RotationOnly
             });
 
-            Assert.AreEqual(EyeGazeSourceVerdict.Guaranteed, Resolve(500 * Ms));
-            Assert.AreEqual(EyeGazeSourceVerdict.NotGuaranteed, Resolve(2000 * Ms));
+            Assert.AreEqual(GazeReadingState.FrameRecorded, Read().State);
+            Assert.IsNull(LeftOut(2000 * Ms));
         }
 
         [Test]
-        public void LegacyDriverWithRelativeTransform_IsNotGuaranteed()
+        public void LegacyDriverWithRelativeTransform_NeedsAFrame()
         {
             StandardRig();
             At(0, new LegacyTrackedPoseDriverCreate { Component = new ComponentIdentifier { Id = LegacyDriver } });
@@ -250,37 +273,38 @@ namespace PLUME.Tests
                 Component = new ComponentIdentifier { Id = LegacyDriver }, Enabled = true, UseRelativeTransform = true
             });
 
-            Assert.AreEqual(EyeGazeSourceVerdict.NotGuaranteed, Resolve(2000 * Ms));
+            Assert.AreEqual(GazeReadingState.FrameNeeded, Read().State);
         }
 
         [Test]
-        public void CameraNotDirectlyUnderTheCameraOffset_IsNotGuaranteed()
+        public void CameraNotDirectlyUnderTheCameraOffset_NeedsAFrame()
         {
             StandardRig();
-            At(1000 * Ms, new TransformUpdate
+            At(0, new TransformUpdate
             {
                 Component = new ComponentIdentifier { Id = CameraTransform },
                 ParentTransform = new ComponentIdentifier { Id = OtherTransform }
             });
 
-            Assert.AreEqual(EyeGazeSourceVerdict.NotGuaranteed, Resolve(2000 * Ms));
+            Assert.AreEqual(GazeReadingState.FrameNeeded, Read().State);
         }
 
         [Test]
-        public void ScriptDevice_IsNotGuaranteed()
+        public void ScriptDevice_NeedsAFrame()
         {
             StandardRig();
             At(0, EyeGazeDevice("Simulator", native: false));
 
-            var source = Resolver().Resolve(Action, 2000 * Ms, Camera);
-            Assert.AreEqual(EyeGazeSourceVerdict.NotGuaranteed, source.Verdict);
-            StringAssert.Contains("script", source.Reason);
+            var reading = Read();
+            Assert.AreEqual(GazeReadingState.FrameNeeded, reading.State);
+            StringAssert.Contains("script", reading.Reason);
         }
 
         [Test]
-        public void OldRecord_HasNoMetadata()
+        public void OldRecord_NeedsAFrame_ForWantOfMetadata()
         {
-            Assert.AreEqual(EyeGazeSourceVerdict.NoMetadata, Resolve(2000 * Ms));
+            Assert.AreEqual(new GazeReading(GazeReadingState.FrameNeeded,
+                "the record doesn't say where the gaze comes from"), Read());
         }
 
         [Test]
@@ -288,9 +312,10 @@ namespace PLUME.Tests
         {
             var tally = new EyeGazeSourceTally();
             for (ulong t = 0; t < 100; t++)
-                tally.Add(t * 100 * Ms, 100 * Ms, t < 50
-                    ? new EyeGazeSource(EyeGazeSourceVerdict.HeadPose)
-                    : new EyeGazeSource(EyeGazeSourceVerdict.Guaranteed), false);
+                if (t < 50)
+                    tally.LeaveOut(t * 100 * Ms, 100 * Ms, "head pose", "no eye tracker: the gaze is the head pose");
+                else
+                    tally.Use(100 * Ms);
 
             Assert.AreEqual(50 * 100 * Ms, tally.Used);
             Assert.AreEqual("50% excluded: no eye tracker: the gaze is the head pose; 0:00:00.000 – 0:00:05.000: no " +
@@ -299,7 +324,7 @@ namespace PLUME.Tests
         }
 
         [Test]
-        public void HeadPose_MeetsTheSameRigAndOriginConditions()
+        public void HeadPose_IsLeftOutAtARecenter_ItsFrameKeptThroughARigChange()
         {
             StandardRig();
             At(0, Controls(false));
@@ -309,22 +334,19 @@ namespace PLUME.Tests
                 Component = new ComponentIdentifier { Id = PoseDriver }, TrackingType = TrackingType.RotationOnly
             });
 
-            Assert.AreEqual(EyeGazeSourceVerdict.HeadPose, Resolve(2000 * Ms));
-            Assert.AreEqual(EyeGazeSourceVerdict.NotGuaranteed, Resolve(3008 * Ms));
-            Assert.AreEqual(EyeGazeSourceVerdict.HeadPose, Resolve(4000 * Ms));
-            var source = Resolver().Resolve(Action, 7000 * Ms, Camera);
-            Assert.AreEqual(EyeGazeSourceVerdict.NotGuaranteed, source.Verdict);
-            StringAssert.Contains("tracked pose driver", source.Reason);
+            Assert.AreEqual(GazeReadingState.HeadPoseNeeded, Read().State);
+            Assert.IsNull(LeftOut(2000 * Ms, true));
+            Assert.AreEqual("the tracking origin was reset (recenter)", LeftOut(3008 * Ms, true));
+            Assert.IsNull(LeftOut(4000 * Ms, true));
+            Assert.IsNull(LeftOut(7000 * Ms, true));
         }
 
         [Test]
         public void Tally_ShowsATinyShareAsUnderOnePercent()
         {
             var tally = new EyeGazeSourceTally();
-            for (ulong t = 0; t < 200; t++)
-                tally.Add(t * Ms, Ms, t == 0
-                    ? EyeGazeSource.NotGuaranteed("not tracked", "eye tracker not tracked")
-                    : new EyeGazeSource(EyeGazeSourceVerdict.Guaranteed), false);
+            tally.LeaveOut(0, Ms, "not tracked", "eye tracker not tracked");
+            tally.Use(199 * Ms);
 
             Assert.AreEqual("<1% excluded: eye tracker not tracked", tally.DescribeExclusions());
         }
