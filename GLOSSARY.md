@@ -134,7 +134,7 @@ the same from frame to frame have one; a line, trail, particle or billboard rend
 
 **Granularity** (`EyeGazeGranularity`):
 The sample points of the Eye Gaze heatmap's **Spatial values**: each object as a whole, or the samples of a
-**Sampler**, mesh vertices or points over surfaces.
+**Sampler**, mesh vertices or points over surfaces; its gaze duration, or with Fixations its fixation time.
 
 ## Gaze
 
@@ -159,8 +159,14 @@ sample unusable at its moment, e.g. while tracking is lost or right after a rece
 Gaze samples in a row that stay on one spot of what they hit, the spot kept from the first **Surface point** hit, in the
 frame of its object (surface-anchored I-DT), or where the object is when the point cannot be located: within 1° of the
 gaze from the eye, lasting at least 100 ms. Following a spot of a moving or deforming object, or holding a spot while
-the head turns, is one gaze fixation. Found by the Gaze Fixations analysis, which keeps each on its object's surface:
-its heatmap of fixation time, and its Scanpath visualizer, drawn where the surfaces are at the replayed time.
+the head turns, is one gaze fixation. Found by one detector (`GazeFixationDetector`) by the rules of one group of
+parameters (`FixationParameters`, an **Optional parameter group** of the Eye Gaze heatmap), each kept on its object's
+surface: the Eye Gaze heatmap with Fixations counts each fixation's time at its spot, and the fixations per object; the
+**Scanpath** lists them in order.
+
+**Scanpath** (`ScanpathAnalysis`, `Scanpath`):
+The **Gaze fixations** of a time range in the order they came, with the saccade to each: an analysis whose **Result** is
+their table, drawn by the Scanpath visualizer as discs and saccades where the surfaces are at the replayed time.
 
 ## Viewports
 
