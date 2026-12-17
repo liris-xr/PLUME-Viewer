@@ -57,7 +57,7 @@ namespace PLUME.Viewer
         private readonly DropdownField _cameraField;
 
         // Offered while the main camera rendered to an XR display whose eyes' views were recorded.
-        private static readonly string[] EyeChoices = { "Left", "Right", "Center" };
+        private static readonly string[] EyeChoices = { "Left", "Right", "None" };
         private readonly DropdownField _eyeField;
 
         private readonly DropdownField _aspectField;
@@ -486,7 +486,7 @@ namespace PLUME.Viewer
         {
             var offered = Rig.Current == Rig.Main && Rig.Main.HasEyeViews;
             _eyeField.style.display = offered ? DisplayStyle.Flex : DisplayStyle.None;
-            // Center: the camera itself, as any other, at the viewport's aspect.
+            // None: the camera itself, as any other, at the viewport's aspect.
             Rig.Main.Eye = !offered || _eyeField.index == 2 ? null
                 : _eyeField.index == 1 ? Camera.StereoscopicEye.Right
                 : Camera.StereoscopicEye.Left;
