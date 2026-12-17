@@ -26,7 +26,7 @@ namespace PLUME.Viewer
         /// </summary>
         public string Source { get; }
 
-        /// <summary>Its parameters that count, but its record and time ranges, in the order the card shows them.
+        /// <summary>Its parameters that count, but its time ranges, in the order the card shows them.
         /// </summary>
         public IReadOnlyList<ResultParameter> Parameters { get; }
 
@@ -55,7 +55,7 @@ namespace PLUME.Viewer
                 .Select(parameter => SourceOf(parameter, parameter.Field.GetValue(parameters), nameOf))
                 .Where(text => text.Length > 0);
             // A gaze source in the rows it names itself by.
-            var rows = relevant.Where(parameter => parameter.Type != typeof(Record) && parameter.Type != typeof(TimeRange))
+            var rows = relevant.Where(parameter => parameter.Type != typeof(TimeRange))
                 .SelectMany(parameter => parameter.Field.GetValue(parameters) is GazeSource gaze
                     ? gaze.Rows
                     : new[] { parameter.RowOf(parameters) }).ToList();

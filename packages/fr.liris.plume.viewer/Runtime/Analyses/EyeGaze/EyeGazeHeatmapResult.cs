@@ -20,7 +20,6 @@ namespace PLUME.Viewer.Analyses.EyeGaze
     [ParametersLayout("eye_gaze_heatmap_options")]
     public class EyeGazeHeatmapParameters : AnalysisParameters
     {
-        public Record Record;
         public TimeRange Range;
 
         public GazeSource Gaze;

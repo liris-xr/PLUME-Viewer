@@ -6,7 +6,6 @@ namespace PLUME.Viewer.Samples.GazePath
 {
     public class GazePathParameters : AnalysisParameters
     {
-        public Record Record;
         public TimeRange Range;
         public GazeSource Gaze;
 
@@ -23,7 +22,7 @@ namespace PLUME.Viewer.Samples.GazePath
         public override async Task<GazePathResult> Generate(GazePathParameters parameters)
         {
             var landings = new PathOverTime(drawJumps: false);
-            await foreach (var frame in parameters.Record.ReplayFramesAsync(parameters.Range))
+            await foreach (var frame in Record.ReplayFramesAsync(parameters.Range))
             {
                 frame.Hide(parameters.Ignored);
                 if (parameters.Gaze.At(frame)?.Pose is { } eye && parameters.Gaze.Pick(frame, eye) is { } hit)

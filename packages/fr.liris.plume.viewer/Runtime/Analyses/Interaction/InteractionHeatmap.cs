@@ -14,7 +14,7 @@ namespace PLUME.Viewer.Analyses.Interaction
         public override Task<InteractionHeatmapResult> Generate(InteractionHeatmapParameters parameters)
         {
             var interactions = new SpatialValues(new ObjectSampler());
-            foreach (var interaction in parameters.Record.Interactions(parameters.Range))
+            foreach (var interaction in Record.Interactions(parameters.Range))
             {
                 if (parameters.Interaction == InteractionType.Hover &&
                     interaction.Type != XRITKInteractionType.HoverEnter)

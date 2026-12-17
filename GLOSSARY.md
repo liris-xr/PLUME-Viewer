@@ -35,7 +35,7 @@ addon interface names an object, in **Parameters** (their picker offering only t
 The **Recorded objects** with a T a parameter counts: all of them, only some, or all except some.
 
 **Record queries** (`RecordQueries`):
-What a **Generation** asks of the record, behind its **Parameters**' `Record`: the replay of its **Frames**, the objects
+What a **Generation** asks of the record, behind its **Analysis**' `Record`: the replay of its **Frames**, the objects
 missing from them. The viewer makes one per generation; each **Frame** it replays carries it, which is how values are
 added through a **Projection** or a **Region** in that frame.
 
@@ -43,7 +43,7 @@ added through a **Projection** or a **Region** in that frame.
 
 **Analysis** (`Analysis`):
 One measure over a time range, declared in one plain class: its title, **Parameters**, result and card. It computes:
-`Generate` makes a **Result** from **Parameters**. The viewer does the rest, and keeps the state of its last
+`Generate` makes a **Result** from **Parameters**, of the **Record** open (`Record`), which is not a parameter. The viewer does the rest, and keeps the state of its last
 **Generation**: its status (generating, done, failed, cancelled), progress and error.
 
 **Parameters** (`AnalysisParameters`):

@@ -238,8 +238,6 @@ namespace PLUME.Viewer
                     { ValueType = ((IRecordedInputAction)value).ValueType }
                 : type == typeof(GazeSource) ? new GazeSourceField(parameter.Label)
                 : type == typeof(TimeRange) ? TimeRangeFieldOf(parameter.Label)
-                // shortcut: shows the record analysed; a picker of several once the viewer loads more than one.
-                : type == typeof(Record) ? new TextField(label) { isReadOnly = true }
                 : null;
 
             if (control != null)
@@ -316,7 +314,6 @@ namespace PLUME.Viewer
                 value => gaze.Show((GazeSource)value)),
             _ when type == typeof(TimeRange) && control.Q<TimeRangeField>() is { } range => new Binding(
                 () => range.value, value => range.SetValueWithoutNotify((TimeRange)value)),
-            TextField record when type == typeof(Record) => BindRecord(record),
             MarkerPickerField markers when type == typeof(string[]) => Bind(markers,
                 value => (value ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries),
                 value => string.Join("\n", (string[])value ?? Array.Empty<string>())),
@@ -355,17 +352,6 @@ namespace PLUME.Viewer
                 scope.SetValueWithoutNotify(shown.Scope);
                 objects.SetValueWithoutNotify(GuidList.Format(shown.Guids));
                 objects.style.display = Display(shown.Scope != RecordedObjectScope.All);
-            });
-        }
-
-        // The record shown by its name, read as it was last shown: it is set by the viewer, not edited.
-        private static Binding BindRecord(TextField field)
-        {
-            Record shown = null;
-            return new Binding(() => shown, value =>
-            {
-                shown = (Record)value;
-                field.SetValueWithoutNotify(shown?.metadata?.Name ?? "");
             });
         }
 

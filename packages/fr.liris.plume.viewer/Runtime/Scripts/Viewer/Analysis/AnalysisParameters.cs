@@ -15,9 +15,10 @@ namespace PLUME.Viewer
     /// initializer, the only default; the card of each result lists them. A <see cref="RecordedObject{T}"/>, a
     /// <see cref="RecordedInputAction{T}"/>, a string or an array left empty, or a <see cref="RecordedObjectSet{T}"/> of
     /// only no object, disables Generate with "Choose the …", unless <see cref="AllowEmptyAttribute"/>; a
-    /// <see cref="GazeSource"/> disables it until it can be read. A <see cref="Record"/> left empty takes the viewer's
-    /// record, a <see cref="TimeRange"/> left empty the whole record, its bounds: the first time range is the one
-    /// analysed. A required object absent from the record or the time range fails the generation. Attributes only
+    /// <see cref="GazeSource"/> disables it until it can be read. A <see cref="TimeRange"/> left empty takes the whole
+    /// record, its bounds: the first time range is the one analysed. The record is not a parameter: an analysis
+    /// analyses the record open (see <see cref="Analysis{TParameters,TResult}"/>). A required object absent from the
+    /// record or the time range fails the generation. Attributes only
     /// describe them: Unity's <see cref="HeaderAttribute"/>, <see cref="TooltipAttribute"/> and
     /// <see cref="RangeAttribute"/>, <see cref="UnitAttribute"/>, <see cref="HintAttribute"/>,
     /// <see cref="RequiredComponentsAttribute"/>, <see cref="AllowEmptyAttribute"/> and
@@ -62,18 +63,16 @@ namespace PLUME.Viewer
         internal string MissingInput() => Validate()?.Message ?? AnalysisParameter.Of(GetType())
             .FirstOrDefault(parameter => parameter.IsMissing(this))?.MissingMessage;
 
-        /// <summary>Fills the parameters left empty: each <see cref="Record"/> with <paramref name="record"/>, each
-        /// <see cref="TimeRange"/> with its full range, bounds included; none while no record is loaded.</summary>
+        /// <summary>Fills the parameters left empty: each <see cref="TimeRange"/> with the full range of
+        /// <paramref name="record"/>, bounds included; none while no record is loaded.</summary>
         internal void FillEmpty(Record record)
         {
+            if (record == null)
+                return;
+
             foreach (var parameter in AnalysisParameter.Of(GetType()))
-            {
-                var value = parameter.Field.GetValue(this);
-                if (parameter.Type == typeof(Record) && value == null)
-                    parameter.Field.SetValue(this, record);
-                else if (parameter.Type == typeof(TimeRange) && value.Equals(default(TimeRange)) && record != null)
+                if (parameter.Type == typeof(TimeRange) && parameter.Field.GetValue(this).Equals(default(TimeRange)))
                     parameter.Field.SetValue(this, record.FullRange);
-            }
         }
 
         /// <summary>The time range a generation analyses: its first <see cref="TimeRange"/> parameter, filled (see
