@@ -10,7 +10,7 @@ namespace PLUME.Viewer.Samples.GazePath
         public GazeSource Gaze;
 
         [AllowEmpty]
-        [Tooltip("Objects that neither block nor receive, e.g. a HUD in front of the camera.")]
+        [Tooltip("Objects the gaze passes through, e.g. a glass pane.")]
         public RecordedObject<GameObject>[] Ignored = { };
     }
 

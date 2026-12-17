@@ -36,7 +36,8 @@ namespace PLUME.Viewer.Analyses.EyeGaze
         public RecordedObjectSet<Renderer> Receivers = RecordedObjectSet<Renderer>.All;
 
         [AllowEmpty]
-        [Tooltip("Objects that neither block nor receive, e.g. a HUD or a vignette in front of the camera.")]
+        [Tooltip("Objects that neither block nor receive, e.g. a glass pane. Those attached to the XR camera already " +
+                 "are, unless \"Objects on the camera catch the gaze\" is on.")]
         public RecordedObject<GameObject>[] Ignored = { };
 
         /// <summary>
