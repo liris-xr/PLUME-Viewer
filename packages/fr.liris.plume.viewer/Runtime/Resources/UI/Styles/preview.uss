@@ -128,11 +128,12 @@
     position: absolute;
     translate: -50% -100%;
     margin: 0 0 4px 0;
-    padding: 1px 4px;
-    border-radius: 3px;
-    background-color: rgba(0, 0, 0, 0.6);
+    padding: 1px 6px;
+    border-radius: 8px;
+    background-color: rgba(20, 22, 28, 0.8);
     color: rgb(255, 255, 255);
     font-size: 11px;
+    -unity-text-align: middle-center;
     white-space: nowrap;
 }
 

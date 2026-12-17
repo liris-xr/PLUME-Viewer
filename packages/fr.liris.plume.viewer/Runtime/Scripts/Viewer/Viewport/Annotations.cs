@@ -27,8 +27,9 @@ namespace PLUME.Viewer
     /// <see cref="EveryViewport"/>). Over the view's layer, and in screenshots as on screen, from the bottom: an image
     /// drawn for the camera with the lines and discs over it, antialiased, hidden or dimmed behind the render's
     /// geometry as asked (see <see cref="Occlusion"/>); rings around points; then labels at points, dimmed behind the
-    /// render's geometry, fanned out where they would overlap. The render's depth is read as it was rendered last: a
-    /// frame late.
+    /// render's geometry, fanned out where they would overlap, a leader line from each moved to its point. The render's
+    /// depth is read as it was rendered last: a frame late; over a view covering the render, which the camera then does
+    /// not render, it is the view's own.
     /// </summary>
     public sealed class Annotations : IDisposable
     {
@@ -39,8 +40,13 @@ namespace PLUME.Viewer
         private const string OccludedClass = "viewport-label--occluded";
 
         // The viewport-label style's, in points.
-        private static readonly Vector2 LabelPadding = new(4, 1);
+        private static readonly Vector2 LabelPadding = new(6, 1);
         private const float LabelMargin = 4;
+
+        // From a label moved aside to its point: thin, light with a dark outline, to read on any background.
+        private const float LeaderWidth = 1;
+        private static readonly Color LeaderColor = new(1, 1, 1, 0.85f);
+        private static readonly Color LeaderOutline = new(0, 0, 0, 0.35f);
 
         // Each label's bottom centre at its point, as the viewport-label style places it.
         private static readonly Vector2 LabelPivot = new(0.5f, 1);
@@ -66,8 +72,12 @@ namespace PLUME.Viewer
         private static readonly int TargetProperty = Shader.PropertyToID("_PlumeTarget");
         private static readonly int SceneDepthProperty = Shader.PropertyToID("_PlumeSceneDepth");
         private static readonly int HasDepthProperty = Shader.PropertyToID("_PlumeHasDepth");
+        private static readonly int DepthParamsProperty = Shader.PropertyToID("_PlumeDepthParams");
+        private static readonly int CameraDepthProperty = Shader.PropertyToID("_CameraDepthTexture");
 
         private readonly Material _material;
+        // Hidden/PLUME/PreviewDepth, whose pass 0 makes a covering view's depth linear, as the camera's.
+        private readonly Material _linearDepth;
 
         // The lines and discs added this frame, and those the meshes were last built from.
         private StrokeMesh _strokes = new();
@@ -94,13 +104,18 @@ namespace PLUME.Viewer
 
         private readonly List<PinnedLabel> _pinned = new();
 
-        // The render's depth, read by the lines and discs, and a frame late under each label shown.
+        // The render's depth, read by the lines and discs, and a frame late under each label shown: the camera's, or
+        // that of the view covering the render, made linear into _coverDepth.
         private PreviewBuffer _depth;
+        private RenderTexture _coverDepth;
+        private Texture _sceneDepth;
         private bool _disposed;
 
         public Annotations()
         {
             _material = new Material(Resources.Load<Shader>("Shaders/Annotation"))
+                { hideFlags = HideFlags.HideAndDontSave };
+            _linearDepth = new Material(Resources.Load<Shader>("Shaders/PreviewDepth"))
                 { hideFlags = HideFlags.HideAndDontSave };
             Element.AddToClassList("viewport-overlay");
             foreach (var layer in new[] { _image, _ringLayer, _labelLayer })
@@ -238,7 +253,9 @@ namespace PLUME.Viewer
         /// <summary>Draws what was added this frame, and what every viewport shows, for <paramref name="camera"/>
         /// about to render; what is added next is for the next frame. Called once a frame, after the view's update.
         /// </summary>
-        internal void Draw(Camera camera)
+        /// <param name="cover">The view's layer covering the render, which the camera then does not render: its depth
+        /// buffer, drawn with the camera's matrices, is the render's depth; none when null or without one.</param>
+        internal void Draw(Camera camera, RenderTexture cover = null)
         {
             // Their failure is logged and the viewport goes on drawing, as a view's closes the view only.
             try
@@ -251,13 +268,42 @@ namespace PLUME.Viewer
             }
 
             var readsDepth = _labels.Count > 0 || !_strokes.IsEmpty;
-            if (readsDepth)
+            var covered = readsDepth && cover != null && cover.depth > 0;
+            if (readsDepth && !covered)
                 _depth ??= new PreviewBuffer();
-            _depth?.Track(readsDepth ? camera : null);
+            _depth?.Track(readsDepth && !covered ? camera : null);
+            _sceneDepth = covered ? CoverDepth(camera, cover) : _depth?.Texture;
 
+            // The labels first: the leaders of those moved are lines of the image.
+            PlaceLabels(camera);
             UpdateImage(camera);
             PlaceRings(camera);
-            PlaceLabels(camera);
+        }
+
+        // The linear eye depth of the covering view's layer, as the camera's: far where it drew nothing.
+        private RenderTexture CoverDepth(Camera camera, RenderTexture cover)
+        {
+            if (_coverDepth == null || _coverDepth.width != cover.width || _coverDepth.height != cover.height)
+            {
+                if (_coverDepth != null)
+                {
+                    _coverDepth.Release();
+                    CoreUtils.Destroy(_coverDepth);
+                }
+
+                _coverDepth = new RenderTexture(cover.width, cover.height, 0, RenderTextureFormat.RFloat)
+                    { name = "PLUME annotations depth" };
+            }
+
+            _linearDepth.SetVector(DepthParamsProperty, new Vector4(camera.nearClipPlane, camera.farClipPlane,
+                camera.orthographic ? 1 : 0, SystemInfo.usesReversedZBuffer ? 1 : 0));
+            _linearDepth.SetTexture(CameraDepthProperty, cover, RenderTextureSubElement.Depth);
+            var cmd = new CommandBuffer { name = "PLUME annotations depth" };
+            cmd.SetRenderTarget(_coverDepth);
+            cmd.DrawProcedural(Matrix4x4.identity, _linearDepth, 0, MeshTopology.Triangles, 3);
+            Graphics.ExecuteCommandBuffer(cmd);
+            cmd.Release();
+            return _coverDepth;
         }
 
         /// <summary>Draws the image, the rings and the labels shown, from the bottom, as the screen shows them.
@@ -290,6 +336,13 @@ namespace PLUME.Viewer
             _disposed = true;
             _depth?.Dispose();
             CoreUtils.Destroy(_material);
+            CoreUtils.Destroy(_linearDepth);
+            if (_coverDepth != null)
+            {
+                _coverDepth.Release();
+                CoreUtils.Destroy(_coverDepth);
+            }
+
             CoreUtils.Destroy(_lineMesh);
             CoreUtils.Destroy(_discMesh);
             if (_imageTarget == null)
@@ -394,7 +447,7 @@ namespace PLUME.Viewer
             // m11 is 1 / tan(half the vertical field of view), or 2 / the orthographic height.
             _material.SetVector(TargetProperty, new Vector4(_imageTarget.width, _imageTarget.height,
                 projection.m11 * _imageTarget.height / 2, 0));
-            var depth = _depth?.Texture;
+            var depth = _sceneDepth;
             _material.SetFloat(HasDepthProperty, depth != null ? 1 : 0);
             if (depth != null)
                 _material.SetTexture(SceneDepthProperty, depth);
@@ -446,7 +499,7 @@ namespace PLUME.Viewer
         }
 
         // Each label above its point, hidden behind the camera or outside its view, moved aside from those placed
-        // before it; dimmed when its point was behind the render's depth.
+        // before it, with a leader line to its point; dimmed when its point was behind the render's depth.
         private void PlaceLabels(Camera camera)
         {
             while (_pinned.Count < _labels.Count)
@@ -481,9 +534,25 @@ namespace PLUME.Viewer
                 label.style.top = Length.Percent((1 - points[i].y + shift.y) * 100);
                 label.EnableInClassList(OccludedClass, pinned.Occluded);
                 ReadDepth(pinned, points[i]);
+                // Moved, in an overlay laid out.
+                if (shift != Vector2.zero)
+                    AddLeader(camera, _labels[i].Point, points[i].z, rects[i].Value, moved, overlay);
             }
 
             _labels.Clear();
+        }
+
+        // From the point to the nearest edge of its label moved by offset, in the overlay's points: a line at the
+        // point's depth, which the camera sees as drawn on screen.
+        private void AddLeader(Camera camera, Vector3 point, float depth, Rect rect, Vector2 offset, Vector2 overlay)
+        {
+            var moved = new Rect(rect.position + offset, rect.size);
+            var from = new Vector2(rect.center.x, rect.yMax + LabelMargin);
+            var to = new Vector2(Mathf.Clamp(from.x, moved.xMin, moved.xMax),
+                Mathf.Clamp(from.y, moved.yMin, moved.yMax));
+            var end = camera.ViewportToWorldPoint(new Vector3(to.x / overlay.x, 1 - to.y / overlay.y, depth));
+            _strokes.AddLine(new[] { point, end }, new[] { Drawn(LeaderColor), Drawn(LeaderColor) }, LeaderWidth, 0,
+                Drawn(LeaderOutline), OutlineWidth, Opacity(Occlusion.None), false);
         }
 
         // The label's rectangle in the overlay, above its point, as the viewport-label style places it; null when the
@@ -503,7 +572,7 @@ namespace PLUME.Viewer
         // Whether the label's point is behind the render's depth there, read a frame or so late, one read at a time.
         private void ReadDepth(PinnedLabel label, Vector3 viewportPoint)
         {
-            var depth = _depth?.Texture;
+            var depth = _sceneDepth;
             if (label.Reading || depth == null)
                 return;
 

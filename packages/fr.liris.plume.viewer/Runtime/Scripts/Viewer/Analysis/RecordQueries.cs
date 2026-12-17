@@ -61,10 +61,6 @@ namespace PLUME.Viewer
         /// <summary>Whether any frame was replayed so far, for the objects never found in them to be told.</summary>
         internal bool HasReplayed { get; private set; }
 
-        /// <summary>The record identifiers of the objects its frames hid (see <see cref="Frame.Hide{T}(RecordedObject{T})"/>),
-        /// which its heatmaps then neither draw nor give values.</summary>
-        internal HashSet<Guid> Hidden { get; } = new();
-
         /// <summary>
         /// Replays <paramref name="range"/> frame by frame, as recorded: the last frame before its start, then every
         /// frame in it, each held for some time in the range (see <see cref="HeldFrames"/>); their durations

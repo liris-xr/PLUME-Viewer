@@ -320,7 +320,7 @@ namespace PLUME.Viewer
             ViewModel.Update(new ViewportFrame(camera, _player.GetCurrentPlayTimeInNanoseconds(),
                 new Vector2Int(camera.pixelWidth, camera.pixelHeight), replayVersion, _pointer, replay));
             // What the view drew for this frame.
-            Layers.Annotations.Draw(camera);
+            Layers.Annotations.Draw(camera, Layers.CameraRenders ? null : _host.Slots.Layer);
             Layers.Show(_host.Slots, ViewModel.ShowsNoView, _host.View?.Name);
         }
 

@@ -240,6 +240,41 @@ namespace PLUME.Tests
             Assert.That(inFront, Is.EqualTo(1).Within(0.02f));
         }
 
+        [Test]
+        public void ALineBehindTheGeometryOfAViewCoveringTheRender_IsDimmed()
+        {
+            // The view drew a cube with the camera's matrices into its layer; the camera renders nothing.
+            var cover = new RenderTexture(_target.width, _target.height, 24);
+            var cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            var material = new Material(Shader.Find("Unlit/Color"));
+            var cmd = new CommandBuffer();
+            cmd.SetRenderTarget(cover);
+            cmd.ClearRenderTarget(true, true, Color.clear);
+            cmd.SetViewProjectionMatrices(_camera.worldToCameraMatrix, _camera.projectionMatrix);
+            cmd.DrawMesh(cube.GetComponent<MeshFilter>().sharedMesh, Matrix4x4.Translate(new Vector3(0, 0, 4.5f)),
+                material);
+            Graphics.ExecuteCommandBuffer(cmd);
+            cmd.Release();
+            Object.DestroyImmediate(material);
+            Object.DestroyImmediate(cube);
+            using var annotations = new Annotations();
+
+            annotations.AddScreenLine(new[] { new Vector3(-3, 0, 8), new Vector3(3, 0, 8) },
+                new[] { Color.white, Color.white }, 6, Color.clear, Occlusion.Dimmed);
+            annotations.AddScreenLine(new[] { new Vector3(-3, -1, 3), new Vector3(3, -1, 3) },
+                new[] { Color.white, Color.white }, 6, Color.clear, Occlusion.Dimmed);
+            annotations.Draw(_camera, cover);
+
+            var image = Read(annotations.Image);
+            var behindCube = image.GetPixel(image.width / 2, image.height / 2).a;
+            var inFront = image.GetPixel(image.width / 2, image.height / 2 - 18).a;
+            Object.DestroyImmediate(image);
+            cover.Release();
+            Object.DestroyImmediate(cover);
+            Assert.That(behindCube, Is.EqualTo(0.3f).Within(0.02f));
+            Assert.That(inFront, Is.EqualTo(1).Within(0.02f));
+        }
+
         private static Texture2D Read(RenderTexture texture)
         {
             var image = new Texture2D(texture.width, texture.height, TextureFormat.RGBA32, false);
