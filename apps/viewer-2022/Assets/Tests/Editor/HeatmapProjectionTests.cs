@@ -376,7 +376,7 @@ namespace PLUME.Tests
         }
 
         [Test]
-        public void APositionHeatmap_LeavesOutTheObjectsItIgnores()
+        public void APositionHeatmap_LeavesOutTheObjectsItIgnores_FromItsValuesAndItsViews()
         {
             // The plane under the caster, both a receiver and ignored.
             var result = Generate(new PositionHeatmap(), new PositionHeatmapParameters
@@ -387,6 +387,8 @@ namespace PLUME.Tests
             });
 
             Assert.That(((SampleValues)result.PresenceDuration.Store).MeshValues, Is.Empty);
+            // Its views draw it neither, e.g. a vignette in front of the camera would cover them.
+            Assert.That(result.PresenceDuration.Hidden, Has.Member(RecordQueriesTests.ParentObject.Guid));
         }
 
         [Test]

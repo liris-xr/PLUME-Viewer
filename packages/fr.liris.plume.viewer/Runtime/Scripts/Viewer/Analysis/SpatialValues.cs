@@ -68,6 +68,10 @@ namespace PLUME.Viewer
         /// <summary>Where the values are kept, as given.</summary>
         public Sampler Sampler { get; }
 
+        /// <summary>The record identifiers of the objects the frames of its generation hid, e.g. a vignette in front
+        /// of the camera: its views draw neither them nor their children, set as the generation ends.</summary>
+        internal IReadOnlyCollection<Guid> Hidden { get; set; } = Array.Empty<Guid>();
+
         /// <summary>The values, per object or at samples.</summary>
         internal ValueStore Store { get; }
 

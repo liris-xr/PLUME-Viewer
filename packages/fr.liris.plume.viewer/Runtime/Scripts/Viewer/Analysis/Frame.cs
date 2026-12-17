@@ -123,10 +123,12 @@ namespace PLUME.Viewer
         /// <see cref="Pick"/>), e.g. for a position heatmap not to be shadowed by the body under its caster.
         /// <see cref="Find{T}"/> and <see cref="PoseOf{T}"/> still find it: no object is changed, and the next frame
         /// shows it again. Nothing while the frame has none. On a visualizer's frame, it hides the object in that
-        /// viewport.
+        /// viewport. Hidden in a frame a generation replays, it is left out of the views of the generation's heatmaps
+        /// too (see <see cref="SpatialValues.Hidden"/>).
         /// </summary>
         public void Hide<T>(RecordedObject<T> recordedObject) where T : Object
         {
+            Generation?.Hidden.Add(recordedObject.Guid);
             var go = ObjectOf(recordedObject.Guid);
             if (go == null)
                 return;
