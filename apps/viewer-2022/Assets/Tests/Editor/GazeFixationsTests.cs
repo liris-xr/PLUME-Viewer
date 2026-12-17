@@ -309,7 +309,7 @@ namespace PLUME.Tests
             Pose? cubeA = null)
         {
             var scanpath = new Scanpath();
-            scanpath.Bind(new GazeFixationsResult(null, null, null, null, fixations));
+            scanpath.Bind(new ScanpathResult(null, fixations));
             var record = new Record(null);
             record.Ids.Declare(new GameObjectDeclaration
                 { Id = 1, Guid = CubeA.ToString(), TransformGuid = Guid.NewGuid().ToString() });
@@ -396,6 +396,25 @@ namespace PLUME.Tests
 
             Assert.That(annotations.Labels.Select(label => label.Text), Is.EqualTo(new[] { "2", "3" }));
             Assert.That(Segments(annotations), Is.EqualTo(new[] { (points[1], points[2]) }));
+        }
+
+        [Test]
+        public void TheScanpathsTable_ListsTheFixationsInOrder_WithTheSaccadeToEach()
+        {
+            var a = new Vector3(0, 0, 2);
+            var b = new Vector3(0, 2, 2);
+
+            var table = ScanpathAnalysis.TableOf(new[] { At(0, a), At(0.3, b), At(0.6, b, true) });
+
+            Assert.That(table.Rows.Select(row => row[0]), Is.EqualTo(new object[] { 1, 2, 3 }));
+            Assert.That(table.Rows.Select(row => row[3]), Is.EqualTo(new object[] { null, null, null }),
+                "Named by the detection only.");
+            var amplitude = table.Columns.ToList().IndexOf("Saccade amplitude (°)");
+            Assert.That(table.Rows[0][amplitude], Is.Null);
+            Assert.That((float)table.Rows[1][amplitude], Is.EqualTo(45).Within(1e-3f));
+            // Then along the same gaze, to the sky.
+            Assert.That((float)table.Rows[2][amplitude], Is.EqualTo(0).Within(0.05f), "acos is coarse near 0");
+            Assert.That(table.Rows[2][table.Columns.ToList().IndexOf("World X (m)")], Is.Null);
         }
 
         [Test]

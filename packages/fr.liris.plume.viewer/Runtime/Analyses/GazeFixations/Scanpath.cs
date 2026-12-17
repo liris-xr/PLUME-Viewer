@@ -1,10 +1,95 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using UnityEngine;
 
 namespace PLUME.Viewer.Analyses.GazeFixations
 {
     public class ScanpathParameters : AnalysisParameters
+    {
+        public GazeSource Gaze;
+
+        [AllowEmpty]
+        [Tooltip("Objects the gaze passes through, e.g. a glass pane. Those attached to the XR camera already are, " +
+                 "unless \"Objects on the camera catch the gaze\" is on.")]
+        public RecordedObject<GameObject>[] Ignored = { };
+
+        public FixationParameters Fixations = new();
+
+        public TimeRange Range;
+    }
+
+    /// <summary>The gaze fixations of a time range in the order they came, drawn by the <see cref="Scanpath"/>.
+    /// </summary>
+    public class ScanpathResult : AnalysisResult
+    {
+        /// <summary>One row per fixation, in time order: its time, object, spot on it, the saccade to it and its
+        /// dispersion.</summary>
+        public readonly ValueTable Fixations;
+
+        /// <summary>The fixations found, in time order.</summary>
+        public readonly IReadOnlyList<GazeFixation> Found;
+
+        public ScanpathResult(ValueTable fixations, IReadOnlyList<GazeFixation> found)
+        {
+            Fixations = fixations;
+            Found = found;
+        }
+    }
+
+    /// <summary>
+    /// The scanpath: the gaze fixations in the order they came, anchored to the objects looked at (see
+    /// <see cref="GazeFixationDetector.DetectAsync"/>), as a table, drawn by the <see cref="Scanpath"/> visualizer.
+    /// </summary>
+    public class ScanpathAnalysis : Analysis<ScanpathParameters, ScanpathResult>
+    {
+        public override string Title => "Scanpath";
+
+        protected override int Order => 4;
+
+        public override async Task<ScanpathResult> Generate(ScanpathParameters parameters)
+        {
+            var fixations = await GazeFixationDetector.DetectAsync(Record, parameters.Range, parameters.Gaze,
+                parameters.Ignored, parameters.Fixations);
+            return new ScanpathResult(TableOf(fixations), fixations);
+        }
+
+        protected override string EmptyWarning(ScanpathParameters parameters) =>
+            "No gaze fixation in this time range.";
+
+        protected override void Describe(ScanpathResult result, ResultCard card)
+        {
+            card.AddRow("Fixations", $"{result.Found.Count}");
+            card.AddRow("Mean duration",
+                result.Found.Count > 0 ? $"{result.Found.Average(fixation => fixation.Duration):0.###} s" : "");
+        }
+
+        /// <summary>One row per fixation: its number, time, object, spot in the object's frame and in the world, and
+        /// the saccade to it from the one before, its amplitude the angle between their gazes.</summary>
+        internal static ValueTable TableOf(IReadOnlyList<GazeFixation> fixations) => new(new[]
+        {
+            "#", "Start (s)", "Duration (s)", "Object", "Object id", "Local X (m)", "Local Y (m)", "Local Z (m)",
+            "World X (m)", "World Y (m)", "World Z (m)", "Saccade amplitude (°)", "Dispersion (°)"
+        }, fixations.Select((fixation, index) =>
+        {
+            var world = fixation.WorldCentroid;
+            var local = world.HasValue ? fixation.LocalCentroid : (Vector3?)null;
+            float? amplitude = index == 0
+                ? null
+                : Vector3.Angle(GazeOf(fixations[index - 1]), GazeOf(fixation));
+            return (IReadOnlyList<object>)new object[]
+            {
+                index + 1, fixation.Start, fixation.Duration, fixation.Name, ObjectFixations.IdOf(fixation),
+                local?.x, local?.y, local?.z, world?.x, world?.y, world?.z, amplitude, fixation.Dispersion
+            };
+        }).ToList());
+
+        // From its eye to its spot; for the sky, its direction.
+        private static Vector3 GazeOf(GazeFixation fixation) =>
+            fixation.WorldCentroid is { } spot ? spot - fixation.Eye : fixation.LocalCentroid;
+    }
+
+    public class ScanpathVisualizerParameters : AnalysisParameters
     {
         [Unit("s")]
         [Tooltip("How long a fixation stays drawn after it ends, fading out: the scanpath of the last seconds only.")]
@@ -19,7 +104,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
 
     /// <summary>
     /// The order of the gaze fixations, revealed with the replay, as 2D gaze plots draw them: each fixation started by
-    /// the replayed time, and ended less than <see cref="ScanpathParameters.Fade"/> before it, as a softly filled disc
+    /// the replayed time, and ended less than <see cref="ScanpathVisualizerParameters.Fade"/> before it, as a softly filled disc
     /// with a thin outline lying on its surface, its area as its duration within bounds, numbered while not faded, on
     /// its object's surface as it is now; the saccades between them as thin lines from spot to spot, under the discs,
     /// following the objects too, fading from the earlier to the later; the older fading out smoothly, in one hue, the
@@ -27,7 +112,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
     /// render or a heatmap, dimmed behind the render's geometry. A fixation on the sky is a disc 1 m from the eye with
     /// a dash along its gaze, without saccades to it: its spot is at infinity.
     /// </summary>
-    public class Scanpath : Visualizer<ScanpathParameters, GazeFixationsResult>
+    public class Scanpath : Visualizer<ScanpathVisualizerParameters, ScanpathResult>
     {
         // A disc's angular radius, from the eye that fixated it, for a fixation of the reference duration: its area
         // grows as the duration, between the smallest and largest angles, for short ones to stay visible and long ones
