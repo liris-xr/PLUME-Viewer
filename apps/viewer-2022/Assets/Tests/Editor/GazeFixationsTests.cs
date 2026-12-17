@@ -240,6 +240,18 @@ namespace PLUME.Tests
         }
 
         [Test]
+        public void AFixationWhoseFirstWindowIsOffTheSpot_MergesWithTheOneBefore_ByItsSpotAsAWhole()
+        {
+            // On the spot, two samples 3° off, 150 ms 1.2° off, e.g. after a corrective saccade, two samples 3° off,
+            // then 0.4° off: the second fixation, of both windows, is 0.6° from the first, its first window 1.2°.
+            var spot = Place(PoseA, SpotA);
+            var samples = Times(0, 1).Select((t, i) => Looking(t, Eye, CubeA,
+                Around(spot, i < 36 ? 0 : i < 38 ? 3 : i < 56 ? 1.2f : i < 58 ? 3 : 0.4f)));
+
+            Assert.That(Detect(samples, Static), Has.Count.EqualTo(1));
+        }
+
+        [Test]
         public void ARefixation1Point5DegreesAway_IsAFixationOfItsOwn()
         {
             var spot = Place(PoseA, SpotA);

@@ -125,9 +125,11 @@ namespace PLUME.Viewer.Analyses.GazeFixations
     /// located, e.g. once the record changed its mesh, the spot is placed where the object is. The window ends after more
     /// than <see cref="MaxOutliers"/> samples in a row outside it, a gap over <see cref="MaxGap"/>, or once its object
     /// is gone. Consecutive windows on the same spot are merged (Tobii's merge step), then those shorter than
-    /// <see cref="MinDuration"/> dropped. A fixation goes to the object most of its samples hit, so samples flipping
-    /// to the background at an edge stay in it. What a sample hits is the first surface drawn along its gaze: an
-    /// object passing in front of the spot is hit instead, counted as an edge sample while the spot stays the same.
+    /// <see cref="MinDuration"/> dropped; a fixation so merged is then merged with the one before when their spots,
+    /// each of all its windows, are close enough: its first window alone, e.g. the end of a corrective saccade, may not
+    /// be. A fixation goes to the object most of its samples hit, so samples flipping to the background at an edge
+    /// stay in it. What a sample hits is the first surface drawn along its gaze: an object passing in front of the spot
+    /// is hit instead, counted as an edge sample while the spot stays the same.
     /// </summary>
     public sealed class GazeFixationDetector
     {
@@ -137,6 +139,8 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         // The last windows merged, kept until a window that cannot merge with them, at least as long as the shortest
         // fixation, replaces them.
         private Window _pending;
+        // The fixation before the pending one, kept until the pending one is complete, which may merge with it.
+        private Window _previous;
         private double _lastTime = double.NegativeInfinity;
 
         /// <param name="dispersion">In degrees.</param>
@@ -196,15 +200,30 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         {
             Close();
             Flush();
+            if (_previous != null)
+                _fixations.Add(_previous.ToFixation());
+            _previous = null;
             return _fixations;
         }
 
-        // Keeps the pending fixation if it lasts long enough.
+        // Keeps the pending fixation, complete, if it lasts long enough: merged with the one before when they look at
+        // the same spot, else after it.
         private void Flush()
         {
-            if (_pending != null && _pending.Duration >= MinDuration)
-                _fixations.Add(_pending.ToFixation());
+            var complete = _pending;
             _pending = null;
+            if (complete == null || complete.Duration < MinDuration)
+                return;
+
+            if (_previous != null && CanMerge(_previous, complete))
+            {
+                _previous.Merge(complete);
+                return;
+            }
+
+            if (_previous != null)
+                _fixations.Add(_previous.ToFixation());
+            _previous = complete;
         }
 
         // The angle from the eye between its gaze and the centroid of an anchor posed there.
