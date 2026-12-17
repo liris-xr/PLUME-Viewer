@@ -141,8 +141,8 @@ namespace PLUME.Viewer
 
             Gaze = gaze;
             _camera.SetValueWithoutNotify(GuidList.Format(new[] { gaze.Camera.Guid }));
-            _position.SetValueWithoutNotify(gaze.PositionAction);
-            _rotation.SetValueWithoutNotify(gaze.RotationAction);
+            _position.SetValueWithoutNotify(gaze.Source.Position);
+            _rotation.SetValueWithoutNotify(gaze.Source.Rotation);
         }
 
         /// <summary>

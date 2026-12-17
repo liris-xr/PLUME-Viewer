@@ -5,7 +5,6 @@ using System.Runtime.CompilerServices;
 using PLUME.Sample.Unity;
 using PLUME.Sample.Unity.Settings;
 using PLUME.Sample.Unity.XR;
-using PLUME.Viewer.Pickers;
 using InputDevice = PLUME.Sample.Unity.InputDevice;
 
 namespace PLUME.Viewer
@@ -189,13 +188,13 @@ namespace PLUME.Viewer
             if (!_controls.TryGetValue(action, out var history))
                 return Needed("the record doesn't say where the gaze comes from");
 
-            var first = history.FindIndex(entry => RecordInputActions.SourceControls(entry.Controls, out _).Count > 0);
+            var first = history.FindIndex(entry => InputBindings.SourceControls(entry.Controls, out _).Count > 0);
             if (first < 0)
                 return Needed("the action has no bound control");
 
             // The controls first bound, as last written at that time.
             var bound = history[first].Time;
-            var source = RecordInputActions.SourceControls(Latest(history, bound), out var fallback);
+            var source = InputBindings.SourceControls(Latest(history, bound), out var fallback);
             if (source.Count == 0)
                 return Needed("the action has no bound control");
 
@@ -209,14 +208,14 @@ namespace PLUME.Viewer
 
                 if (fallback)
                 {
-                    if (!RecordInputActions.IsBasedOn(device, "XRHMD"))
+                    if (!InputBindings.IsBasedOn(device, "XRHMD"))
                         return Needed("it falls back to a device other than the headset");
                     continue;
                 }
 
                 if (!device.Native)
                     return Needed("its device is created by a script, not the XR runtime");
-                if (!RecordInputActions.IsBasedOn(device, "EyeGaze"))
+                if (!InputBindings.IsBasedOn(device, "EyeGaze"))
                     return Needed($"its device is not an eye tracker ({device.Layout})");
                 if (control.Space != ControlSpace.Tracking)
                     return Needed("its control isn't in XR tracking space");
@@ -248,7 +247,7 @@ namespace PLUME.Viewer
             if (controls == null)
                 return ("controls not recorded", "its bound controls weren't recorded");
 
-            var source = RecordInputActions.SourceControls(controls, out var fallback);
+            var source = InputBindings.SourceControls(controls, out var fallback);
             if (source.Count == 0)
                 return ("no control bound", "the action has no bound control");
 
@@ -308,7 +307,7 @@ namespace PLUME.Viewer
                            _controls.TryGetValue(action, out var history)
                 ? Latest(history, time)
                 : null;
-            return RecordInputActions.Reads(path, bindings, controls, _devices);
+            return InputBindings.Reads(path, bindings, controls, _devices);
         }
 
         // Whether a change happened in the frame of the sample at this time, or the one before.

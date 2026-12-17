@@ -54,15 +54,10 @@ namespace PLUME.Viewer
                                                       parameter.Type == typeof(GazeSource)))
                 .Select(parameter => SourceOf(parameter, parameter.Field.GetValue(parameters), nameOf))
                 .Where(text => text.Length > 0);
-            // A gaze source in the rows of its camera and actions.
+            // A gaze source in the rows it names itself by.
             var rows = relevant.Where(parameter => parameter.Type != typeof(Record) && parameter.Type != typeof(TimeRange))
                 .SelectMany(parameter => parameter.Field.GetValue(parameters) is GazeSource gaze
-                    ? new[]
-                    {
-                        new ResultParameter("XR camera", new[] { gaze.Camera.Guid }),
-                        new ResultParameter("Position action", gaze.PositionAction),
-                        new ResultParameter("Rotation action", gaze.RotationAction)
-                    }
+                    ? gaze.Rows
                     : new[] { parameter.RowOf(parameters) }).ToList();
             var card = new ResultCard(string.Join(" → ", source), rows);
             foreach (var gaze in parameters.GazeSources)
