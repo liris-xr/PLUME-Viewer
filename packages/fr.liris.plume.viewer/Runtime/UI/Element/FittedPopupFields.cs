@@ -25,7 +25,9 @@ namespace PLUME.UI.Element
 
     /// <summary>
     /// A dropdown field as wide as its widest choice, so that it keeps its width whatever the choice, as in a form; or,
-    /// with <see cref="FitsSelection"/>, as wide as the choice selected, as in a toolbar.
+    /// with <see cref="FitsSelection"/>, as wide as the choice selected, as in a toolbar. Sized further with the
+    /// standard styles: width, min-width and max-width on the field, or on its input
+    /// (<c>.unity-base-field__input</c>), which the fitting keeps within.
     /// </summary>
     public class FittedDropdownField : DropdownField
     {
@@ -79,6 +81,11 @@ namespace PLUME.UI.Element
         {
             public IReadOnlyCollection<string> Choices;
             public bool FitsSelection;
+
+            // The input's min and max widths from the style sheets, read before the fitting writes its own over them.
+            public bool SheetRead;
+            public float SheetMinWidth;
+            public float SheetMaxWidth = float.PositiveInfinity;
         }
 
         // How each input is fitted.
@@ -93,10 +100,14 @@ namespace PLUME.UI.Element
             // Fitted again whenever laid out: the font, padding and arrow around the text are only known then, and
             // change with the styles of the panel, e.g. when a viewport is docked by dragging. Once fitted, the same
             // width changes nothing.
-            if (!Fitted.TryGetValue(input, out _))
+            if (!Fitted.TryGetValue(input, out var fitting))
+            {
                 input.RegisterCallback<GeometryChangedEvent>(_ => Fit(input));
+                Fitted.Add(input, fitting = new Fitting());
+            }
 
-            Fitted.AddOrUpdate(input, new Fitting { Choices = choices, FitsSelection = fitsSelection });
+            fitting.Choices = choices;
+            fitting.FitsSelection = fitsSelection;
             Fit(input);
         }
 
@@ -109,20 +120,30 @@ namespace PLUME.UI.Element
             // Cut as its menu style says, beyond the width it is capped to.
             PopupFieldMenus.ApplyOverflow(text);
 
-            // As wide as its text: the choice selected, up to its menu's width.
+            if (!fitting.SheetRead)
+            {
+                var sheet = input.resolvedStyle;
+                fitting.SheetMinWidth = sheet.minWidth.keyword == StyleKeyword.Undefined ? sheet.minWidth.value : 0;
+                fitting.SheetMaxWidth = sheet.maxWidth.keyword == StyleKeyword.Undefined
+                    ? sheet.maxWidth.value
+                    : float.PositiveInfinity;
+                fitting.SheetRead = true;
+            }
+
+            // No wider than its menu, beyond which the text is cut, nor than its style sheets allow.
+            var maxWidth = Mathf.Min(PopupMenuStyle.Of(input).MaxWidth, fitting.SheetMaxWidth);
+
+            // As wide as its text: the choice selected.
             if (fitting.FitsSelection)
             {
-                input.style.minWidth = StyleKeyword.Null;
-                input.style.maxWidth = PopupMenuStyle.Of(input).MaxWidth;
+                input.style.minWidth = fitting.SheetMinWidth;
+                input.style.maxWidth = maxWidth;
                 return;
             }
 
-            var choices = fitting.Choices;
-
-            var widest = choices.Max(choice => text.MeasureTextSize(choice, 0, VisualElement.MeasureMode.Undefined, 0,
-                VisualElement.MeasureMode.Undefined).x);
-            // No wider than its menu, beyond which the text is cut.
-            var width = Mathf.Min(Mathf.Ceil(widest + Frame(input, text)), PopupMenuStyle.Of(input).MaxWidth);
+            var widest = fitting.Choices.Max(choice => text.MeasureTextSize(choice, 0,
+                VisualElement.MeasureMode.Undefined, 0, VisualElement.MeasureMode.Undefined).x);
+            var width = Mathf.Clamp(Mathf.Ceil(widest + Frame(input, text)), fitting.SheetMinWidth, maxWidth);
             // Layouts snap to the pixel grid, which at a scaled panel's fractional scale is off by a pixel either
             // way with where the input lies: refitting to that would lay out again, endlessly.
             var current = input.resolvedStyle.minWidth.value;
