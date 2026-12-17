@@ -294,6 +294,13 @@ namespace PLUME.Viewer
 
                 var notes = resultEntry.Q("result-notes");
                 _analysis.AddNotes(notes, result);
+                // The gaze each gaze source served, part of the result's provenance.
+                foreach (var gaze in result.GeneratedWith?.GazeSources ?? Enumerable.Empty<GazeSource>())
+                {
+                    var exclusions = new EyeGazeExclusionsBox();
+                    exclusions.Show(gaze.Served);
+                    notes.Add(exclusions);
+                }
                 if (result.Warnings.Count > 0)
                     notes.Add(new HelpBox(result.WarningsText, HelpBoxMessageType.Warning));
                 if (_results.ExportOf(result) is { } export)

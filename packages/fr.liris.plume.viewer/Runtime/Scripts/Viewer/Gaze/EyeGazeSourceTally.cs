@@ -5,35 +5,9 @@ using PLUME.UI.Element;
 
 namespace PLUME.Viewer
 {
-    /// <summary>The frame the gaze of a result was read in, and the gaze left out.</summary>
-    public sealed class EyeGazeFrameReport
-    {
-        /// <summary>How much gaze was used, and why the rest was left out.</summary>
-        public readonly EyeGazeSourceTally Tally;
-
-        internal readonly GazeReading Reading;
-
-        internal EyeGazeFrameReport(GazeReading reading, EyeGazeSourceTally tally)
-        {
-            Reading = reading;
-            Tally = tally;
-        }
-
-        public override string ToString()
-        {
-            var frame = GazeSourceField.FrameNames[(int)Reading.Frame];
-            return Reading.State switch
-            {
-                GazeReadingState.FrameRecorded => $"{frame}, recorded ({Reading.Reason})",
-                GazeReadingState.FrameChosen => $"{frame}, chosen by the user",
-                _ => $"{frame}, head pose used as gaze"
-            };
-        }
-    }
-
     /// <summary>
-    /// Sums the time the gaze held at each frame is held, used or left out, and tells why it is left out: in
-    /// nanoseconds, as the heatmaps weigh frames (see <see cref="HeldFrames"/>), so that shares are shares of time.
+    /// Sums the time gaze is held, frame by frame or sample by sample, used or left out, and tells why it is left out:
+    /// in nanoseconds, as the heatmaps weigh frames (see <see cref="HeldFrames"/>), so that shares are shares of time.
     /// Used and left out time sum to <see cref="Total"/>.
     /// </summary>
     public sealed class EyeGazeSourceTally

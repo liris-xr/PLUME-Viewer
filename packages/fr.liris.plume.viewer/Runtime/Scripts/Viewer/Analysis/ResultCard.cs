@@ -13,6 +13,9 @@ namespace PLUME.Viewer
     {
         private readonly List<(string Label, string Value, string Tooltip)> _rows = new();
 
+        // The rows its parameters tell of the generation, after its analysis', e.g. the frame its gaze was read in.
+        private readonly List<(string Label, string Value, string Tooltip)> _generationRows = new();
+
         internal ResultCard(string source, IReadOnlyList<ResultParameter> parameters)
         {
             Source = source;
@@ -32,7 +35,8 @@ namespace PLUME.Viewer
         public void AddRow(string label, string value, string tooltip = null) => _rows.Add((label, value, tooltip));
 
         /// <summary>The rows added, one per line, e.g. "Peak presence time: 19.2 s".</summary>
-        internal string Outcome => string.Join("\n", _rows.Select(row => $"{row.Label}: {row.Value}"));
+        internal string Outcome =>
+            string.Join("\n", _rows.Concat(_generationRows).Select(row => $"{row.Label}: {row.Value}"));
 
         /// <summary>What the rows measure, one per line, or null.</summary>
         internal string OutcomeTooltip => _rows.Any(row => row.Tooltip != null)
@@ -60,7 +64,11 @@ namespace PLUME.Viewer
                         new ResultParameter("Rotation action", gaze.RotationAction)
                     }
                     : new[] { parameter.RowOf(parameters) }).ToList();
-            return new ResultCard(string.Join(" → ", source), rows);
+            var card = new ResultCard(string.Join(" → ", source), rows);
+            foreach (var gaze in parameters.GazeSources)
+                if (gaze.Served != null && GazeSourceField.Describe(gaze.Reading) is { } reading)
+                    card._generationRows.Add(("Gaze relative to", reading, null));
+            return card;
         }
 
         // A required object or objects in a few words: their names up to two, else their count, e.g. "22 receivers".

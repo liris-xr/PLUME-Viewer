@@ -72,13 +72,6 @@ namespace PLUME.Viewer.Analyses.EyeGaze
         [Unit("s")]
         public readonly SpatialValues GazeDuration;
 
-        /// <summary>The frame the gaze was read in, and the gaze left out.</summary>
-        public readonly EyeGazeFrameReport GazeFrame;
-
-        public EyeGazeHeatmapResult(SpatialValues gazeDuration, EyeGazeFrameReport gazeFrame)
-        {
-            GazeDuration = gazeDuration;
-            GazeFrame = gazeFrame;
-        }
+        public EyeGazeHeatmapResult(SpatialValues gazeDuration) => GazeDuration = gazeDuration;
     }
 }

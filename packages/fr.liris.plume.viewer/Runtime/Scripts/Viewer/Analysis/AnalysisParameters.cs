@@ -132,6 +132,19 @@ namespace PLUME.Viewer
         /// <summary>A copy of the values, e.g. those a generation runs with, whatever the panel's fields become: it is
         /// validated again as the generation starts (see <see cref="MissingInput"/>).</summary>
         internal AnalysisParameters Copy() => (AnalysisParameters)MemberwiseClone();
+
+        /// <summary>Its gaze sources, e.g. those that served a generation (see <see cref="ServeGaze"/>).</summary>
+        internal IEnumerable<GazeSource> GazeSources => AnalysisParameter.Of(GetType())
+            .Select(parameter => parameter.Field.GetValue(this)).OfType<GazeSource>();
+
+        /// <summary>Has each gaze source tell what it serves a generation from now on (see
+        /// <see cref="GazeSource.Served"/>).</summary>
+        internal void ServeGaze()
+        {
+            foreach (var parameter in AnalysisParameter.Of(GetType()))
+                if (parameter.Field.GetValue(this) is GazeSource gaze)
+                    parameter.Field.SetValue(this, gaze.Serving());
+        }
     }
 
     /// <summary>Thrown by <see cref="AnalysisParameters"/>' OnValidate to reject a value: the panel shows the message

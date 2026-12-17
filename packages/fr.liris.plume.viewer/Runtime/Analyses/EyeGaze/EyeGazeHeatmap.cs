@@ -1,5 +1,4 @@
 ﻿using System.Threading.Tasks;
-using UnityEngine.UIElements;
 using static Liris.SymbolicFormulas.SymbolicMath;
 
 namespace PLUME.Viewer.Analyses.EyeGaze
@@ -51,13 +50,7 @@ namespace PLUME.Viewer.Analyses.EyeGaze
                     frame.Duration * Falloff.Gaussian(Saturate(Length(sample.ProjectedPosition)), spread));
             }
 
-            var report = gaze.Report(parameters.Range);
-            if (report.Tally.Used == 0 && report.Tally.Total > 0)
-                throw new AddonException($"No usable gaze {RecordQueries.Between(parameters.Range)}. Most of " +
-                                         $"it is excluded because {report.Tally.MainReason}.\n" +
-                                         string.Join("\n", report.Tally.DescribeExclusionsByLine()));
-
-            return new EyeGazeHeatmapResult(gazeDuration, report);
+            return new EyeGazeHeatmapResult(gazeDuration);
         }
 
         protected override string EmptyWarning(EyeGazeHeatmapParameters parameters) =>
@@ -73,15 +66,6 @@ namespace PLUME.Viewer.Analyses.EyeGaze
                       "(computed from raw gaze rather than fixations)."
                     : "Accumulated gaze duration at the most-viewed point, Gaussian-weighted (like an " +
                       "absolute-duration heatmap, computed from raw gaze rather than fixations).");
-            card.AddRow("Gaze relative to", result.GazeFrame?.ToString() ?? "");
-        }
-
-        // The gaze used, part of the result's provenance.
-        protected override void AddNotes(VisualElement notes, EyeGazeHeatmapResult result)
-        {
-            var exclusions = new EyeGazeExclusionsBox();
-            exclusions.Show(result.GazeFrame?.Tally);
-            notes.Add(exclusions);
         }
     }
 }

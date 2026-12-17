@@ -150,6 +150,33 @@ namespace PLUME.Tests
             return hits;
         }
 
+        [Test]
+        public void TheGazeServed_IsWhatTheResultTells_SampleBySample()
+        {
+            Gaze(5, Vector3.up, Down);
+            Gaze(12, Vector3.up, Down);
+            Gaze(25, new Vector3(8, 1, 0), Down);
+            var gaze = new GazeSource(_record, RecordQueriesTests.Child, GazePosition, GazeRotation,
+                EyeGazeCoordinateSystem.World).Serving();
+            var served = new List<GazeSample>();
+
+            var queries = Queries(10, 35);
+            RecordQueriesTests.Run(queries, queries.HeldFrames(frame =>
+            {
+                var xrCamera = frame.ObjectOf(RecordQueriesTests.ChildObject);
+                if (!xrCamera.TryGetComponent<Camera>(out _))
+                    xrCamera.AddComponent<Camera>();
+                served.AddRange(gaze.SamplesIn(frame));
+            }));
+
+            // Those sampled in the range, each held until the next or its frame's end: 8 ns, then 5.
+            Assert.That(served.Select(sample => sample.Time),
+                Is.EqualTo(new[] { TimeRange.ToSeconds(12), TimeRange.ToSeconds(25) }));
+            Assert.That(gaze.Served.Used, Is.EqualTo(13));
+            Assert.That(gaze.Served.Total, Is.EqualTo(13));
+            Assert.That(gaze.Unusable(TimeRange.FromNanoseconds(10, 35)), Is.Null);
+        }
+
         // Casts a ray in the frame held, on the layers of the mask.
         private delegate void Cast(Ray ray, int layerMask = ~0);
 

@@ -97,6 +97,20 @@ namespace PLUME.Viewer
             ShowState();
         }
 
+        /// <summary>How a gaze was read, for a result's card, e.g. "World, chosen by the user"; null when it wasn't.
+        /// </summary>
+        public static string Describe(GazeReading reading)
+        {
+            var frame = FrameNames[(int)reading.Frame];
+            return reading.State switch
+            {
+                GazeReadingState.FrameRecorded => $"{frame}, recorded ({reading.Reason})",
+                GazeReadingState.FrameChosen => $"{frame}, chosen by the user",
+                GazeReadingState.HeadPoseAccepted => $"{frame}, head pose used as gaze",
+                _ => null
+            };
+        }
+
         /// <summary>The time range whose gaze left out it tells, e.g. the one analysed; the whole record by default.
         /// </summary>
         public Func<Record, TimeRange> RangeOf { get; set; } = record => record.FullRange;

@@ -393,12 +393,17 @@ namespace PLUME.Tests
         public void EyeGazeHeatmap_DescribesItsGazeSourceReceiversAndSettings_ThenTheFrameItsGazeWasReadIn()
         {
             var analysis = new EyeGazeHeatmap();
-            var result = new EyeGazeHeatmapResult(NoValues(), new EyeGazeFrameReport(
-                new GazeReading(GazeReadingState.FrameChosen, null, EyeGazeCoordinateSystem.World), null));
+            var result = new EyeGazeHeatmapResult(NoValues());
+            // Generated from a record of one frame, in the frame the user chose.
+            var record = GazeRecord();
+            record.AddFrame(new PLUME.Sample.FrameSample(1, 1, false, false, null, 1));
+            var parameters = EyeGaze(EyeGazeGranularity.Surface);
+            parameters.Gaze = new GazeSource(record, Main, GazePosition, GazeRotation, EyeGazeCoordinateSystem.World)
+                .Serving();
 
             try
             {
-                var card = CardOf(analysis, result, EyeGaze(EyeGazeGranularity.Surface));
+                var card = CardOf(analysis, result, parameters);
 
                 Assert.That(card.Source, Is.EqualTo("Main → 3 receivers"));
                 Assert.That(card.OutcomeTooltip, Does.StartWith("Accumulated gaze duration"));

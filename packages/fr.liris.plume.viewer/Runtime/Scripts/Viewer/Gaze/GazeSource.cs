@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using PLUME.Sample.Unity;
 using PLUME.Viewer.Pickers;
 using UnityEngine;
@@ -56,7 +57,8 @@ namespace PLUME.Viewer
     /// <see cref="GazeChoices"/>), and waits for what it lacks before generating. It answers at the eye tracker's rate:
     /// the samples a frame holds (see <see cref="SamplesIn"/>) and what each looks at (see <see cref="Pick"/>); and the
     /// gaze at a frame's time (see <see cref="At"/>). Only whether a sample is usable varies over time: one that isn't,
-    /// e.g. while the eye tracker lost tracking, is left out (see <see cref="Report"/>).
+    /// e.g. while the eye tracker lost tracking, is left out. A generation's result tells the frame its gaze was read
+    /// in and the gaze it left out, and fails without any usable gaze (see <see cref="Served"/>).
     /// </summary>
     public sealed class GazeSource
     {
@@ -67,14 +69,13 @@ namespace PLUME.Viewer
         /// depth resolution, for the same occlusion.</summary>
         internal const int Resolution = 512;
 
+        private static readonly (string ShortReason, string Reason) NoGaze = ("no gaze", "no gaze sampled yet");
+
+        private static readonly (string ShortReason, string Reason) NoCamera =
+            ("no XR camera", "the XR camera isn't in the scene");
+
         private readonly Record _record;
-        private readonly EyeGazeSourceResolver _resolver;
-        private readonly IReadOnlySamplesSortedList<RawSample<InputAction>> _positions;
-        private readonly IReadOnlySamplesSortedList<RawSample<InputAction>> _rotations;
-
-        private readonly Lazy<GazeReading> _recordReading;
-        private readonly Lazy<string> _missingSamples;
-
+        private readonly RecordedGaze _recorded;
         private readonly EyeGazeCoordinateSystem? _frameChoice;
         private readonly bool _headPoseAccepted;
 
@@ -92,18 +93,9 @@ namespace PLUME.Viewer
             Camera = new RecordedObject<Camera>(camera);
             PositionAction = positionAction;
             RotationAction = rotationAction;
-            _resolver = EyeGazeSourceResolver.For(record);
-            // From the whole record: a value holds until the next sample, which can be before a time range.
-            _positions = RecordInputActions.SamplesOf(record, positionAction, InputAction.ValueOneofCase.Vector3);
-            _rotations = RecordInputActions.SamplesOf(record, rotationAction, InputAction.ValueOneofCase.Quaternion);
+            _recorded = RecordedGaze.Of(record, camera, positionAction, rotationAction);
             _frameChoice = frameChoice;
             _headPoseAccepted = headPoseAccepted;
-            _recordReading = new Lazy<GazeReading>(() =>
-                record.Frames.Count == 0 || _positions.Count == 0 || _rotations.Count == 0
-                    ? new GazeReading(GazeReadingState.NoGaze, null)
-                    : _resolver.Read(positionAction, rotationAction, camera));
-            _missingSamples = new Lazy<string>(() =>
-                MissingSamples(record.InputActions, positionAction, rotationAction));
         }
 
         /// <summary>The XR camera the gaze is placed with, through its rig, and sees through: from its near plane
@@ -118,7 +110,14 @@ namespace PLUME.Viewer
 
         /// <summary>How the gaze is read over the whole record, as the record tells it, then the user's choice.
         /// </summary>
-        internal GazeReading Reading => _recordReading.Value.With(_frameChoice, _headPoseAccepted);
+        internal GazeReading Reading => _recorded.Reading.Value.With(_frameChoice, _headPoseAccepted);
+
+        /// <summary>
+        /// How much gaze <see cref="At"/> and <see cref="SamplesIn"/> served a generation, and why they left the rest
+        /// out, each frame or sample for the time it is held; null for a source serving none (see
+        /// <see cref="Serving"/>).
+        /// </summary>
+        internal EyeGazeSourceTally Served { get; private set; }
 
         // What the user must do for the gaze to be read, e.g. "Choose the gaze frame"; null when nothing.
         private static string MissingChoice(GazeReading reading) => reading.State switch
@@ -132,12 +131,38 @@ namespace PLUME.Viewer
         /// nothing.</summary>
         internal string Missing =>
             Camera.IsEmpty ? "Choose the XR camera to generate."
-            : _missingSamples.Value ?? (MissingChoice(Reading) is { } choice ? $"{choice} to generate." : null);
+            : _recorded.MissingSamples.Value ??
+              (MissingChoice(Reading) is { } choice ? $"{choice} to generate." : null);
+
+        /// <summary>The same source for a generation, telling what it serves it (see <see cref="Served"/>).</summary>
+        internal GazeSource Serving()
+        {
+            var gaze = (GazeSource)MemberwiseClone();
+            gaze.Served = new EyeGazeSourceTally();
+            return gaze;
+        }
+
+        /// <summary>Why a generation of <paramref name="timeRange"/> was served no usable gaze, for the user, or null
+        /// when it was served some.</summary>
+        internal string Unusable(TimeRange timeRange) => Served is { Used: 0, Total: > 0 } served
+            ? $"No usable gaze {RecordQueries.Between(timeRange)}. Most of it is excluded because " +
+              $"{served.MainReason}.\n" + string.Join("\n", served.DescribeExclusionsByLine())
+            : null;
 
         /// <summary>The gaze at a frame's time, with its XR camera then; null without one: none sampled yet, tracking
         /// lost, left out, or no XR camera in the frame.</summary>
-        public GazeSample? At(Frame frame) =>
-            WorldGazeAt(frame).Pose is { } pose ? new GazeSample(frame.Time, pose) : null;
+        public GazeSample? At(Frame frame)
+        {
+            var camera = CameraAt(frame);
+            var position = RecordInputActions.HeldAt(_recorded.Positions, frame.Timestamp);
+            var rotation = RecordInputActions.HeldAt(_recorded.Rotations, frame.Timestamp);
+            var reading = Reading;
+            var leftOut = camera == null ? NoCamera : LeftOut(position, rotation, reading);
+            Serve(frame.Timestamp, TimeRange.ToNanoseconds(frame.Duration), leftOut);
+            return leftOut == null
+                ? new GazeSample(frame.Time, Place(position, rotation, reading, camera.transform))
+                : null;
+        }
 
         /// <summary>
         /// The gaze samples a frame holds, at the eye tracker's rate: those sampled from its time (or the range's
@@ -148,20 +173,21 @@ namespace PLUME.Viewer
         {
             var samples = new List<GazeSample>();
             var camera = CameraAt(frame);
-            if (camera == null)
-                return samples;
-
             var from = Math.Max(frame.Timestamp, frame.Generation?.TimeRange.StartNanoseconds ?? 0);
             var to = from + TimeRange.ToNanoseconds(frame.Duration);
             var reading = Reading;
             // Each time either part of the gaze changes, read just after it.
-            foreach (var time in TimesIn(_positions, from, to).Concat(TimesIn(_rotations, from, to)).Distinct()
-                         .OrderBy(time => time))
+            var times = TimesIn(_recorded.Positions, from, to).Concat(TimesIn(_recorded.Rotations, from, to))
+                .Distinct().OrderBy(time => time).ToList();
+            for (var i = 0; i < times.Count; i++)
             {
-                var position = RecordInputActions.HeldAt(_positions, time + 1);
-                var rotation = RecordInputActions.HeldAt(_rotations, time + 1);
-                if (LeftOut(position, rotation, reading) == null)
-                    samples.Add(new GazeSample(TimeRange.ToSeconds(time),
+                var position = RecordInputActions.HeldAt(_recorded.Positions, times[i] + 1);
+                var rotation = RecordInputActions.HeldAt(_recorded.Rotations, times[i] + 1);
+                var leftOut = camera == null ? NoCamera : LeftOut(position, rotation, reading);
+                // Held until the next sample, or the frame's end.
+                Serve(times[i], (i + 1 < times.Count ? times[i + 1] : to) - times[i], leftOut);
+                if (leftOut == null)
+                    samples.Add(new GazeSample(TimeRange.ToSeconds(times[i]),
                         Place(position, rotation, reading, camera.transform)));
             }
 
@@ -205,8 +231,8 @@ namespace PLUME.Viewer
             if (xrCamera == null)
                 return new WorldGaze(null, "The XR camera isn't in the scene at this time.");
 
-            var position = RecordInputActions.HeldAt(_positions, time);
-            var rotation = RecordInputActions.HeldAt(_rotations, time);
+            var position = RecordInputActions.HeldAt(_recorded.Positions, time);
+            var rotation = RecordInputActions.HeldAt(_recorded.Rotations, time);
             if (position == null || rotation == null)
                 return new WorldGaze(null, "No gaze sample at this time.");
 
@@ -228,16 +254,25 @@ namespace PLUME.Viewer
             frame.ObjectOf(Camera) is { } go && go.TryGetComponent<UnityEngine.Camera>(out var camera) ? camera : null;
 
         /// <summary>
-        /// How much of <paramref name="timeRange"/> has gaze used, and why the rest is left out:
-        /// the gaze at each frame holding it, judged as <see cref="At(ulong, Transform)"/> judges it, for the time the
-        /// frame is held (see <see cref="HeldFrames"/>).
+        /// How much of <paramref name="timeRange"/> has gaze used, and why the rest is left out: the gaze at each frame
+        /// holding it, judged as <see cref="At(ulong, Transform)"/> judges it, for the time the frame is held (see
+        /// <see cref="HeldFrames"/>). From the moments judged once for the whole record, whatever the range.
         /// </summary>
-        internal EyeGazeSourceTally Tally(TimeRange timeRange) =>
-            TallyOf(timeRange.StartNanoseconds, timeRange.EndNanoseconds);
+        internal EyeGazeSourceTally Tally(TimeRange timeRange)
+        {
+            var tally = new EyeGazeSourceTally();
+            var reading = Reading;
+            var times = HeldFrames.Timestamps(_record, timeRange.StartNanoseconds, timeRange.EndNanoseconds);
+            var held = HeldFrames.Weights(times, timeRange.StartNanoseconds, timeRange.EndNanoseconds);
+            for (var i = 0; i < times.Count; i++)
+            {
+                // As the analyses see them: frames held no time are not called back.
+                if (held[i] > 0)
+                    Count(tally, times[i], held[i], LeftOut(_recorded.MomentAt(times[i]), reading));
+            }
 
-        /// <summary>The frame the gaze is read in, where it comes from, how much of <paramref name="timeRange"/> has
-        /// gaze used and why the rest is left out: what a result tells of its gaze.</summary>
-        public EyeGazeFrameReport Report(TimeRange timeRange) => new(Reading, Tally(timeRange));
+            return tally;
+        }
 
         /// <summary>Why the record has no gaze samples of these actions, for the user, or null if it has some.
         /// </summary>
@@ -292,51 +327,37 @@ namespace PLUME.Viewer
             ulong from, ulong to) =>
             to > from ? samples.GetInTimeRange(from, to - 1).Select(sample => sample.Timestamp) : Enumerable.Empty<ulong>();
 
-        private EyeGazeSourceTally TallyOf(ulong start, ulong end)
+        // Counts gaze served for a generation, used or left out.
+        private void Serve(ulong time, ulong held, (string ShortReason, string Reason)? leftOut)
         {
-            var tally = new EyeGazeSourceTally();
-            var reading = Reading;
-            var times = HeldFrames.Timestamps(_record, start, end);
-            var held = HeldFrames.Weights(times, start, end);
-            for (var i = 0; i < times.Count; i++)
-            {
-                // As the analyses see them: frames held no time are not called back.
-                if (held[i] == 0)
-                    continue;
+            if (Served != null)
+                Count(Served, time, held, leftOut);
+        }
 
-                if (LeftOut(RecordInputActions.HeldAt(_positions, times[i]),
-                        RecordInputActions.HeldAt(_rotations, times[i]), reading) is { } leftOut)
-                    tally.LeaveOut(times[i], held[i], leftOut.ShortReason, leftOut.Reason);
-                else
-                    tally.Use(held[i]);
-            }
-
-            return tally;
+        private static void Count(EyeGazeSourceTally tally, ulong time, ulong held,
+            (string ShortReason, string Reason)? leftOut)
+        {
+            if (leftOut is { } why)
+                tally.LeaveOut(time, held, why.ShortReason, why.Reason);
+            else
+                tally.Use(held);
         }
 
         // Why the gaze held, null while none is sampled yet, is left out, read as the reading tells, or null when it
-        // is used. The frame decided for the whole record, only whether this sample is usable is judged: read in the
-        // record's frame, gaze sampled before the first recorded frame is outside the analysable timeline, there being
-        // no scene to place it in.
+        // is used.
         private (string ShortReason, string Reason)? LeftOut(RawSample<InputAction> position,
-            RawSample<InputAction> rotation, GazeReading reading)
-        {
-            if (position == null || rotation == null)
-                return ("no gaze", "no gaze sampled yet");
-            if (!reading.IsRead)
-                return (reading.State == GazeReadingState.HeadPoseNeeded ? "head pose" : "frame unknown",
-                    reading.Reason);
-            if (reading.State == GazeReadingState.FrameChosen)
-                return null;
+            RawSample<InputAction> rotation, GazeReading reading) =>
+            LeftOut(_recorded.Moment(position, rotation), reading);
 
-            var firstFrameTime = _record.Frames.Count > 0 ? _record.Frames[0].Timestamp : 0;
-            if (position.Timestamp < firstFrameTime || rotation.Timestamp < firstFrameTime)
-                return ("before first frame", "gaze sampled before the record's first frame");
-
-            var headPose = reading.State == GazeReadingState.HeadPoseAccepted;
-            return _resolver.LeftOut(position.Payload.Name, position.Timestamp, headPose) ??
-                   _resolver.LeftOut(rotation.Payload.Name, rotation.Timestamp, headPose);
-        }
+        // The frame decided for the whole record, only whether a sample is usable at its moment varies; a frame the
+        // user chose reads every sample.
+        private static (string ShortReason, string Reason)? LeftOut(RecordedGaze.SampleMoment moment,
+            GazeReading reading) =>
+            !moment.Sampled ? NoGaze
+            : !reading.IsRead ? (reading.State == GazeReadingState.HeadPoseNeeded ? "head pose" : "frame unknown",
+                reading.Reason)
+            : reading.State == GazeReadingState.FrameChosen ? null
+            : moment.LeftOut;
 
         // The world pose of an admitted gaze, at the eye looking along +Z. Samples are in Unity's convention, in
         // metres, as OpenXR eye gaze reports them: a bridge feeding another tracker must provide the same.
@@ -354,6 +375,112 @@ namespace PLUME.Viewer
             };
             return new Pose(frame.MultiplyPoint3x4(position.Payload.Vector3.ToEngineType()),
                 frame.rotation * rotation.Payload.Quaternion.ToEngineType());
+        }
+
+        /// <summary>
+        /// The gaze of a source as its record tells it, judged once per source of a record, its XR camera and actions,
+        /// and shared by every <see cref="GazeSource"/> reading it, whatever the user's choice and time range: its
+        /// samples, its reading before any choice, what it lacks, and whether each sample is usable at its moment.
+        /// </summary>
+        private sealed class RecordedGaze
+        {
+            private static readonly ConditionalWeakTable<Record,
+                Dictionary<(Guid Camera, string Position, string Rotation), RecordedGaze>> PerRecord = new();
+
+            private readonly Record _record;
+            private readonly EyeGazeSourceResolver _resolver;
+            private readonly Lazy<SampleMoment[]> _moments;
+
+            /// <summary>Whether a gaze is sampled at a moment, and if so why it is left out there though its frame
+            /// holds, null when it is usable.</summary>
+            public readonly struct SampleMoment
+            {
+                public SampleMoment(bool sampled, (string ShortReason, string Reason)? leftOut)
+                {
+                    Sampled = sampled;
+                    LeftOut = leftOut;
+                }
+
+                public bool Sampled { get; }
+                public (string ShortReason, string Reason)? LeftOut { get; }
+            }
+
+            private RecordedGaze(Record record, Guid camera, string positionAction, string rotationAction)
+            {
+                _record = record;
+                _resolver = EyeGazeSourceResolver.For(record);
+                // From the whole record: a value holds until the next sample, which can be before a time range.
+                Positions = RecordInputActions.SamplesOf(record, positionAction, InputAction.ValueOneofCase.Vector3);
+                Rotations = RecordInputActions.SamplesOf(record, rotationAction, InputAction.ValueOneofCase.Quaternion);
+                Reading = new Lazy<GazeReading>(() =>
+                    record.Frames.Count == 0 || Positions.Count == 0 || Rotations.Count == 0
+                        ? new GazeReading(GazeReadingState.NoGaze, null)
+                        : _resolver.Read(positionAction, rotationAction, camera));
+                MissingSamples = new Lazy<string>(() =>
+                    GazeSource.MissingSamples(record.InputActions, positionAction, rotationAction));
+                _moments = new Lazy<SampleMoment[]>(() => Enumerable.Range(0, record.Frames.Count)
+                    .Select(i => MomentAtTime(record.Frames[i].Timestamp)).ToArray());
+            }
+
+            public IReadOnlySamplesSortedList<RawSample<InputAction>> Positions { get; }
+            public IReadOnlySamplesSortedList<RawSample<InputAction>> Rotations { get; }
+
+            /// <summary>How the record tells the gaze is read, before any choice of the user.</summary>
+            public Lazy<GazeReading> Reading { get; }
+
+            /// <summary>See <see cref="GazeSource.MissingSamples"/>.</summary>
+            public Lazy<string> MissingSamples { get; }
+
+            public static RecordedGaze Of(Record record, Guid camera, string positionAction, string rotationAction)
+            {
+                var perSource = PerRecord.GetValue(record, _ => new());
+                lock (perSource)
+                {
+                    var source = (camera, positionAction, rotationAction);
+                    if (!perSource.TryGetValue(source, out var recorded))
+                        perSource[source] = recorded = new RecordedGaze(record, camera, positionAction, rotationAction);
+                    return recorded;
+                }
+            }
+
+            /// <summary>The moment of the gaze held at a frame of the record, by its timestamp, judged once.</summary>
+            public SampleMoment MomentAt(ulong frameTime)
+            {
+                int low = 0, high = _record.Frames.Count;
+                while (low < high)
+                {
+                    var mid = (low + high) / 2;
+                    if (_record.Frames[mid].Timestamp < frameTime) low = mid + 1;
+                    else high = mid;
+                }
+
+                return _moments.Value[low];
+            }
+
+            /// <summary>
+            /// The moment of a gaze held, null while none is sampled yet: read in the record's frame, gaze sampled
+            /// before the first recorded frame is outside the analysable timeline, there being no scene to place it
+            /// in; then the moments the record tells the gaze is unusable at (see
+            /// <see cref="EyeGazeSourceResolver.LeftOut"/>).
+            /// </summary>
+            public SampleMoment Moment(RawSample<InputAction> position, RawSample<InputAction> rotation)
+            {
+                if (position == null || rotation == null)
+                    return new SampleMoment(false, null);
+
+                var firstFrameTime = _record.Frames.Count > 0 ? _record.Frames[0].Timestamp : 0;
+                if (position.Timestamp < firstFrameTime || rotation.Timestamp < firstFrameTime)
+                    return new SampleMoment(true,
+                        ("before first frame", "gaze sampled before the record's first frame"));
+
+                var headPose = Reading.Value.State == GazeReadingState.HeadPoseNeeded;
+                return new SampleMoment(true,
+                    _resolver.LeftOut(position.Payload.Name, position.Timestamp, headPose) ??
+                    _resolver.LeftOut(rotation.Payload.Name, rotation.Timestamp, headPose));
+            }
+
+            private SampleMoment MomentAtTime(ulong time) =>
+                Moment(RecordInputActions.HeldAt(Positions, time), RecordInputActions.HeldAt(Rotations, time));
         }
     }
 }
