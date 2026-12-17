@@ -169,9 +169,10 @@ namespace PLUME.Viewer
         // The colors of this viewport, read by the draws.
         private void SetParameters(CommandBuffer cmd, Camera camera)
         {
-            var eye = camera.orthographic
-                ? (Vector4)(-camera.transform.forward)
-                : new Vector4(camera.transform.position.x, camera.transform.position.y, camera.transform.position.z, 1);
+            // Of its view, not its transform: an XR eye's view is off the camera's (see MainCamera.Eye). Its backward
+            // direction, and its position with w = 1.
+            var cameraToWorld = camera.cameraToWorldMatrix;
+            var eye = camera.orthographic ? cameraToWorld.GetColumn(2) : cameraToWorld.GetColumn(3);
             cmd.SetGlobalVector(EyeProperty, eye);
             cmd.SetGlobalVector(MappingProperty, _mapping.ShaderParameters);
             cmd.SetGlobalFloat(OpacityProperty, _settings.opacity);
