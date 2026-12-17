@@ -10,6 +10,7 @@ using PLUME.Sample.Unity;
 using PLUME.Sample.Unity.Settings;
 using PLUME.Sample.Unity.XR;
 using PLUME.Viewer;
+using PLUME.Viewer.Analyses.EyeGaze;
 using UnityEngine;
 using UnityEngine.TestTools;
 using InputDevice = PLUME.Sample.Unity.InputDevice;
