@@ -227,8 +227,8 @@ namespace PLUME.Viewer.Visualizers
         }
 
         /// <summary>
-        /// The public visualizers, not abstract, of the assemblies loaded that reference the viewer: each built-in
-        /// visualizer's own, and the addons'. An internal one, e.g. of a test, is left out, and so is one of data
+        /// The public visualizers, not abstract, of the viewer and the assemblies loaded that reference it: each
+        /// built-in visualizer's own, and the addons'. An internal one, e.g. of a test, is left out, and so is one of data
         /// (see <see cref="FindOfData"/>), shown with its data only.
         /// </summary>
         internal static IEnumerable<Type> Find() => Visualizers().Where(type => DataTypeOf(type) == null);
@@ -239,10 +239,12 @@ namespace PLUME.Viewer.Visualizers
 
         private static IEnumerable<Type> Visualizers()
         {
-            var viewerName = typeof(VisualizerHost).Assembly.GetName().Name;
+            var viewer = typeof(VisualizerHost).Assembly;
+            var viewerName = viewer.GetName().Name;
+            // The viewer's own too, e.g. the Eye Gaze visualizer, as it doesn't reference itself.
             return AppDomain.CurrentDomain.GetAssemblies()
-                .Where(assembly => !assembly.IsDynamic &&
-                                   assembly.GetReferencedAssemblies().Any(name => name.Name == viewerName))
+                .Where(assembly => !assembly.IsDynamic && (assembly == viewer ||
+                                   assembly.GetReferencedAssemblies().Any(name => name.Name == viewerName)))
                 .SelectMany(assembly => assembly.GetExportedTypes())
                 .Where(type => !type.IsAbstract && !type.ContainsGenericParameters &&
                                typeof(Visualizer).IsAssignableFrom(type));

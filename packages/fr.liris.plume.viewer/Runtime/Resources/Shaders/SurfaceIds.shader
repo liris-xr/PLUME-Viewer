@@ -175,7 +175,8 @@ Shader "Hidden/PLUME/SurfaceIds"
             float4 frag(v2f i) : SV_Target
             {
                 return shown(_PlumeRestLayout.w > 0
-                    ? frac(i.local / 0.1)
+                    // Stripes centred on round coordinates, as the world position's cells.
+                    ? frac(i.local / 0.1 + 0.5)
                     : saturate((i.local - _PlumeBoundsMin) / _PlumeBoundsSize));
             }
             ENDCG

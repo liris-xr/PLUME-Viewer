@@ -308,10 +308,11 @@ namespace PLUME.Viewer
             }
         }
 
-        private void UpdateView()
+        /// <param name="hidden">Updates it even while not visible, e.g. for a screenshot.</param>
+        private void UpdateView(bool hidden = false)
         {
             var camera = Rig.Current != null ? Rig.Current.GetCamera() : null;
-            if (!IsVisible || camera == null)
+            if (!IsVisible && !hidden || camera == null)
                 return;
 
             var replay = _player.GetMainPlayerContext();
@@ -367,6 +368,14 @@ namespace PLUME.Viewer
         /// <summary>Saves a screenshot of the viewport where the user chooses, as its camera button does.</summary>
         public void TakeScreenshot()
         {
+            // In a tab not shown, it neither updates nor renders: drawn now, not as it was last shown.
+            if (!IsVisible && Rig.Current != null)
+            {
+                UpdateView(true);
+                if (Layers.CameraRenders)
+                    Rig.Current.GetCamera().Render();
+            }
+
             var view = _host.View;
             ViewportScreenshot.Take(Layers, Root.panel.visualTree, _player.RecordPath,
                 _player.GetCurrentPlayTimeInNanoseconds(), view?.Name ?? ViewportViewModel.KindNames[(int)ViewKind.Rgb],
