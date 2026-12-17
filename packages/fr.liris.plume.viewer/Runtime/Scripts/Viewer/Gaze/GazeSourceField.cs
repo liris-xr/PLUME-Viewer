@@ -18,13 +18,13 @@ namespace PLUME.Viewer
     {
         /// <summary>What the gaze poses are relative to, by <see cref="EyeGazeCoordinateSystem"/>.
         /// </summary>
-        public static readonly string[] FrameNames = { "XR rig", "World", "Head" };
+        public static readonly string[] FrameNames = { "Tracking space (XR rig)", "World", "Camera" };
 
         private static readonly string[] FrameHints =
         {
-            "XR rig: poses in the XR tracking space, e.g. OpenXR eye gaze.",
+            "Tracking space (XR rig): poses in the XR tracking space, e.g. OpenXR eye gaze.",
             "World: poses already in world coordinates.",
-            "Head: poses relative to the camera, e.g. SRanipal GetGazeRay."
+            "Camera: poses relative to the camera, e.g. SRanipal GetGazeRay."
         };
 
         // The XR camera the viewer suggested by default, that of the record it was set up for: other records do not

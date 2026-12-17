@@ -191,7 +191,7 @@ namespace PLUME.Tests
             Assert.AreEqual(new GazeReading(GazeReadingState.FrameRecorded,
                 "OpenXR eye gaze in the rig's tracking space"), gaze.Reading);
             Assert.IsNull(gaze.Missing);
-            Assert.AreEqual("XR rig, recorded (OpenXR eye gaze in the rig's tracking space)",
+            Assert.AreEqual("Tracking space (XR rig), recorded (OpenXR eye gaze in the rig's tracking space)",
                 GazeSourceField.Describe(gaze.Reading));
         }
 
@@ -222,7 +222,7 @@ namespace PLUME.Tests
             Assert.AreEqual(GazeReadingState.HeadPoseAccepted, accepted.Reading.State);
             Assert.AreEqual(EyeGazeCoordinateSystem.TrackingSpace, accepted.Reading.Frame);
             Assert.IsNull(accepted.Missing);
-            Assert.AreEqual("XR rig, head pose used as gaze", GazeSourceField.Describe(accepted.Reading));
+            Assert.AreEqual("Tracking space (XR rig), head pose used as gaze", GazeSourceField.Describe(accepted.Reading));
         }
 
         [Test]
