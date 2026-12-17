@@ -350,5 +350,29 @@ namespace PLUME.Tests
             Assert.That(viewport.View, Is.Null);
             Assert.That(viewport.Title, Is.EqualTo("Viewport"));
         }
+
+        // As the right eye's viewport beside the left eye's.
+        [Test]
+        public void AMirror_ShowsTheOthersViewWithItsSettings_ThenItsRender_WithoutBeingListed()
+        {
+            var left = Viewport();
+            left.Show(_normals);
+            _normals.Settings = "half opacity";
+            var host = new ViewportViewHost(_views, new VisualElement(), new Annotations(), null);
+            var right = new ViewportViewModel(_views, host, null, listed: false);
+            _viewports.Add(right);
+
+            right.Mirror(left.SaveState());
+
+            Assert.That(_views.Viewports, Is.EqualTo(new IViewport[] { left }));
+            Assert.That(right.View, Is.SameAs(_normals));
+            Assert.That(_normals.ShownSettings, Is.EqualTo("half opacity"));
+
+            left.ChooseKind(ViewKind.Rgb);
+            right.Mirror(left.SaveState());
+
+            Assert.That(right.Kind, Is.EqualTo(ViewKind.Rgb));
+            Assert.That(right.View, Is.Null);
+        }
     }
 }
