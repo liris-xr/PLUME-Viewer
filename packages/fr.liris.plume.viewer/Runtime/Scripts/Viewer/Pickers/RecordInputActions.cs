@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
 using PLUME.Sample.Unity;
 using UnityEngine;
+using InputDevice = PLUME.Sample.Unity.InputDevice;
 
 namespace PLUME.Viewer.Pickers
 {
@@ -26,15 +28,24 @@ namespace PLUME.Viewer.Pickers
 
         public int SampleCount { get; }
 
+        // The record's devices, telling the layouts that the layouts of its bindings are based on.
+        private readonly IReadOnlyCollection<InputDevice> _devices;
+
         internal RecordInputAction(string name, InputAction.ValueOneofCase valueType,
-            IReadOnlyList<string> bindingPaths, IReadOnlyList<string> bindings, int sampleCount)
+            IReadOnlyList<string> bindingPaths, IReadOnlyList<string> bindings, int sampleCount,
+            IReadOnlyCollection<InputDevice> devices)
         {
             Name = name;
             ValueType = valueType;
             BindingPaths = bindingPaths;
             Bindings = bindings;
             SampleCount = sampleCount;
+            _devices = devices;
         }
+
+        /// <summary>Whether one of its bindings names the control at this path, see
+        /// <see cref="RecordInputActions.IsBoundTo"/>.</summary>
+        public bool IsBoundTo(string path) => RecordInputActions.IsBoundTo(path, BindingPaths, _devices);
     }
 
     /// <summary>The input actions of a record, listed once per record, and their values read over time.</summary>
@@ -110,18 +121,100 @@ namespace PLUME.Viewer.Pickers
             return sample.Payload.Phase == InputActionPhase.Canceled ? null : sample;
         }
 
+        // The parts of the fallback composites of the XR Interaction Toolkit, in the order they are read.
+        private static readonly string[] FallbackParts = { "first", "second", "third" };
+
         /// <summary>
-        /// The controls whose values an action reads, of those it is bound to: as the fallback composite of the XR
-        /// Interaction Toolkit, its first part when bound to a control, even untracked, else its second part
-        /// (<paramref name="isFallback"/>); or the controls of a binding outside a composite.
+        /// The controls whose values an action reads, of those it is bound to: as a fallback composite of the XR
+        /// Interaction Toolkit, the controls of its first part bound to one, even untracked, a fallback
+        /// (<paramref name="isFallback"/>) past the first part; else all of them.
         /// </summary>
         internal static List<InputActionControl> SourceControls(InputActionControls controls, out bool isFallback)
         {
-            var source = controls.Controls.Where(c => c.Part == "first").ToList();
-            isFallback = source.Count == 0 && controls.Controls.Any(c => c.Part == "second");
-            if (isFallback)
-                return controls.Controls.Where(c => c.Part == "second").ToList();
-            return source.Count > 0 ? source : controls.Controls.Where(c => c.Part == "").ToList();
+            for (var i = 0; i < FallbackParts.Length; i++)
+            {
+                var part = controls.Controls.Where(c => c.Part == FallbackParts[i]).ToList();
+                if (part.Count == 0)
+                    continue;
+                isFallback = i > 0;
+                return part;
+            }
+
+            isFallback = false;
+            return controls.Controls.ToList();
+        }
+
+        /// <summary>
+        /// Whether an action reads the control at a path, as a binding names it, e.g. "&lt;XRHMD&gt;/centerEyePosition"
+        /// or "&lt;XRController&gt;{LeftHand}/devicePosition": a control of this name, on a device of this layout or
+        /// of one based on it, with these usages. When the record tells the controls the action is bound to, and
+        /// their devices, they decide as the ground truth: every control it reads (see <see cref="SourceControls"/>)
+        /// must be such a one. Else its bindings do: one of them must name it (see <see cref="IsBoundTo"/>).
+        /// </summary>
+        /// <param name="bindingPaths">The action's binding paths, as recorded.</param>
+        /// <param name="controls">The controls it is bound to at the time, or null when not recorded.</param>
+        /// <param name="devices">The record's devices, by id.</param>
+        internal static bool Reads(string path, IEnumerable<string> bindingPaths, InputActionControls controls,
+            IReadOnlyDictionary<uint, InputDevice> devices)
+        {
+            var source = controls == null ? null : SourceControls(controls, out _);
+            if (source == null || !source.All(c => devices.ContainsKey(c.Device)) || ParsePath(path) is not { } named)
+                return IsBoundTo(path, bindingPaths, devices.Values);
+
+            return source.Count > 0 && source.All(control =>
+            {
+                var device = devices[control.Device];
+                // The device's name, e.g. "/OculusHMD", then the control's path on it.
+                var onDevice = control.Path.IndexOf('/', 1);
+                return onDevice > 0 && IsBasedOn(device, named.Layout) &&
+                       named.Usages.All(usage => device.Usages.Contains(usage, StringComparer.OrdinalIgnoreCase)) &&
+                       string.Equals(control.Path.Substring(onDevice + 1), named.Control,
+                           StringComparison.OrdinalIgnoreCase);
+            });
+        }
+
+        /// <summary>
+        /// Whether one of these bindings, an alternative or a composite's part, names the control at a path (see
+        /// <see cref="Reads"/>): the same control, with the path's usages at least, on the path's layout or on one
+        /// that a recorded device of it is based on, e.g. "&lt;OculusTouchController&gt;{LeftHand}/devicePosition"
+        /// for "&lt;XRController&gt;{LeftHand}/devicePosition". A binding names a control the action may read, not
+        /// one it reads: its device may be missing, or a binding before it be read instead.
+        /// </summary>
+        /// <param name="devices">The record's devices, telling the layouts their layouts are based on.</param>
+        internal static bool IsBoundTo(string path, IEnumerable<string> bindingPaths,
+            IEnumerable<InputDevice> devices)
+        {
+            if (ParsePath(path) is not { } named)
+                return false;
+
+            var deviceList = devices.ToList();
+            return bindingPaths.Any(binding =>
+                ParsePath(binding) is { } bound &&
+                string.Equals(bound.Control, named.Control, StringComparison.OrdinalIgnoreCase) &&
+                named.Usages.All(usage => bound.Usages.Contains(usage, StringComparer.OrdinalIgnoreCase)) &&
+                (string.Equals(bound.Layout, named.Layout, StringComparison.OrdinalIgnoreCase) ||
+                 deviceList.Any(device =>
+                     string.Equals(device.Layout, bound.Layout, StringComparison.OrdinalIgnoreCase) &&
+                     IsBasedOn(device, named.Layout))));
+        }
+
+        /// <summary>Whether a device's layout is this one or based on it, e.g. an OpenXR headset's on "XRHMD".
+        /// </summary>
+        internal static bool IsBasedOn(InputDevice device, string layout) =>
+            string.Equals(device.Layout, layout, StringComparison.OrdinalIgnoreCase) ||
+            device.BaseLayouts.Contains(layout, StringComparer.OrdinalIgnoreCase);
+
+        // e.g. "<XRController>{LeftHand}/devicePosition"; not a composite's name, nor a path by device name or usage.
+        private static readonly Regex ControlPath = new(@"^<([^>]+)>((?:\{[^}]+\})*)/(.+)$");
+
+        // The layout, usages and control that a binding path names, or null when it names no layout's control.
+        private static (string Layout, string[] Usages, string Control)? ParsePath(string path)
+        {
+            var match = ControlPath.Match(path ?? "");
+            if (!match.Success)
+                return null;
+            var usages = match.Groups[2].Value.Split(new[] { '{', '}' }, StringSplitOptions.RemoveEmptyEntries);
+            return (match.Groups[1].Value, usages, match.Groups[3].Value);
         }
 
         private static Record _record;
@@ -134,15 +227,18 @@ namespace PLUME.Viewer.Pickers
 
             _record = record;
             _actions = List(record.InputActions,
-                record.OtherSamples.Select(s => s.Payload).OfType<InputActionControls>());
+                record.OtherSamples.Select(s => s.Payload).OfType<InputActionControls>(),
+                record.OtherSamples.Select(s => s.Payload).OfType<InputDevice>());
             return _actions;
         }
 
         /// <summary>The actions of these samples, one per name and value type, in order of name.</summary>
         /// <param name="controls">The controls the actions were bound to, telling their composite parts.</param>
+        /// <param name="devices">The recorded devices, telling the layouts their layouts are based on.</param>
         public static IReadOnlyList<RecordInputAction> List(IEnumerable<RawSample<InputAction>> samples,
-            IEnumerable<InputActionControls> controls)
+            IEnumerable<InputActionControls> controls, IEnumerable<InputDevice> devices = null)
         {
+            var deviceList = (devices ?? Enumerable.Empty<InputDevice>()).ToList();
             // The composite part of each binding bound to a control, by action and binding index.
             var parts = controls
                 .SelectMany(c => c.Controls.Select(control => (c.Action, control.BindingIndex, control.Part)))
@@ -163,7 +259,7 @@ namespace PLUME.Viewer.Pickers
                         : paths.Where(path => path != "");
                     return new RecordInputAction(action.Key.Name, action.Key.ValueCase,
                         action.SelectMany(sample => sample.Payload.BindingPaths).Where(path => path != "").Distinct()
-                            .ToList(), bindings.ToList(), action.Count());
+                            .ToList(), bindings.ToList(), action.Count(), deviceList);
                 })
                 .OrderBy(action => action.Name)
                 .ToList();
@@ -175,10 +271,11 @@ namespace PLUME.Viewer.Pickers
 
     public static class InputActionHints
     {
-        /// <summary>The first action bound to this path.</summary>
+        /// <summary>The first action with a binding naming the control at this path, e.g.
+        /// "&lt;EyeGaze&gt;/pose/position" (see <see cref="RecordInputAction.IsBoundTo"/>).</summary>
         public static InputActionHint BoundTo(string path)
         {
-            return actions => actions.FirstOrDefault(action => action.BindingPaths.Contains(path));
+            return actions => actions.FirstOrDefault(action => action.IsBoundTo(path));
         }
     }
 }

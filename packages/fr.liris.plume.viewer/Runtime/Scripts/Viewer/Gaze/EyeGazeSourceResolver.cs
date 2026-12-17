@@ -80,6 +80,9 @@ namespace PLUME.Viewer
         private readonly Dictionary<uint, List<(ulong Time, InputDeviceTrackingState State)>> _trackingStates = new();
         private readonly Dictionary<string, List<(ulong Time, InputActionControls Controls)>> _controls = new();
         private readonly Dictionary<string, List<ulong>> _controlsChanges = new();
+        // The action recorded with each set of binding paths, to find the bound controls of a tracked pose driver
+        // reading an action of the record (e.g. XRI's "XRI Head/Position").
+        private readonly Dictionary<string, string> _actionsByBindings = new();
         private readonly List<ulong> _originChanges = new();
         private readonly Dictionary<Guid, List<(ulong Time, Guid Parent)>> _parents = new();
         private readonly Dictionary<uint, List<(ulong Time, RigComponent State)>> _rig = new();
@@ -92,8 +95,8 @@ namespace PLUME.Viewer
             public bool Alive;
             public bool Enabled;
             public TrackingType TrackingType;
-            public string PositionPaths;
-            public string RotationPaths;
+            public IReadOnlyList<string> PositionPaths;
+            public IReadOnlyList<string> RotationPaths;
             public bool RelativeTransform;
             public Guid Camera;
             public Guid CameraOffset;
@@ -109,8 +112,8 @@ namespace PLUME.Viewer
         }
 
         /// <param name="samples">The record's timestamped samples (devices, tracking states, bound controls, XR
-        /// settings) and its frame samples of the rig (tracked pose drivers, XR origins and reparented transforms), at
-        /// the time of their frame.</param>
+        /// settings), a sample of each input action (for its binding paths) and its frame samples of the rig (tracked
+        /// pose drivers, XR origins and reparented transforms), at the time of their frame.</param>
         /// <param name="frameTimes">The time of each frame, in order.</param>
         /// <param name="gameObjectOf">The GameObject of a component.</param>
         /// <param name="guidOf">The GUID of a GameObject.</param>
@@ -132,6 +135,9 @@ namespace PLUME.Viewer
                         break;
                     case InputDeviceTrackingState state:
                         ListOf(_trackingStates, state.Device).Add((time, state));
+                        break;
+                    case InputAction action:
+                        _actionsByBindings.TryAdd(string.Join("\n", action.BindingPaths), action.Name);
                         break;
                     case InputActionControls controls:
                         // Also written again at each keyframe: only a different binding is a change.
@@ -161,8 +167,8 @@ namespace PLUME.Viewer
                         {
                             if (update.HasEnabled) c.Enabled = update.Enabled;
                             if (update.HasTrackingType) c.TrackingType = update.TrackingType;
-                            if (update.PositionInput != null) c.PositionPaths = string.Join("\n", update.PositionInput.Paths);
-                            if (update.RotationInput != null) c.RotationPaths = string.Join("\n", update.RotationInput.Paths);
+                            if (update.PositionInput != null) c.PositionPaths = update.PositionInput.Paths;
+                            if (update.RotationInput != null) c.RotationPaths = update.RotationInput.Paths;
                         });
                         break;
                     case LegacyTrackedPoseDriverCreate create:
@@ -201,7 +207,9 @@ namespace PLUME.Viewer
         public static EyeGazeSourceResolver For(Record record)
         {
             return Cache.GetValue(record, r => new EyeGazeSourceResolver(
-                r.OtherSamples.Concat(r.ObjectSamples), r.Frames.Select(f => f.Timestamp).ToList(),
+                r.OtherSamples.Concat(r.ObjectSamples)
+                    .Concat(r.InputActions.GroupBy(s => s.Payload.Name).Select(action => action.First())),
+                r.Frames.Select(f => f.Timestamp).ToList(),
                 c => c == null || c.Id == 0 ? Guid.Empty : r.Ids.GetGuid(r.Ids.GetGameObject(c)),
                 g => g == null || g.Id == 0 ? Guid.Empty : r.Ids.GetGuid(g)));
         }
@@ -231,7 +239,7 @@ namespace PLUME.Viewer
 
                 if (fallback)
                 {
-                    if (!IsBasedOn(device, "XRHMD"))
+                    if (!RecordInputActions.IsBasedOn(device, "XRHMD"))
                         return EyeGazeSource.NotGuaranteed("not the headset",
                             "it falls back to a device other than the headset");
                     continue;
@@ -240,7 +248,7 @@ namespace PLUME.Viewer
                 if (!device.Native)
                     return EyeGazeSource.NotGuaranteed("script device",
                         "its device is created by a script, not the XR runtime");
-                if (!IsBasedOn(device, "EyeGaze"))
+                if (!RecordInputActions.IsBasedOn(device, "EyeGaze"))
                     return EyeGazeSource.NotGuaranteed("not an eye tracker",
                         $"its device is not an eye tracker ({device.Layout})");
                 if (control.Space != ControlSpace.Tracking)
@@ -271,7 +279,8 @@ namespace PLUME.Viewer
 
             if (!components.Any(c => c.Kind == RigKind.PoseDriver && c.GameObject == camera && c.Enabled &&
                                      c.TrackingType == TrackingType.RotationAndPosition &&
-                                     c.PositionPaths == HmdPositionPath && c.RotationPaths == HmdRotationPath))
+                                     ReadsHmd(HmdPositionPath, c.PositionPaths, time) &&
+                                     ReadsHmd(HmdRotationPath, c.RotationPaths, time)))
                 return "the camera is not posed by a tracked pose driver reading the headset's position and rotation";
 
             if (components.Any(c => c.Kind == RigKind.LegacyPoseDriver && c.GameObject == camera && c.Enabled &&
@@ -284,6 +293,19 @@ namespace PLUME.Viewer
                 return "the camera is not directly under the XR origin's camera offset";
 
             return null;
+        }
+
+        // Whether a tracked pose driver's bindings read this control of the headset, by the controls they are bound to
+        // when an action of the record has them.
+        private bool ReadsHmd(string path, IReadOnlyList<string> bindings, ulong time)
+        {
+            if (bindings == null)
+                return false;
+            var controls = _actionsByBindings.TryGetValue(string.Join("\n", bindings), out var action) &&
+                           _controls.TryGetValue(action, out var history)
+                ? Latest(history, time)
+                : null;
+            return RecordInputActions.Reads(path, bindings, controls, _devices);
         }
 
         // Whether a change happened in the frame of the sample at this time, or the one before.
@@ -319,9 +341,6 @@ namespace PLUME.Viewer
             apply(state);
             history.Add((time, state));
         }
-
-        private static bool IsBasedOn(InputDevice device, string layout) =>
-            device.Layout == layout || device.BaseLayouts.Contains(layout);
 
         private static List<TV> ListOf<TK, TV>(Dictionary<TK, List<TV>> dictionary, TK key)
         {
