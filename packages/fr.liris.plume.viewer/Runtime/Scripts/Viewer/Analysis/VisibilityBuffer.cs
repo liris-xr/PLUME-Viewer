@@ -13,13 +13,14 @@ namespace PLUME.Viewer
     public readonly struct PickHit
     {
         internal PickHit(RecordedObject<GameObject> gameObject, Renderer renderer, Vector3 point, Vector3 normal,
-            float distance)
+            float distance, SurfacePoint? surfacePoint = null)
         {
             Object = gameObject;
             Renderer = renderer;
             Point = point;
             Normal = normal;
             Distance = distance;
+            SurfacePoint = surfacePoint;
         }
 
         /// <summary>The GameObject hit, that of its LOD group for a level of detail, as the pickers take it; empty for
@@ -37,6 +38,12 @@ namespace PLUME.Viewer
 
         /// <summary>From the point of view to the surface hit, along its forward, in metres.</summary>
         public float Distance { get; }
+
+        /// <summary>The point of the renderer's surface hit, its triangle and barycentric coordinates there as
+        /// <c>RaycastHit.triangleIndex</c> and <c>barycentricCoordinate</c> give them, to follow as the surface moves or
+        /// deforms (see <see cref="Frame.Locate"/>); null for no mesh renderer nor skinned mesh renderer, one the
+        /// record does not identify, or a hit not from <see cref="Frame.Pick"/>.</summary>
+        public SurfacePoint? SurfacePoint { get; }
     }
 
     /// <summary>
@@ -50,7 +57,7 @@ namespace PLUME.Viewer
     /// <see cref="PLUME.Viewer.Player.Module.Unity.UI.CanvasPlayerModule"/>), and for a viewport's camera those of its
     /// own screen space canvases; never what is hidden. Overlay canvases, drawn over the screen, are not in the scene.
     /// Its <see cref="Image"/> holds, for each texel, the depth, the id and the normal of what is seen, front faces
-    /// only.
+    /// only; the picks' one also the triangle and the barycentric coordinates seen, drawn in the same pass.
     /// </summary>
     internal sealed class VisibilityBuffer : IDisposable
     {
@@ -79,13 +86,21 @@ namespace PLUME.Viewer
         private readonly List<Component> _drawn = new();
         private readonly Dictionary<Component, int> _ids = new();
 
+        // In each texel, the index of the triangle seen in its mesh, then the barycentric coordinates in it; null when
+        // not drawn.
+        private readonly RenderTexture _surfaces;
+
         /// <param name="resolution">The width and height of <see cref="Image"/>.</param>
-        public VisibilityBuffer(int resolution)
+        /// <param name="surfaces">Whether to draw the triangles seen too, for the surface points of the picks.</param>
+        public VisibilityBuffer(int resolution, bool surfaces = false)
         {
             _material = new Material(Resources.Load<Shader>("Shaders/Visibility"))
                 { hideFlags = HideFlags.HideAndDontSave };
             Image = new RenderTexture(resolution, resolution, 24, RenderTextureFormat.ARGBFloat)
                 { filterMode = FilterMode.Point, hideFlags = HideFlags.HideAndDontSave };
+            if (surfaces)
+                _surfaces = new RenderTexture(resolution, resolution, 0, RenderTextureFormat.ARGBFloat)
+                    { filterMode = FilterMode.Point, hideFlags = HideFlags.HideAndDontSave };
         }
 
         /// <summary>What the point of view last drawn sees: in each texel, x the distance from it along its forward,
@@ -125,13 +140,14 @@ namespace PLUME.Viewer
             for (var i = 0; i < _drawn.Count; i++)
                 _ids[_drawn[i]] = i + 1;
 
-            ObjectIdRenderer.Draw(Image, View, lens, _drawn, index => new Vector4(index + 1, 0, 0, 0), _material, 0);
+            ObjectIdRenderer.Draw(Image, View, lens, _drawn, index => new Vector4(index + 1, 0, 0, 0), _material,
+                _surfaces != null ? 1 : 0, secondTarget: _surfaces);
 
             if (centre == null)
                 return;
 
             var hitAtCentre = HitAtCentre(replay, pointOfView);
-            ReadCentre(request => centre(hitAtCentre(request)));
+            ReadCentre(Image, request => centre(hitAtCentre(request, Vector4.zero)));
         }
 
         /// <summary>
@@ -147,14 +163,16 @@ namespace PLUME.Viewer
             if (ray.direction == Vector3.zero)
                 return null;
 
-            if (_picks == null || _picks.Image == null)
-                _picks = new VisibilityBuffer(1);
+            if (_picks == null || _picks.Image == null || _picks._surfaces == null)
+                _picks = new VisibilityBuffer(1, true);
             var pointOfView = new Pose(ray.origin, Quaternion.LookRotation(ray.direction));
             _picks.Draw(replay, layerMask, pointOfView, RayLens, hidden: hidden);
             var hitAtCentre = _picks.HitAtCentre(replay, pointOfView);
-            var request = _picks.ReadCentre();
+            var request = ReadCentre(_picks.Image);
+            var surface = ReadCentre(_picks._surfaces);
             request.WaitForCompletion();
-            return hitAtCentre(request);
+            surface.WaitForCompletion();
+            return hitAtCentre(request, surface.hasError ? Vector4.zero : surface.GetData<Vector4>()[0]);
         }
 
         /// <summary>
@@ -224,21 +242,26 @@ namespace PLUME.Viewer
             return hidden.Count == 0 ? null : component => hidden.Contains(component.gameObject.GetInstanceID());
         }
 
-        // What the texel read at the centre shows, of what is drawn now: the replay may move on, or destroy them,
-        // before the read.
-        private Func<AsyncGPUReadbackRequest, PickHit?> HitAtCentre(PlayerContext replay, Pose pointOfView)
+        // What the texel read at the centre shows, of what is drawn now, with the texel of _surfaces there, zero when
+        // not read: the replay may move on, or destroy them, before the read.
+        private Func<AsyncGPUReadbackRequest, Vector4, PickHit?> HitAtCentre(PlayerContext replay, Pose pointOfView)
         {
             var drawn = _drawn.ToArray();
             var objects = new RecordedObject<GameObject>[drawn.Length];
+            // Those of the mesh renderers and skinned mesh renderers, whose surface points can be located.
+            var meshRenderers = new RecordedObject<Renderer>[drawn.Length];
             for (var i = 0; i < drawn.Length; i++)
             {
                 var go = drawn[i] is Renderer && drawn[i].GetComponentInParent<LODGroup>() is { } lodGroup
                     ? lodGroup.gameObject
                     : drawn[i].gameObject;
                 objects[i] = new RecordedObject<GameObject>(replay.GetRecordIdentifier(go.GetInstanceID()));
+                if (drawn[i] is MeshRenderer or SkinnedMeshRenderer)
+                    meshRenderers[i] = new RecordedObject<Renderer>(
+                        replay.GetRecordIdentifier(drawn[i].gameObject.GetInstanceID()));
             }
 
-            return request =>
+            return (request, surface) =>
             {
                 var centre = request.hasError ? Vector4.zero : request.GetData<Vector4>()[0];
                 var index = (int)centre.y - 1;
@@ -247,15 +270,23 @@ namespace PLUME.Viewer
 
                 var normal = new Vector3(centre.z, centre.w,
                     Mathf.Sqrt(Mathf.Max(0, 1 - centre.z * centre.z - centre.w * centre.w)));
+                // Barycentric coordinates, summing to 1, where a triangle is drawn; 0 where not read.
+                var surfacePoint = !meshRenderers[index].IsEmpty &&
+                                   Mathf.Abs(surface.y + surface.z + surface.w - 1) < 1e-4f &&
+                                   Mathf.Min(surface.y, Mathf.Min(surface.z, surface.w)) > -1e-4f
+                    ? new SurfacePoint(meshRenderers[index],
+                        new MeshSample((int)surface.x, new Vector3(surface.y, surface.z, surface.w)))
+                    : (SurfacePoint?)null;
                 return new PickHit(objects[index], drawn[index] as Renderer,
                     pointOfView.position + pointOfView.forward * centre.x,
-                    pointOfView.rotation * new Vector3(normal.x, normal.y, -normal.z), centre.x);
+                    pointOfView.rotation * new Vector3(normal.x, normal.y, -normal.z), centre.x, surfacePoint);
             };
         }
 
-        // The texel at the centre of Image.
-        private AsyncGPUReadbackRequest ReadCentre(Action<AsyncGPUReadbackRequest> read = null) =>
-            AsyncGPUReadback.Request(Image, 0, Image.width / 2, 1, Image.height / 2, 1, 0, 1,
+        // The texel at the centre of a target.
+        private static AsyncGPUReadbackRequest ReadCentre(RenderTexture target,
+            Action<AsyncGPUReadbackRequest> read = null) =>
+            AsyncGPUReadback.Request(target, 0, target.width / 2, 1, target.height / 2, 1, 0, 1,
                 TextureFormat.RGBAFloat, read);
 
         private static Components ComponentsOf(PlayerContext replay)
@@ -299,6 +330,11 @@ namespace PLUME.Viewer
             Image.Release();
             // At once in edit mode, which allows no deferred Destroy.
             CoreUtils.Destroy(Image);
+            if (_surfaces != null)
+            {
+                _surfaces.Release();
+                CoreUtils.Destroy(_surfaces);
+            }
             CoreUtils.Destroy(_material);
         }
 

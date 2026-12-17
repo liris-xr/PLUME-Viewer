@@ -322,6 +322,47 @@ namespace PLUME.Tests
         }
 
         [Test]
+        public void ARay_GivesThePointOfTheSurfaceHit_AsItsTriangleAndBarycentricCoordinates()
+        {
+            // Down on the child's plane, scaled by 2 at 2 along x at the frame at 0: at (0.125, 0, 0.05) in its mesh,
+            // in its second triangle, of the vertices 0, 2 and 3, as the address views show it.
+            var hits = Raycasts(0, 5, (_, cast) => cast(new Ray(new Vector3(2.25f, 1, 0.1f), Vector3.down)));
+
+            var surface = hits.Single()!.Value.SurfacePoint!.Value;
+            Assert.That(surface.Renderer, Is.EqualTo(new RecordedObject<Renderer>(RecordQueriesTests.Child)));
+            Assert.That(surface.Sample.TriangleIndex, Is.EqualTo(1));
+            var b = surface.Sample.BarycentricCoordinate;
+            Assert.That(Vector3.Distance(b, new Vector3(0.375f, 0.55f, 0.075f)), Is.LessThan(1e-3));
+            // In Unity's convention, RaycastHit's: weighting the triangle's corners in index order.
+            var corners = _plane.triangles.Skip(3).Take(3).Select(index => _plane.vertices[index]).ToArray();
+            Assert.That(Vector3.Distance(b.x * corners[0] + b.y * corners[1] + b.z * corners[2],
+                new Vector3(0.125f, 0, 0.05f)), Is.LessThan(1e-3));
+        }
+
+        [Test]
+        public void APointPicked_IsLocatedOnItsSurface_AsItsObjectMoves_OrNotOnceItsTriangleIsGone()
+        {
+            // Down on the child's plane at the frame at 0, the child at 2 along x, located there and at the frame at
+            // 10, the child at 4; with a triangle its mesh does not have, as once the record changed it.
+            SurfacePoint? picked = null;
+            var located = new List<(Vector3 Position, Vector3 Normal)?>();
+            var queries = Queries(0, 15);
+            RecordQueriesTests.Run(queries, queries.HeldFrames(frame =>
+            {
+                picked ??= frame.Pick(new Ray(new Vector3(2.25f, 1, 0.1f), Vector3.down))?.SurfacePoint;
+                located.Add(frame.Locate(picked!.Value));
+                located.Add(frame.Locate(new SurfacePoint(picked.Value.Renderer, new MeshSample(2, Vector3.right))));
+            }));
+
+            Assert.That(located, Has.Count.EqualTo(4));
+            Assert.That(Vector3.Distance(located[0]!.Value.Position, new Vector3(2.25f, 0, 0.1f)), Is.LessThan(1e-3));
+            Assert.That(located[1], Is.Null);
+            Assert.That(Vector3.Distance(located[2]!.Value.Position, new Vector3(4.25f, 0, 0.1f)), Is.LessThan(1e-3));
+            Assert.That(Vector3.Distance(located[2]!.Value.Normal, Vector3.up), Is.LessThan(1e-3));
+            Assert.That(located[3], Is.Null);
+        }
+
+        [Test]
         public void ARay_HitsOnlyTheLayersOfItsMask()
         {
             // The child's plane 0.5 m above the parent's, on layer 3: a ray down through both, on every layer, then on
@@ -447,6 +488,7 @@ namespace PLUME.Tests
 
             Assert.That(hit.Object.Guid, Is.EqualTo(Panel));
             Assert.That(hit.Renderer, Is.Null);
+            Assert.That(hit.SurfacePoint, Is.Null, "no mesh");
             Assert.That(hit.Distance, Is.EqualTo(0.5f).Within(1e-3));
             Assert.That(Vector3.Distance(hit.Normal, Vector3.up), Is.LessThan(1e-3));
         }

@@ -109,12 +109,32 @@ namespace PLUME.Viewer
         /// draws on the layers of <paramref name="layerMask"/>, as <c>Physics.Raycast</c> takes it, each LOD group at
         /// its finest level, faces seen from the front only, through the objects hidden so far (see
         /// <see cref="Hide{T}(RecordedObject{T})"/>). It draws the ray and waits for the GPU, one round trip per call.
+        /// The hit's <see cref="PickHit.SurfacePoint"/> is drawn in the same pass.
         /// </summary>
         /// <param name="layerMask">The layers hit, e.g. a camera's culling mask; all by default.</param>
         public PickHit? Pick(Ray ray, int layerMask = ~0)
         {
             CheckValid();
-            return VisibilityBuffer.Pick(Context, ray, layerMask, IsHidden);
+            var hit = VisibilityBuffer.Pick(Context, ray, layerMask, IsHidden);
+            if (hit?.SurfacePoint is { } surfacePoint)
+                SurfaceLocator.Seed(this, surfacePoint, hit.Value.Point, hit.Value.Normal);
+            return hit;
+        }
+
+        /// <summary>
+        /// Where a point of a renderer's surface is in this frame, and the normal of its face, towards its front, both
+        /// in the world: on the surface as it moves and deforms, a mesh renderer's by its matrix, a skinned one's in
+        /// the pose of this frame. Null while the frame has no such renderer, or its mesh no such triangle, e.g. once
+        /// the record changed it, or for a skinned renderer Unity has never skinned. A point picked in this frame (see
+        /// <see cref="Pick"/>) is where it was hit, without the GPU, and a mesh renderer's triangle is read from it
+        /// once. Any other point waits for the GPU, with the others of the frame: the first such call of a frame
+        /// locates in one round trip, one dispatch per renderer and one readback, every point the frame before
+        /// located too, so that a caller locating the same points at each frame waits once per frame.
+        /// </summary>
+        public (Vector3 Position, Vector3 Normal)? Locate(SurfacePoint point)
+        {
+            CheckValid();
+            return SurfaceLocator.Locate(this, point);
         }
 
         /// <summary>
