@@ -21,7 +21,8 @@ The record keeps nanoseconds: an addon sees seconds only, e.g. of its markers (`
 **Frame** (`Frame`):
 A frame of the record as an **Analysis** replays it (`Record.ReplayFramesAsync`), at its time, with the seconds it
 holds in a **Time range**, until the next frame (`Duration`). The range's start holds the last frame before it. It finds
-the objects replayed then (`Find`), picks along rays (`Pick`), each hitting a **Pick hit** or nothing, and can hide
+the objects replayed then (`Find`), picks along rays (`Pick`), each hitting a **Pick hit** or nothing, locates
+**Surface points** as the surfaces are then (`Locate`), and can hide
 objects (`Hide`): they and their children are left out of its **Projections**, **Regions**, rays and gaze hits in that
 frame only, neither blocking nor receiving, e.g. a caster's body, or the objects the Position and Eye Gaze heatmaps
 ignore ("Ignored"). Valid only during its iteration.
@@ -103,7 +104,17 @@ of the canvases in the scene, not that of overlay canvases, drawn over the scree
 
 **Pick hit** (`PickHit`):
 The surface a ray sees first in a **Visibility buffer**: the object, its renderer (none for a terrain or UI), the point,
-the face's normal and the distance. Whatever is drawn is hit, opaque or transparent.
+the face's normal and the distance, and on a mesh, the **Surface point** hit. Whatever is drawn is hit, opaque or
+transparent.
+
+**Mesh sample** (`MeshSample`):
+A point on a mesh: a triangle and barycentric coordinates in it, in Unity's convention (`RaycastHit.triangleIndex`,
+`barycentricCoordinate`), 8 bytes.
+
+**Surface point** (`SurfacePoint`):
+A **Mesh sample** of a mesh renderer or a skinned mesh renderer, as a **Pick hit** gives it: a **Frame** locates it on the
+surface as it is then (`Locate`), where it moved or deformed to, e.g. on a skinned hand; nowhere once its renderer or
+triangle is gone.
 
 **Sampler** (`SurfaceSampler`, `ObjectSampler`):
 Where a heatmap keeps its values on the mesh of one receiver, and what is done to values there: adding through a
@@ -134,11 +145,11 @@ per object.
 Gaze samples in a row that hold still, by velocity threshold (I-VT): slower than 30°/s, lasting at least 100 ms.
 
 **Gaze fixation** (`GazeFixation`):
-Gaze samples in a row that stay on one spot of what they hit, the spot kept in the frame of its object (object-anchored
-I-DT): within 1° of the gaze from the eye, lasting at least 100 ms. Following a spot of a moving object, or holding a
-spot while the head turns, is one gaze fixation. Found by the Gaze Fixations analysis, which keeps each on its
-object's surface: its heatmap of fixation time, and its Scanpath visualizer, drawn where the objects are at the
-replayed time.
+Gaze samples in a row that stay on one spot of what they hit, the spot kept from the first **Surface point** hit, in the
+frame of its object (surface-anchored I-DT), or where the object is when the point cannot be located: within 1° of the
+gaze from the eye, lasting at least 100 ms. Following a spot of a moving or deforming object, or holding a spot while
+the head turns, is one gaze fixation. Found by the Gaze Fixations analysis, which keeps each on its object's surface:
+its heatmap of fixation time, and its Scanpath visualizer, drawn where the surfaces are at the replayed time.
 
 ## Viewports
 
