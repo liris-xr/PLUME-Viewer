@@ -21,6 +21,8 @@ namespace PLUME.Viewer.Player.Module.Unity
             public bool RendersToTexture;
             // Unity's default, for records without it.
             public CameraStereoTargetEyeMask Eyes = CameraStereoTargetEyeMask.Both;
+            // What each eye of the XR display saw through the camera, null or empty while it rendered to none.
+            public CameraEyeViews EyeViews;
         }
 
         // Whether each replayed camera was enabled in the recorded application, enabled for records without it. The
@@ -55,6 +57,31 @@ namespace PLUME.Viewer.Player.Module.Unity
             var rendersToXrDisplay = !rendersToTexture && eyes != CameraStereoTargetEyeMask.None &&
                                      eyeTextureSize.x > 0 && eyeTextureSize.y > 0;
             return rendersToXrDisplay ? eyeTextureSize : pixelSize;
+        }
+
+        /// <summary>
+        /// What an eye of the XR display saw through the camera, for a camera rendering to it (with a stereo target
+        /// eye) whose eyes' views were recorded.
+        /// </summary>
+        /// <param name="cameraToEye">From the camera's view space to the eye's: the eye's
+        /// <see cref="Camera.worldToCameraMatrix"/> is this times the camera's.</param>
+        /// <param name="projection">The eye's projection, as <see cref="Camera.projectionMatrix"/>, usually
+        /// asymmetric.</param>
+        public bool TryGetEyeView(Camera camera, Camera.StereoscopicEye eye, out Matrix4x4 cameraToEye,
+            out Matrix4x4 projection)
+        {
+            (cameraToEye, projection) = (default, default);
+            if (!_recordedOutputs.TryGetValue(camera, out var output) || output.EyeViews == null ||
+                output.Eyes == CameraStereoTargetEyeMask.None)
+                return false;
+
+            var view = eye == Camera.StereoscopicEye.Left ? output.EyeViews.Left : output.EyeViews.Right;
+            if (view?.CameraToEyeMatrix == null || view.ProjectionMatrix == null)
+                return false;
+
+            cameraToEye = view.CameraToEyeMatrix.ToEngineType();
+            projection = view.ProjectionMatrix.ToEngineType();
+            return true;
         }
 
         public bool WasEnabled(Camera camera) => _recordedEnabled.TryGetValue(camera, out var enabled) && enabled;
@@ -119,6 +146,10 @@ namespace PLUME.Viewer.Player.Module.Unity
 
                     if (cameraUpdate.HasStereoTargetEye)
                         output.Eyes = cameraUpdate.StereoTargetEye;
+
+                    // Recorded empty once the camera renders to no XR display.
+                    if (cameraUpdate.EyeViews != null)
+                        output.EyeViews = cameraUpdate.EyeViews;
 
                     if (cameraUpdate.HasNearClipPlane)
                         cam.nearClipPlane = cameraUpdate.NearClipPlane;

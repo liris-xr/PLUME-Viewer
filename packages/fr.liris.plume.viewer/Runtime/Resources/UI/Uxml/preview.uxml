@@ -5,6 +5,8 @@
     <ui:VisualElement name="preview" focusable="true">
         <ui:VisualElement name="preview-toolbar">
             <PLUME.UI.Element.FittedDropdownField label="Camera:" name="camera-selection"/>
+            <PLUME.UI.Element.FittedDropdownField label="Eye:" name="eye-selection"
+                              tooltip="The eye of the recorded XR display seen through: its view and projection, at its texture's size. Both shows each eye in a viewport of its own, side by side."/>
             <ui:Button name="align-to-main" class="preview-toolbar__btn"
                        tooltip="Align to Main Camera: moves the free camera to the main camera's current position and direction, without its roll. Its field of view is kept.">
                 <ui:VisualElement name="img" picking-mode="Ignore" class="img"/>
@@ -26,18 +28,20 @@
                 <ui:VisualElement name="img" picking-mode="Ignore" class="img"/>
             </PLUME.UI.Element.ToggleButton>
         </ui:VisualElement>
-        <ui:VisualElement name="render-container" style="flex-grow: 1; background-color: rgba(0, 0, 0, 0);">
-            <PLUME.UI.Element.AspectRatioContainerElement name="aspect-ratio" class="panel-container-primary" style="background-color: rgb(22, 22, 22);">
-                <ui:VisualElement name="render" focusable="true" style="flex-grow: 1; background-color: rgb(0, 0, 0); height: 100%; max-height: 100%; max-width: 100%; min-width: 100%; align-self: flex-start; top: 0; min-height: 100%; width: 100%; padding-top: 0; padding-bottom: 0; margin-top: 0; margin-bottom: 0; padding-left: 0; padding-right: 0; position: relative; left: 0; right: 0; bottom: 0; margin-left: 0; margin-right: 0; visibility: visible;">
-                    <ui:Label tabindex="-1" text="Generation in progress..." parse-escape-sequences="true" display-tooltip-when-elided="true" name="generating-label" enable-rich-text="false" style="position: absolute; font-size: 12px; color: rgb(255, 255, 255); display: flex; padding-left: 0; padding-right: 0; padding-top: 0; padding-bottom: 0; background-color: rgba(0, 143, 255, 0.47); left: 0; right: 0; bottom: 0; height: 20px; width: 100%; margin-left: 0; margin-right: 0; margin-top: 0; margin-bottom: 0; align-items: center; justify-content: center; -unity-text-align: middle-center; -unity-font-style: italic;"/>
-                    <ui:VisualElement name="buffering-indicator" picking-mode="Ignore">
-                        <ui:VisualElement name="buffering-badge" picking-mode="Ignore">
-                            <ui:VisualElement name="buffering-spinner" picking-mode="Ignore"/>
-                            <ui:Label text="Loading frames…" name="buffering-label" picking-mode="Ignore"/>
+        <ui:VisualElement name="eyes" style="flex-grow: 1; flex-direction: row;">
+            <ui:VisualElement name="render-container" style="flex-grow: 1; background-color: rgba(0, 0, 0, 0);">
+                <PLUME.UI.Element.AspectRatioContainerElement name="aspect-ratio" class="panel-container-primary" style="background-color: rgb(22, 22, 22);">
+                    <ui:VisualElement name="render" focusable="true" style="flex-grow: 1; background-color: rgb(0, 0, 0); height: 100%; max-height: 100%; max-width: 100%; min-width: 100%; align-self: flex-start; top: 0; min-height: 100%; width: 100%; padding-top: 0; padding-bottom: 0; margin-top: 0; margin-bottom: 0; padding-left: 0; padding-right: 0; position: relative; left: 0; right: 0; bottom: 0; margin-left: 0; margin-right: 0; visibility: visible;">
+                        <ui:Label tabindex="-1" text="Generation in progress..." parse-escape-sequences="true" display-tooltip-when-elided="true" name="generating-label" enable-rich-text="false" style="position: absolute; font-size: 12px; color: rgb(255, 255, 255); display: flex; padding-left: 0; padding-right: 0; padding-top: 0; padding-bottom: 0; background-color: rgba(0, 143, 255, 0.47); left: 0; right: 0; bottom: 0; height: 20px; width: 100%; margin-left: 0; margin-right: 0; margin-top: 0; margin-bottom: 0; align-items: center; justify-content: center; -unity-text-align: middle-center; -unity-font-style: italic;"/>
+                        <ui:VisualElement name="buffering-indicator" picking-mode="Ignore">
+                            <ui:VisualElement name="buffering-badge" picking-mode="Ignore">
+                                <ui:VisualElement name="buffering-spinner" picking-mode="Ignore"/>
+                                <ui:Label text="Loading frames…" name="buffering-label" picking-mode="Ignore"/>
+                            </ui:VisualElement>
                         </ui:VisualElement>
                     </ui:VisualElement>
-                </ui:VisualElement>
-            </PLUME.UI.Element.AspectRatioContainerElement>
+                </PLUME.UI.Element.AspectRatioContainerElement>
+            </ui:VisualElement>
         </ui:VisualElement>
     </ui:VisualElement>
 </ui:UXML>
