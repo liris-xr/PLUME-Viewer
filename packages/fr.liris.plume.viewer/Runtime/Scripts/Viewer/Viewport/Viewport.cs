@@ -57,8 +57,17 @@ namespace PLUME.Viewer
         private readonly DropdownField _cameraField;
 
         // Offered while the main camera rendered to an XR display whose eyes' views were recorded.
-        private static readonly string[] EyeChoices = { "Left", "Right" };
+        private static readonly string[] EyeChoices = { "Left", "Right", "Both" };
+        private const int BothEyes = 2;
         private readonly DropdownField _eyeField;
+
+        // While both eyes are shown: the right eye's viewport beside this one, which shows the left eye, and the state
+        // of this one it last mirrored. The right eye's has no toolbar of its own: it mirrors this one.
+        private Viewport _rightEye;
+        private string _mirroredState;
+        // Set in the right eye's viewport.
+        private readonly Viewport _leftEye;
+        private readonly VisualElement _renderContainer;
 
         private readonly DropdownField _aspectField;
         // Below this width, the view's toolbar control moves into its settings popover.
@@ -117,14 +126,24 @@ namespace PLUME.Viewer
         /// them.</param>
         public Viewport(Player.Player player, string state,
             Action toggleMaximize, Func<bool> isMaximized, Action stateChanged)
+            : this(player, state, toggleMaximize, isMaximized, stateChanged, null)
+        {
+        }
+
+        /// <param name="leftEye">The viewport this one shows the right eye beside, mirroring it; null for a viewport
+        /// of its own.</param>
+        private Viewport(Player.Player player, string state,
+            Action toggleMaximize, Func<bool> isMaximized, Action stateChanged, Viewport leftEye)
         {
             _player = player;
+            _leftEye = leftEye;
             _views = player.Views;
             _isMaximized = isMaximized;
             Root = Resources.Load<VisualTreeAsset>("UI/Uxml/preview").Instantiate();
             Root.AddToClassList("preview-panel");
             _aspectRatio = Root.Q<AspectRatioContainerElement>("aspect-ratio");
             Render = Root.Q("render");
+            _renderContainer = Root.Q("render-container");
             _cameraField = Root.Q<DropdownField>("camera-selection");
             _aspectField = Root.Q<DropdownField>("aspect-selection");
             _viewSettingsButton = Root.Q<Button>("view-settings");
@@ -174,7 +193,9 @@ namespace PLUME.Viewer
             });
             _viewSettingsButton.clicked += ShowViewSettings;
             _screenshotButton = Root.Q<Button>("screenshot");
-            _screenshotButton.clicked += TakeScreenshot;
+            // Of the eye last hovered while both are shown.
+            _screenshotButton.clicked += () =>
+                (_rightEye != null && Active == _rightEye ? _rightEye : this).TakeScreenshot();
 
             // The layers render before every frame, also while the viewer tears the rig down.
             Camera LayersCamera() => Rig != null && Rig.Current != null ? Rig.Current.GetCamera() : null;
@@ -190,11 +211,12 @@ namespace PLUME.Viewer
             _progress.Add(_progressLabel);
             _progress.Add(cancelGeneration);
 
-            Root.RegisterCallback<PointerEnterEvent>(_ => Activate());
+            // The right eye's render is shown in the left eye's viewport, without its own root.
+            (leftEye == null ? Root : _renderContainer).RegisterCallback<PointerEnterEvent>(_ => Activate());
             Render.RegisterCallback<FocusInEvent>(_ => Activate());
             Render.RegisterCallback<PointerMoveEvent>(OnPointerMove);
             Render.RegisterCallback<PointerLeaveEvent>(_ => _pointer = null);
-            Render.AddManipulator(new PreviewNavigation(Rig, SwitchToFreeCamera));
+            Render.AddManipulator(new PreviewNavigation(Rig, (leftEye ?? this).SwitchToFreeCamera));
             Render.AddManipulator(new PreviewSelection(() => Rig.Current.GetCamera()));
             _aspectRatio.RegisterCallback<NavigationMoveEvent>(OnNavigationMove);
             _aspectRatio.RegisterCallback<KeyDownEvent>(evt =>
@@ -209,7 +231,7 @@ namespace PLUME.Viewer
             RefreshCameraControls();
 
             _host = new ViewportViewHost(_views, Layers.Overlay, Layers.Annotations, stateChanged);
-            ViewModel = new ViewportViewModel(_views, _host, state);
+            ViewModel = new ViewportViewModel(_views, _host, state, listed: leftEye == null);
             _aspectField.index = Mathf.Clamp(ViewModel.Aspect, 0, AspectPresets.Length);
             ViewModel.Aspect = _aspectField.index;
             _aspectField.RegisterValueChangedCallback(_ => ViewModel.Aspect = _aspectField.index);
@@ -220,6 +242,13 @@ namespace PLUME.Viewer
             _views.Changed += RefreshViewControls;
             RefreshViewControls();
 
+            if (leftEye != null)
+            {
+                Root.Q("preview-toolbar").style.display = DisplayStyle.None;
+                Rig.Main.Eye = Camera.StereoscopicEye.Right;
+                return;
+            }
+
             Active ??= this;
         }
 
@@ -229,8 +258,17 @@ namespace PLUME.Viewer
         /// <summary>Called every frame.</summary>
         public void Update(bool generating, bool buffering)
         {
-            RefreshEyes();
+            if (_leftEye == null)
+                RefreshEyes();
 
+            if (_rightEye != null)
+            {
+                // The view, its settings and aspect, as chosen in this viewport's toolbar.
+                var state = ViewModel.SaveState();
+                if (state != _mirroredState)
+                    _rightEye.ViewModel.Mirror(_mirroredState = state);
+                _rightEye.Update(generating, buffering);
+            }
 
             // A viewport in a tab not shown renders nothing, for no cost; nor one a view covers.
             var visible = IsVisible;
@@ -269,6 +307,7 @@ namespace PLUME.Viewer
 
         public void Dispose()
         {
+            CloseRightEye();
             _disposed = true;
             ViewerSelection.changed -= OnSelectionChanged;
             _selection.Hide();
@@ -388,7 +427,8 @@ namespace PLUME.Viewer
             }
 
             var view = _host.View;
-            ViewportScreenshot.Take(Layers, Root.panel.visualTree, _player.RecordPath,
+            // The right eye's root is not shown, its render is.
+            ViewportScreenshot.Take(Layers, Render.panel.visualTree, _player.RecordPath,
                 _player.GetCurrentPlayTimeInNanoseconds(), view?.Name ?? ViewportViewModel.KindNames[(int)ViewKind.Rgb],
                 view?.Warnings.ToArray() ?? Array.Empty<string>(), RawUnavailability, ReadRaw);
         }
@@ -489,6 +529,34 @@ namespace PLUME.Viewer
             Rig.Main.Eye = !offered ? null
                 : _eyeField.index == 1 ? Camera.StereoscopicEye.Right
                 : Camera.StereoscopicEye.Left;
+
+            var both = offered && _eyeField.index == BothEyes;
+            if (both == (_rightEye != null))
+                return;
+
+            if (both)
+            {
+                // A full viewport of its own, its render beside this one's: its view, layers and picking.
+                _mirroredState = ViewModel.SaveState();
+                _rightEye = new Viewport(_player, _mirroredState, () => { }, () => false, () => { }, this);
+                _renderContainer.parent.Add(_rightEye._renderContainer);
+            }
+            else
+            {
+                CloseRightEye();
+            }
+        }
+
+        private void CloseRightEye()
+        {
+            if (_rightEye == null)
+                return;
+
+            if (Active == _rightEye)
+                Activate();
+            _rightEye._renderContainer.RemoveFromHierarchy();
+            _rightEye.Dispose();
+            _rightEye = null;
         }
 
         // Shown at its texture's size, which its projection is for.
