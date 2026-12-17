@@ -193,6 +193,12 @@ namespace PLUME.Viewer.Player
             ApplyPendingSeek();
         }
 
+        // Before rendering: Unity also switches the active scene itself, e.g. when it unloads it.
+        private void LateUpdate()
+        {
+            PlayerContext.GetActiveContext()?.ApplyRenderSettingsToActiveScene();
+        }
+
         private void FixedUpdate()
         {
             ApplyPendingSeek();
