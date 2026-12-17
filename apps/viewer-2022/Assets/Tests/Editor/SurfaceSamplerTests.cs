@@ -96,6 +96,27 @@ namespace PLUME.Tests
             Assert.That(Positions(drawn, 0), Is.EqualTo(new[] { P0, P1, P2 }), "the mesh as drawn");
         }
 
+        // As the surface locator reads them, of a mesh drawn as before.
+        [Test]
+        public void TheIndicesOfAMeshThatIsNotReadable_AreKept_ReadByTheLocator()
+        {
+            _mesh.UploadMeshData(true);
+
+            using (var indices = SurfaceLocator.RawIndices(_mesh))
+                Assert.That(Indices(indices).Take(3), Is.EqualTo(new ushort[] { 0, 1, 2 }));
+
+            using var drawn = _mesh.GetIndexBuffer();
+            Assert.That(Indices(drawn).Take(3), Is.EqualTo(new ushort[] { 0, 1, 2 }), "the mesh as drawn");
+        }
+
+        // 16-bit, as a mesh of a few vertices holds them.
+        private static ushort[] Indices(GraphicsBuffer indices)
+        {
+            var data = new byte[indices.count * indices.stride];
+            indices.GetData(data);
+            return Enumerable.Range(0, data.Length / 2).Select(i => BitConverter.ToUInt16(data, i * 2)).ToArray();
+        }
+
         private static Vector3[] Positions(GraphicsBuffer vertices, int offset)
         {
             var data = new byte[vertices.count * vertices.stride];

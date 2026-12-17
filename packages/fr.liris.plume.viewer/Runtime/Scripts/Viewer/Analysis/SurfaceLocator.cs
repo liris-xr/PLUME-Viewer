@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -117,10 +118,8 @@ namespace PLUME.Viewer
                 using var geometry = RendererGeometry.Of(r, copies);
                 if (geometry != null)
                 {
-                    if ((mesh.indexBufferTarget & GraphicsBuffer.Target.Raw) == 0)
-                        mesh.indexBufferTarget |= GraphicsBuffer.Target.Raw;
                     // shortcut: ignores the submeshes' base vertex, 0 as Unity's mesh importers make them.
-                    using var indices = mesh.GetIndexBuffer();
+                    using var indices = RawIndices(mesh);
                     shader.SetBuffer(kernel, IndicesProperty, indices);
                     shader.SetInt(IndexSizeProperty, mesh.indexFormat == IndexFormat.UInt16 ? 2 : 4);
                     shader.SetBuffer(kernel, VerticesProperty, geometry.Vertices);
@@ -152,6 +151,30 @@ namespace PLUME.Viewer
                     RigidCorners.GetOrCreateValue(mesh)[point.Sample.TriangleIndex] = corners;
                 results[point] = Place(corners, matrix, point.Sample);
             }
+        }
+
+        /// <summary>
+        /// The indices of a mesh, which compute shaders can read raw, to release: the mesh's own, or a copy of a mesh
+        /// that is not readable, whose buffers would come back empty if rebuilt for compute shaders (see
+        /// <see cref="RendererGeometry.RawVertices"/>).
+        /// </summary>
+        internal static GraphicsBuffer RawIndices(Mesh mesh)
+        {
+            if (mesh.isReadable || (mesh.indexBufferTarget & GraphicsBuffer.Target.Raw) != 0)
+            {
+                if ((mesh.indexBufferTarget & GraphicsBuffer.Target.Raw) == 0)
+                    mesh.indexBufferTarget |= GraphicsBuffer.Target.Raw;
+                return mesh.GetIndexBuffer();
+            }
+
+            // Read back from the GPU, in words of 4 bytes, as a raw buffer holds them.
+            using var source = mesh.GetIndexBuffer();
+            var data = new byte[source.count * source.stride];
+            source.GetData(data);
+            Array.Resize(ref data, (data.Length + 3) / 4 * 4);
+            var copy = new GraphicsBuffer(GraphicsBuffer.Target.Raw, data.Length / 4, 4);
+            copy.SetData(data);
+            return copy;
         }
 
         // Unity skins a skinned renderer in the frame's pose only when drawing it.
