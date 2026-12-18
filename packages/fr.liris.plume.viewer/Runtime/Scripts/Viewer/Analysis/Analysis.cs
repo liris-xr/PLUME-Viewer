@@ -55,16 +55,9 @@ namespace PLUME.Viewer
         /// <summary>Why the last generation failed, for the user, or null.</summary>
         public string Error { get; private set; }
 
-        /// <summary>Raised once a generation started: its viewports show its progress.</summary>
-        internal event Action Started;
-
         /// <summary>Raised once a generation completed, with its result: added to its
-        /// <see cref="AnalysisResults{TParameters,TResult}"/> and drawn.</summary>
+        /// <see cref="AnalysisResults{TParameters,TResult}"/> and offered to the analysis layers.</summary>
         internal event Action<TResult> Generated;
-
-        /// <summary>Raised once a generation ended without a result: failed (see <see cref="Error"/>) or cancelled.
-        /// </summary>
-        internal event Action Discarded;
 
         /// <summary>The record analysed: that of the generation running, else the record loaded; null while none is.
         /// </summary>
@@ -124,7 +117,6 @@ namespace PLUME.Viewer
             _running = queries;
             if (player != null)
                 player.IsAnalysisGenerating = true;
-            Started?.Invoke();
 
             TResult result = null;
             // None for a generation that replays nothing, e.g. one computing from its parameters only.
@@ -234,7 +226,6 @@ namespace PLUME.Viewer
                 }
 
                 result?.Release();
-                Discarded?.Invoke();
             }
             catch (Exception e)
             {

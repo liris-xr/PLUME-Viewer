@@ -64,15 +64,6 @@
     height: 18px;
 }
 
-/* The result shown, by its name, cut short: the whole of it is in the tooltip. */
-#result-choice {
-    max-width: 280px;
-}
-
-#result-choice .picker-field__box {
-    height: 18px;
-}
-
 /* The view's one control, the same width whatever the view, so that the toolbar does not move. */
 #preview-toolbar > .toolbar-control {
     width: 150px;
@@ -186,45 +177,6 @@
     right: 0;
     bottom: 0;
     background-color: rgb(32, 32, 32);
-}
-
-/* How far the view's data is generated, along the top of the render: the legend is at the bottom. */
-.viewport-progress {
-    height: 20px;
-    flex-direction: row;
-    align-items: center;
-    justify-content: center;
-    /* Clear of Cancel on both sides, the label staying centered. */
-    padding: 0 64px;
-    background-color: rgba(0, 0, 0, 0.6);
-}
-
-.viewport-progress__fill {
-    position: absolute;
-    left: 0;
-    bottom: 0;
-    height: 3px;
-    background-color: rgb(0, 143, 255);
-}
-
-.viewport-progress__label {
-    margin: 0;
-    padding: 0;
-    font-size: 12px;
-    color: rgb(255, 255, 255);
-    flex-shrink: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.viewport-progress__cancel {
-    position: absolute;
-    right: 4px;
-    height: 16px;
-    margin: 0;
-    padding: 0 6px;
-    font-size: 11px;
 }
 
 .view-settings__overlay {

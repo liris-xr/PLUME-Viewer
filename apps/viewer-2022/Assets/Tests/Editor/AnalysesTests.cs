@@ -138,7 +138,7 @@ namespace PLUME.Tests
         {
             Assert.That(_panels.Kinds.Select(kind => kind.Name), Is.EqualTo(new[]
             {
-                "Hierarchy", "Inspector", "Preview", "Word", "Visualizers", "Markers", "Timeline"
+                "Hierarchy", "Layers", "Inspector", "Preview", "Word", "Visualizers", "Markers", "Timeline"
             }));
             // The Window menu lists the kinds, those of the Analysis family in its Analysis submenu.
             Assert.That(_panels.Kinds.Single(kind => kind.Name == "Word").Family, Is.EqualTo("Analysis"));
@@ -222,7 +222,6 @@ namespace PLUME.Tests
         public void TheViewerClosingWhileAnAnalysisGenerates_CancelsIt()
         {
             var analyses = new AnalysisPanels(_player, new[] { typeof(FillingAnalysis) });
-            using var viewport = new TestViewport(_player.Views, ViewportViews.Analysis);
             analyses.Open(TenSeconds);
             var generate = analyses.PanelOf("Filling").Root.Q<Button>("generate-btn");
 
@@ -233,7 +232,8 @@ namespace PLUME.Tests
             analyses.Dispose();
 
             Assert.That(_player.IsAnalysisGenerating, Is.False);
-            Assert.That(viewport.View, Is.Null, "the result discarded");
+            Assert.That(_player.Views.InCategory(ViewportViews.Analysis), Is.Empty, "the result discarded");
+            Assert.That(_player.Layers.All, Is.Empty);
         }
 
         [Test]
@@ -257,7 +257,8 @@ namespace PLUME.Tests
             var titles = new[] { "Dwell", "Wear", "Path" };
             using var analyses = new AnalysisPanels(_player,
                 new[] { typeof(DwellAnalysis), typeof(WearAnalysis), typeof(PathAnalysis) });
-            var viewports = titles.Select(_ => new TestViewport(_player.Views, ViewportViews.Analysis)).ToList();
+            // Each result in a layer of its own, as without a window to ask in, shown in a viewport of its own.
+            var viewports = titles.Select(_ => TestViewport.Create(_player.Views, _player.Layers)).ToList();
 
             try
             {
@@ -273,7 +274,7 @@ namespace PLUME.Tests
                         Is.EqualTo("Nothing found in this time range."), title);
                 }
 
-                Assert.That(viewports.Select(viewport => viewport.View.Warnings.Single()),
+                Assert.That(viewports.Select(viewport => viewport.ShownViews().Single().Warnings.Single()),
                     Is.All.EqualTo("Nothing found in this time range."));
             }
             finally
@@ -287,14 +288,15 @@ namespace PLUME.Tests
         public void EveryDataSetOfAResult_IsOnItsCard_AndTheViewportsShowTheirKinds()
         {
             using var analyses = new AnalysisPanels(_player, new[] { typeof(MarksAnalysis) });
-            using var viewport = new TestViewport(_player.Views, ViewportViews.Analysis);
+            using var viewport = TestViewport.Create(_player.Views, _player.Layers);
 
             analyses.Open(TenSeconds);
             analyses.PanelOf("Marks").Generate();
-            viewport.Host.Update(new ViewportFrame(null, 0, Vector2Int.zero, 0, null));
+            viewport.UpdateWithoutCamera();
 
-            Assert.That(viewport.View.Name, Is.EqualTo("Marks 1"), "its first shown where new results show");
-            Assert.That(viewport.Host.Slots.Settings, Is.Not.Null, "the path's settings");
+            Assert.That(viewport.Layer.Name, Is.EqualTo("Marks 1"), "a new layer named after it");
+            Assert.That(viewport.ShownViews().Single().Name, Is.EqualTo("Marks 1"), "its first data set in it");
+            Assert.That(viewport.Shown.Single().Slots.Settings, Is.Not.Null, "the path's settings");
             Assert.That(_player.Views.InCategory(ViewportViews.Analysis).Select(view => view.Name),
                 Is.EqualTo(new[] { "Marks 1", "Marks 1 · Dwell" }), "the heatmap listed, the table not");
             var card = analyses.PanelOf("Marks").Root.Q(className: "result-entry");
@@ -307,11 +309,11 @@ namespace PLUME.Tests
         public void AnAddonsResultOnAPlotBrick_IsShownInViewports_AndExported()
         {
             using var analyses = new AnalysisPanels(_player, new[] { typeof(DwellAnalysis), typeof(WearAnalysis) });
-            // Empty Analysis viewports, where new results show.
+            // Viewports showing no layer, where the layer of a new result shows.
             var viewports = new[]
             {
-                new TestViewport(_player.Views, ViewportViews.Analysis),
-                new TestViewport(_player.Views, ViewportViews.Analysis)
+                TestViewport.Create(_player.Views, _player.Layers),
+                TestViewport.Create(_player.Views, _player.Layers)
             };
 
             try
@@ -326,15 +328,16 @@ namespace PLUME.Tests
                 Assert.That(wear.Q<Button>("export-btn").style.display.value, Is.EqualTo(DisplayStyle.Flex),
                     "exported as point clouds");
                 foreach (var card in new[] { dwell, wear })
-                    Assert.That(card.Q(className: "result-controls__show-in"), Is.Not.Null, "offered in viewports");
+                    Assert.That(card.Q(className: "result-controls__show-in"), Is.Not.Null, "offered to the layers");
 
-                Assert.That(viewports.Select(viewport => (viewport.View as AnalysisResultView)?.Result.GetType()),
+                Assert.That(viewports.Select(viewport =>
+                        (viewport.ShownViews().Single() as AnalysisResultView)?.Result.GetType()),
                     Is.EqualTo(new[] { typeof(DwellResult), typeof(WearResult) }));
                 foreach (var viewport in viewports)
                 {
                     // No camera in tests: the heatmap is not drawn, but its display settings are offered.
-                    viewport.Host.Update(new ViewportFrame(null, 0, Vector2Int.zero, 0, null));
-                    Assert.That(viewport.Host.Slots.Settings, Is.Not.Null, viewport.View.Name);
+                    viewport.UpdateWithoutCamera();
+                    Assert.That(viewport.Shown.Single().Slots.Settings, Is.Not.Null, viewport.Layer.Name);
                 }
             }
             finally

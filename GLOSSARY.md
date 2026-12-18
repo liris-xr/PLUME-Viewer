@@ -154,7 +154,17 @@ sample unusable at its moment, e.g. while tracking is lost or right after a rece
 A pane of the main window showing the **Replay**, with a camera of its own.
 
 **View** (`IViewportView`):
-What a **Viewport** shows instead of its plain render: a buffer, or a **Result**.
+What a **Viewport** shows besides its plain render: a buffer, chosen in its View field instead of the render; or a
+**Result**'s data set, or a **Data visualizer** drawing it, stacked in an **Analysis layer** over the render.
+
+**Analysis layer** (`AnalysisLayer`, `AnalysisLayers`):
+A named stack of **Views** of **Results**, of any analyses, e.g. an eye gaze heatmap under its **Scanpath**, each
+shown or hidden, drawn from the bottom one up; a view is once in a layer, in as many layers as wanted. A **Viewport**
+draws one, chosen in its Analysis Layer field, over its render only, never over a buffer: below the top view covering
+the render at full opacity, nothing is drawn nor updated. Made and edited in the Layers panel; after Generate, a
+result's first view is added to the layers the user ticks, or to a new one named after it, or the result is
+discarded (`AddToLayersDialog`), unless the user chose to always add it to a new layer (`AfterGenerate`). Layers last
+the session, as the results: a result deleted leaves every layer.
 
 **Heatmap drawing** (`HeatmapDrawing`):
 How heatmap **Views** draw **Spatial values** on the objects of the **Replay** their **Viewport** shows:
@@ -172,8 +182,8 @@ read the values, never the texture. Values at the vertices, and points on a mesh
 drawn at the vertices instead.
 
 **Layer stack** (`ViewportLayers`):
-The one order a **Viewport** draws over its render, on screen and in screenshots: the **View**'s layer,
-**Annotations**, the **View**'s UI, the legend, the indicators.
+The one order a **Viewport** draws over its render, on screen and in screenshots: the **Views**' images, each mixed
+over the one below it, **Annotations**, the **Views**' UI, their legends, the indicators.
 
 **Annotations** (`Annotations`):
 Lines, rings, images and labels a **Viewport** draws at points of the world, e.g. a trajectory or the eye gaze.
@@ -184,8 +194,9 @@ finds and lists in the Visualizers panel, with options made as **Parameters** ar
 lines, points, labels, rings and meshes (`Drawing`), e.g. the eye gaze.
 
 **Data visualizer** (`Visualizer<TParameters, TData>`):
-A **Visualizer** of a **Result**'s data, e.g. a path over time, drawn with the replay's frames: the card of a result of
-its type, or holding a data set of it, opens one in its Visualize menu; it closes with the result.
+A **Visualizer** of a **Result**'s data, e.g. the **Scanpath**, drawn with the replay's frames: one is opened with each
+result of its type, or holding a data set of it, as a **View** an **Analysis layer** stacks, drawn only in the
+**Viewports** showing it, running while one does, its options in their settings; it closes with the result.
 
 **Color scale** (`ColorScale`):
 How a **View** turns values into colors: its color map, opacity and legend, saved with the layout. Heatmaps with the

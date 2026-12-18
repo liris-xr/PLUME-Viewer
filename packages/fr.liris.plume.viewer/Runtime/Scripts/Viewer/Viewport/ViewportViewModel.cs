@@ -7,51 +7,50 @@ using UnityEngine.UIElements;
 
 namespace PLUME.Viewer
 {
-    /// <summary>The kinds of views a viewport's View field offers, the render first. The views of the others are chosen
-    /// in the field beside it.</summary>
+    /// <summary>The kinds of views a viewport's View field offers, the render first, over which an analysis layer is
+    /// chosen. The views of the others are chosen in the field beside it.</summary>
     public enum ViewKind
     {
         Rgb,
-        Buffers,
-        Analysis
+        Buffers
     }
 
     /// <summary>
     /// What a viewport shows, without its UI: the kind of views chosen, the view each kind last showed and the display
     /// settings each view last had, restored when going back to them; the render again, with why, once a view fails;
-    /// and what its tab and its message say of it. <see cref="Viewport"/> draws it and forwards the user's choices to
-    /// it; the analyses place their results in it.
+    /// over the render, the analysis layer chosen, never over a buffer; and what its tab and its message say of it.
+    /// <see cref="Viewport"/> draws it and forwards the user's choices to it.
     /// </summary>
     public sealed class ViewportViewModel : IViewport, IDisposable
     {
         /// <summary>The names of the kinds, as the View field lists them, e.g. "RGB".</summary>
-        public static readonly IReadOnlyList<string> KindNames = new[] { "RGB", "Buffers", "Analysis" };
+        public static readonly IReadOnlyList<string> KindNames = new[] { "RGB", "Buffers" };
 
-        // The categories of views of each kind, and the label of the field choosing one, none for the render.
-        private static readonly string[] KindCategories = { null, ViewportViews.Buffers, ViewportViews.Analysis };
-        private static readonly string[] ViewChoiceLabels = { null, "Buffer", "Result" };
-
-        // A result titles its tab alone, cut with an ellipsis past this length if the user gave it a long name.
-        private const int MaxShortNameLength = 24;
+        // The categories of views of each kind, none for the render.
+        private static readonly string[] KindCategories = { null, ViewportViews.Buffers };
 
         // A message of more lines shows the first ones and how many more, all of them in its tooltip.
         private const int MessageLinesShown = 3;
 
         private readonly ViewportViews _views;
+        private readonly AnalysisLayers _layers;
         private readonly ViewportViewHost _host;
+        private readonly ViewportLayerStack _stack;
+
+        // What the buffer view shown draws, as the stack's: reused from frame to frame.
+        private readonly List<(ViewportSlots Slots, string Name)> _bufferDrawn = new() { default };
 
         // The view each kind last showed, and the display settings each view last had, kept while another is shown.
         private readonly Dictionary<ViewKind, IViewportView> _lastShown = new();
         private readonly Dictionary<string, string> _viewStates = new();
 
-        // The title and tooltip last told, and the progress they told, in percent, null for none.
+        // The title and tooltip last told.
         private (string Title, string Tooltip) _tab;
-        private int? _tabProgress;
 
         // The message last worked out, and what it was worked out from: asked every frame, worked out once that
         // changes, as it is a string built.
-        private (string Failure, bool ShowsNoView, ViewKind Kind, bool WasRemoved, string RemovalReason, bool NoResults,
-            (string, HelpBoxMessageType)? SlotMessage) _messageInputs;
+        private (string Failure, bool ShowsNoView, bool WasRemoved, string RemovalReason, AnalysisLayer Layer,
+            bool ShowsNothing, (string, HelpBoxMessageType)? SlotMessage) _messageInputs;
         private (string Text, string Tooltip, HelpBoxMessageType Type)? _message;
         private bool _messageWorkedOut;
         // 16:9, the first preset after the recorded aspect, for a viewport with no saved state.
@@ -59,21 +58,27 @@ namespace PLUME.Viewer
 
         private int _aspect = DefaultAspect;
 
-        /// <param name="host">Shows its views, disposed with it.</param>
+        /// <param name="host">Shows its buffer views, disposed with it.</param>
+        /// <param name="stack">Shows the analysis layer chosen, disposed with it.</param>
         /// <param name="state">The <see cref="SaveState"/> of a saved layout, or null.</param>
-        public ViewportViewModel(ViewportViews views, ViewportViewHost host, string state)
+        public ViewportViewModel(ViewportViews views, AnalysisLayers layers, ViewportViewHost host,
+            ViewportLayerStack stack, string state)
         {
             _views = views;
+            _layers = layers;
             _host = host;
+            _stack = stack;
             _host.Closed += OnViewClosed;
             Restore(ParseState(state));
             _views.Add(this);
             _tab = (Title, TitleTooltip);
             _views.Changed += OnViewsChanged;
+            _layers.Changed += OnLayersChanged;
         }
 
         /// <summary>Raised once what <see cref="SaveState"/> saves changed: the aspect ratio, the kind chosen or the
-        /// view shown. A view tells when its display settings change through its slots.</summary>
+        /// view shown. A view tells when its display settings change through its slots. The layer chosen is not saved:
+        /// it lasts the session, as the results.</summary>
         public event Action StateChanged;
 
         /// <summary>Raised once <see cref="Title"/> or <see cref="TitleTooltip"/> changed.</summary>
@@ -99,34 +104,50 @@ namespace PLUME.Viewer
         /// <summary>Its name, numbered while several are open, e.g. "Viewport 2".</summary>
         public string Name => _views.Viewports.Count > 1 ? $"Viewport {IndexOf(_views.Viewports, this) + 1}" : "Viewport";
 
-        /// <summary>The view shown, null for the render or none.</summary>
+        /// <summary>The buffer shown, null for the render or none.</summary>
         public IViewportView View => _host.View;
 
-        /// <summary>The category of the views of its <see cref="Kind"/>, e.g. <see cref="ViewportViews.Analysis"/>;
-        /// null for the render.</summary>
-        public string ViewCategory => KindCategories[(int)Kind];
+        /// <summary>The analysis layer chosen over the render, null for none; kept while a buffer is shown, drawn only
+        /// over the render.</summary>
+        public AnalysisLayer Layer { get; private set; }
 
-        /// <summary>Whether its kind shows no view, e.g. the Analysis view without results: the camera then renders
+        /// <summary>Whether the layer is drawn: over the render only.</summary>
+        public bool ShowsLayer => Kind == ViewKind.Rgb && Layer != null;
+
+        /// <summary>Whether its kind shows no view, e.g. Buffers once its buffer was removed: the camera then renders
         /// nothing.</summary>
         public bool ShowsNoView => Kind != ViewKind.Rgb && View == null;
 
-        /// <summary>The title of its tab, short: its name, followed by the buffer it shows, e.g. "Viewport 2 · Depth";
-        /// the result it shows alone instead, a long name cut, e.g. "Position Heatmap 3 · 45 %" while generated.
+        /// <summary>What it draws over the render this frame, the bottom one first, with its view's name: the buffer's,
+        /// else the layer's entries drawn.</summary>
+        public IReadOnlyList<(ViewportSlots Slots, string Name)> Drawn
+        {
+            get
+            {
+                if (ShowsLayer)
+                    return _stack.Drawn;
+
+                _bufferDrawn[0] = (_host.Slots, _host.View?.Name);
+                return _bufferDrawn;
+            }
+        }
+
+        /// <summary>The views shown, the bottom one first, with their slots: the buffer, or the layer's entries.
         /// </summary>
+        public IEnumerable<(IViewportView View, ViewportSlots Slots)> Shown => ShowsLayer
+            ? _stack.Shown
+            : _host.View != null ? new[] { (_host.View, _host.Slots) } : Array.Empty<(IViewportView, ViewportSlots)>();
+
+        /// <summary>The title of its tab, short: its name, followed by the buffer or the layer it shows, e.g.
+        /// "Viewport 2 · Depth".</summary>
         public string Title => Kind switch
         {
-            ViewKind.Rgb => Name,
-            ViewKind.Analysis when View != null => $"{Shortened(View.Name)}{ProgressText}",
-            _ => $"{Name} · {View?.Name ?? KindNames[(int)Kind]}{ProgressText}"
+            ViewKind.Rgb => Layer != null ? $"{Name} · {Layer.Name}" : Name,
+            _ => $"{Name} · {View?.Name ?? KindNames[(int)Kind]}"
         };
 
-        /// <summary>The tooltip of its tab: its name, and what it shows in full, e.g. "Viewport 2 · Position Heatmap 3 ·
-        /// Main → PB Ground · 0:00–0:19.7".</summary>
+        /// <summary>The tooltip of its tab: its name, and what it shows in full.</summary>
         public string TitleTooltip => View != null ? $"{Name} · {View.Caption}" : Title;
-
-        /// <summary>What its progress bar says while the data of the view shown is generated, e.g. "Generating
-        /// Position Heatmap 3 · 45 %"; null once complete.</summary>
-        public string GeneratingText => _host.Slots.Progress != null ? $"Generating {View.Name}{ProgressText}" : null;
 
         /// <summary>
         /// The message over its render: why its view failed first, else why its kind shows none, else the view's own;
@@ -137,8 +158,10 @@ namespace PLUME.Viewer
         {
             get
             {
-                var inputs = (_host.Failure, ShowsNoView, Kind, _host.WasRemoved, _host.RemovalReason,
-                    Kind == ViewKind.Analysis && !_views.AnyInCategory(ViewportViews.Analysis), _host.Slots.Message);
+                var layer = ShowsLayer ? Layer : null;
+                var inputs = (layer != null ? _stack.Failure : _host.Failure, ShowsNoView, _host.WasRemoved,
+                    _host.RemovalReason, layer, layer != null && !HasVisibleEntry(layer),
+                    layer != null ? LayerMessage() : _host.Slots.Message);
                 if (_messageWorkedOut && inputs == _messageInputs)
                     return _message;
 
@@ -151,9 +174,12 @@ namespace PLUME.Viewer
 
         private (string Text, string Tooltip, HelpBoxMessageType Type)? WorkOutMessage()
         {
-            var message = _host.Failure != null ? (_host.Failure, HelpBoxMessageType.Error)
-                : ShowsNoView ? (EmptyViewText(), HelpBoxMessageType.Info)
-                : _host.Slots.Message;
+            var (failure, showsNoView, _, _, layer, showsNothing, slotMessage) = _messageInputs;
+            (string Text, HelpBoxMessageType Type)? message = failure != null ? (failure, HelpBoxMessageType.Error)
+                : showsNoView ? (EmptyViewText(), HelpBoxMessageType.Info)
+                : showsNothing ? ($"{layer.Name} shows nothing. Add results to it, or show its entries, in the " +
+                                  "Layers panel.", HelpBoxMessageType.Info)
+                : slotMessage;
             if (message is not { } shown)
                 return null;
 
@@ -166,10 +192,30 @@ namespace PLUME.Viewer
                 shown.Type);
         }
 
-        // How far the data of the view shown is generated, after a separator, e.g. " · 45 %"; empty once complete.
-        private string ProgressText => _host.Slots.Progress is { } progress
-            ? $" · {Mathf.FloorToInt(progress.Value * 100)} %"
-            : "";
+        private static bool HasVisibleEntry(AnalysisLayer layer)
+        {
+            var entries = layer.Entries;
+            for (var i = 0; i < entries.Count; i++)
+            {
+                if (entries[i].Visible)
+                    return true;
+            }
+
+            return false;
+        }
+
+        // The message of the top entry drawn saying one.
+        private (string, HelpBoxMessageType)? LayerMessage()
+        {
+            var drawn = _stack.Drawn;
+            for (var i = drawn.Count - 1; i >= 0; i--)
+            {
+                if (drawn[i].Slots.Message is { } message)
+                    return message;
+            }
+
+            return null;
+        }
 
         /// <summary>The views a kind offers in the field beside it, none for the render.</summary>
         public IReadOnlyList<IViewportView> ViewsOf(ViewKind kind) => kind == ViewKind.Rgb
@@ -190,6 +236,17 @@ namespace PLUME.Viewer
         /// last had here.</summary>
         public void Show(IViewportView view) => Show(KindOf(view), view);
 
+        public void ShowLayer(AnalysisLayer layer)
+        {
+            if (layer == Layer)
+                return;
+
+            Layer = layer;
+            _stack.Show(ShowsLayer ? Layer : null);
+            RefreshTitle();
+            _views.NotifyChanged();
+        }
+
         /// <summary>State saved with the layout: the aspect ratio and the view with its display settings. A viewport
         /// always opens on the main camera.</summary>
         public string SaveState()
@@ -200,32 +257,28 @@ namespace PLUME.Viewer
             });
         }
 
-        /// <summary>Updates the view shown for the frame about to render, see <see cref="ViewportViewHost.Update"/>.
-        /// </summary>
+        /// <summary>Updates the views shown for the frame about to render, see <see cref="ViewportViewHost.Update"/>:
+        /// the buffer's, or the layer's entries.</summary>
         public void Update(in ViewportFrame frame)
         {
-            _host.Update(frame);
-            // The view's update tells how far its data is generated, which the title shows: told again once that
-            // changes only, as the title is a string built. The other changes are told as they happen.
-            var progress = _host.Slots.Progress is { } shown ? Mathf.FloorToInt(shown.Value * 100) : (int?)null;
-            if (progress != _tabProgress)
-                RefreshTitle();
+            if (ShowsLayer)
+                _stack.Update(frame);
+            else
+                _host.Update(frame);
         }
 
         public void Dispose()
         {
             _host.Closed -= OnViewClosed;
             _views.Changed -= OnViewsChanged;
+            _layers.Changed -= OnLayersChanged;
             _host.Dispose();
+            _stack.Dispose();
             _views.Remove(this);
         }
 
         private static ViewKind KindOf(IViewportView view) =>
             (ViewKind)Math.Max(0, Array.IndexOf(KindCategories, view.Category));
-
-        private static string Shortened(string name) => name.Length <= MaxShortNameLength
-            ? name
-            : name[..(MaxShortNameLength - 1)].TrimEnd() + "…";
 
         private void Show(ViewKind kind, IViewportView view)
         {
@@ -240,6 +293,8 @@ namespace PLUME.Viewer
             if (view != null)
                 _lastShown[kind] = view;
 
+            // The layer over the render only.
+            _stack.Show(ShowsLayer ? Layer : null);
             ViewChanged();
         }
 
@@ -247,9 +302,35 @@ namespace PLUME.Viewer
         private void OnViewClosed()
         {
             if (_host.Failure != null)
+            {
                 Kind = ViewKind.Rgb;
+                _stack.Show(Layer);
+            }
 
             ViewChanged();
+        }
+
+        // Its layer drawn again as it changed, or none once removed.
+        private void OnLayersChanged()
+        {
+            if (Layer != null && !Contains(_layers.All, Layer))
+                Layer = null;
+
+            _stack.Show(ShowsLayer ? Layer : null);
+            // Its name, which the message may say, may have changed.
+            _messageWorkedOut = false;
+            RefreshTitle();
+        }
+
+        private static bool Contains(IReadOnlyList<AnalysisLayer> layers, AnalysisLayer layer)
+        {
+            for (var i = 0; i < layers.Count; i++)
+            {
+                if (layers[i] == layer)
+                    return true;
+            }
+
+            return false;
         }
 
         private void ViewChanged()
@@ -264,7 +345,6 @@ namespace PLUME.Viewer
 
         private void RefreshTitle()
         {
-            _tabProgress = _host.Slots.Progress is { } progress ? Mathf.FloorToInt(progress.Value * 100) : null;
             var tab = (Title, TitleTooltip);
             if (tab == _tab)
                 return;
@@ -284,17 +364,10 @@ namespace PLUME.Viewer
             return -1;
         }
 
-        private string EmptyViewText()
-        {
-            var label = ViewChoiceLabels[(int)Kind];
-            var noResults = Kind == ViewKind.Analysis && ViewsOf(ViewKind.Analysis).Count == 0;
-            if (_host.WasRemoved)
-                return $"{_host.RemovalReason ?? $"{label} deleted."} " +
-                       (noResults ? "Generate one from Window ▸ Analysis." : $"Choose another in {label}.");
-            if (!noResults)
-                return $"No {label.ToLowerInvariant()} shown. Choose one in {label}.";
-            return "No result to show. Generate one from Window ▸ Analysis.";
-        }
+        // Of the buffers, the only kind with views to choose.
+        private string EmptyViewText() => _host.WasRemoved
+            ? $"{_host.RemovalReason ?? "Buffer deleted."} Choose another in Buffer."
+            : "No buffer shown. Choose one in Buffer.";
 
         // The view saved, its kind's field showing nothing when it no longer exists, e.g. a result of an earlier
         // session; the render for an unknown kind.

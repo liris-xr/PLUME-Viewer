@@ -328,8 +328,7 @@ namespace PLUME.Tests
         public void AnAddonsView_DrawsAPathOverTheRender_AndItsLabelledPoint()
         {
             var view = new PathView();
-            using var layers = new ViewportLayers(new VisualElement(), _target, () => _camera, new VisualElement(),
-                new VisualElement());
+            using var layers = new ViewportLayers(new VisualElement(), _target, () => _camera, new VisualElement());
             var host = new ViewportViewHost(new ViewportViews(new IViewportView[] { view }), layers.Overlay,
                 layers.Annotations, null);
             try

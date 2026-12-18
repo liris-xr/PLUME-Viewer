@@ -14,9 +14,9 @@ namespace PLUME.Viewer
     /// <summary>
     /// A viewport of the replay, with cameras of its own: the main window can show several, from different points of
     /// view. Its toolbar chooses the camera (the recorded main camera, a free camera or a top view), the aspect ratio
-    /// and the view: the render, a buffer or an analysis' result (see <see cref="IViewportView"/>). What it shows is
-    /// its <see cref="ViewModel"/>'s, which it draws and forwards the user's choices to. The viewport last hovered or
-    /// focused is the active one, whose camera the pickers and analyses use.
+    /// and the view: the render, over which an analysis layer is chosen, or a buffer (see <see cref="IViewportView"/>).
+    /// What it shows is its <see cref="ViewModel"/>'s, which it draws and forwards the user's choices to. The viewport
+    /// last hovered or focused is the active one, whose camera the pickers and analyses use.
     /// </summary>
     public sealed class Viewport : IDisposable
     {
@@ -66,7 +66,8 @@ namespace PLUME.Viewer
 
         private readonly DropdownField _viewField;
         private readonly DropdownField _bufferField;
-        private readonly ResultPickerField _resultField;
+        private readonly DropdownField _layerField;
+        private readonly AnalysisLayers _analysisLayers;
         private readonly ToolbarControlField _toolbarControl = new();
         private readonly Button _viewSettingsButton;
 
@@ -74,6 +75,7 @@ namespace PLUME.Viewer
         private (string Text, string Tooltip, HelpBoxMessageType Type)? _shownMessage;
 
         private readonly ViewportViewHost _host;
+        private readonly ViewportLayerStack _stack;
 
         // The pointer over the render, in its viewport coordinates, null when not over it.
         private Vector2? _pointer;
@@ -85,21 +87,19 @@ namespace PLUME.Viewer
         private readonly VisualElement _bufferingIndicator;
         private readonly VisualElement _bufferingSpinner;
         private readonly Label _generatingLabel;
-
-        // How far the data of the view shown is generated, with a way to cancel it.
-        private readonly VisualElement _progress = new();
-        private readonly VisualElement _progressFill = new() { pickingMode = PickingMode.Ignore };
-        private readonly Label _progressLabel = new() { pickingMode = PickingMode.Ignore };
         private const float SpinnerDegreesPerSecond = 360;
         private readonly Func<bool> _isMaximized;
         private readonly PreviewHighlight _selection;
 
-        // The settings popover open, of the view's settings and of its toolbar control while narrow; null while closed.
+        // The settings popover open, of the views' settings and of their toolbar controls but the toolbar's; null while
+        // closed. With the slots of each view, and the settings they held then: closed once one no longer holds them.
         private VisualElement _settingsPopover;
-        private VisualElement _settingsShown;
-        private int _settingsGeneration;
-        private ToolbarControlField _popoverControl;
+        private readonly List<(ViewportSlots Slots, VisualElement Settings, ToolbarControlField Control)>
+            _settingsShown = new();
         private bool _narrow;
+
+        // The slots whose control the toolbar shows, null for none.
+        private ViewportSlots _toolbarSlots;
         private Vector2Int _aspect;
 
         // The recorded size the aspect choices name, null while unknown.
@@ -120,6 +120,7 @@ namespace PLUME.Viewer
         {
             _player = player;
             _views = player.Views;
+            _analysisLayers = player.Layers;
             _isMaximized = isMaximized;
             Root = Resources.Load<VisualTreeAsset>("UI/Uxml/preview").Instantiate();
             Root.AddToClassList("preview-panel");
@@ -156,39 +157,28 @@ namespace PLUME.Viewer
             _viewField.choices = ViewportViewModel.KindNames.ToList();
             _viewField.RegisterValueChangedCallback(_ => ViewModel.ChooseKind((ViewKind)_viewField.index));
             _bufferField = Root.Q<DropdownField>("buffer-choice");
+            _layerField = Root.Q<DropdownField>("layer-choice");
             // Not for the texts the fields show, notified too.
             _bufferField.RegisterValueChangedCallback(evt =>
             {
                 if (evt.target == _bufferField)
                     ChooseBuffer(_bufferField.index);
             });
-            // The results' field beside the buffers', one shown at a time, then the view's control.
-            _resultField = new ResultPickerField("Result:", _views) { name = "result-choice" };
-            _bufferField.parent.Insert(_bufferField.parent.IndexOf(_bufferField) + 1, _resultField);
-            _resultField.parent.Insert(_resultField.parent.IndexOf(_resultField) + 1, _toolbarControl);
-            _resultField.tooltip = "The result shown: click to search the results of every analysis.";
-            _resultField.RegisterValueChangedCallback(evt =>
+            _layerField.RegisterValueChangedCallback(evt =>
             {
-                if (evt.target == _resultField && _views.Find(evt.newValue) is { } result)
-                    ViewModel.Show(result);
+                if (evt.target == _layerField)
+                    ViewModel.ShowLayer(_layerField.index > 0 ? _analysisLayers.All[_layerField.index - 1] : null);
             });
+            // The views' control after the fields choosing them.
+            _layerField.parent.Insert(_layerField.parent.IndexOf(_layerField) + 1, _toolbarControl);
             _viewSettingsButton.clicked += ShowViewSettings;
             _screenshotButton = Root.Q<Button>("screenshot");
             _screenshotButton.clicked += TakeScreenshot;
 
             // The layers render before every frame, also while the viewer tears the rig down.
             Camera LayersCamera() => Rig != null && Rig.Current != null ? Rig.Current.GetCamera() : null;
-            Layers = new ViewportLayers(Render, Rig.Texture, LayersCamera, _progress, _message);
+            Layers = new ViewportLayers(Render, Rig.Texture, LayersCamera, _message);
             _message.AddToClassList("viewport-message");
-            _progress.AddToClassList("viewport-progress");
-            _progressFill.AddToClassList("viewport-progress__fill");
-            _progressLabel.AddToClassList("viewport-progress__label");
-            var cancelGeneration = new Button(() => _host.Slots.Progress?.Cancel?.Invoke())
-                { text = "Cancel", tooltip = "Cancel the generation, as its analysis panel does" };
-            cancelGeneration.AddToClassList("viewport-progress__cancel");
-            _progress.Add(_progressFill);
-            _progress.Add(_progressLabel);
-            _progress.Add(cancelGeneration);
 
             Root.RegisterCallback<PointerEnterEvent>(_ => Activate());
             Render.RegisterCallback<FocusInEvent>(_ => Activate());
@@ -209,15 +199,17 @@ namespace PLUME.Viewer
             RefreshCameraControls();
 
             _host = new ViewportViewHost(_views, Layers.Overlay, Layers.Annotations, stateChanged);
-            ViewModel = new ViewportViewModel(_views, _host, state);
+            _stack = new ViewportLayerStack(_views, Layers.Overlay, Layers.Annotations, stateChanged);
+            ViewModel = new ViewportViewModel(_views, _analysisLayers, _host, _stack, state);
             _aspectField.index = Mathf.Clamp(ViewModel.Aspect, 0, AspectPresets.Length);
             ViewModel.Aspect = _aspectField.index;
             _aspectField.RegisterValueChangedCallback(_ => ViewModel.Aspect = _aspectField.index);
             ViewModel.StateChanged += stateChanged;
             PlayerLoopHelper.AddAction(PlayerLoopTiming.PostLateUpdate, new ViewUpdates(this));
 
-            // Views are renamed, added and removed, and the view shown changes.
+            // Views are renamed, added and removed, and the view shown changes; layers too.
             _views.Changed += RefreshViewControls;
+            _analysisLayers.Changed += RefreshViewControls;
             RefreshViewControls();
 
             Active ??= this;
@@ -244,14 +236,7 @@ namespace PLUME.Viewer
                 return;
 
             _maximizeButton.SetStateWithoutNotify(_isMaximized());
-            var progress = _host.Slots.Progress;
-            _progress.style.display = progress != null ? DisplayStyle.Flex : DisplayStyle.None;
-            _generatingLabel.style.display = generating && progress == null ? DisplayStyle.Flex : DisplayStyle.None;
-            if (progress is { } shown)
-            {
-                _progressFill.style.width = Length.Percent(shown.Value * 100);
-                _progressLabel.text = ViewModel.GeneratingText;
-            }
+            _generatingLabel.style.display = generating ? DisplayStyle.Flex : DisplayStyle.None;
 
             _bufferingIndicator.style.display = buffering ? DisplayStyle.Flex : DisplayStyle.None;
             if (buffering)
@@ -274,6 +259,7 @@ namespace PLUME.Viewer
             _selection.Hide();
             CloseViewSettings();
             _views.Changed -= RefreshViewControls;
+            _analysisLayers.Changed -= RefreshViewControls;
             ViewModel.Dispose();
             Layers.Dispose();
             _player.ReleasePreviewRig(Rig);
@@ -330,9 +316,9 @@ namespace PLUME.Viewer
             var replayVersion = replay?.SamplesVersion ?? 0;
             ViewModel.Update(new ViewportFrame(camera, _player.GetCurrentPlayTimeInNanoseconds(),
                 new Vector2Int(camera.pixelWidth, camera.pixelHeight), replayVersion, _pointer, replay));
-            // What the view drew for this frame.
-            Layers.Annotations.Draw(camera, Layers.CameraRenders ? null : _host.Slots.Layer);
-            Layers.Show(_host.Slots, ViewModel.ShowsNoView, _host.View?.Name);
+            // What the views drew for this frame, over the layer covering the render, if any.
+            Layers.Show(ViewModel.Drawn, ViewModel.ShowsNoView);
+            Layers.Annotations.Draw(camera, Layers.CoveringLayer);
         }
 
         private void OnPointerMove(PointerMoveEvent evt)
@@ -387,10 +373,12 @@ namespace PLUME.Viewer
                     Rig.Current.GetCamera().Render();
             }
 
-            var view = _host.View;
+            var shown = ViewModel.Shown.Select(view => view.View).ToList();
+            var name = ViewModel.ShowsLayer ? ViewModel.Layer.Name
+                : _host.View?.Name ?? ViewportViewModel.KindNames[(int)ViewKind.Rgb];
             ViewportScreenshot.Take(Layers, Root.panel.visualTree, _player.RecordPath,
-                _player.GetCurrentPlayTimeInNanoseconds(), view?.Name ?? ViewportViewModel.KindNames[(int)ViewKind.Rgb],
-                view?.Warnings.ToArray() ?? Array.Empty<string>(), RawUnavailability, ReadRaw);
+                _player.GetCurrentPlayTimeInNanoseconds(), name,
+                shown.SelectMany(view => view.Warnings).ToArray(), RawUnavailability, ReadRaw);
         }
 
         private void ChooseBuffer(int index)
@@ -405,7 +393,8 @@ namespace PLUME.Viewer
             var kind = ViewModel.Kind;
             _viewField.SetValueWithoutNotify(ViewportViewModel.KindNames[(int)kind]);
             _bufferField.style.display = kind == ViewKind.Buffers ? DisplayStyle.Flex : DisplayStyle.None;
-            _resultField.style.display = kind == ViewKind.Analysis ? DisplayStyle.Flex : DisplayStyle.None;
+            // Over the render only: a buffer shows the scene as it is.
+            _layerField.style.display = kind == ViewKind.Rgb ? DisplayStyle.Flex : DisplayStyle.None;
             if (kind == ViewKind.Buffers)
             {
                 var buffers = ViewModel.ViewsOf(ViewKind.Buffers);
@@ -413,26 +402,57 @@ namespace PLUME.Viewer
                 _bufferField.SetValueWithoutNotify(_host.View?.Name ?? "None");
                 _bufferField.SetEnabled(buffers.Count > 0);
             }
-            else if (kind == ViewKind.Analysis)
+            else
             {
-                _resultField.SetValueWithoutNotify(_host.View?.Id);
+                _layerField.choices = LayerChoices(_analysisLayers.All);
+                _layerField.SetValueWithoutNotify(ViewModel.Layer?.Name ?? NoLayer);
             }
 
             RefreshViewSlots();
         }
 
-        // What the view's slots ask of the viewport, and what the viewport says of the view.
+        private const string NoLayer = "None";
+
+        /// <summary>What the Analysis Layer field offers: none, then each layer by name.</summary>
+        internal static List<string> LayerChoices(IReadOnlyList<AnalysisLayer> layers) =>
+            new[] { NoLayer }.Concat(layers.Select(layer => layer.Name)).ToList();
+
+        // What the views' slots ask of the viewport, and what the viewport says of the views.
         private void RefreshViewSlots()
         {
-            var slots = _host.Slots;
+            var drawn = ViewModel.Drawn;
             var narrow = Root.layout.width < NarrowWidth;
-            _toolbarControl.Show(narrow ? null : slots.ToolbarControl);
-            _popoverControl?.Show(narrow ? slots.ToolbarControl : null);
-            _viewSettingsButton.SetEnabled(slots.Settings != null || narrow && slots.ToolbarControl != null);
-            Layers.Show(slots, ViewModel.ShowsNoView, _host.View?.Name);
+
+            // The toolbar shows the top view's control; the settings, every other's, and the views' settings.
+            _toolbarSlots = null;
+            var hasSettings = false;
+            var controls = 0;
+            for (var i = drawn.Count - 1; i >= 0; i--)
+            {
+                var slots = drawn[i].Slots;
+                hasSettings |= slots.Settings != null;
+                if (slots.ToolbarControl == null)
+                    continue;
+
+                controls++;
+                _toolbarSlots ??= slots;
+            }
+
+            if (narrow)
+                _toolbarSlots = null;
+            _toolbarControl.Show(_toolbarSlots?.ToolbarControl);
+            _viewSettingsButton.SetEnabled(hasSettings || controls > (_toolbarSlots != null ? 1 : 0));
+            Layers.Show(drawn, ViewModel.ShowsNoView);
 
             // Of a view hidden, or whose settings changed; or now offering its control in its toolbar instead.
-            if (_settingsShown != slots.Settings || _settingsGeneration != _host.Generation || _narrow != narrow)
+            var stale = _narrow != narrow;
+            foreach (var (slots, settings, control) in _settingsShown)
+            {
+                stale |= slots.Settings != settings;
+                control.Show(slots == _toolbarSlots ? null : slots.ToolbarControl);
+            }
+
+            if (stale)
                 CloseViewSettings();
             _narrow = narrow;
 
@@ -447,31 +467,43 @@ namespace PLUME.Viewer
             }
         }
 
+        // Each view's settings, the top view's first, titled by its name when there are several.
         private void ShowViewSettings()
         {
             CloseViewSettings();
-            var slots = _host.Slots;
-            if (_host.View == null || slots.Settings == null && slots.ToolbarControl == null)
+            var shown = ViewModel.Shown.Where(view => view.Slots.Settings != null ||
+                                                      view.Slots.ToolbarControl != null && view.Slots != _toolbarSlots)
+                .Reverse().ToList();
+            if (shown.Count == 0)
                 return;
 
             var content = new VisualElement();
-            _popoverControl = new ToolbarControlField();
-            _popoverControl.Show(_narrow ? slots.ToolbarControl : null);
-            content.Add(_popoverControl);
-            if (slots.Settings != null)
-                content.Add(slots.Settings);
+            foreach (var (view, slots) in shown)
+            {
+                if (shown.Count > 1)
+                {
+                    var viewTitle = new Label(view.Name);
+                    viewTitle.AddToClassList("module-section__title");
+                    content.Add(viewTitle);
+                }
 
-            _settingsShown = slots.Settings;
-            _settingsGeneration = _host.Generation;
-            _settingsPopover = ViewSettingsPopover.Show(_viewSettingsButton, _host.View.Name, content);
+                var control = new ToolbarControlField();
+                control.Show(slots == _toolbarSlots ? null : slots.ToolbarControl);
+                content.Add(control);
+                if (slots.Settings != null)
+                    content.Add(slots.Settings);
+                _settingsShown.Add((slots, slots.Settings, control));
+            }
+
+            var title = ViewModel.ShowsLayer ? ViewModel.Layer.Name : shown[0].View.Name;
+            _settingsPopover = ViewSettingsPopover.Show(_viewSettingsButton, title, content);
         }
 
         private void CloseViewSettings()
         {
             _settingsPopover?.RemoveFromHierarchy();
             _settingsPopover = null;
-            _settingsShown = null;
-            _popoverControl = null;
+            _settingsShown.Clear();
         }
 
         private void RefreshCameraControls()

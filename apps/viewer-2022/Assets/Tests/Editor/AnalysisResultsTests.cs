@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using PLUME.Viewer;
@@ -24,6 +25,53 @@ namespace PLUME.Tests
         {
             Disposals++;
             ShownWhenDisposed.Add(IsShown());
+        }
+    }
+
+    // A view of a result stacked in layers, drawing nothing, named after its result as a visualizer's view is.
+    internal sealed class FakeLayerView : IViewportView
+    {
+        public Func<string> NameOf;
+
+        public FakeLayerView(string id, string name) => (Id, _name) = (id, name);
+
+        private readonly string _name;
+        public string Id { get; }
+        public string Name => NameOf?.Invoke() ?? _name;
+        public string Category => ViewportViews.Visualizers;
+        public string Caption => Name;
+        public IReadOnlyList<string> Warnings => Array.Empty<string>();
+
+        // The slots it was last shown in, and how many times it was updated.
+        public ViewportSlots Slots;
+        public int Updates;
+        public bool CoversRender;
+        public string Message;
+
+        public IViewportViewInstance Show(ViewportSlots slots, string savedState)
+        {
+            Slots = slots;
+            return new Instance(this);
+        }
+
+        private sealed class Instance : IViewportViewInstance
+        {
+            private readonly FakeLayerView _view;
+
+            public Instance(FakeLayerView view) => _view = view;
+
+            public void Update(in ViewportFrame frame)
+            {
+                _view.Updates++;
+                _view.Slots.CoversRender = _view.CoversRender;
+                _view.Slots.Message = _view.Message != null ? (_view.Message, HelpBoxMessageType.Info) : null;
+            }
+
+            public string SaveState() => null;
+
+            public void Dispose()
+            {
+            }
         }
     }
 
@@ -81,48 +129,39 @@ namespace PLUME.Tests
         }
     }
 
-    // A viewport without a player, set to a category of views: its host shows them, as a Viewport's does.
-    internal sealed class TestViewport : IViewport, IDisposable
+    // Viewports without a player, showing their render: their layers' entries are shown, as a Viewport's are.
+    internal static class TestViewport
     {
-        public readonly ViewportViewHost Host;
-
-        public TestViewport(ViewportViews views, string category)
+        public static ViewportViewModel Create(ViewportViews views, AnalysisLayers layers)
         {
-            Host = new ViewportViewHost(views, new VisualElement(), new Annotations(), null);
-            ViewCategory = category;
-            views.Add(this);
+            var overlay = new VisualElement();
+            var annotations = new Annotations();
+            return new ViewportViewModel(views, layers, new ViewportViewHost(views, overlay, annotations, null),
+                new ViewportLayerStack(views, overlay, annotations, null), null);
         }
 
-        public string Name => "Test Viewport";
-        public IViewportView View => Host.View;
-        public string ViewCategory { get; private set; }
+        // The views it shows, the bottom one first.
+        public static List<IViewportView> ShownViews(this ViewportViewModel viewport) =>
+            viewport.Shown.Select(shown => shown.View).ToList();
 
-        public void Show(IViewportView view)
-        {
-            ViewCategory = view.Category;
-            Host.Show(view, null);
-        }
-
-        public void Dispose() => Host.Dispose();
+        // As before its camera renders, without a camera.
+        public static void UpdateWithoutCamera(this ViewportViewModel viewport) =>
+            viewport.Update(new ViewportFrame(null, 0, Vector2Int.zero, 0, null));
     }
 
-    // The results of an analysis, as its panel sees them: numbered and named, placed in the viewports, discarded and
+    // The results of an analysis, as its panel sees them: numbered and named, listed for the layers, discarded and
     // exported. Without a GPU, the viewports draw nothing.
     public class AnalysisResultsTests
     {
         private FillingAnalysis _analysis;
         private ViewportViews _views;
         private AnalysisResults<NoParameters, FillingResult> _results;
-        private readonly List<TestViewport> _viewports = new();
-
-        // The views new viewports were opened for.
-        private readonly List<IViewportView> _opened = new();
 
         [SetUp]
         public void SetUp()
         {
             _analysis = new FillingAnalysis();
-            _views = new ViewportViews(Array.Empty<IViewportView>()) { openNewViewport = _opened.Add };
+            _views = new ViewportViews(Array.Empty<IViewportView>());
             _results = new AnalysisResults<NoParameters, FillingResult>(_analysis, _views,
                 (_, number) => new ResultDescription("Test", number, "", default));
         }
@@ -132,17 +171,6 @@ namespace PLUME.Tests
         {
             _analysis.CancelGeneration();
             _results.Dispose();
-            foreach (var viewport in _viewports)
-                viewport.Dispose();
-            _viewports.Clear();
-            _opened.Clear();
-        }
-
-        private TestViewport Viewport(string category)
-        {
-            var viewport = new TestViewport(_views, category);
-            _viewports.Add(viewport);
-            return viewport;
         }
 
         private FillingResult Generate()
@@ -153,72 +181,62 @@ namespace PLUME.Tests
             return result;
         }
 
-        // Left filling, at its first frame.
-        private FillingResult BeginGenerating()
-        {
-            var result = new FillingResult();
-            _analysis.Start(result, 4);
-            return result;
-        }
-
         [Test]
-        public void ACompleteGeneration_AddsItsResult()
+        public void ACompleteGeneration_AddsItsResult_ItsViewsListedFirst()
         {
+            var added = new List<(FillingResult Result, bool Listed)>();
+            _results.Added += result => added.Add((result, _views.All.Contains(_results.ViewOf(result))));
+
             var result = Generate();
 
             CollectionAssert.AreEqual(new[] { result }, _results.All);
             Assert.That(_results.ViewOf(result).Name, Is.EqualTo("Test 1"));
             CollectionAssert.AreEqual(new[] { _results.ViewOf(result) }, _views.All);
+            CollectionAssert.AreEqual(new[] { _results.ViewOf(result) }, _results.LayerViewsOf(result));
+            CollectionAssert.AreEqual(new[] { (result, true) }, added);
         }
 
         [Test]
-        public void ANewResult_ShowsInTheViewportsShowingAResultOfTheSameAnalysis()
+        public void TheVisualizersDrawingAResult_AreViewsOfItToo_NamedAfterIt_AndLeaveWithIt()
         {
-            var earlier = Generate();
-            var empty = Viewport(ViewportViews.Analysis);
-            var first = Viewport(ViewportViews.Analysis);
-            var render = Viewport(null);
-            var second = Viewport(ViewportViews.Analysis);
-            first.Show(_results.ViewOf(earlier));
-            second.Show(_results.ViewOf(earlier));
-
-            var view = _results.ViewOf(Generate());
-
-            Assert.That(first.View, Is.SameAs(view));
-            Assert.That(second.View, Is.SameAs(view));
-            Assert.That(empty.View, Is.Null);
-            Assert.That(render.View, Is.Null);
-            CollectionAssert.DoesNotContain(_opened, view);
-        }
-
-        [Test]
-        public void WithoutThem_ANewResultShowsInTheFirstAnalysisViewportShowingNoResult()
-        {
-            var render = Viewport(null);
-            var buffers = Viewport(ViewportViews.Buffers);
-            var first = Viewport(ViewportViews.Analysis);
-            var second = Viewport(ViewportViews.Analysis);
-
+            var visualizer = new FakeLayerView("visualizer/scanpath", "Scanpath");
+            using var results = new AnalysisResults<NoParameters, FillingResult>(_analysis, _views,
+                (_, number) => new ResultDescription("Test", number, "", default),
+                (_, name) =>
+                {
+                    visualizer.NameOf = name;
+                    return new IViewportView[] { visualizer };
+                });
             var result = Generate();
 
-            Assert.That(first.View, Is.SameAs(_results.ViewOf(result)));
-            Assert.That(second.View, Is.Null);
-            Assert.That(render.View, Is.Null);
-            Assert.That(buffers.View, Is.Null);
-            Assert.That(_opened, Is.Empty);
+            Assert.That(results.LayerViewsOf(result), Is.EqualTo(new IViewportView[]
+                { results.ViewOf(result), visualizer }));
+            Assert.That(visualizer.NameOf(), Is.EqualTo("Test 1"));
+            results.Rename(result, "Participant 3");
+            Assert.That(visualizer.NameOf(), Is.EqualTo("Participant 3"));
+
+            results.Delete(result);
+
+            CollectionAssert.DoesNotContain(_views.All, visualizer);
         }
 
         [Test]
-        public void WithNeither_ANewResultOpensANewViewport()
+        public void ACancelledOrFailedGeneration_AddsNoResultNorView([Values] bool fails)
         {
-            var render = Viewport(null);
-            var buffers = Viewport(ViewportViews.Buffers);
+            var result = new FillingResult();
+            var added = 0;
+            _results.Added += _ => added++;
+            _analysis.Failure = fails ? "No usable gaze." : null;
 
-            var result = Generate();
+            _analysis.Start(result, 4);
+            if (!fails)
+                _analysis.CancelGeneration();
+            _analysis.ResumeUntilEnded();
 
-            CollectionAssert.AreEqual(new[] { _results.ViewOf(result) }, _opened);
-            Assert.That(render.View, Is.Null);
-            Assert.That(buffers.View, Is.Null);
+            Assert.That(_results.All, Is.Empty);
+            Assert.That(_views.All, Is.Empty);
+            Assert.That(added, Is.Zero);
+            Assert.That(result.Disposals, Is.Zero, "never returned");
         }
 
         [Test]
@@ -255,51 +273,6 @@ namespace PLUME.Tests
             _results.Rename(result, " ");
 
             Assert.That(_results.ViewOf(result).Name, Is.EqualTo("Test 1"));
-        }
-
-        [Test]
-        public void ACancelledResult_ShowsAgainTheResultItReplaced()
-        {
-            var viewport = Viewport(ViewportViews.Analysis);
-            var earlier = Generate();
-            BeginGenerating();
-            Assert.That((viewport.View as AnalysisResultView)?.Result, Is.Null, "the generation's progress");
-
-            _analysis.CancelGeneration();
-
-            Assert.That(viewport.View, Is.SameAs(_results.ViewOf(earlier)));
-            CollectionAssert.AreEqual(new[] { earlier }, _results.All);
-        }
-
-        [Test]
-        public void ACancelledResult_LeavesItsViewportsSayingSo()
-        {
-            // Not shown in the viewport, which the new result then shows in as it shows no result.
-            Generate();
-            var viewport = Viewport(ViewportViews.Analysis);
-            BeginGenerating();
-
-            _analysis.CancelGeneration();
-
-            Assert.That(viewport.View, Is.Null);
-            Assert.That(viewport.Host.RemovalReason, Is.EqualTo("Test 2 was cancelled."));
-            Assert.That(_results.All, Has.Count.EqualTo(1));
-        }
-
-        [Test]
-        public void AFailedResult_LeavesItsViewportsSayingWhy()
-        {
-            var viewport = Viewport(ViewportViews.Analysis);
-            var result = new FillingResult();
-            _analysis.Failure = "No usable gaze.";
-
-            _analysis.Start(result, 1);
-            _analysis.ResumeUntilEnded();
-
-            Assert.That(viewport.View, Is.Null);
-            Assert.That(viewport.Host.RemovalReason, Is.EqualTo("Test 1 failed: No usable gaze."));
-            Assert.That(_results.All, Is.Empty);
-            Assert.That(result.Disposals, Is.Zero, "never returned");
         }
 
         [Test]

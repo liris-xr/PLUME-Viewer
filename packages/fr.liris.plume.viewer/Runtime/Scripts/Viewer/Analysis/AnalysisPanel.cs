@@ -44,8 +44,9 @@ namespace PLUME.Viewer
 
     /// <summary>
     /// The panel of an analysis: a field per parameter, gating and starting its generation, then a card per result,
-    /// its parameters as rows. Every analysis has the same. It runs the generations: one at a time, going on at each
-    /// frame, its record queries made over the parameters' time range.
+    /// its parameters as rows, and the analysis layers it is in. Every analysis has the same. It runs the generations:
+    /// one at a time, going on at each frame, its record queries made over the parameters' time range; and offers each
+    /// new result to the layers.
     /// </summary>
     internal sealed class AnalysisPanel<TParameters, TResult> : AnalysisPanel
         where TParameters : AnalysisParameters, new() where TResult : AnalysisResult
@@ -77,8 +78,8 @@ namespace PLUME.Viewer
         // Why the last generation did not finish, or what to know of its result, above the generate button.
         private readonly HelpBox _generationMessage;
 
-        // The viewports each result card says the result is shown in.
-        private readonly List<(Label Label, AnalysisResultView View, string DataSetName)> _shownIn = new();
+        // The layers each result card says a view of the result is in, with the view's name on the card if several.
+        private readonly List<(Label Label, IViewportView View, string PartName)> _inLayers = new();
 
         // Made once the record is loaded, for the parameters left empty to take it (see Open).
         private ParametersForm _options;
@@ -127,12 +128,12 @@ namespace PLUME.Viewer
             _generateButton.clicked += Generate;
             _cancelButton.clicked += analysis.CancelGeneration;
 
-            // Without a result while it is generated.
             _results = new AnalysisResults<TParameters, TResult>(analysis, _player.Views, (result, number) =>
-                new ResultDescription(analysis.Title, number, result == null ? "" : CardOf(result).Source,
-                    result?.TimeRange ?? default));
+                    new ResultDescription(analysis.Title, number, CardOf(result).Source, result.TimeRange),
+                (result, name) => _player.Visualizers?.Open(result, name) ?? Array.Empty<IViewportView>());
             _results.Changed += DrawResults;
-            _player.Views.Changed += RefreshShownIn;
+            _results.Added += OfferToLayers;
+            _player.Layers.Changed += RefreshInLayers;
             DrawResults();
         }
 
@@ -148,7 +149,7 @@ namespace PLUME.Viewer
 
         public override void Dispose()
         {
-            _player.Views.Changed -= RefreshShownIn;
+            _player.Layers.Changed -= RefreshInLayers;
             foreach (var result in _results.All)
                 CloseVisualizers(result);
             _results.Dispose();
@@ -246,7 +247,7 @@ namespace PLUME.Viewer
             _noResults.style.display = hasResults ? DisplayStyle.None : DisplayStyle.Flex;
             _cards.style.display = hasResults ? DisplayStyle.Flex : DisplayStyle.None;
             _cards.Clear();
-            _shownIn.Clear();
+            _inLayers.Clear();
 
             foreach (var result in _results.All)
             {
@@ -258,21 +259,13 @@ namespace PLUME.Viewer
                 var outcome = resultEntry.Q<Label>("result-outcome");
                 outcome.text = card.Outcome;
                 outcome.tooltip = card.OutcomeTooltip;
-                resultEntry.Q<Button>("delete-btn").clicked += () =>
-                {
-                    CloseVisualizers(result);
-                    _results.Delete(result);
-                };
+                resultEntry.Q<Button>("delete-btn").clicked += () => Delete(result);
 
                 var dataSets = result.DataSets;
-                if (AnalysisResultView.CanShow(result))
-                {
-                    var views = _results.ViewsOf(result);
-                    for (var i = 0; i < views.Count; i++)
-                        AddShowIn(resultEntry, views[i], i, views.Count > 1 ? result.ShownDataSets[i].Name : null);
-                }
-
-                AddVisualize(resultEntry, result, view.Name);
+                var layerViews = _results.LayerViewsOf(result);
+                for (var i = 0; i < layerViews.Count; i++)
+                    AddToLayerMenu(resultEntry, layerViews[i], i,
+                        layerViews.Count > 1 ? PartName(result, layerViews[i]) : null);
 
                 // Every data set is exported into a folder, the button hidden for results without any.
                 if (dataSets.Count > 0)
@@ -345,77 +338,84 @@ namespace PLUME.Viewer
             parameters.Add(row);
         }
 
-        // A menu of the viewports to show a view of the result in, a new one beside them last, and where it is shown;
-        // named after its data set when the result has several.
-        private void AddShowIn(VisualElement resultEntry, AnalysisResultView view, int index, string dataSetName)
+        // A menu of the analysis layers to add a view of the result to or remove it from, a new one last, and the layers
+        // it is in; named after the data set or visualizer it shows when the result has several.
+        private void AddToLayerMenu(VisualElement resultEntry, IViewportView view, int index, string partName)
         {
-            var showIn = new Button
+            var addTo = new Button
             {
-                text = dataSetName == null ? "Show in ▾" : $"Show {dataSetName} in ▾",
-                tooltip = dataSetName == null ? "Show this result in a viewport" : $"Show {dataSetName} in a viewport"
+                text = partName == null ? "Add to layer ▾" : $"Add {partName} to layer ▾",
+                tooltip = "Add this result to an analysis layer, which viewports draw over their render; or remove it"
             };
-            showIn.AddToClassList("result-controls__show-in");
-            showIn.clicked += () =>
+            addTo.AddToClassList("result-controls__show-in");
+            addTo.clicked += () =>
             {
+                var layers = _player.Layers;
                 var menu = new PopupMenu();
-                foreach (var viewport in _player.Views.Viewports)
-                    menu.AddItem(viewport.Name, viewport.View == view, () => viewport.Show(view));
-                menu.AddSeparator();
-                menu.AddItem("New Viewport", false, () => _player.Views.OpenNewViewport(view));
-                menu.DropDown(showIn);
+                foreach (var layer in layers.All)
+                    menu.AddItem(layer.Name, layer.Contains(view), () =>
+                    {
+                        if (layer.Contains(view))
+                            layers.RemoveEntry(layer, view);
+                        else
+                            layers.AddResult(view, new[] { layer }, null);
+                    });
+                if (layers.All.Count > 0)
+                    menu.AddSeparator();
+                menu.AddItem("New Layer", false, () => layers.AddResult(view, Array.Empty<AnalysisLayer>(), view.Name));
+                menu.DropDown(addTo);
             };
-            resultEntry.Q("result-controls").Insert(index, showIn);
+            resultEntry.Q("result-controls").Insert(index, addTo);
 
-            var shownIn = new Label();
-            shownIn.AddToClassList("result-shown-in");
+            var inLayers = new Label();
+            inLayers.AddToClassList("result-shown-in");
             var outcome = resultEntry.Q<Label>("result-outcome");
-            outcome.parent.Insert(outcome.parent.IndexOf(outcome) + 1 + index, shownIn);
-            _shownIn.Add((shownIn, view, dataSetName));
-            RefreshShownIn();
+            outcome.parent.Insert(outcome.parent.IndexOf(outcome) + 1 + index, inLayers);
+            _inLayers.Add((inLayers, view, partName));
+            RefreshInLayers();
         }
 
-        private void RefreshShownIn()
+        // The name of the data set or visualizer a view of a result shows, e.g. "Fixations" or "Scanpath".
+        private static string PartName(TResult result, IViewportView view) => view switch
         {
-            foreach (var (label, view, dataSetName) in _shownIn)
+            AnalysisResultView dataSet => result.ShownDataSets[dataSet.ShownIndex].Name,
+            Visualizers.VisualizerHost.VisualizerView visualizer => visualizer.Title,
+            _ => view.Name
+        };
+
+        private void RefreshInLayers()
+        {
+            foreach (var (label, view, partName) in _inLayers)
             {
-                var viewports = _player.Views.Viewports.Where(viewport => viewport.View == view)
-                    .Select(viewport => viewport.Name).ToList();
-                var prefix = dataSetName == null ? "" : $"{dataSetName}: ";
-                label.text = prefix + (viewports.Count > 0 ? $"Shown in: {string.Join(", ", viewports)}" : "Not shown");
-                label.EnableInClassList("result-shown-in--none", viewports.Count == 0);
+                var layers = _player.Layers.All.Where(layer => layer.Contains(view)).Select(layer => layer.Name)
+                    .ToList();
+                var prefix = partName == null ? "" : $"{partName}: ";
+                label.text = prefix + (layers.Count > 0 ? $"In layers: {string.Join(", ", layers)}" : "In no layer");
+                label.EnableInClassList("result-shown-in--none", layers.Count == 0);
             }
         }
 
-        // A menu of the data visualizers drawing the result or one of its data sets (see Visualizer{TParameters,
-        // TData}), each opened in the Visualizers panel; none without any.
-        private void AddVisualize(VisualElement resultEntry, TResult result, string resultName)
+        // Its first view, e.g. its heatmap or its scanpath, to the layers the user chooses; to a new one without
+        // asking, as the user prefers, or with no window to ask in.
+        private void OfferToLayers(TResult result)
         {
-            var visualizers = _player.Visualizers;
-            if (visualizers == null)
+            var views = _results.LayerViewsOf(result);
+            if (views.Count == 0)
                 return;
 
-            var choices = new object[] { result }.Concat(result.DataSets)
-                .SelectMany(data => visualizers.VisualizersOf(data).Select(visualizer => (data, visualizer)))
-                .ToList();
-            if (choices.Count == 0)
-                return;
+            var layers = _player.Layers;
+            var root = (Root.panel ?? Viewport.Active?.Root.panel)?.visualTree;
+            if (layers.AfterGenerate == AfterGenerate.NewLayer || root == null)
+                layers.AddResult(views[0], Array.Empty<AnalysisLayer>(), views[0].Name);
+            else
+                new AddToLayersDialog(layers, views[0], () => Delete(result)).Show(root);
+        }
 
-            var visualize = new Button { text = "Visualize ▾", tooltip = "Draw this result with a visualizer" };
-            visualize.AddToClassList("result-controls__show-in");
-            visualize.clicked += () =>
-            {
-                var menu = new PopupMenu();
-                foreach (var (data, (title, type)) in choices)
-                {
-                    var dataSetName = (data as DataSet)?.Name;
-                    menu.AddItem(dataSetName == null ? title : $"{title} · {dataSetName}", false, () =>
-                        visualizers.Open(type, data, dataSetName == null ? resultName : $"{resultName} · {dataSetName}"));
-                }
-
-                menu.DropDown(visualize);
-            };
-            var controls = resultEntry.Q("result-controls");
-            controls.Insert(controls.IndexOf(resultEntry.Q("export-btn")), visualize);
+        // Its visualizers closed, then its views removed from the viewports and the layers.
+        private void Delete(TResult result)
+        {
+            CloseVisualizers(result);
+            _results.Delete(result);
         }
 
         // Closes the data visualizers of the result and of its data sets, e.g. once it is deleted.
