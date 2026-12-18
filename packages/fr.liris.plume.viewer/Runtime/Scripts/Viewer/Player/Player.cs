@@ -220,7 +220,8 @@ namespace PLUME.Viewer.Player
                 }
             }
 
-            AudioListener.pause = !_isPlaying || _waitingForFrames;
+            // Muted at another speed than 1x rather than pitched: the clips are synced again once heard.
+            AudioListener.pause = !_isPlaying || _waitingForFrames || !Mathf.Approximately(_playSpeed, 1);
 
             if (IsAnalysisGenerating && _isPlaying)
             {
@@ -257,7 +258,7 @@ namespace PLUME.Viewer.Player
             if (_isPlaying) return false;
 
             _isPlaying = true;
-            AudioListener.pause = false;
+            AudioListener.pause = !Mathf.Approximately(_playSpeed, 1);
 
             return true;
         }
