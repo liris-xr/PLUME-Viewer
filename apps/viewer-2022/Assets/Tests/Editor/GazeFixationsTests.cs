@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using NUnit.Framework;
 using PLUME.Sample.Unity;
@@ -7,6 +8,8 @@ using PLUME.Viewer;
 using PLUME.Viewer.Analyses.GazeFixations;
 using PLUME.Viewer.Player;
 using UnityEngine;
+using UnityEngine.TestTools.Constraints;
+using Is = UnityEngine.TestTools.Constraints.Is;
 using Random = System.Random;
 
 namespace PLUME.Tests
@@ -316,12 +319,13 @@ namespace PLUME.Tests
         }
 
         // What the scanpath of these fixations and pursuits adds to a viewport at that time, the replay holding cube A;
-        // moved there first, if given.
+        // moved there first, if given; its fixations grouped unless told.
         private static Annotations ScanpathAt(IReadOnlyList<GazeFixation> fixations, double time,
-            Pose? cubeA = null, IReadOnlyList<SmoothPursuit> pursuits = null)
+            Pose? cubeA = null, IReadOnlyList<SmoothPursuit> pursuits = null, bool grouped = true)
         {
             var scanpath = new Scanpath();
             scanpath.Bind(new ScanpathResult(null, fixations, pursuits));
+            scanpath.Parameters.GroupFixations = grouped;
             var record = new Record(null);
             record.Ids.Declare(new GameObjectDeclaration
                 { Id = 1, Guid = CubeA.ToString(), TransformGuid = Guid.NewGuid().ToString() });
@@ -469,6 +473,159 @@ namespace PLUME.Tests
                 Vector3.back, Vector3.forward * 4, Vector3.zero, 4, 0.5f, 24);
 
             Assert.That(Scanpath.RadiusOf(fixation), Is.EqualTo(4 * Mathf.Tan(degrees * Mathf.Deg2Rad)).Within(1e-5f));
+        }
+
+        // A fixation of cube A on a spot of its frame, seen from 2 m.
+        private static GazeFixation OnA(double start, Vector3 spot, double duration = 0.2) => new(start,
+            start + duration, FixationTarget.Object, CubeA, spot, Vector3.back, Place(PoseA, spot), Eye, 2, 0.5f, 24);
+
+        private static IReadOnlyList<(GazeFixation, SmoothPursuit)> Events(params GazeFixation[] fixations) =>
+            ScanpathAnalysis.InOrder(fixations, Array.Empty<SmoothPursuit>());
+
+        [Test]
+        public void FixationsGroup_WithinTheRadiusOfTheirGroupsFirst_OnTheSameObject_InOrderOrNot()
+        {
+            // 1° at 2 m is 3.5 cm.
+            var fixations = new[]
+            {
+                OnA(0, Vector3.zero), OnA(0.3, new Vector3(0.02f, 0, 0)),
+                // Elsewhere, then back.
+                OnA(0.6, new Vector3(0.3f, 0, 0)), OnA(0.9, new Vector3(0, 0.02f, 0)),
+                // 5 cm from the first, 1 cm from the next: their own group, not chained to the first.
+                OnA(1.2, new Vector3(0.05f, 0, 0)), OnA(1.5, new Vector3(0.06f, 0, 0)),
+                // The first's spot, on cube B.
+                new GazeFixation(1.8, 2, FixationTarget.Object, CubeB, Vector3.zero, Vector3.back, Vector3.zero, Eye, 2, 0.5f, 24),
+                At(2.1, Vector3.forward, true), At(2.4, Vector3.forward, true)
+            };
+
+            Assert.That(Scanpath.GroupsOf(Events(fixations), 1), Is.EqualTo(new[] { 0, 0, 2, 0, 4, 4, 6, 7, 8 }));
+            Assert.That(Scanpath.GroupsOf(Events(fixations), 0.5f), Is.EqualTo(new[] { 0, 1, 2, 3, 4, 4, 6, 7, 8 }));
+        }
+
+        [TestCase(new[] { 5 }, "5")]
+        [TestCase(new[] { 1, 3 }, "1, 3")]
+        [TestCase(new[] { 30, 31, 32, 33, 34, 35, 36, 37 }, "30–37")]
+        [TestCase(new[] { 12, 30, 31, 32, 33 }, "12, 30–33")]
+        [TestCase(new[] { 1, 2, 4, 6, 7, 8 }, "1–2, 4, 6–8")]
+        public void AGroupsLabel_ListsItsNumbers_RunsAsRanges(int[] numbers, string label) =>
+            Assert.That(Scanpath.RangeList(numbers), Is.EqualTo(label));
+
+        [Test]
+        public void AGroup_IsOneDisc_AtItsSpotsMeanByDuration_FollowingItsObject_NumberedWithAllOfItsFixations()
+        {
+            var a = new Vector3(0, 0, -0.25f);
+            var a2 = new Vector3(0.02f, 0, -0.25f);
+            var b = new Vector3(0, 0.3f, -0.25f);
+            // Three times as long on a2.
+            var fixations = new[] { OnA(0, a), OnA(0.3, b), OnA(0.6, a2, 0.6) };
+            var moved = new Pose(PoseA.position + new Vector3(1, 0.5f, -1), Quaternion.Euler(20, 150, 0));
+            var mean = Place(moved, (a + 3 * a2) / 4);
+
+            using var annotations = ScanpathAt(fixations, 2, moved);
+
+            Assert.That(annotations.Labels.Select(label => label.Text), Is.EqualTo(new[] { "2", "1, 3" }));
+            var group = annotations.Labels[1];
+            Assert.That(Vector3.Distance(group.Point, mean), Is.LessThan(1e-4f));
+            Assert.That(group.Details, Does.StartWith("2 fixations, ").And.Contains("\n#1 at ").And.Contains("\n#3 at "));
+            Assert.That(annotations.Labels[0].Details, Is.Null, "A fixation alone has nothing more to tell.");
+            Assert.That(annotations.Strokes.DiscVertices, Has.Count.EqualTo(8), "a disc each");
+            // To b and back.
+            var segments = Segments(annotations);
+            Assert.That(segments, Has.Count.EqualTo(2));
+            Assert.That(Vector3.Distance(segments[0].From, mean) + Vector3.Distance(segments[0].To, Place(moved, b)) +
+                        Vector3.Distance(segments[1].From, Place(moved, b)) + Vector3.Distance(segments[1].To, mean),
+                Is.LessThan(1e-4f));
+        }
+
+        [Test]
+        public void Ungrouped_EachFixationIsDrawn_AsBefore()
+        {
+            var a = new Vector3(0, 0, 2);
+            var a2 = new Vector3(0.01f, 0, 2);
+            var b = new Vector3(0, 1, 2);
+
+            using var annotations = ScanpathAt(new[] { At(0, a), At(0.3, b), At(0.6, a2) }, 2, grouped: false);
+
+            Assert.That(annotations.Labels.Select(label => (label.Text, label.Point, label.Details)),
+                Is.EqualTo(new[] { ("1", a, (string)null), ("2", b, null), ("3", a2, null) }));
+            Assert.That(Segments(annotations), Is.EqualTo(new[] { (a, b), (b, a2) }));
+            Assert.That(annotations.Strokes.DiscVertices, Has.Count.EqualTo(12), "a disc each");
+        }
+
+        [Test]
+        public void AGroup_ShowsItsFixationsShown_AsTheReplayGoesOn()
+        {
+            var a = new Vector3(0, 0, 2);
+            var a2 = new Vector3(0.01f, 0, 2);
+            var b = new Vector3(0, 1, 2);
+            var fixations = new[] { At(0, a), At(3, b), At(4, a2), At(4.3, a) };
+
+            string[] LabelsAt(double time)
+            {
+                using var annotations = ScanpathAt(fixations, time);
+                return annotations.Labels.Select(label => label.Text).ToArray();
+            }
+
+            Assert.That(LabelsAt(0.1), Is.EqualTo(new[] { "1" }));
+            Assert.That(LabelsAt(4.1), Is.EqualTo(new[] { "2", "1, 3" }));
+            Assert.That(LabelsAt(4.4), Is.EqualTo(new[] { "2", "1, 3–4" }));
+            // The first faded out: its group goes on without it.
+            Assert.That(LabelsAt(5.3), Is.EqualTo(new[] { "2", "3–4" }));
+        }
+
+        [Test]
+        public void TheScanpath_AllocatesNothingPerUpdate_With300FixationsShown()
+        {
+            // Clusters of five on cube A, and of five on unidentified geometry, in turns.
+            var fixations = Enumerable.Range(0, 300).Select(i => i % 2 == 0
+                ? OnA(i * 0.02, new Vector3(i / 10 * 0.1f, 0.005f * (i % 5), -0.25f), 0.015)
+                : At(i * 0.02, new Vector3(i / 10 * 0.1f, 1, 2))).ToArray();
+            var scanpath = new Scanpath();
+            scanpath.Bind(new ScanpathResult(null, fixations));
+            scanpath.Parameters.Fade = 10;
+            var record = new Record(null);
+            record.Ids.Declare(new GameObjectDeclaration
+                { Id = 1, Guid = CubeA.ToString(), TransformGuid = Guid.NewGuid().ToString() });
+            var replay = PlayerContext.CreatePlayerContext(record, null, false);
+            try
+            {
+                var cube = replay.GetOrCreateGameObjectByIdentifier(new GameObjectIdentifier { Id = 1 });
+                cube.transform.SetPositionAndRotation(PoseA.position, PoseA.rotation);
+                scanpath.OnStart();
+                // All shown, fading: none starts nor ends.
+                const int frames = 100;
+                var replayed = Enumerable.Range(0, frames + 1)
+                    .Select(frame => new Viewer.Frame(replay, (ulong)((6.5 + frame * 0.011) * 1e9), 10_000_000, true))
+                    .ToArray();
+
+                // The first makes the groups, their labels and the drawing's arrays, the second its pool of them.
+                scanpath.OnReplayUpdate(replayed[0]);
+                scanpath.Draw.Clear();
+                scanpath.OnReplayUpdate(replayed[0]);
+                var watch = new Stopwatch();
+
+                void Play()
+                {
+                    watch.Start();
+                    for (var frame = 1; frame <= frames; frame++)
+                    {
+                        scanpath.Draw.Clear();
+                        scanpath.OnReplayUpdate(replayed[frame]);
+                    }
+
+                    watch.Stop();
+                }
+
+                // Unity's profiler counts it: GC.GetAllocatedBytesForCurrentThread is always 0 on its Mono.
+                Assert.That(Play, Is.Not.AllocatingGCMemory());
+                TestContext.Out.WriteLine(
+                    $"Scanpath of 300 fixations: {watch.Elapsed.TotalMilliseconds / frames:F3} ms an update");
+            }
+            finally
+            {
+                scanpath.OnStop();
+                PlayerContext.Destroy(replay);
+            }
         }
 
         // A gaze direction turned by Gaussian noise of a standard deviation in degrees about two axes.
