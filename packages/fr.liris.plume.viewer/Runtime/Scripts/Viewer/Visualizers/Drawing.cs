@@ -25,17 +25,20 @@ namespace PLUME.Viewer
         private readonly List<(Vector3 Apex, Vector3 BaseCentre, float Radius, Color Color, Occlusion Occlusion)>
             _cones = new();
 
-        private readonly List<(Vector3 Point, string Text)> _labels = new();
+        private readonly List<(Vector3 Point, string Text, string Details)> _labels = new();
         private readonly List<(Vector3 Center, float AngularRadius)> _rings = new();
         private readonly List<Action<DrawTarget>> _imageParts = new();
+
+        // The lines' copies of their points and colors, reused from one update to the next: a visualizer drawing as
+        // much every frame allocates nothing.
+        private readonly Arrays<Vector3> _points = new();
+        private readonly Arrays<Color> _colors = new();
 
         /// <summary>A line through <paramref name="points"/>, <paramref name="width"/> metres wide, in one color (in
         /// sRGB, its alpha its opacity), hidden behind the render's geometry.</summary>
         public void Line(IReadOnlyList<Vector3> points, Color color, float width = 0.01f, bool dotted = false)
         {
-            var colors = new Color[points.Count];
-            Array.Fill(colors, color);
-            Line(points, colors, width, dotted);
+            _lines.Add((_points.Copy(points), _colors.Filled(points.Count, color), width, dotted));
         }
 
         /// <summary>A line through <paramref name="points"/> in the color of each.</summary>
@@ -46,12 +49,12 @@ namespace PLUME.Viewer
             if (colors.Count != points.Count)
                 throw new ArgumentException("One color per point.", nameof(colors));
 
-            _lines.Add((ToArray(points), ToArray(colors), width, dotted));
+            _lines.Add((_points.Copy(points), _colors.Copy(colors), width, dotted));
         }
 
         /// <summary>A round marker at <paramref name="position"/>, <paramref name="size"/> metres wide.</summary>
         public void Point(Vector3 position, Color color, float size = 0.02f) =>
-            _lines.Add((new[] { position }, new[] { color }, size, false));
+            _lines.Add((_points.Filled(1, position), _colors.Filled(1, color), size, false));
 
         /// <summary>A line through <paramref name="points"/>, <paramref name="pixels"/> wide on screen whatever its
         /// distance, in one color (in sRGB, its alpha its opacity), with an <paramref name="outline"/> on each side,
@@ -59,9 +62,7 @@ namespace PLUME.Viewer
         public void ScreenLine(IReadOnlyList<Vector3> points, Color color, float pixels = 2, Color outline = default,
             Occlusion occlusion = Occlusion.Dimmed)
         {
-            var colors = new Color[points.Count];
-            Array.Fill(colors, color);
-            ScreenLine(points, colors, pixels, outline, occlusion);
+            _screenLines.Add((_points.Copy(points), _colors.Filled(points.Count, color), pixels, outline, occlusion));
         }
 
         /// <summary>A line through <paramref name="points"/> in the color of each, <paramref name="pixels"/> wide on
@@ -73,7 +74,7 @@ namespace PLUME.Viewer
             if (colors.Count != points.Count)
                 throw new ArgumentException("One color per point.", nameof(colors));
 
-            _screenLines.Add((ToArray(points), ToArray(colors), pixels, outline, occlusion));
+            _screenLines.Add((_points.Copy(points), _colors.Copy(colors), pixels, outline, occlusion));
         }
 
         /// <summary>A disc of <paramref name="radius"/> metres around <paramref name="center"/>, facing
@@ -90,8 +91,9 @@ namespace PLUME.Viewer
             Occlusion occlusion = Occlusion.Dimmed) => _cones.Add((apex, baseCentre, radius, color, occlusion));
 
         /// <summary><paramref name="text"/> above <paramref name="position"/>; moved aside where it would overlap
-        /// another label.</summary>
-        public void Label(Vector3 position, string text) => _labels.Add((position, text));
+        /// another label. Hovered, it shows <paramref name="details"/> under it, unless null.</summary>
+        public void Label(Vector3 position, string text, string details = null) =>
+            _labels.Add((position, text, details));
 
         /// <summary>A white ring around <paramref name="center"/>, its radius the angle
         /// <paramref name="angularRadius"/>, in degrees, as each camera sees it at the centre of its view.</summary>
@@ -132,6 +134,8 @@ namespace PLUME.Viewer
             _labels.Clear();
             _rings.Clear();
             _imageParts.Clear();
+            _points.Reuse();
+            _colors.Reuse();
         }
 
         /// <summary>Adds the cones, lines, points, discs, labels and rings to a viewport's annotations, for this frame.
@@ -147,8 +151,8 @@ namespace PLUME.Viewer
                 annotations.AddScreenLine(points, colors, pixels, outline, occlusion);
             foreach (var (center, normal, radius, fill, outline, occlusion) in _discs)
                 annotations.AddDisc(center, normal, radius, fill, outline, occlusion);
-            foreach (var (point, text) in _labels)
-                annotations.AddLabel(point, text);
+            foreach (var (point, text, details) in _labels)
+                annotations.AddLabel(point, text, details);
             foreach (var (center, angularRadius) in _rings)
                 annotations.AddRing(center, angularRadius);
         }
@@ -161,12 +165,45 @@ namespace PLUME.Viewer
                 part(target);
         }
 
-        private static T[] ToArray<T>(IReadOnlyList<T> list)
+        // Arrays handed out since the last Reuse, then handed out again, by length.
+        private sealed class Arrays<T>
         {
-            var array = new T[list.Count];
-            for (var i = 0; i < array.Length; i++)
-                array[i] = list[i];
-            return array;
+            private readonly Dictionary<int, Stack<T[]>> _free = new();
+            private readonly List<T[]> _used = new();
+
+            public T[] Copy(IReadOnlyList<T> list)
+            {
+                var array = Get(list.Count);
+                for (var i = 0; i < array.Length; i++)
+                    array[i] = list[i];
+                return array;
+            }
+
+            public T[] Filled(int length, T value)
+            {
+                var array = Get(length);
+                Array.Fill(array, value);
+                return array;
+            }
+
+            public void Reuse()
+            {
+                foreach (var array in _used)
+                {
+                    if (!_free.TryGetValue(array.Length, out var free))
+                        _free[array.Length] = free = new Stack<T[]>();
+                    free.Push(array);
+                }
+
+                _used.Clear();
+            }
+
+            private T[] Get(int length)
+            {
+                var array = _free.TryGetValue(length, out var free) && free.Count > 0 ? free.Pop() : new T[length];
+                _used.Add(array);
+                return array;
+            }
         }
     }
 

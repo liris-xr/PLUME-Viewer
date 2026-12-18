@@ -27,9 +27,9 @@ namespace PLUME.Viewer
     /// <see cref="EveryViewport"/>). Over the view's layer, and in screenshots as on screen, from the bottom: an image
     /// drawn for the camera with the lines and discs over it, antialiased, hidden or dimmed behind the render's
     /// geometry as asked (see <see cref="Occlusion"/>); rings around points; then labels at points, dimmed behind the
-    /// render's geometry, fanned out where they would overlap, a leader line from each moved to its point. The render's
-    /// depth is read as it was rendered last: a frame late; over a view covering the render, which the camera then does
-    /// not render, it is the view's own.
+    /// render's geometry, fanned out where they would overlap, a leader line from each moved to its point, the details
+    /// of the one hovered under it (not in screenshots). The render's depth is read as it was rendered last: a frame
+    /// late; over a view covering the render, which the camera then does not render, it is the view's own.
     /// </summary>
     public sealed class Annotations : IDisposable
     {
@@ -86,18 +86,20 @@ namespace PLUME.Viewer
         private Mesh _discMesh;
 
         private readonly List<(Vector3 Center, float AngularRadius)> _rings = new();
-        private readonly List<(Vector3 Point, string Text)> _labels = new();
+        private readonly List<(Vector3 Point, string Text, string Details)> _labels = new();
         private Action<RenderTexture> _drawImage;
 
         private readonly VisualElement _image = new() { pickingMode = PickingMode.Ignore };
         private readonly VisualElement _ringLayer = new() { pickingMode = PickingMode.Ignore };
         private readonly VisualElement _labelLayer = new() { pickingMode = PickingMode.Ignore };
+        private readonly Label _details = new() { pickingMode = PickingMode.Ignore };
         private RenderTexture _imageTarget;
 
         // A label shown, by its order added, and whether its point was last seen behind the render's depth.
         private sealed class PinnedLabel
         {
             public Label Element;
+            public string Details;
             public bool Occluded;
             public bool Reading;
 
@@ -107,6 +109,7 @@ namespace PLUME.Viewer
         }
 
         private readonly List<PinnedLabel> _pinned = new();
+        private PinnedLabel _hovered;
 
         // Reused every frame, not to allocate them for each frame drawn.
         private readonly List<Vector3> _labelPoints = new();
@@ -137,6 +140,11 @@ namespace PLUME.Viewer
                 layer.AddToClassList("viewport-overlay");
                 Element.Add(layer);
             }
+
+            // Atop the labels, out of the label layer screenshots draw.
+            _details.style.position = Position.Absolute;
+            _details.AddToClassList("preview-tooltip");
+            Element.Add(_details);
         }
 
         /// <summary>Raised every frame for each viewport shown, before its camera renders: what every viewport shows,
@@ -202,11 +210,13 @@ namespace PLUME.Viewer
 
         /// <summary>Adds, for this frame, <paramref name="text"/> above <paramref name="point"/>. Where labels would
         /// overlap, the first and the last added keep their place, then the others in order: along a path, its ends
-        /// first; the others move aside, a label's size at a time (see <see cref="LabelOffsets"/>).</summary>
-        public void AddLabel(Vector3 point, string text) => _labels.Add((point, text));
+        /// first; the others move aside, a label's size at a time (see <see cref="LabelOffsets"/>). Hovered, it shows
+        /// <paramref name="details"/> under it, unless null, e.g. what a label sums up.</summary>
+        public void AddLabel(Vector3 point, string text, string details = null) =>
+            _labels.Add((point, text, details));
 
         /// <summary>The labels added for this frame so far, e.g. for tests.</summary>
-        internal IReadOnlyList<(Vector3 Point, string Text)> Labels => _labels;
+        internal IReadOnlyList<(Vector3 Point, string Text, string Details)> Labels => _labels;
 
         /// <summary>The lines and discs added for this frame so far, e.g. for tests.</summary>
         internal StrokeMesh Strokes => _strokes;
@@ -554,6 +564,12 @@ namespace PLUME.Viewer
                 _labelLayer.Add(label);
                 var pinned = new PinnedLabel { Element = label };
                 pinned.OnDepthRead = request => OnDepthRead(pinned, request);
+                label.RegisterCallback<PointerEnterEvent>(_ => _hovered = pinned);
+                label.RegisterCallback<PointerLeaveEvent>(_ =>
+                {
+                    if (_hovered == pinned)
+                        _hovered = null;
+                });
                 _pinned.Add(pinned);
             }
 
@@ -566,11 +582,15 @@ namespace PLUME.Viewer
             {
                 points.Add(camera.WorldToViewportPoint(_labels[i].Point));
                 _pinned[i].Element.text = _labels[i].Text;
+                _pinned[i].Details = _labels[i].Details;
+                // Only those with details catch the pointer, the others let it through to the render.
+                _pinned[i].Element.pickingMode = _labels[i].Details != null ? PickingMode.Position : PickingMode.Ignore;
                 rects.Add(LabelRect(_pinned[i].Element, points[i], overlay));
             }
 
             var offsets = _labelOffsets;
             LabelOffsets(rects, offsets, _placedLabels);
+            _details.style.display = DisplayStyle.None;
             for (var i = 0; i < _pinned.Count; i++)
             {
                 var pinned = _pinned[i];
@@ -588,6 +608,13 @@ namespace PLUME.Viewer
                 // Moved, in an overlay laid out.
                 if (shift != Vector2.zero)
                     AddLeader(camera, _labels[i].Point, points[i].z, rects[i].Value, moved, overlay);
+                if (pinned == _hovered && pinned.Details != null)
+                {
+                    _details.text = pinned.Details;
+                    _details.style.display = DisplayStyle.Flex;
+                    _details.style.left = rects[i].Value.xMin + moved.x;
+                    _details.style.top = rects[i].Value.yMax + moved.y + LabelMargin;
+                }
             }
 
             _labels.Clear();
