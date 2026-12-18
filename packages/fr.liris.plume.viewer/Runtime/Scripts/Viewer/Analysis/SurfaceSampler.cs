@@ -179,7 +179,7 @@ namespace PLUME.Viewer
         internal GraphicsBuffer NewValues()
         {
             var values = new GraphicsBuffer(GraphicsBuffer.Target.Structured, SampleCount, sizeof(float));
-            values.SetData(new float[SampleCount]);
+            SampleValues.Clear(values);
             return values;
         }
 
