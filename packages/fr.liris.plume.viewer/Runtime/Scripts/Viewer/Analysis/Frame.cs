@@ -133,9 +133,7 @@ namespace PLUME.Viewer
         /// <summary>
         /// What <see cref="Pick"/> finds, drawn in this frame but without waiting for the GPU: the hit completes a few
         /// frames later, or at once by <c>AsyncGPUReadback.WaitAllRequests</c>, once the replay moved on, so that many
-        /// picks wait for the GPU once in all, e.g. all those of a generation. Its renderer may be destroyed by then,
-        /// and its surface point, unlike a <see cref="Pick"/>'s, is located in this frame by the GPU (see
-        /// <see cref="Locate"/>).
+        /// picks wait for the GPU once in all, e.g. all those of a generation. Its renderer may be destroyed by then.
         /// </summary>
         /// <param name="layerMask">The layers hit, e.g. a camera's culling mask; all by default.</param>
         public Task<PickHit?> PickAsync(Ray ray, int layerMask = ~0)
@@ -148,11 +146,12 @@ namespace PLUME.Viewer
         /// Where a point of a renderer's surface is in this frame, and the normal of its face, towards its front, both
         /// in the world: on the surface as it moves and deforms, a mesh renderer's by its matrix, a skinned one's in
         /// the pose of this frame. Null while the frame has no such renderer, or its mesh no such triangle, e.g. once
-        /// the record changed it, or for a skinned renderer Unity has never skinned. A point picked in this frame (see
-        /// <see cref="Pick"/>) is where it was hit, without the GPU, and a mesh renderer's triangle is read from it
-        /// once. Any other point waits for the GPU, with the others of the frame: the first such call of a frame
-        /// locates in one round trip, one dispatch per renderer and one readback, every point the frame before
-        /// located too, so that a caller locating the same points at each frame waits once per frame.
+        /// the record changed it. Without the GPU: a point picked in this frame (see <see cref="Pick"/>) is where it
+        /// was hit; one a pick hit on a mesh renderer's mesh, in any frame (see <see cref="PickAsync"/> too), is placed
+        /// by the renderer's matrix; a skinned renderer is skinned by Unity on the CPU, once per frame. Any other point
+        /// of a mesh renderer waits for the GPU, once per triangle, with the others of the frame: the first such call
+        /// of a frame reads them in one round trip, one dispatch per renderer and one readback, with every point the
+        /// frame before located too.
         /// </summary>
         public (Vector3 Position, Vector3 Normal)? Locate(SurfacePoint point)
         {

@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
-using PLUME.Viewer.Pickers;
 using PLUME.Viewer.Player;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -10,10 +9,11 @@ using UnityEngine.Rendering;
 namespace PLUME.Viewer
 {
     /// <summary>
-    /// Where points of renderers' surfaces are in the frame replayed (see <see cref="Frame.Locate"/>), from the corners
-    /// of their triangles: a mesh renderer's read once from its mesh, then placed by its matrix on the CPU; a skinned
-    /// one's as Unity skins them in the frame's pose, read at each frame. The points a frame reads from the GPU are read
-    /// together: those the frame before located come with the first, by one dispatch per renderer and one readback.
+    /// Where points of renderers' surfaces are in the frame replayed (see <see cref="Frame.Locate"/>), all placed on the
+    /// CPU: a mesh renderer's where a pick hit it in its mesh (see <see cref="Pin"/>), else from the corners of its
+    /// triangle, read once from its mesh; a skinned one's from the corners of its triangle as Unity skins it in the
+    /// frame's pose, baked once per frame. The corners a frame reads from the GPU are read together: those of the points
+    /// the frame before located come with the first, by one dispatch per renderer and one readback.
     /// </summary>
     internal static class SurfaceLocator
     {
@@ -35,13 +35,26 @@ namespace PLUME.Viewer
         private static readonly ConditionalWeakTable<Mesh, Dictionary<int, (Vector3, Vector3, Vector3)>> RigidCorners =
             new();
 
-        // Drawn into, for Unity to skin the skinned renderers in the frame's pose.
-        private static RenderTexture _skinning;
-        private static readonly List<Component> Skinned = new();
+        // The points of the meshes of mesh renderers picked so far, in the mesh, with the normal of their face there.
+        private static readonly ConditionalWeakTable<Mesh, Dictionary<MeshSample, (Vector3, Vector3)>> Pinned = new();
+
+        // The indices of the meshes of skinned renderers baked so far, as one list over their submeshes.
+        private static readonly ConditionalWeakTable<Mesh, int[]> SkinnedIndices = new();
+
+        // Baked into, on the main thread.
+        private static Mesh _baked;
 
         /// <summary>Where a point is in the frame, e.g. where a pick hit it, without the GPU.</summary>
         public static void Seed(Frame frame, SurfacePoint point, Vector3 position, Vector3 normal) =>
             StateOf(frame).Points[point] = (position, normal);
+
+        /// <summary>
+        /// Locates a point of a mesh renderer's mesh where a pick hit it, the renderer then placed so, in any frame
+        /// after: without reading its triangle from the GPU.
+        /// </summary>
+        public static void Pin(Mesh mesh, MeshSample sample, Vector3 position, Vector3 normal, Matrix4x4 localToWorld) =>
+            Pinned.GetOrCreateValue(mesh)[sample] = (localToWorld.inverse.MultiplyPoint3x4(position),
+                localToWorld.transpose.MultiplyVector(normal));
 
         /// <summary>See <see cref="Frame.Locate"/>.</summary>
         public static (Vector3 Position, Vector3 Normal)? Locate(Frame frame, SurfacePoint point)
@@ -68,6 +81,7 @@ namespace PLUME.Viewer
             (state.Previous, state.Requested) = (state.Requested, state.Previous);
             state.Requested.Clear();
             state.Points.Clear();
+            state.Baked.Clear();
             return state;
         }
 
@@ -75,6 +89,7 @@ namespace PLUME.Viewer
             Dictionary<SurfacePoint, (Vector3, Vector3)?> results)
         {
             var pending = new List<(SurfacePoint Point, Renderer Renderer, Mesh Mesh)>();
+            var state = StateOf(frame);
             foreach (var point in points)
             {
                 var r = frame.Find(point.Renderer);
@@ -82,8 +97,14 @@ namespace PLUME.Viewer
                 // Or a triangle its mesh no longer has, e.g. once the record changed it.
                 if (mesh == null || point.Sample.TriangleIndex >= TriangleCount(mesh))
                     results[point] = null;
-                else if (r is MeshRenderer &&
-                         RigidCorners.GetOrCreateValue(mesh).TryGetValue(point.Sample.TriangleIndex, out var corners))
+                else if (r is SkinnedMeshRenderer skinned)
+                    results[point] = Place(SkinnedCorners(state, skinned, mesh, point.Sample.TriangleIndex),
+                        Matrix4x4.TRS(skinned.transform.position, skinned.transform.rotation, Vector3.one),
+                        point.Sample);
+                else if (Pinned.TryGetValue(mesh, out var pinned) && pinned.TryGetValue(point.Sample, out var local))
+                    results[point] = (r.localToWorldMatrix.MultiplyPoint3x4(local.Item1),
+                        r.localToWorldMatrix.inverse.transpose.MultiplyVector(local.Item2).normalized);
+                else if (RigidCorners.GetOrCreateValue(mesh).TryGetValue(point.Sample.TriangleIndex, out var corners))
                     results[point] = Place(corners, r.localToWorldMatrix, point.Sample);
                 else
                     pending.Add((point, r, mesh));
@@ -94,7 +115,6 @@ namespace PLUME.Viewer
 
             // A dispatch per renderer, over its points, next to each other.
             pending.Sort((a, b) => a.Renderer.GetInstanceID().CompareTo(b.Renderer.GetInstanceID()));
-            SkinInFramePose(pending.Select(entry => entry.Renderer).OfType<SkinnedMeshRenderer>().Distinct());
 
             var shader = Resources.Load<ComputeShader>(Kernels);
             var kernel = shader.FindKernel("locate");
@@ -147,8 +167,7 @@ namespace PLUME.Viewer
                 }
 
                 var corners = (read[i * 3], read[i * 3 + 1], read[i * 3 + 2]);
-                if (r is MeshRenderer)
-                    RigidCorners.GetOrCreateValue(mesh)[point.Sample.TriangleIndex] = corners;
+                RigidCorners.GetOrCreateValue(mesh)[point.Sample.TriangleIndex] = corners;
                 results[point] = Place(corners, matrix, point.Sample);
             }
         }
@@ -177,23 +196,39 @@ namespace PLUME.Viewer
             return copy;
         }
 
-        // Unity skins a skinned renderer in the frame's pose only when drawing it.
-        private static void SkinInFramePose(IEnumerable<SkinnedMeshRenderer> renderers)
+        // The corners of a triangle of a skinned renderer in the frame's pose, without its transform's scale: baked by
+        // Unity on the CPU, its bones and blend shapes as the frame has them, once per frame.
+        // shortcut: ignores the submeshes' base vertex, 0 as Unity's mesh importers make them.
+        private static (Vector3, Vector3, Vector3) SkinnedCorners(Located state, SkinnedMeshRenderer r, Mesh mesh,
+            int triangle)
         {
-            Skinned.Clear();
-            foreach (var r in renderers)
+            if (!state.Baked.TryGetValue(r, out var vertices))
             {
-                RendererGeometry.Prepare(r);
-                Skinned.Add(r);
+                if (_baked == null)
+                    _baked = new Mesh { hideFlags = HideFlags.HideAndDontSave };
+                r.BakeMesh(_baked);
+                if (!state.Vertices.TryGetValue(r, out vertices))
+                    state.Vertices[r] = vertices = new List<Vector3>();
+                _baked.GetVertices(vertices);
+                state.Baked[r] = vertices;
+                if (!SkinnedIndices.TryGetValue(mesh, out _))
+                    SkinnedIndices.Add(mesh, IndicesOf(_baked));
             }
 
-            if (Skinned.Count == 0)
-                return;
+            SkinnedIndices.TryGetValue(mesh, out var indices);
+            return (vertices[indices[triangle * 3]], vertices[indices[triangle * 3 + 1]],
+                vertices[indices[triangle * 3 + 2]]);
+        }
 
-            if (_skinning == null)
-                _skinning = new RenderTexture(1, 1, 24) { hideFlags = HideFlags.HideAndDontSave };
-            ObjectIdRenderer.Draw(_skinning, Matrix4x4.identity, Matrix4x4.Ortho(-1, 1, -1, 1, 0, 1), Skinned,
-                _ => Vector4.zero, ObjectIdRenderer.IdMaterial, 0);
+        // The indices of a readable mesh, each submesh's where it starts in its index buffer.
+        private static int[] IndicesOf(Mesh mesh)
+        {
+            var last = mesh.subMeshCount - 1;
+            var indices = new int[last < 0 ? 0 : mesh.GetIndexStart(last) + mesh.GetIndexCount(last)];
+            for (var subMesh = 0; subMesh <= last; subMesh++)
+                Array.Copy(mesh.GetIndices(subMesh), 0, indices, mesh.GetIndexStart(subMesh),
+                    mesh.GetIndexCount(subMesh));
+            return indices;
         }
 
         private static int TriangleCount(Mesh mesh)
@@ -225,6 +260,10 @@ namespace PLUME.Viewer
             // Asked for in this frame, and in the frame before.
             public HashSet<SurfacePoint> Requested = new();
             public HashSet<SurfacePoint> Previous = new();
+
+            // The vertices of the skinned renderers baked in this frame, in lists kept from frame to frame.
+            public readonly Dictionary<SkinnedMeshRenderer, List<Vector3>> Baked = new();
+            public readonly Dictionary<SkinnedMeshRenderer, List<Vector3>> Vertices = new();
         }
     }
 }

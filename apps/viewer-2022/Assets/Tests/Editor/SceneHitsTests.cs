@@ -282,8 +282,10 @@ namespace PLUME.Tests
 
             var later = GazeHits(10, 35, later: true);
 
-            Assert.That(later.Select(hit => (hit?.Object, hit?.Point, hit?.Normal, hit?.Distance)),
-                Is.EqualTo(GazeHits(10, 35).Select(hit => (hit?.Object, hit?.Point, hit?.Normal, hit?.Distance))));
+            Assert.That(later.Select(hit => (hit?.Object, hit?.Point, hit?.Normal, hit?.Distance, hit?.SurfacePoint)),
+                Is.EqualTo(GazeHits(10, 35)
+                    .Select(hit => (hit?.Object, hit?.Point, hit?.Normal, hit?.Distance, hit?.SurfacePoint))));
+            Assert.That(later.All(hit => hit?.SurfacePoint != null), "the point of the surface hit, for the fixations");
             Assert.That(later.Select(hit => hit?.Object.Guid), Is.EqualTo(new Guid?[]
                 { RecordQueriesTests.Parent, RecordQueriesTests.Parent, RecordQueriesTests.Child }));
         }

@@ -250,7 +250,9 @@ namespace PLUME.Viewer
 
         // Its distance from the eye, as the visualizer's.
         private static PickHit? FromEye(PickHit? hit, float near) =>
-            hit is { } h ? new PickHit(h.Object, h.Renderer, h.Point, h.Normal, near + h.Distance) : null;
+            hit is { } h
+                ? new PickHit(h.Object, h.Renderer, h.Point, h.Normal, near + h.Distance, h.SurfacePoint)
+                : null;
 
         /// <summary>The frustum the gaze sees through, twice the foveal angle wide, from its XR camera's near plane on,
         /// nothing nearer being drawn for the eye: the eye gaze heatmap's lens, and the visualizer's footprint.

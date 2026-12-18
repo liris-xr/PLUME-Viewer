@@ -418,7 +418,7 @@ namespace PLUME.Tests
         [Test]
         public void SurfaceLocator_LocatesAPointOfASkinnedSurfaceInItsPose()
         {
-            new SurfaceLocatorTests().ASkinnedSurfacePoint_IsLocatedInThePoseOfEachFrame();
+            new SurfaceLocatorTests().ASkinnedSurfacePoint_IsLocatedInThePoseOfEachFrame(2);
         }
 
         // Drawn as a heatmap view records it, the values baked in a texture (a Mesh Color Texture), whatever their

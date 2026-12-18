@@ -304,6 +304,8 @@ namespace PLUME.Viewer
             var objects = new RecordedObject<GameObject>[drawn.Length];
             // Those of the mesh renderers and skinned mesh renderers, whose surface points can be located.
             var meshRenderers = new RecordedObject<Renderer>[drawn.Length];
+            // The mesh and matrix of each mesh renderer as drawn, for its surface point to be located from the hit.
+            var rigid = new (Mesh Mesh, Matrix4x4 LocalToWorld)[drawn.Length];
             for (var i = 0; i < drawn.Length; i++)
             {
                 var go = drawn[i] is Renderer && drawn[i].GetComponentInParent<LODGroup>() is { } lodGroup
@@ -313,6 +315,8 @@ namespace PLUME.Viewer
                 if (drawn[i] is MeshRenderer or SkinnedMeshRenderer)
                     meshRenderers[i] = new RecordedObject<Renderer>(
                         replay.GetRecordIdentifier(drawn[i].gameObject.GetInstanceID()));
+                if (drawn[i] is MeshRenderer meshRenderer)
+                    rigid[i] = (RendererGeometry.MeshOf(meshRenderer), meshRenderer.localToWorldMatrix);
             }
 
             return (centre, surface) =>
@@ -330,9 +334,12 @@ namespace PLUME.Viewer
                     ? new SurfacePoint(meshRenderers[index],
                         new MeshSample((int)surface.x, new Vector3(surface.y, surface.z, surface.w)))
                     : (SurfacePoint?)null;
-                return new PickHit(objects[index], drawn[index] as Renderer,
-                    pointOfView.position + pointOfView.forward * centre.x,
-                    pointOfView.rotation * new Vector3(normal.x, normal.y, -normal.z), centre.x, surfacePoint);
+                var point = pointOfView.position + pointOfView.forward * centre.x;
+                var worldNormal = pointOfView.rotation * new Vector3(normal.x, normal.y, -normal.z);
+                if (surfacePoint is { } picked && rigid[index].Mesh != null)
+                    SurfaceLocator.Pin(rigid[index].Mesh, picked.Sample, point, worldNormal, rigid[index].LocalToWorld);
+                return new PickHit(objects[index], drawn[index] as Renderer, point, worldNormal, centre.x,
+                    surfacePoint);
             };
         }
 
