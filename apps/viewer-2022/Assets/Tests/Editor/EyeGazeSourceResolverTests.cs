@@ -155,6 +155,22 @@ namespace PLUME.Tests
         }
 
         [Test]
+        public void HeadsetOffOrUnfocused_IsLeftOut_HeadPoseToo()
+        {
+            StandardRig();
+            At(0, new SessionStateUpdate { ApplicationFocused = true, XrFocused = true, UserPresent = true });
+            At(3000 * Ms, new SessionStateUpdate { ApplicationFocused = true, XrFocused = true, UserPresent = false });
+            At(5000 * Ms, new SessionStateUpdate { ApplicationFocused = false, XrFocused = false, UserPresent = true });
+            At(7000 * Ms, new SessionStateUpdate { ApplicationFocused = false, XrFocused = true, UserPresent = true });
+
+            Assert.IsNull(LeftOut(2000 * Ms));
+            Assert.AreEqual("the headset was not worn", LeftOut(4000 * Ms, true));
+            StringAssert.Contains("not focused", LeftOut(6000 * Ms));
+            // The window's focus doesn't matter to the headset.
+            Assert.IsNull(LeftOut(8000 * Ms));
+        }
+
+        [Test]
         public void EyeTrackerUnboundMidRecord_IsLeftOut_NotReadAsTheHeadPose()
         {
             StandardRig();
