@@ -143,7 +143,7 @@ namespace PLUME.UI.Element.Docking
                     Add(icon);
                 }
 
-                var title = new Label(panel.Title) { pickingMode = PickingMode.Ignore };
+                var title = new Label(panel.Title) { pickingMode = PickingMode.Ignore }.AsWritten();
                 Add(title);
                 tooltip = panel.Tooltip;
                 // Only while shown: the tabs are built again whenever the layout changes.

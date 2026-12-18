@@ -177,7 +177,7 @@ namespace PLUME.Viewer
                 var toggle = entry.Q<Toggle>("marker-toggle");
 
                 entry.Q("marker-color").style.backgroundColor = group.Color;
-                entry.Q<Label>("marker-label").text = markerLabel;
+                entry.Q<Label>("marker-label").AsWritten().text = markerLabel;
 
                 toggle.value = true;
                 toggle.RegisterValueChangedCallback(evt =>

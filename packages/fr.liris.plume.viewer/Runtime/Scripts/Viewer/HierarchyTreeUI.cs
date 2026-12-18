@@ -92,7 +92,7 @@ namespace PLUME.Viewer
             var row = new VisualElement();
             row.AddToClassList("hierarchy-row");
             // Grown to the whole row, so that clicking beside the name selects it too.
-            var label = new Label { name = "name", style = { flexGrow = 1 } };
+            var label = new Label { name = "name", style = { flexGrow = 1 } }.AsWritten();
             label.AddToClassList("hierarchy-item");
             row.Add(label);
             // Like the scene visibility of the Unity hierarchy: shown on hover, and while the object is hidden.

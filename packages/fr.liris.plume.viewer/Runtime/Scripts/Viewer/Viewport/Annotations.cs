@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using PLUME.UI.Element;
 using PLUME.Viewer.Visualizers;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -92,7 +93,7 @@ namespace PLUME.Viewer
         private readonly VisualElement _image = new() { pickingMode = PickingMode.Ignore };
         private readonly VisualElement _ringLayer = new() { pickingMode = PickingMode.Ignore };
         private readonly VisualElement _labelLayer = new() { pickingMode = PickingMode.Ignore };
-        private readonly Label _details = new() { pickingMode = PickingMode.Ignore };
+        private readonly Label _details = new Label { pickingMode = PickingMode.Ignore }.AsWritten();
         private RenderTexture _imageTarget;
 
         // A label shown, by its order added, and whether its point was last seen behind the render's depth.
@@ -559,7 +560,7 @@ namespace PLUME.Viewer
         {
             while (_pinned.Count < _labels.Count)
             {
-                var label = new Label { pickingMode = PickingMode.Ignore };
+                var label = new Label { pickingMode = PickingMode.Ignore }.AsWritten();
                 label.AddToClassList("viewport-label");
                 _labelLayer.Add(label);
                 var pinned = new PinnedLabel { Element = label };

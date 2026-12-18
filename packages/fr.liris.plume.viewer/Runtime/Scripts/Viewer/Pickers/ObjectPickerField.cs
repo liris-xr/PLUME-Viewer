@@ -419,11 +419,11 @@ namespace PLUME.Viewer.Pickers
             icon.AddToClassList("picker-field__entry-icon");
             entry.Add(icon);
 
-            var name = new Label { name = "name" };
+            var name = new Label { name = "name" }.AsWritten();
             name.AddToClassList("picker-field__entry-name");
             entry.Add(name);
 
-            var detail = new Label { name = "detail" };
+            var detail = new Label { name = "detail" }.AsWritten();
             detail.AddToClassList("picker-field__entry-detail");
             entry.Add(detail);
 

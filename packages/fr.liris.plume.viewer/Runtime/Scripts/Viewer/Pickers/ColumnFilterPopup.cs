@@ -74,6 +74,7 @@ namespace PLUME.Viewer.Pickers
                     var toggle = (Toggle)element;
                     toggle.userData = shownChoices[index];
                     toggle.text = shownChoices[index].Length > 0 ? shownChoices[index] : "(none)";
+                    toggle.Q<Label>(className: Toggle.textUssClassName).AsWritten();
                     toggle.SetValueWithoutNotify(filter.Chosen.Contains(shownChoices[index]));
                 }) { selectionType = SelectionType.None };
                 choiceList.AddToClassList("picker-window__filter-popup-choices");

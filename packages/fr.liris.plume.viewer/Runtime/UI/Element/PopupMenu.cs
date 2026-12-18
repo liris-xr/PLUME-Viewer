@@ -176,7 +176,7 @@ namespace PLUME.UI.Element
                 row.Add(item.Icon);
             }
 
-            var text = new Label(item.Text) { tooltip = item.Tooltip, parseEscapeSequences = false };
+            var text = new Label(item.Text) { tooltip = item.Tooltip }.AsWritten();
             text.AddToClassList("popup-menu__text");
             row.Add(text);
 

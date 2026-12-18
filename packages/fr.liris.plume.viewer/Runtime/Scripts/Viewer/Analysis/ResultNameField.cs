@@ -1,4 +1,5 @@
 using System;
+using PLUME.UI.Element;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -22,7 +23,7 @@ namespace PLUME.Viewer
             _renamed = renamed;
             AddToClassList("result-name");
 
-            _name = new Label(name) { focusable = true, tooltip = $"{name}\nDouble-click or F2 to rename" };
+            _name = new Label(name) { focusable = true, tooltip = $"{name}\nDouble-click or F2 to rename" }.AsWritten();
             _name.AddToClassList("result-name__text");
             _name.RegisterCallback<PointerDownEvent>(evt =>
             {

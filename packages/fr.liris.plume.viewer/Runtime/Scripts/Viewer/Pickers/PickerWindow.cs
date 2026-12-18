@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using PLUME.UI.Element;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -337,7 +338,7 @@ namespace PLUME.Viewer.Pickers
                 makeHeader = () => MakeHeader(column),
                 makeCell = () =>
                 {
-                    var cell = new Label();
+                    var cell = new Label().AsWritten();
                     cell.AddToClassList("picker-window__cell");
                     cell.EnableInClassList("picker-window__cell--name", column == _request.Columns[0]);
                     cell.EnableInClassList("picker-window__cell--icon", column.Icon != null);

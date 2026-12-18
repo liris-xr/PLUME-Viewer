@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using PLUME.UI.Element;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -17,8 +18,8 @@ namespace PLUME.Viewer.Visualizers
         private const int GradientWidth = 256;
         private const float TickLabelSpacing = 4;
 
-        private readonly Label _subject = new() { pickingMode = PickingMode.Ignore };
-        private readonly Label _name = new() { pickingMode = PickingMode.Ignore };
+        private readonly Label _subject = new Label { pickingMode = PickingMode.Ignore }.AsWritten();
+        private readonly Label _name = new Label { pickingMode = PickingMode.Ignore }.AsWritten();
         private readonly VisualElement _bar = new() { pickingMode = PickingMode.Ignore };
         private readonly Label _min = new() { pickingMode = PickingMode.Ignore };
         private readonly Label _max = new() { pickingMode = PickingMode.Ignore };

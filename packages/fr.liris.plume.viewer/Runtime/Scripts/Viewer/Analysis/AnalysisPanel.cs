@@ -256,7 +256,7 @@ namespace PLUME.Viewer
                 var view = _results.ViewOf(result);
                 resultEntry.Q(className: "result-header").Insert(0,
                     new ResultNameField(view.Name, name => _results.Rename(result, name)));
-                var outcome = resultEntry.Q<Label>("result-outcome");
+                var outcome = resultEntry.Q<Label>("result-outcome").AsWritten();
                 outcome.text = card.Outcome;
                 outcome.tooltip = card.OutcomeTooltip;
                 resultEntry.Q<Button>("delete-btn").clicked += () => Delete(result);
@@ -291,7 +291,7 @@ namespace PLUME.Viewer
                     var tableName = dataSets.Count > 1 ? dataSet.Name : null;
                     if (tableName != null)
                     {
-                        var title = new Label(tableName);
+                        var title = new Label(tableName).AsWritten();
                         title.AddToClassList("value-table__title");
                         parameters.parent.Insert(parameters.parent.IndexOf(parameters), title);
                     }
@@ -326,7 +326,7 @@ namespace PLUME.Viewer
             var label = new Label(parameter.Label);
             label.AddToClassList("result-field__label");
             row.Add(label);
-            var value = new Label();
+            var value = new Label().AsWritten();
             value.AddToClassList("result-field__value");
             if (parameter.Objects != null)
                 ShowObjects(value, parameter.Objects);
@@ -367,7 +367,7 @@ namespace PLUME.Viewer
             };
             resultEntry.Q("result-controls").Insert(index, addTo);
 
-            var inLayers = new Label();
+            var inLayers = new Label().AsWritten();
             inLayers.AddToClassList("result-shown-in");
             var outcome = resultEntry.Q<Label>("result-outcome");
             outcome.parent.Insert(outcome.parent.IndexOf(outcome) + 1 + index, inLayers);

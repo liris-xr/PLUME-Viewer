@@ -1,4 +1,5 @@
 using System;
+using PLUME.UI.Element;
 using UnityEngine.UIElements;
 
 namespace PLUME.Viewer.Pickers
@@ -20,7 +21,7 @@ namespace PLUME.Viewer.Pickers
             AddToClassList("picker-field__box");
             RegisterCallback<ClickEvent>(_ => browse());
 
-            _text = new Label { pickingMode = PickingMode.Ignore };
+            _text = new Label { pickingMode = PickingMode.Ignore }.AsWritten();
             Add(_text);
 
             _clearButton = new Button(clear) { text = "×", tooltip = "Clear" };

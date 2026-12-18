@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using PLUME.UI.Element;
 using PLUME.Viewer.Pickers;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -28,7 +29,7 @@ namespace PLUME.Viewer.Visualizers
         private readonly ColorScale<BufferViewSettings> _scale;
         private readonly BufferViewSettings _settings;
         private readonly BufferViewRenderer _renderer;
-        private readonly Label _tooltip = new() { pickingMode = PickingMode.Ignore };
+        private readonly Label _tooltip = new Label { pickingMode = PickingMode.Ignore }.AsWritten();
         private readonly PreviewBuffer _buffer = new();
         private readonly ComputeShader _reduce = Resources.Load<ComputeShader>("Shaders/DepthRange");
         private readonly GraphicsBuffer _range = new(GraphicsBuffer.Target.Structured, 2, sizeof(uint));
