@@ -287,29 +287,32 @@ namespace PLUME.Viewer.Pickers
         }
 
         /// <summary>
-        /// Fills <paramref name="seen"/> with the renderers accepted by <paramref name="isDrawn"/> that a viewpoint
-        /// can see: in its frustum, and at the level of their LOD group it shows.
+        /// Fills <paramref name="seen"/> with the renderers a viewpoint of that culling mask draws (see
+        /// <see cref="IsDrawn(Renderer, int, Predicate{GameObject})"/>), but those <paramref name="hidden"/> accepts,
+        /// that it can see: in its frustum, and at the level of their LOD group it shows. Every frame of a redraw:
+        /// allocates nothing.
         /// </summary>
         /// <param name="view">World to view matrix, looking along -Z.</param>
         /// <param name="projection">Projection matrix, in OpenGL convention.</param>
-        /// <param name="isActive">Whether a LOD group's GameObject is active, as the hierarchy says when null.
-        /// </param>
-        public static void Cull(IEnumerable<Renderer> renderers, IEnumerable<LODGroup> lodGroups, Matrix4x4 view,
-            Matrix4x4 projection, Predicate<Renderer> isDrawn, List<Renderer> seen,
+        /// <param name="hidden">Renderers left out, or null for none.</param>
+        /// <param name="isActive">Whether a GameObject is active, as the hierarchy says when null.</param>
+        public static void Cull(IReadOnlyList<Renderer> renderers, IReadOnlyList<LODGroup> lodGroups, Matrix4x4 view,
+            Matrix4x4 projection, int cullingMask, Predicate<Component> hidden, List<Renderer> seen,
             Predicate<GameObject> isActive = null)
         {
             LodHidden.Clear();
             Vector3 eye = view.inverse.GetColumn(3);
-            foreach (var lodGroup in lodGroups)
-                AddHiddenLods(lodGroup, eye, projection, isActive);
+            for (var i = 0; i < lodGroups.Count; i++)
+                AddHiddenLods(lodGroups[i], eye, projection, isActive);
 
             GeometryUtility.CalculateFrustumPlanes(projection * view, Frustum);
             seen.Clear();
-            foreach (var r in renderers)
+            for (var i = 0; i < renderers.Count; i++)
             {
+                var r = renderers[i];
                 // The frustum first: a narrow viewpoint rejects most renderers there, in fewer native calls.
-                if (r != null && GeometryUtility.TestPlanesAABB(Frustum, r.bounds) && isDrawn(r) &&
-                    !LodHidden.Contains(r))
+                if (r != null && GeometryUtility.TestPlanesAABB(Frustum, r.bounds) && hidden?.Invoke(r) != true &&
+                    IsDrawn(r, cullingMask, isActive) && !LodHidden.Contains(r))
                     seen.Add(r);
             }
         }
