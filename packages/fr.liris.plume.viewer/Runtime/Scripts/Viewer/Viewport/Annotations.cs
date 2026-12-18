@@ -100,9 +100,23 @@ namespace PLUME.Viewer
             public Label Element;
             public bool Occluded;
             public bool Reading;
+
+            // The depth of its point when its read was requested, and the callback reading it, made once.
+            public float Depth;
+            public Action<AsyncGPUReadbackRequest> OnDepthRead;
         }
 
         private readonly List<PinnedLabel> _pinned = new();
+
+        // Reused every frame, not to allocate them for each frame drawn.
+        private readonly List<Vector3> _labelPoints = new();
+        private readonly List<Rect?> _labelRects = new();
+        private readonly List<Vector2?> _labelOffsets = new();
+        private readonly List<Rect> _placedLabels = new();
+        private readonly List<Color> _drawnColors = new();
+        private readonly Vector3[] _leaderPoints = new Vector3[2];
+        private readonly Color[] _leaderColors = new Color[2];
+        private CommandBuffer _commands;
 
         // The render's depth, read by the lines and discs, and a frame late under each label shown: the camera's, or
         // that of the view covering the render, made linear into _coverDepth.
@@ -147,8 +161,7 @@ namespace PLUME.Viewer
         public void AddLine(IReadOnlyList<Vector3> points, IReadOnlyList<Color> colors, float width, bool dotted = false)
         {
             CheckColors(points, colors);
-            _strokes.AddLine(points, colors.Select(Drawn).ToList(), 0, width, Color.clear, 0,
-                Opacity(Occlusion.Hidden), dotted);
+            _strokes.AddLine(points, DrawnColors(colors), 0, width, Color.clear, 0, Opacity(Occlusion.Hidden), dotted);
         }
 
         /// <summary>Adds, for this frame, a line through <paramref name="points"/> in the color of each (in sRGB, their
@@ -159,8 +172,17 @@ namespace PLUME.Viewer
             Color outline, Occlusion occlusion)
         {
             CheckColors(points, colors);
-            _strokes.AddLine(points, colors.Select(Drawn).ToList(), pixels, 0, Drawn(outline),
+            _strokes.AddLine(points, DrawnColors(colors), pixels, 0, Drawn(outline),
                 outline.a > 0 ? OutlineWidth : 0, Opacity(occlusion), false);
+        }
+
+        // The colors as drawn, in a list reused by every line: the strokes copy them as they are added.
+        private IReadOnlyList<Color> DrawnColors(IReadOnlyList<Color> colors)
+        {
+            _drawnColors.Clear();
+            for (var i = 0; i < colors.Count; i++)
+                _drawnColors.Add(Drawn(colors[i]));
+            return _drawnColors;
         }
 
         /// <summary>Adds, for this frame, a disc of <paramref name="radius"/> metres around <paramref name="center"/>,
@@ -207,22 +229,35 @@ namespace PLUME.Viewer
         /// </summary>
         public static Vector2?[] LabelOffsets(IReadOnlyList<Rect?> rects)
         {
-            var offsets = new Vector2?[rects.Count];
-            var placed = new List<Rect>();
-            var byPriority = rects.Count > 1
-                ? new[] { 0, rects.Count - 1 }.Concat(Enumerable.Range(1, rects.Count - 2))
-                : Enumerable.Range(0, rects.Count);
-            foreach (var i in byPriority)
+            var offsets = new List<Vector2?>();
+            LabelOffsets(rects, offsets, new List<Rect>());
+            return offsets.ToArray();
+        }
+
+        // Into lists reused every frame: offsets the result, placed the rectangles placed so far.
+        private static void LabelOffsets(IReadOnlyList<Rect?> rects, List<Vector2?> offsets, List<Rect> placed)
+        {
+            offsets.Clear();
+            placed.Clear();
+            for (var i = 0; i < rects.Count; i++)
+                offsets.Add(null);
+
+            for (var order = 0; order < rects.Count; order++)
             {
+                // The first, the last, then the others in order.
+                var i = order == 0 || rects.Count == 1 ? order : order == 1 ? rects.Count - 1 : order - 1;
                 if (rects[i] is not { } rect)
                     continue;
 
                 var best = Vector2.zero;
                 var bestOverlap = float.PositiveInfinity;
-                foreach (var offset in LabelPlaces(rect.size))
+                for (var place = 0; place < LabelPlaceCount; place++)
                 {
+                    var offset = LabelPlace(place, rect.size);
                     var moved = new Rect(rect.position + offset, rect.size);
-                    var overlap = placed.Sum(other => OverlapArea(other, moved));
+                    var overlap = 0f;
+                    foreach (var other in placed)
+                        overlap += OverlapArea(other, moved);
                     if (overlap >= bestOverlap)
                         continue;
 
@@ -234,22 +269,19 @@ namespace PLUME.Viewer
                 placed.Add(new Rect(rect.position + best, rect.size));
                 offsets[i] = best;
             }
-
-            return offsets;
         }
 
+        private const int LabelPlaceCount = 1 + 8 * LabelRings;
+
         // Its own place, then around it on rings a label's size apart: up first, the screen's y going down.
-        private static IEnumerable<Vector2> LabelPlaces(Vector2 size)
+        private static Vector2 LabelPlace(int place, Vector2 size)
         {
-            yield return Vector2.zero;
-            for (var ring = 1; ring <= LabelRings; ring++)
-            {
-                for (var step = 0; step < 8; step++)
-                {
-                    var angle = (step * 45 - 90) * Mathf.Deg2Rad;
-                    yield return new Vector2(Mathf.Cos(angle) * size.x, Mathf.Sin(angle) * size.y) * ring;
-                }
-            }
+            if (place == 0)
+                return Vector2.zero;
+
+            var ring = (place - 1) / 8 + 1;
+            var angle = ((place - 1) % 8 * 45 - 90) * Mathf.Deg2Rad;
+            return new Vector2(Mathf.Cos(angle) * size.x, Mathf.Sin(angle) * size.y) * ring;
         }
 
         private static float OverlapArea(Rect a, Rect b) =>
@@ -304,11 +336,10 @@ namespace PLUME.Viewer
             _linearDepth.SetVector(DepthParamsProperty, new Vector4(camera.nearClipPlane, camera.farClipPlane,
                 camera.orthographic ? 1 : 0, SystemInfo.usesReversedZBuffer ? 1 : 0));
             _linearDepth.SetTexture(CameraDepthProperty, cover, RenderTextureSubElement.Depth);
-            var cmd = new CommandBuffer { name = "PLUME annotations depth" };
+            var cmd = Commands("PLUME annotations depth");
             cmd.SetRenderTarget(_coverDepth);
             cmd.DrawProcedural(Matrix4x4.identity, _linearDepth, 0, MeshTopology.Triangles, 3);
             Graphics.ExecuteCommandBuffer(cmd);
-            cmd.Release();
             return _coverDepth;
         }
 
@@ -341,6 +372,7 @@ namespace PLUME.Viewer
         {
             _disposed = true;
             _depth?.Dispose();
+            _commands?.Release();
             CoreUtils.Destroy(_material);
             CoreUtils.Destroy(_linearDepth);
             if (_coverDepth != null)
@@ -421,13 +453,21 @@ namespace PLUME.Viewer
             _image.MarkDirtyRepaint();
         }
 
-        private static void Clear(RenderTexture target)
+        private void Clear(RenderTexture target)
         {
-            var cmd = new CommandBuffer { name = "PLUME annotations clear" };
+            var cmd = Commands("PLUME annotations clear");
             cmd.SetRenderTarget(target);
             cmd.ClearRenderTarget(true, true, Color.clear);
             Graphics.ExecuteCommandBuffer(cmd);
-            cmd.Release();
+        }
+
+        // One command buffer, emptied for each use: its commands are copied as it is executed.
+        private CommandBuffer Commands(string name)
+        {
+            _commands ??= new CommandBuffer();
+            _commands.Clear();
+            _commands.name = name;
+            return _commands;
         }
 
         // Built again only once they changed, then drawn over the image with the camera's matrices.
@@ -458,14 +498,13 @@ namespace PLUME.Viewer
             if (depth != null)
                 _material.SetTexture(SceneDepthProperty, depth);
 
-            var cmd = new CommandBuffer { name = "PLUME annotation lines and discs" };
+            var cmd = Commands("PLUME annotation lines and discs");
             cmd.SetRenderTarget(_imageTarget);
             if (_lineMesh.vertexCount > 0)
                 cmd.DrawMesh(_lineMesh, Matrix4x4.identity, _material, 0, LinesPass);
             if (_discMesh.vertexCount > 0)
                 cmd.DrawMesh(_discMesh, Matrix4x4.identity, _material, 0, DiscsPass);
             Graphics.ExecuteCommandBuffer(cmd);
-            cmd.Release();
         }
 
         // Around its centre, its radius the angle on the camera's vertical field of view; hidden behind the camera.
@@ -513,24 +552,30 @@ namespace PLUME.Viewer
                 var label = new Label { pickingMode = PickingMode.Ignore };
                 label.AddToClassList("viewport-label");
                 _labelLayer.Add(label);
-                _pinned.Add(new PinnedLabel { Element = label });
+                var pinned = new PinnedLabel { Element = label };
+                pinned.OnDepthRead = request => OnDepthRead(pinned, request);
+                _pinned.Add(pinned);
             }
 
             var overlay = _labelLayer.layout.size;
-            var points = _labels.Select(label => camera.WorldToViewportPoint(label.Point)).ToList();
-            var rects = new Rect?[_labels.Count];
+            var points = _labelPoints;
+            var rects = _labelRects;
+            points.Clear();
+            rects.Clear();
             for (var i = 0; i < _labels.Count; i++)
             {
+                points.Add(camera.WorldToViewportPoint(_labels[i].Point));
                 _pinned[i].Element.text = _labels[i].Text;
-                rects[i] = LabelRect(_pinned[i].Element, points[i], overlay);
+                rects.Add(LabelRect(_pinned[i].Element, points[i], overlay));
             }
 
-            var offsets = LabelOffsets(rects);
+            var offsets = _labelOffsets;
+            LabelOffsets(rects, offsets, _placedLabels);
             for (var i = 0; i < _pinned.Count; i++)
             {
                 var pinned = _pinned[i];
                 var label = pinned.Element;
-                var offset = i < offsets.Length ? offsets[i] : null;
+                var offset = i < offsets.Count ? offsets[i] : null;
                 label.style.display = offset != null ? DisplayStyle.Flex : DisplayStyle.None;
                 if (offset is not { } moved)
                     continue;
@@ -557,8 +602,11 @@ namespace PLUME.Viewer
             var to = new Vector2(Mathf.Clamp(from.x, moved.xMin, moved.xMax),
                 Mathf.Clamp(from.y, moved.yMin, moved.yMax));
             var end = camera.ViewportToWorldPoint(new Vector3(to.x / overlay.x, 1 - to.y / overlay.y, depth));
-            _strokes.AddLine(new[] { point, end }, new[] { Drawn(LeaderColor), Drawn(LeaderColor) }, LeaderWidth, 0,
-                Drawn(LeaderOutline), OutlineWidth, Opacity(Occlusion.None), false);
+            _leaderPoints[0] = point;
+            _leaderPoints[1] = end;
+            _leaderColors[0] = _leaderColors[1] = Drawn(LeaderColor);
+            _strokes.AddLine(_leaderPoints, _leaderColors, LeaderWidth, 0, Drawn(LeaderOutline), OutlineWidth,
+                Opacity(Occlusion.None), false);
         }
 
         // The label's rectangle in the overlay, above its point, as the viewport-label style places it; null when the
@@ -588,19 +636,22 @@ namespace PLUME.Viewer
                 return;
 
             label.Reading = true;
+            label.Depth = viewportPoint.z;
             var x = Mathf.Clamp((int)(viewportPoint.x * depth.width), 0, depth.width - 1);
             var y = Mathf.Clamp((int)(viewportPoint.y * depth.height), 0, depth.height - 1);
-            AsyncGPUReadback.Request(depth, 0, x, 1, y, 1, 0, 1, TextureFormat.RFloat, request =>
-            {
-                label.Reading = false;
-                if (_disposed || request.hasError)
-                    return;
+            AsyncGPUReadback.Request(depth, 0, x, 1, y, 1, 0, 1, TextureFormat.RFloat, label.OnDepthRead);
+        }
 
-                // 0 before the camera rendered the depth; far away where nothing is drawn.
-                var sceneDepth = request.GetData<float>()[0];
-                var tolerance = Mathf.Max(MinOcclusionTolerance, OcclusionTolerance * viewportPoint.z);
-                label.Occluded = sceneDepth > 0 && sceneDepth < viewportPoint.z - tolerance;
-            });
+        private void OnDepthRead(PinnedLabel label, AsyncGPUReadbackRequest request)
+        {
+            label.Reading = false;
+            if (_disposed || request.hasError)
+                return;
+
+            // 0 before the camera rendered the depth; far away where nothing is drawn.
+            var sceneDepth = request.GetData<float>()[0];
+            var tolerance = Mathf.Max(MinOcclusionTolerance, OcclusionTolerance * label.Depth);
+            label.Occluded = sceneDepth > 0 && sceneDepth < label.Depth - tolerance;
         }
     }
 
@@ -660,11 +711,12 @@ namespace PLUME.Viewer
             float dash)
         {
             var length = Vector3.Distance(start, end);
-            foreach (var atEnd in new[] { false, true })
+            for (var endIndex = 0; endIndex < 2; endIndex++)
             {
+                var atEnd = endIndex == 1;
                 var (self, other) = atEnd ? (end, start) : (start, end);
                 var (metres, otherMetres) = atEnd ? (endMetres, startMetres) : (startMetres, endMetres);
-                foreach (var side in new[] { -1, 1 })
+                for (var side = -1; side <= 1; side += 2)
                 {
                     LineVertices.Add(self);
                     LineColors.Add(atEnd ? endColor : startColor);
@@ -682,8 +734,7 @@ namespace PLUME.Viewer
         {
             var rotation = Quaternion.LookRotation(normal.sqrMagnitude > 0 ? normal : Vector3.forward);
             var style = new Vector4(outlineWidth, behind, 0, 0);
-            foreach (var corner in new[]
-                         { new Vector2(-1, -1), new Vector2(1, -1), new Vector2(-1, 1), new Vector2(1, 1) })
+            foreach (var corner in DiscQuad)
             {
                 DiscVertices.Add(center + rotation * new Vector3(corner.x, corner.y, 0) * radius);
                 DiscColors.Add(fill);
@@ -696,13 +747,24 @@ namespace PLUME.Viewer
 
         public void Clear()
         {
-            foreach (var list in new System.Collections.IList[]
-                     {
-                         LineVertices, LineColors, LineCorners, LineOthers, LineOutlines, LineStyles, DiscVertices,
-                         DiscColors, DiscCorners, DiscCentres, DiscOutlines, DiscStyles
-                     })
-                list.Clear();
+            LineVertices.Clear();
+            LineColors.Clear();
+            LineCorners.Clear();
+            LineOthers.Clear();
+            LineOutlines.Clear();
+            LineStyles.Clear();
+            DiscVertices.Clear();
+            DiscColors.Clear();
+            DiscCorners.Clear();
+            DiscCentres.Clear();
+            DiscOutlines.Clear();
+            DiscStyles.Clear();
         }
+
+        private static readonly Vector2[] DiscQuad = { new(-1, -1), new(1, -1), new(-1, 1), new(1, 1) };
+
+        // The triangles of the quads, reused for every mesh written.
+        private static readonly List<int> Triangles = new();
 
         /// <summary>Replaces what the meshes hold: two triangles per quad.</summary>
         public void WriteTo(Mesh lines, Mesh discs)
@@ -722,30 +784,44 @@ namespace PLUME.Viewer
             mesh.SetUVs(1, uv1);
             mesh.SetUVs(2, uv2);
             mesh.SetUVs(3, uv3);
-            var triangles = new int[vertices.Count / 4 * 6];
+            Triangles.Clear();
             for (var quad = 0; quad < vertices.Count / 4; quad++)
             {
                 var v = quad * 4;
                 // The corners in the order added: start or bottom first, then the side.
-                triangles[quad * 6] = v;
-                triangles[quad * 6 + 1] = v + 1;
-                triangles[quad * 6 + 2] = v + 2;
-                triangles[quad * 6 + 3] = v + 1;
-                triangles[quad * 6 + 4] = v + 3;
-                triangles[quad * 6 + 5] = v + 2;
+                Triangles.Add(v);
+                Triangles.Add(v + 1);
+                Triangles.Add(v + 2);
+                Triangles.Add(v + 1);
+                Triangles.Add(v + 3);
+                Triangles.Add(v + 2);
             }
 
-            mesh.SetTriangles(triangles, 0);
+            mesh.SetTriangles(Triangles, 0);
         }
 
+        // Compared every frame: indexed, as SequenceEqual allocates its enumerators.
         public bool Equals(StrokeMesh other) =>
-            other != null && LineVertices.SequenceEqual(other.LineVertices) &&
-            LineColors.SequenceEqual(other.LineColors) && LineCorners.SequenceEqual(other.LineCorners) &&
-            LineOthers.SequenceEqual(other.LineOthers) && LineOutlines.SequenceEqual(other.LineOutlines) &&
-            LineStyles.SequenceEqual(other.LineStyles) && DiscVertices.SequenceEqual(other.DiscVertices) &&
-            DiscColors.SequenceEqual(other.DiscColors) && DiscCorners.SequenceEqual(other.DiscCorners) &&
-            DiscCentres.SequenceEqual(other.DiscCentres) && DiscOutlines.SequenceEqual(other.DiscOutlines) &&
-            DiscStyles.SequenceEqual(other.DiscStyles);
+            other != null && Same(LineVertices, other.LineVertices) && Same(LineColors, other.LineColors) &&
+            Same(LineCorners, other.LineCorners) && Same(LineOthers, other.LineOthers) &&
+            Same(LineOutlines, other.LineOutlines) && Same(LineStyles, other.LineStyles) &&
+            Same(DiscVertices, other.DiscVertices) && Same(DiscColors, other.DiscColors) &&
+            Same(DiscCorners, other.DiscCorners) && Same(DiscCentres, other.DiscCentres) &&
+            Same(DiscOutlines, other.DiscOutlines) && Same(DiscStyles, other.DiscStyles);
+
+        private static bool Same<T>(List<T> a, List<T> b) where T : IEquatable<T>
+        {
+            if (a.Count != b.Count)
+                return false;
+
+            for (var i = 0; i < a.Count; i++)
+            {
+                if (!a[i].Equals(b[i]))
+                    return false;
+            }
+
+            return true;
+        }
 
         public override bool Equals(object obj) => Equals(obj as StrokeMesh);
 

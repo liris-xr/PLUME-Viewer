@@ -44,8 +44,16 @@ namespace PLUME.Viewer
         private readonly Dictionary<ViewKind, IViewportView> _lastShown = new();
         private readonly Dictionary<string, string> _viewStates = new();
 
-        // The title and tooltip last told.
+        // The title and tooltip last told, and the progress they told, in percent, null for none.
         private (string Title, string Tooltip) _tab;
+        private int? _tabProgress;
+
+        // The message last worked out, and what it was worked out from: asked every frame, worked out once that
+        // changes, as it is a string built.
+        private (string Failure, bool ShowsNoView, ViewKind Kind, bool WasRemoved, string RemovalReason, bool NoResults,
+            (string, HelpBoxMessageType)? SlotMessage) _messageInputs;
+        private (string Text, string Tooltip, HelpBoxMessageType Type)? _message;
+        private bool _messageWorkedOut;
         // 16:9, the first preset after the recorded aspect, for a viewport with no saved state.
         private const int DefaultAspect = 1;
 
@@ -89,9 +97,7 @@ namespace PLUME.Viewer
         }
 
         /// <summary>Its name, numbered while several are open, e.g. "Viewport 2".</summary>
-        public string Name => _views.Viewports.Count > 1
-            ? $"Viewport {_views.Viewports.ToList().IndexOf(this) + 1}"
-            : "Viewport";
+        public string Name => _views.Viewports.Count > 1 ? $"Viewport {IndexOf(_views.Viewports, this) + 1}" : "Viewport";
 
         /// <summary>The view shown, null for the render or none.</summary>
         public IViewportView View => _host.View;
@@ -131,20 +137,33 @@ namespace PLUME.Viewer
         {
             get
             {
-                var message = _host.Failure != null ? (_host.Failure, HelpBoxMessageType.Error)
-                    : ShowsNoView ? (EmptyViewText(), HelpBoxMessageType.Info)
-                    : _host.Slots.Message;
-                if (message is not { } shown)
-                    return null;
+                var inputs = (_host.Failure, ShowsNoView, Kind, _host.WasRemoved, _host.RemovalReason,
+                    Kind == ViewKind.Analysis && !_views.AnyInCategory(ViewportViews.Analysis), _host.Slots.Message);
+                if (_messageWorkedOut && inputs == _messageInputs)
+                    return _message;
 
-                var lines = shown.Text.Split('\n');
-                if (lines.Length <= MessageLinesShown)
-                    return (shown.Text, null, shown.Type);
-
-                var kept = MessageLinesShown - 1;
-                return ($"{string.Join("\n", lines.Take(kept))}\nand {lines.Length - kept} more", shown.Text,
-                    shown.Type);
+                _messageInputs = inputs;
+                _messageWorkedOut = true;
+                _message = WorkOutMessage();
+                return _message;
             }
+        }
+
+        private (string Text, string Tooltip, HelpBoxMessageType Type)? WorkOutMessage()
+        {
+            var message = _host.Failure != null ? (_host.Failure, HelpBoxMessageType.Error)
+                : ShowsNoView ? (EmptyViewText(), HelpBoxMessageType.Info)
+                : _host.Slots.Message;
+            if (message is not { } shown)
+                return null;
+
+            var lines = shown.Text.Split('\n');
+            if (lines.Length <= MessageLinesShown)
+                return (shown.Text, null, shown.Type);
+
+            var kept = MessageLinesShown - 1;
+            return ($"{string.Join("\n", lines.Take(kept))}\nand {lines.Length - kept} more", shown.Text,
+                shown.Type);
         }
 
         // How far the data of the view shown is generated, after a separator, e.g. " · 45 %"; empty once complete.
@@ -186,8 +205,11 @@ namespace PLUME.Viewer
         public void Update(in ViewportFrame frame)
         {
             _host.Update(frame);
-            // The view's update tells how far its data is generated, which the title shows.
-            RefreshTitle();
+            // The view's update tells how far its data is generated, which the title shows: told again once that
+            // changes only, as the title is a string built. The other changes are told as they happen.
+            var progress = _host.Slots.Progress is { } shown ? Mathf.FloorToInt(shown.Value * 100) : (int?)null;
+            if (progress != _tabProgress)
+                RefreshTitle();
         }
 
         public void Dispose()
@@ -242,12 +264,24 @@ namespace PLUME.Viewer
 
         private void RefreshTitle()
         {
+            _tabProgress = _host.Slots.Progress is { } progress ? Mathf.FloorToInt(progress.Value * 100) : null;
             var tab = (Title, TitleTooltip);
             if (tab == _tab)
                 return;
 
             _tab = tab;
             TitleChanged?.Invoke();
+        }
+
+        private static int IndexOf(IReadOnlyList<IViewport> viewports, IViewport viewport)
+        {
+            for (var i = 0; i < viewports.Count; i++)
+            {
+                if (viewports[i] == viewport)
+                    return i;
+            }
+
+            return -1;
         }
 
         private string EmptyViewText()
