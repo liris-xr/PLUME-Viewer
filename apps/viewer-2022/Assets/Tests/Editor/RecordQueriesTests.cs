@@ -137,7 +137,8 @@ namespace PLUME.Tests
         // Runs a generation asking these queries to its end, going on at each frame as the viewer does, once the
         // frames are decoded by another thread. The continuations its awaits post to Unity's synchronization context,
         // e.g. after a frame that took longer than its time slice, run there too, as the editor's loop would run them.
-        internal static void Run(RecordQueries queries, Task generating)
+        // The rest of the viewer's frame, if any, runs before each.
+        internal static void Run(RecordQueries queries, Task generating, Action viewerFrame = null)
         {
             var context = SynchronizationContext.Current;
             var runPosted = context?.GetType().GetMethod("Exec", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
@@ -146,6 +147,7 @@ namespace PLUME.Tests
             {
                 Assert.Less(watch.ElapsedMilliseconds, 5000);
                 Thread.Sleep(1);
+                viewerFrame?.Invoke();
                 queries.Resume();
                 runPosted?.Invoke(context, null);
             }
@@ -156,8 +158,8 @@ namespace PLUME.Tests
         // The result an analysis generates with these parameters over [start, end] of the record, as the viewer runs
         // it, without its panel: a failed generation throws its error.
         internal static TResult Generate<TParameters, TResult>(Analysis<TParameters, TResult> analysis,
-            TParameters parameters, Record record, GameObject modules, ulong start, ulong end)
-            where TParameters : AnalysisParameters, new() where TResult : AnalysisResult
+            TParameters parameters, Record record, GameObject modules, ulong start, ulong end,
+            Action viewerFrame = null) where TParameters : AnalysisParameters, new() where TResult : AnalysisResult
         {
             var range = TimeRange.FromNanoseconds(start, end);
             foreach (var parameter in AnalysisParameter.Of(typeof(TParameters))
@@ -170,7 +172,7 @@ namespace PLUME.Tests
             analysis.Generated += Keep;
             try
             {
-                Run(queries, analysis.Run(parameters, queries));
+                Run(queries, analysis.Run(parameters, queries), viewerFrame);
             }
             finally
             {
