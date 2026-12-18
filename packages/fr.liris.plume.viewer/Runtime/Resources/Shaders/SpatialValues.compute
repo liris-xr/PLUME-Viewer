@@ -1,7 +1,9 @@
 // The operations on the values of a SpatialValues, one receiver's values at a time, whatever their sampler: a formula
-// of each value (apply), and of each value and the other set's at the same sample (apply_other).
+// of each value (apply), and of each value and the other set's at the same sample (apply_other); new values all 0
+// (clear).
 #pragma kernel apply
 #pragma kernel apply_other
+#pragma kernel clear
 
 #include "Packages/fr.liris.symbolic-formulas/ShaderLibrary/SymbolicFormula.hlsl"
 
@@ -20,6 +22,14 @@ void apply(const uint id : SV_DispatchThreadID)
     const uint index = start + id;
     if (index < count)
         values[index] = EVALUATE_SYMBOLIC_FORMULA(formula, values[index]);
+}
+
+[numthreads(GROUP_SIZE, 1, 1)]
+void clear(const uint id : SV_DispatchThreadID)
+{
+    const uint index = start + id;
+    if (index < count)
+        values[index] = 0;
 }
 
 [numthreads(GROUP_SIZE, 1, 1)]

@@ -159,6 +159,14 @@ namespace PLUME.Viewer
                     path => ResultExport.WritePointCloud(values, path));
         }
 
+        /// <summary>Sets every value to 0, on the GPU: an array of zeros to upload would be as large as the values.
+        /// </summary>
+        internal static void Clear(GraphicsBuffer values)
+        {
+            var (shader, kernel) = Kernel("clear");
+            Dispatch(shader, kernel, values, null);
+        }
+
         private static (ComputeShader Shader, int Kernel) Kernel(string name)
         {
             if (operations == null)
