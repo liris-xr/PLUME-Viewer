@@ -102,7 +102,7 @@ namespace PLUME.Viewer
             // Down rather than click: the row must not be selected.
             eye.RegisterCallback<PointerDownEvent>(evt =>
             {
-                ToggleHidden((int)label.userData);
+                ToggleHidden((int)label.userData, withChildren: !evt.altKey);
                 evt.StopImmediatePropagation();
             });
             // Temporary fix for tree view selection not working reliably. Registered once per pooled row, which
@@ -115,15 +115,17 @@ namespace PLUME.Viewer
             return row;
         }
 
-        // Hides the object of the row from the viewports with its children, or shows it again.
-        private void ToggleHidden(int index)
+        // Hides the object of the row from the viewports, with its children or alone like an Alt+click in the Unity
+        // hierarchy, or shows it again.
+        private void ToggleHidden(int index, bool withChildren)
         {
             var item = HierarchyTree.GetItemDataForIndex<HierarchyTreeItemData>(index);
             if (item.IsScene || !ReplayObjects.IsAvailable)
                 return;
 
             var replay = ReplayObjects.MainReplay;
-            HiddenObjects.SetHidden(replay, item.GameObjectGuid, !HiddenObjects.IsHidden(replay, item.GameObjectGuid));
+            HiddenObjects.SetHidden(replay, item.GameObjectGuid, !HiddenObjects.IsHidden(replay, item.GameObjectGuid),
+                withChildren);
         }
 
         // Like in the Unity hierarchy: a selected row drags the whole selection, any other row only itself. Several
@@ -165,7 +167,7 @@ namespace PLUME.Viewer
             eye.EnableInClassList("hierarchy-eye--hidden-by-parent", hiddenByParent);
             eye.tooltip = hidden ? "Show in the viewports"
                 : hiddenByParent ? "Hidden with its parent"
-                : "Hide in the viewports, with its children";
+                : "Hide in the viewports, with its children (Alt: alone)";
 
             if (item.IsScene)
             {
