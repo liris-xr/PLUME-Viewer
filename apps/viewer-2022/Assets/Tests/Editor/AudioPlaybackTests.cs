@@ -125,7 +125,7 @@ namespace PLUME.Tests
             Assert.AreEqual(2, At(playback, 12, true).Value, 1e-9);
         }
 
-        // E.g. a keyframe replayed after a seek, which only says the source plays: the record lacks its position.
+        // E.g. a play on awake, or a keyframe of a record without the position of the playing clips.
         [Test]
         public void PolledPlaying_WithoutCommand_StartsFromTheStart_AndPolledStopStops()
         {
@@ -135,6 +135,35 @@ namespace PLUME.Tests
 
             playback.SetPlaying(5, false);
             Assert.IsNull(At(playback, 6));
+        }
+
+        // A seek past a keyframe replays from it: a long clip started before resumes where the keyframe has it, then
+        // advances with the pitch and stays still while held.
+        [Test]
+        public void KeyframePosition_AfterASeek_ResumesALongClipThere()
+        {
+            const double length = 600;
+            var playback = new AudioPlayback();
+            playback.SetRate(20, 2);
+            playback.SetPlaying(20, true, 300);
+
+            Assert.IsTrue(playback.TryGetPosition(21.5, length, false, out var position));
+            Assert.AreEqual(303, position, 1e-9);
+
+            playback.SetHeld(22, true);
+            playback.SetHeld(24, false);
+            Assert.IsTrue(playback.TryGetPosition(25, length, false, out position));
+            Assert.AreEqual(306, position, 1e-9);
+        }
+
+        [Test]
+        public void KeyframePosition_OfAClipPlayingOn_MovesItThere()
+        {
+            var playback = new AudioPlayback();
+            playback.Play(0, 0);
+            playback.SetPlaying(5, true, 4.5);
+
+            Assert.AreEqual(5.5, At(playback, 6).Value, 1e-9);
         }
 
         [Test]
