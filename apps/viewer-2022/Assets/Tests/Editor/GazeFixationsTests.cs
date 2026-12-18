@@ -80,23 +80,25 @@ namespace PLUME.Tests
             new(new RecordedObject<Renderer>(Guid.NewGuid()), new MeshSample(3, new Vector3(0.2f, 0.3f, 0.5f)));
 
         [Test]
-        public void FollowingASpotOfASurfaceDeformingUnderIt_IsOneFixation_WhichTheObjectsFrameWouldSplit()
+        public void FollowingASpotOfASurfaceDeformingUnderIt_IsOnePursuitOfIt_WhichTheObjectsFrameWouldSplit()
         {
             // Cube A stays, its surface under the spot rising 0.15 m in 1 s as a skinned hand bends, about 4° from the
-            // eye 2 m away: the gaze follows the point of the surface.
+            // eye 2 m away: the gaze follows the point of the surface, moving in the world.
             Vector3 SurfaceAt(double time) => Place(PoseA, SpotA) + Vector3.up * 0.15f * (float)time;
             (Vector3, Vector3)? Located(double time, SurfacePoint point) =>
                 point == SurfaceOfA ? (SurfaceAt(time), Vector3.back) : null;
             var samples = Times(0, 1).Select(t => Looking(t, Eye, CubeA, SurfaceAt(t), SurfaceOfA)).ToList();
 
-            var fixations = Detect(samples, Static, Located);
+            var (fixations, pursuits) = DetectAll(samples, Static, Located);
 
-            Assert.That(fixations, Has.Count.EqualTo(1));
-            Assert.That(fixations[0].Duration, Is.EqualTo(1).Within(1 / Rate + 1e-9));
-            Assert.That(fixations[0].Surface, Is.EqualTo(SurfaceOfA));
-            Assert.That(fixations[0].SurfaceOffset.magnitude, Is.LessThan(0.001f));
-            Assert.That(fixations[0].Dispersion, Is.LessThan(0.05f));
-            Assert.That(Vector3.Distance(fixations[0].WorldCentroid!.Value, SurfaceAt(0.5)), Is.LessThan(0.002f));
+            Assert.That(fixations, Is.Empty);
+            Assert.That(pursuits, Has.Count.EqualTo(1));
+            Assert.That(pursuits[0].Object, Is.EqualTo(CubeA));
+            Assert.That(pursuits[0].Duration, Is.EqualTo(1).Within(1 / Rate + 1e-9));
+            // Along the point of the surface, in the world.
+            Assert.That(Vector3.Distance(pursuits[0].Path[0].PlaceIn(null)!.Value, SurfaceAt(0)), Is.LessThan(0.002f));
+            Assert.That(Vector3.Distance(pursuits[0].Path[^1].PlaceIn(null)!.Value, SurfaceAt(pursuits[0].End)),
+                Is.LessThan(0.002f));
             // Placed where the object is, as when its surface cannot be located, the spot leaves the gaze: it moves
             // over the object.
             Assert.That(Detect(samples, Static), Has.None.Matches<GazeFixation>(fixation => fixation.Duration > 0.5));
@@ -105,7 +107,8 @@ namespace PLUME.Tests
         [Test]
         public void AFixationOnARigidObject_IsTheSame_LocatedOnItsSurface_OrNotFromSomeTimeOn()
         {
-            // As in FollowingASpotOfAMovingObject_IsOneFixation, the gaze hitting A's surface, then a saccade to B.
+            // As in FollowingASpotOfAMovingObject_IsASmoothPursuitOfIt, the gaze hitting A's surface, then a saccade
+            // to B.
             Pose? Moving(double time, RecordedObject<GameObject> obj) => obj == CubeA
                 ? new Pose(PoseA.position + Vector3.right * (float)(time - 0.5), Quaternion.Euler(0, 90 * (float)time, 0))
                 : Static(time, obj);
@@ -120,11 +123,20 @@ namespace PLUME.Tests
             (Vector3, Vector3)? LocatedUntilHalf(double time, SurfacePoint point) =>
                 time < 0.5 ? Located(time, point) : null;
 
-            var expected = Detect(samples, Moving);
-            foreach (var located in new[] { Detect(samples, Moving, Located), Detect(samples, Moving, LocatedUntilHalf) })
+            var (expected, expectedPursuits) = DetectAll(samples, Moving);
+            foreach (var (located, pursuits) in new[]
+                     {
+                         DetectAll(samples, Moving, Located), DetectAll(samples, Moving, LocatedUntilHalf)
+                     })
             {
-                Assert.That(located, Has.Count.EqualTo(2));
-                for (var i = 0; i < 2; i++)
+                Assert.That(pursuits, Has.Count.EqualTo(1));
+                Assert.That(pursuits[0].Object, Is.EqualTo(CubeA));
+                Assert.That(pursuits[0].Start, Is.EqualTo(expectedPursuits[0].Start));
+                Assert.That(pursuits[0].End, Is.EqualTo(expectedPursuits[0].End));
+                Assert.That(Vector3.Distance(pursuits[0].Path[^1].PlaceIn(null)!.Value,
+                    expectedPursuits[0].Path[^1].PlaceIn(null)!.Value), Is.LessThan(1e-4f));
+                Assert.That(located, Has.Count.EqualTo(1));
+                for (var i = 0; i < 1; i++)
                 {
                     Assert.That(located[i].Object, Is.EqualTo(expected[i].Object));
                     Assert.That(located[i].Start, Is.EqualTo(expected[i].Start));
@@ -137,7 +149,8 @@ namespace PLUME.Tests
                 }
             }
 
-            Assert.That(Vector3.Distance(expected[0].LocalCentroid, spot), Is.LessThan(0.001f));
+            Assert.That(Vector3.Distance(expectedPursuits[0].Path[0].PlaceIn(null)!.Value,
+                Place(Moving(0, CubeA)!.Value, spot)), Is.LessThan(0.001f));
         }
 
         [Test]
@@ -176,9 +189,10 @@ namespace PLUME.Tests
         }
 
         [Test]
-        public void FollowingASpotOfAMovingObject_IsOneFixation_NoPursuit()
+        public void FollowingASpotOfAMovingObject_IsASmoothPursuitOfIt()
         {
-            // Cube A moves at 1 m/s and spins at 90°/s, 2 m from the eye: about 30°/s, a saccade to I-VT in the world.
+            // Cube A moves at 1 m/s and spins at 90°/s, 2 m from the eye: about 30°/s, a saccade to I-VT in the
+            // world, held by the window on A, a pursuit as the spot moves in the world.
             Pose? Moving(double time, RecordedObject<GameObject> obj) => obj == CubeA
                 ? new Pose(PoseA.position + Vector3.right * (float)(time - 0.5), Quaternion.Euler(0, 90 * (float)time, 0))
                 : null;
@@ -186,11 +200,13 @@ namespace PLUME.Tests
             var (fixations, pursuits) = DetectAll(
                 Times(0, 1).Select(t => Looking(t, Eye, CubeA, Place(Moving(t, CubeA)!.Value, SpotA))), Moving);
 
-            Assert.That(pursuits, Is.Empty);
-            Assert.That(fixations, Has.Count.EqualTo(1));
-            Assert.That(fixations[0].Object, Is.EqualTo(CubeA));
-            Assert.That(fixations[0].Duration, Is.EqualTo(1).Within(1 / Rate + 1e-9));
-            Assert.That(Vector3.Distance(fixations[0].LocalCentroid, SpotA), Is.LessThan(0.001f));
+            Assert.That(fixations, Is.Empty);
+            Assert.That(pursuits, Has.Count.EqualTo(1));
+            Assert.That(pursuits[0].Target, Is.EqualTo(FixationTarget.Object));
+            Assert.That(pursuits[0].Object, Is.EqualTo(CubeA));
+            Assert.That(pursuits[0].Duration, Is.EqualTo(1).Within(1 / Rate + 1e-9));
+            var start = Place(Moving(0, CubeA)!.Value, SpotA);
+            Assert.That(Vector3.Distance(pursuits[0].Path[0].PlaceIn(null)!.Value, start), Is.LessThan(0.001f));
         }
 
         [Test]

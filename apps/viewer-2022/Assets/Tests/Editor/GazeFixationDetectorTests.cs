@@ -378,6 +378,94 @@ namespace PLUME.Tests
             Assert.That(fixations.Count * 5, Is.LessThan(Detect(noisy, Nothing).Fixations.Count), "split at 1°");
         }
 
+        [Test]
+        public void AMicrosaccadeOfHalfADegree_InsideAFixation_DoesNotSplitIt()
+        {
+            // 400 ms on a spot, a 0.5° microsaccade, 400 ms on, in the tracker's noise (Engbert and Kliegl 2003: part
+            // of the fixation).
+            var holds = new List<(double, double)>();
+            var samples = Scanpath(new[] { (0.4, 0f, 0f, 0f), (0.4, 0.5f, 0f, 0f) }, holds: holds);
+
+            var (fixations, pursuits, _) = DetectMeasured(samples);
+
+            Assert.That(pursuits, Is.Empty);
+            Assert.That(fixations, Has.Count.EqualTo(1));
+            Assert.That(fixations[0].Duration, Is.GreaterThan(0.75));
+        }
+
+        private static readonly RecordedObject<GameObject> Held = new(Guid.NewGuid());
+
+        // The eye holding a spot on the face of a box towards it, through the tracker's noise, the box where a function
+        // of time puts it.
+        private static List<(GazeSample, PickHit?, RecordedObject<GameObject>)> Following(double duration,
+            Func<double, Vector3> boxAt)
+        {
+            var times = Times(0, duration).ToList();
+            var noise = TrackerNoise(times.Count, 5);
+            return times.Select((t, i) =>
+            {
+                var toSpot = (boxAt(t) - Eye).normalized;
+                var gaze = Quaternion.Euler(-noise[i].y, noise[i].x, 0) * toSpot;
+                var distance = Vector3.Dot(boxAt(t) - Eye, Vector3.forward) / Vector3.Dot(gaze, Vector3.forward);
+                return (new GazeSample(t, new Pose(Eye, Quaternion.LookRotation(gaze))),
+                    (PickHit?)new PickHit(Held, null, Eye + gaze * distance, Vector3.back, distance),
+                    default(RecordedObject<GameObject>));
+            }).ToList();
+        }
+
+        [Test]
+        public void AMovingObjectFollowedByTheGaze_IsASmoothPursuitOfIt_BetweenFixationsOnIt()
+        {
+            // A box 1 m ahead, still for 400 ms, carried 15° right at 25°/s, still for 400 ms: the gaze held on it.
+            static Vector3 BoxAt(double t)
+            {
+                var yaw = (float)(25 * Math.Clamp(t - 0.4, 0, 0.6));
+                return Eye + Quaternion.Euler(0, yaw, 0) * Vector3.forward;
+            }
+
+            var samples = Following(1.4, BoxAt);
+
+            var (fixations, pursuits) = Detect(samples,
+                (t, obj) => obj == Held ? new Pose(BoxAt(t), Quaternion.identity) : null);
+
+            Assert.That(pursuits, Has.Count.EqualTo(1));
+            var pursuit = pursuits[0];
+            Assert.That(pursuit.Target, Is.EqualTo(FixationTarget.Object));
+            Assert.That(pursuit.Object, Is.EqualTo(Held));
+            Assert.That(pursuit.Start, Is.EqualTo(0.4).Within(0.03));
+            Assert.That(pursuit.End, Is.EqualTo(1.0).Within(0.03));
+            Assert.That(pursuit.MeanVelocity, Is.EqualTo(25).Within(2.5));
+            // Drawn along where the box went, in the world.
+            var path = pursuit.Path.Select(point => point.PlaceIn(null)!.Value).ToList();
+            Assert.That(Vector3.Angle(path[0] - Eye, BoxAt(0) - Eye), Is.LessThan(1));
+            Assert.That(Vector3.Angle(path[^1] - Eye, BoxAt(1.4) - Eye), Is.LessThan(1));
+            Assert.That(fixations, Has.Count.EqualTo(2));
+            Assert.That(fixations.Select(fixation => fixation.Object), Has.All.EqualTo(Held));
+            Assert.That(fixations[0].End, Is.LessThan(pursuit.Start));
+            Assert.That(fixations[1].Start, Is.GreaterThan(pursuit.End));
+        }
+
+        [Test]
+        public void AnObjectHeldInATremblingHand_UnderTheGaze_IsOneFixationOnIt()
+        {
+            // A box held 0.5 m ahead for 1 s, its hand trembling 2 mm at 9 Hz, up to 14°/s, and drifting 5 mm/s.
+            static Vector3 BoxAt(double t)
+            {
+                var tremor = 0.002f * Mathf.Sin((float)(2 * Math.PI * 9 * t));
+                return Eye + new Vector3(tremor + 0.005f * (float)t, tremor, 0.5f);
+            }
+
+            var samples = Following(1, BoxAt);
+
+            var (fixations, pursuits) = Detect(samples,
+                (t, obj) => obj == Held ? new Pose(BoxAt(t), Quaternion.identity) : null);
+
+            Assert.That(pursuits, Is.Empty);
+            Assert.That(fixations, Has.Count.EqualTo(1));
+            Assert.That(fixations[0].Target, Is.EqualTo(FixationTarget.Object));
+            Assert.That(fixations[0].Duration, Is.GreaterThan(0.95));
+        }
+
         private static readonly RecordedObject<GameObject> Controller = new(Guid.NewGuid());
         private static readonly RecordedObject<GameObject>[] Parts =
             { new(Guid.NewGuid()), new(Guid.NewGuid()), new(Guid.NewGuid()) };

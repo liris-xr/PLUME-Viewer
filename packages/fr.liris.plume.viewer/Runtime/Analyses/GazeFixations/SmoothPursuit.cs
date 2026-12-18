@@ -27,8 +27,8 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         /// <summary>The object hit; empty unless <see cref="Target"/> is an object.</summary>
         public RecordedObject<GameObject> Object { get; }
 
-        /// <summary>Where it lands, in metres in the object's frame (in the world for unidentified geometry); for the
-        /// sky, the gaze's direction.</summary>
+        /// <summary>Where it lands, in metres in the object's frame (in the world for unidentified geometry or a spot
+        /// in the world); for the sky, the gaze's direction.</summary>
         public Vector3 Local { get; }
 
         /// <summary>The point of the object's surface hit; null when it hit no mesh renderer of the object.</summary>
@@ -50,6 +50,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
                 case FixationTarget.Sky:
                     return Eye + Local;
                 case FixationTarget.Unidentified:
+                case FixationTarget.World:
                     return Local;
             }
 
@@ -61,8 +62,9 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         }
     }
 
-    /// <summary>Gaze samples in a row that move steadily over what they look at, as the eye follows something moving
-    /// on it, neither a fixation nor a saccade (see <see cref="GazeFixationDetector"/>).</summary>
+    /// <summary>Gaze samples in a row that move steadily in the world as the eye follows a target, neither a fixation
+    /// nor a saccade (see <see cref="GazeFixationDetector"/>): a spot of an object that moves, the gaze held on it, or
+    /// something moving over what the gaze looks at.</summary>
     public sealed class SmoothPursuit
     {
         internal SmoothPursuit(double start, double end, FixationTarget target, RecordedObject<GameObject> obj,
@@ -88,17 +90,18 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         /// <summary>What most of its samples hit.</summary>
         public FixationTarget Target { get; }
 
-        /// <summary>The object most of its samples hit, which the gaze moved over; empty unless <see cref="Target"/>
-        /// is an object.</summary>
+        /// <summary>The object most of its samples hit, followed or moved over by the gaze; empty unless
+        /// <see cref="Target"/> is an object.</summary>
         public RecordedObject<GameObject> Object { get; }
 
         /// <summary>Where the gaze went, from its first sample to its last, its points at least 1° apart.</summary>
         public IReadOnlyList<PursuitPoint> Path { get; }
 
-        /// <summary>The speed of the gaze over what it looks at, in degrees per second, from the eye.</summary>
+        /// <summary>The speed of the gaze, in degrees per second, from the eye: of the spot it follows in the world, or
+        /// over what it looks at.</summary>
         public float MeanVelocity { get; }
 
-        /// <summary>How far the gaze went over what it looks at, in degrees, from the eye.</summary>
+        /// <summary>How far the gaze went, in degrees, from the eye.</summary>
         public float AngularLength => MeanVelocity * (float)Duration;
 
         /// <summary>Its object's name, as the hierarchy named it when first hit, "(sky)" or "(unidentified)"; null

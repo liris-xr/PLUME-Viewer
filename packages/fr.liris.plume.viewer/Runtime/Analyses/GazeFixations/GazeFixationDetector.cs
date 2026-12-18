@@ -200,7 +200,8 @@ namespace PLUME.Viewer.Analyses.GazeFixations
     /// <summary>What a gaze fixation is anchored to.</summary>
     public enum FixationTarget
     {
-        /// <summary>A recorded object: the spot looked at follows it as it moves.</summary>
+        /// <summary>A recorded object: the spot looked at follows it as it moves, as long as it moves no farther than a
+        /// fixation spreads (see <see cref="GazeFixationDetector"/>).</summary>
         Object,
 
         /// <summary>Geometry the record does not identify, taken as static.</summary>
@@ -395,12 +396,12 @@ namespace PLUME.Viewer.Analyses.GazeFixations
     /// <see cref="GazeNoise.DispersionLimit"/>): the dispersion tested is the one reported, exactly,
     /// kept in constant time by the convex hull of those angles, whose vertex farthest from the mean is the farthest
     /// sample. Head motion, eye counter-rotation (VOR), the motion of the object looked at and the deformation of its
-    /// surface, e.g. a skinned hand bending, cancel out: following a spot of a moving object is one fixation, one in
-    /// the object's frame, as gaze on an object is (Hessels et al. 2018). Where the surface point cannot be located,
-    /// e.g. once the record changed its mesh, the spot is placed where the object is. A window whose gaze holds still
-    /// in the world but not on the object it hits, e.g. one carried along the line of sight towards where the eye
-    /// looks, is a fixation in the world's frame (gaze-in-world, Kothari et al. 2020), on a spot static in the world:
-    /// an object moving under a still gaze does not move it. The window ends after more than
+    /// surface, e.g. a skinned hand bending, cancel out: the gaze held on a spot of an object is one window however
+    /// the object moves, a smooth pursuit of it where the spot moves in the world (see below). Where the surface point
+    /// cannot be located, e.g. once the record changed its mesh, the spot is placed where the object is. A window
+    /// whose gaze holds still in the world but not on the object it hits, e.g. one carried along the line of sight
+    /// towards where the eye looks, is a fixation in the world's frame (gaze-in-world, Kothari et al. 2020), on a spot
+    /// static in the world: an object moving under a still gaze does not move it. The window ends after more than
     /// <see cref="FixationParameters.MaxOutliers"/> samples in a row outside it, a gap over
     /// <see cref="FixationParameters.MaxGap"/>, or once its object is gone: a saccade leaves it, so the dispersion,
     /// exact to the sample, bounds fixations, where the centred velocity also flags the samples on either side of a
@@ -429,6 +430,19 @@ namespace PLUME.Viewer.Analyses.GazeFixations
     /// the noise around a spot is no pursuit. A window within the dispersion for long enough whose gaze moves so by a
     /// single line, as far as a pursuit, in the world for a fixation in the world, is a slow pursuit, not
     /// a fixation, unless its samples and those around make none; the glissade of the saccade before left out.
+    /// </para>
+    /// <para>
+    /// Smooth pursuits of an object, from the fixations on one (Lappi 2016; Dar et al. 2021 in VR): a fixation is the
+    /// gaze still in the world, so a gaze held on a spot of an object that moves in the world as seen from the eye,
+    /// e.g. one carried by the hand, follows it, a smooth pursuit (gaze-in-world, Kothari et al. 2020), not a fixation
+    /// in the object's frame. The spot's path, from the object's poses, is free of the gaze's noise: where it moves at
+    /// <see cref="FixationParameters.PursuitMinVelocity"/> or more, before and after, for at least
+    /// <see cref="FixationParameters.PursuitMinDuration"/> and farther than the dispersion limit, the window is a
+    /// smooth pursuit of the object, drawn where the spot went in the world, and fixations on that spot where it
+    /// holds still, as long as a fixation. The gaze, within the dispersion limit of the spot, moved in the world
+    /// with it, beyond its noise, so the noise needs no test there; a hand's tremor, fast but within a fraction of a
+    /// degree, is no pursuit, nor is the eye's own motion before a still spot. No upper speed: the gaze did stay on
+    /// it.
     /// </para>
     /// Each sample is read once, in constant time: the samples are kept from the first not classified yet, a
     /// fixation's length behind at most, and the head's rotation, as the frame has it, places the gaze in the head.
@@ -847,7 +861,8 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             var settled = _next;
             while (settled < end && _moments[settled].Time - _saccadeEnd <= GlissadeTime)
                 settled++;
-            if (IsMoving(settled, end, fixation.Target == FixationTarget.World))
+            var followed = fixation.Target == FixationTarget.Object ? Followed(window) : null;
+            if (followed == null && IsMoving(settled, end, fixation.Target == FixationTarget.World))
             {
                 _deferred.Add(fixation);
                 _deferredEnd = end;
@@ -855,7 +870,14 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             }
 
             EndPursuit();
-            _fixations.Add(fixation);
+            if (followed == null)
+                _fixations.Add(fixation);
+            else
+                foreach (var (from, to, pursuit) in followed)
+                    if (pursuit != null)
+                        _pursuits.Add(pursuit);
+                    else
+                        _fixations.Add(window.ToFixation(Dispersion, from, to));
             _next = end;
             // The velocity filter reaches back half its window, then its median as long again, from the next sample, at
             // least to the one before.
@@ -904,6 +926,115 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             for (var i = from; i < to; i++)
                 fit.Add(_moments[i].Time, inWorld ? _moments[i].WorldPath : _moments[i].Path);
             return IsPursuit(fit, false);
+        }
+
+        // A fixation on an object cut where its spot moves in the world as seen from the eye, the gaze following it,
+        // into smooth pursuits on the object and fixations, in time order: null when its spot moves so nowhere. The
+        // spot moves at a sample when the slopes of its path up to it and from it, from the objects' poses, without
+        // the gaze's noise, are at least PursuitMinVelocity: a pursuit is such samples in a row, for PursuitMinDuration
+        // or more, going farther than the dispersion limit, which a hand's tremor or slow drift does not: the gaze, held
+        // within that limit of the spot, moved in the world too. Still stretches too short for a fixation are neither,
+        // as short fixations are dropped elsewhere. A pursuit's path, in the world, is where the spot was.
+        private List<(double Start, double End, SmoothPursuit Pursuit)> Followed(Window window)
+        {
+            var track = window.SpotTrack();
+            var count = track.Count;
+            if (count < 3 || track[^1].Time - track[0].Time < PursuitMinDuration)
+                return null;
+
+            // The spot's path across the gaze, in degrees, each step seen from the eye of its sample: the eye's own
+            // motion does not move a still spot.
+            var path = new Vector2[count];
+            for (var i = 1; i < count; i++)
+            {
+                var eye = track[i].Eye.position;
+                path[i] = path[i - 1] + Across((track[i].Spot - eye).normalized, (track[i - 1].Spot - eye).normalized);
+            }
+
+            float SpeedOver(int first, int last)
+            {
+                var line = new Line();
+                for (var j = first; j <= last; j++)
+                    line.Add(track[j].Time, path[j]);
+                return line.Slope().magnitude;
+            }
+
+            // Over half the shortest pursuit on either side, at least a neighbour, the slower: long enough for the
+            // steps of frames' poses sampled at the gaze's times to average out, and the motion's onset and end sharp.
+            var halfSpan = PursuitMinDuration / 2 + 1e-6;
+            var moving = new bool[count];
+            for (var i = 0; i < count; i++)
+            {
+                var (from, to) = (i, i);
+                while (from > 0 && (from == i || track[i].Time - track[from - 1].Time <= halfSpan))
+                    from--;
+                while (to < count - 1 && (to == i || track[to + 1].Time - track[i].Time <= halfSpan))
+                    to++;
+                var before = SpeedOver(from < i ? from : i, from < i ? i : to);
+                var after = to > i ? SpeedOver(i, to) : before;
+                moving[i] = Mathf.Min(before, after) >= PursuitMinVelocity;
+            }
+
+            var runs = new List<(int First, int Last)>();
+            for (var i = 0; i < count; i++)
+            {
+                if (!moving[i])
+                    continue;
+                var last = i;
+                while (last + 1 < count && moving[last + 1])
+                    last++;
+                if (track[last].Time - track[i].Time >= PursuitMinDuration &&
+                    (path[last] - path[i]).magnitude >= Dispersion)
+                    runs.Add((i, last));
+
+                i = last;
+            }
+
+            if (runs.Count == 0)
+                return null;
+
+            var parts = new List<(double Start, double End, SmoothPursuit Pursuit)>();
+            void AddStill(double start, double end)
+            {
+                if (end - start >= MinDuration)
+                    parts.Add((start, end, null));
+            }
+
+            var still = 0;
+            foreach (var (first, last) in runs)
+            {
+                if (first > still)
+                    AddStill(still == 0 ? window.Start : track[still].Time, track[first - 1].Time);
+                parts.Add((track[first].Time, track[last].Time,
+                    PursuitAlong(track, path, first, last, window.Majority.Object)));
+                still = last + 1;
+            }
+
+            if (still < count)
+                AddStill(track[still].Time, window.End);
+            return parts;
+        }
+
+        // The smooth pursuit of the samples of a spot's track from one index to another, on its object.
+        private static SmoothPursuit PursuitAlong(List<(double Time, Pose Eye, Vector3 Spot)> track, Vector2[] path,
+            int first, int last, RecordedObject<GameObject> obj)
+        {
+            var points = new List<PursuitPoint>();
+            var fit = new MotionFit(SteadyTime, null);
+            var kept = path[first];
+            for (var i = first; i <= last; i++)
+            {
+                fit.Add(track[i].Time, path[i]);
+                if (i != first && i != last && (path[i] - kept).magnitude < PathSpacing)
+                    continue;
+                kept = path[i];
+                var (time, eye, spot) = track[i];
+                points.Add(new PursuitPoint(time, FixationTarget.World, default, spot, null, eye.position,
+                    eye.forward));
+            }
+
+            return new SmoothPursuit(track[first].Time, track[last].Time, FixationTarget.Object, obj, points,
+                (float)fit.Result().Speed);
         }
 
         // Whether a motion is as fast as a smooth pursuit's, beyond the noise, and longer than the eye tracker's
@@ -1448,6 +1579,15 @@ namespace PLUME.Viewer.Analyses.GazeFixations
                 _yy += other._yy;
             }
 
+            // Its velocity, in the points' units per second; none under 2 points.
+            public Vector2 Slope()
+            {
+                var spread = _tt - _t * _t / Count;
+                return spread > 0
+                    ? new Vector2((float)((_tx - _t * _x / Count) / spread), (float)((_ty - _t * _y / Count) / spread))
+                    : Vector2.zero;
+            }
+
             // Its speed, less what the noise adds to it on average, and the standard error of each of its velocity's
             // components, from the scatter around it, or that of the noise's own slope over as many points as long, if
             // measured and larger: coloured noise scatters little around a line it tilts; null under 3 points.
@@ -1723,17 +1863,25 @@ namespace PLUME.Viewer.Analyses.GazeFixations
 
             // On the spot of the majority anchor, re-placed at each sample its pose was read at, if its gaze held
             // within a dispersion there; else in the world.
-            public GazeFixation ToFixation(float dispersion)
+            public GazeFixation ToFixation(float dispersion) => ToFixation(dispersion, Start, End);
+
+            // Of its samples from one time to another, on the spot of the whole window, e.g. a still stretch between
+            // smooth pursuits of the object (see Followed).
+            public GazeFixation ToFixation(float dispersion, double from, double to)
             {
                 var anchor = Majority;
                 var entry = EntryOf(anchor);
-                var eye = Samples.Aggregate(Vector3.zero, (sum, sample) => sum + sample.Sample.Pose.position) /
-                          Samples.Count;
+                var whole = from <= Start && to >= End;
+                var samples = whole
+                    ? Samples
+                    : Samples.Where(sample => sample.Sample.Time >= from && sample.Sample.Time <= to).ToList();
+                var eye = samples.Aggregate(Vector3.zero, (sum, sample) => sum + sample.Sample.Pose.position) /
+                          samples.Count;
                 if (anchor.Target == FixationTarget.Object && entry.Spread.Dispersion > dispersion)
                     return InWorld(eye);
 
                 var centroid = Centroid(anchor);
-                var posed = Samples.Where(sample => sample.PoseFor(anchor) != null)
+                var posed = samples.Where(sample => sample.PoseFor(anchor) != null)
                     .Select(sample => (Eye: sample.Sample.Pose, Pose: sample.PoseFor(anchor).Value)).ToList();
                 var sky = anchor.Target == FixationTarget.Sky;
                 Vector3? world = sky
@@ -1744,10 +1892,30 @@ namespace PLUME.Viewer.Analyses.GazeFixations
                     : posed.Average(sample => Vector3.Distance(sample.Eye.position, Place(sample.Pose, centroid)));
                 var normal = entry.Normals.normalized;
                 var reference = ReferenceOf(anchor);
-                return new GazeFixation(Start, End, anchor.Target, anchor.Object,
+                return new GazeFixation(Math.Max(from, Start), Math.Min(to, End), anchor.Target, anchor.Object,
                     sky ? centroid.normalized : centroid + ReferenceLocal(anchor), normal, world, eye, distance,
-                    entry.Spread.Dispersion, Samples.Count, reference?.Point,
+                    whole ? entry.Spread.Dispersion : DispersionOf(samples, entry), samples.Count, reference?.Point,
                     reference != null ? centroid : Vector3.zero);
+            }
+
+            // The largest angle between the gaze of samples posed on an entry's anchor and their mean, in degrees.
+            private static float DispersionOf(List<Landing> samples, Entry entry)
+            {
+                var gazes = samples.Where(sample => sample.PoseFor(entry.Anchor) != null)
+                    .Select(sample => GazeFrom(entry, sample)).ToList();
+                var mean = gazes.Aggregate(Vector2.zero, (sum, gaze) => sum + gaze) / gazes.Count;
+                return gazes.Max(gaze => (gaze - mean).magnitude);
+            }
+
+            // Where the spot of its majority anchor, an object's, was in the world at each sample posed on it: when,
+            // from which eye.
+            public List<(double Time, Pose Eye, Vector3 Spot)> SpotTrack()
+            {
+                var anchor = Majority;
+                var centroid = Centroid(anchor);
+                return Samples.Where(sample => sample.PoseFor(anchor) != null)
+                    .Select(sample => (sample.Sample.Time, sample.Sample.Pose,
+                        Place(sample.PoseFor(anchor).Value, centroid))).ToList();
             }
 
             // Static in the world, at the mean of the points hit.
