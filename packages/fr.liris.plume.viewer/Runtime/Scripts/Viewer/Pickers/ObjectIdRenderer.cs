@@ -263,13 +263,11 @@ namespace PLUME.Viewer.Pickers
             return null;
         }
 
-        // The order its canvas draws the graphic in: its depth, unknown (-1) while it is deactivated, e.g. with the main
-        // replay's roots during a generation; then its rank in the hierarchy of the canvas, which draws in that order.
+        // The order its canvas draws the graphic in: its rank in the hierarchy of the canvas, which draws in that order.
+        // Not its depth, which Unity updates only as it draws the canvas, once per viewer frame, unknown (-1) while
+        // deactivated: a generation replays many frames per viewer frame, and would see their order as fast as it runs.
         private static int DrawOrder(Graphic graphic)
         {
-            if (graphic.depth >= 0)
-                return graphic.depth;
-
             var canvas = RootCanvas(graphic);
             if (canvas == null)
                 return 0;
@@ -520,29 +518,34 @@ namespace PLUME.Viewer.Pickers
             }
         }
 
-        /// <summary>The world bounds of the quad <see cref="Draw"/> draws for the UI graphic, before its masks clip it.
+        /// <summary>World bounds of the quad <see cref="Draw"/> draws for the UI graphic, before its masks clip it,
+        /// whatever its order in its canvas below <paramref name="graphics"/>, e.g. the number of graphics in the scene.
         /// </summary>
-        public static Bounds BoundsOf(Graphic graphic)
+        public static Bounds BoundsOf(Graphic graphic, int graphics)
         {
             var rect = graphic.rectTransform.rect;
-            var toWorld = QuadToWorld(graphic);
+            var toWorld = graphic.transform.localToWorldMatrix;
             var bounds = new Bounds(toWorld.MultiplyPoint3x4(rect.min), Vector3.zero);
             bounds.Encapsulate(toWorld.MultiplyPoint3x4(new Vector3(rect.xMin, rect.yMax)));
             bounds.Encapsulate(toWorld.MultiplyPoint3x4(rect.max));
             bounds.Encapsulate(toWorld.MultiplyPoint3x4(new Vector3(rect.xMax, rect.yMin)));
+            // Up to as near as the last of them: its order, read in the hierarchy, costs more than the bounds.
+            var nearest = toWorld.MultiplyVector(new Vector3(0, 0, -Nearer(graphic, graphics)));
+            bounds.Encapsulate(bounds.min + nearest);
+            bounds.Encapsulate(bounds.max + nearest);
             return bounds;
         }
 
         // From the graphic's space to the world, where its quad is drawn: coplanar graphics are drawn without depth by
         // the canvas in their order, so each is nearer than those before.
-        // shortcut: nearer along the canvas's front, farther for a canvas seen from behind. A deactivated graphic's
-        // order outside a draw, e.g. its bounds', is that of the last draw, a hierarchy change behind.
-        private static Matrix4x4 QuadToWorld(Graphic graphic)
-        {
-            var t = graphic.transform;
-            var nearer = Mathf.Max(DrawOrder(graphic), 0) * GraphicSpacing / Mathf.Max(Mathf.Abs(t.lossyScale.z), 1e-6f);
-            return t.localToWorldMatrix * Matrix4x4.Translate(new Vector3(0, 0, -nearer));
-        }
+        // shortcut: nearer along the canvas's front, farther for a canvas seen from behind.
+        private static Matrix4x4 QuadToWorld(Graphic graphic) =>
+            graphic.transform.localToWorldMatrix *
+            Matrix4x4.Translate(new Vector3(0, 0, -Nearer(graphic, Mathf.Max(DrawOrder(graphic), 0))));
+
+        // How much nearer than the canvas a graphic of that order is drawn, along its axis.
+        private static float Nearer(Graphic graphic, int order) =>
+            order * GraphicSpacing / Mathf.Max(Mathf.Abs(graphic.transform.lossyScale.z), 1e-6f);
 
         // The rectangle of the graphic in its space, clipped by its masks that are rectangles in that space, i.e. only
         // moved and scaled relative to it; null when they clip it all.

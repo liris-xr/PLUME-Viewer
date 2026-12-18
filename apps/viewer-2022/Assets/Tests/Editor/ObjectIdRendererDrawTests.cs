@@ -2,6 +2,7 @@ using System.Linq;
 using NUnit.Framework;
 using PLUME.Viewer.Pickers;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace PLUME.Tests
 {
@@ -55,6 +56,40 @@ namespace PLUME.Tests
             finally
             {
                 Object.DestroyImmediate(line.gameObject);
+            }
+        }
+
+        // As the canvas draws them now, whatever it drew last: Unity updates their depth once per viewer frame only, when a
+        // generation may replay many frames.
+        [Test]
+        public void CoplanarGraphics_AreDrawnInTheirHierarchysOrder_AsItIsNow()
+        {
+            var canvas = new GameObject("Canvas", typeof(RectTransform), typeof(Canvas)).GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            Image Panel(string name)
+            {
+                var image = new GameObject(name, typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+                image.transform.SetParent(canvas.transform, false);
+                image.rectTransform.sizeDelta = Vector2.one;
+                return image;
+            }
+
+            var first = Panel("First");
+            var second = Panel("Second");
+            var camera = new GameObject("Camera").AddComponent<Camera>();
+            camera.transform.position = new Vector3(0, 0, -5);
+            try
+            {
+                Canvas.ForceUpdateCanvases();
+                var drawn = new Component[] { first, second };
+                Assert.That(ObjectIdRenderer.Pick(camera, new Vector2(0.5f, 0.5f), drawn), Is.SameAs(second));
+                second.transform.SetAsFirstSibling();
+                Assert.That(ObjectIdRenderer.Pick(camera, new Vector2(0.5f, 0.5f), drawn), Is.SameAs(first));
+            }
+            finally
+            {
+                Object.DestroyImmediate(camera.gameObject);
+                Object.DestroyImmediate(canvas.gameObject);
             }
         }
 
