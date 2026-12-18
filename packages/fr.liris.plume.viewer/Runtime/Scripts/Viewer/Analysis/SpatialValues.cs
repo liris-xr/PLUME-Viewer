@@ -42,6 +42,9 @@ namespace PLUME.Viewer
         private int _numbersVersion = -1;
         private int _readingVersion = -1;
 
+        // Called back with the values read, made once: the views ask for them every frame.
+        private readonly Action<List<float>> _onRead;
+
         private bool _complete;
 
         /// <summary>
@@ -60,6 +63,7 @@ namespace PLUME.Viewer
             Sampler = sampler ?? throw new ArgumentNullException(nameof(sampler));
             _receivers = receivers;
             Store = sampler.CreateStore();
+            _onRead = OnRead;
         }
 
         /// <summary>What the values measure, e.g. "Gaze duration": its <see cref="DataSet.Name"/>.</summary>
@@ -291,17 +295,20 @@ namespace PLUME.Viewer
             {
                 if (_numbersVersion != Version && _readingVersion < 0)
                 {
-                    var version = _readingVersion = Version;
-                    Store.ReadAsync(values =>
-                    {
-                        _readingVersion = -1;
-                        if (values != null && version > _numbersVersion)
-                            SetNumbers(version, values);
-                    });
+                    _readingVersion = Version;
+                    Store.ReadAsync(_onRead);
                 }
 
                 return _numbers;
             }
+        }
+
+        private void OnRead(List<float> values)
+        {
+            var version = _readingVersion;
+            _readingVersion = -1;
+            if (values != null && version > _numbersVersion)
+                SetNumbers(version, values);
         }
 
         /// <summary>
