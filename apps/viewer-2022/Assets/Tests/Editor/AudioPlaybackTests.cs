@@ -156,6 +156,20 @@ namespace PLUME.Tests
             Assert.AreEqual(306, position, 1e-9);
         }
 
+        // A seek past a keyframe where the clip is paused: UnPause after the seek resumes it where it was paused.
+        [Test]
+        public void KeyframePosition_OfAPausedClip_IsWhereUnPauseResumesAfterASeek()
+        {
+            const double length = 600;
+            var playback = new AudioPlayback();
+            playback.SetPlaying(20, false, 300);
+
+            Assert.IsFalse(playback.TryGetPosition(21, length, false, out _));
+            playback.UnPause(22);
+            Assert.IsTrue(playback.TryGetPosition(23.5, length, false, out var position));
+            Assert.AreEqual(301.5, position, 1e-9);
+        }
+
         [Test]
         public void KeyframePosition_OfAClipPlayingOn_MovesItThere()
         {
