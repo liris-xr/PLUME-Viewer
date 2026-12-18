@@ -93,6 +93,52 @@ namespace PLUME.Tests
             Assert.AreEqual(2, At(playback, 4).Value, 1e-9);
         }
 
+        // As Unity does: Play starts where the application set the position last, in any state and even after the
+        // clip ended, until Stop.
+        [Test]
+        public void Play_AfterTheClipEnded_StartsWhereTheLastSeekPutIt()
+        {
+            var playback = new AudioPlayback();
+            playback.Play(0, 0);
+            playback.Seek(1, 3);
+            playback.SetPlaying(5, false);
+
+            playback.Play(6, 0);
+            Assert.AreEqual(4, At(playback, 7).Value, 1e-9);
+            playback.SetPlaying(8, false);
+            playback.Play(9, 0);
+            Assert.AreEqual(4, At(playback, 10).Value, 1e-9);
+        }
+
+        [Test]
+        public void Play_AfterASeekWhilePaused_StartsThere()
+        {
+            var playback = new AudioPlayback();
+            playback.Play(0, 0);
+            playback.Pause(1);
+            playback.Seek(2, 3);
+            playback.UnPause(3);
+            playback.SetPlaying(10, false);
+
+            playback.Play(11, 0);
+            Assert.AreEqual(4, At(playback, 12).Value, 1e-9);
+        }
+
+        [Test]
+        public void Stop_ForgetsWhereTheApplicationSetThePosition()
+        {
+            var playback = new AudioPlayback();
+            playback.Seek(0, 3);
+            playback.Stop();
+            playback.Play(1, 0);
+            Assert.AreEqual(1, At(playback, 2).Value, 1e-9);
+
+            playback.Seek(3, 5);
+            playback.Stop();
+            playback.Play(4, 0);
+            Assert.AreEqual(1, At(playback, 5).Value, 1e-9);
+        }
+
         [Test]
         public void Rate_AdvancesTheClipFasterFromWhenItChanges()
         {
