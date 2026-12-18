@@ -53,6 +53,7 @@ namespace PLUME.Viewer
         // Reused for every frame of a projection.
         private readonly List<GameObject> _receiverObjects = new();
         private readonly List<Renderer> _renderers = new();
+        private readonly List<Renderer> _toSample = new();
         private readonly List<Component> _drawn = new();
 
         // The receivers' renderers, listed again only when the replay's components or the receivers change.
@@ -214,6 +215,27 @@ namespace PLUME.Viewer
         private void AddAtSamples(PlayerContext ctx, SpatialValues values, SampleValues samples,
             Action<ComputeShader, int, Renderer> bind)
         {
+            // The receivers reached for the first time sampled together, in one pass; should one fail, each is
+            // sampled on its own below, the one failing told.
+            _toSample.Clear();
+            foreach (var r in _renderers)
+            {
+                if (!_mismatchedReceivers.Contains(r.gameObject.GetInstanceID()) && samples.ValuesOf(ctx, r) == null &&
+                    IsSampleable(ctx, r, values, out _))
+                    _toSample.Add(r);
+            }
+
+            if (_toSample.Count > 1)
+            {
+                try
+                {
+                    samples.CreateAll(ctx, _toSample);
+                }
+                catch (MeshSamplingException)
+                {
+                }
+            }
+
             foreach (var r in _renderers)
             {
                 var go = r.gameObject;
@@ -365,31 +387,10 @@ namespace PLUME.Viewer
             // Sampled at an earlier add, as most are: found without the checks below.
             if (samples.ValuesOf(ctx, r) is { } found)
                 return found;
+            if (!IsSampleable(ctx, r, values, out var identifiers))
+                return null;
 
             var go = r.gameObject;
-            // Told once; its reason is a new string.
-            if (_receiversWithoutValues.Contains(go.GetInstanceID()))
-                return null;
-            if (RendererGeometry.Unsupported(r) is { } reason)
-            {
-                WarnWithoutValues(values, go, reason);
-                return null;
-            }
-
-            var mesh = RendererGeometry.MeshOf(r);
-            var identifiers = (GameObject: ctx.GetRecordIdentifier(go.GetInstanceID()),
-                Mesh: ctx.GetRecordIdentifier(mesh.GetInstanceID()));
-
-            if (identifiers.Mesh == Guid.Empty)
-            {
-                WarnWithoutValues(values, go,
-                    "its mesh has no identifier in the record, e.g. one combined by static batching");
-                return null;
-            }
-
-            if (_unsampleableMeshes.Contains(identifiers))
-                return null;
-
             try
             {
                 return samples.ValuesOf(ctx, r, samples.Sampler);
@@ -403,6 +404,34 @@ namespace PLUME.Viewer
                 values.Warn($"'{go.name}' was skipped: its mesh is too large to sample. {SamplingAdvice}");
                 return null;
             }
+        }
+
+        // Whether a receiver without values can be sampled, told once when not.
+        private bool IsSampleable(PlayerContext ctx, Renderer r, SpatialValues values,
+            out (Guid GameObject, Guid Mesh) identifiers)
+        {
+            identifiers = default;
+            var go = r.gameObject;
+            // Told once; its reason is a new string.
+            if (_receiversWithoutValues.Contains(go.GetInstanceID()))
+                return false;
+            if (RendererGeometry.Unsupported(r) is { } reason)
+            {
+                WarnWithoutValues(values, go, reason);
+                return false;
+            }
+
+            var mesh = RendererGeometry.MeshOf(r);
+            identifiers = (ctx.GetRecordIdentifier(go.GetInstanceID()), ctx.GetRecordIdentifier(mesh.GetInstanceID()));
+
+            if (identifiers.Mesh == Guid.Empty)
+            {
+                WarnWithoutValues(values, go,
+                    "its mesh has no identifier in the record, e.g. one combined by static batching");
+                return false;
+            }
+
+            return !_unsampleableMeshes.Contains(identifiers);
         }
 
         // Tells once that a receiver gets no values.

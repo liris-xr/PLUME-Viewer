@@ -53,18 +53,8 @@ namespace PLUME.Viewer
         internal override MeshHeatmapValues ValuesOf(PlayerContext replay, Renderer renderer,
             SurfaceSampler create = null)
         {
-            var mesh = RendererGeometry.MeshOf(renderer);
-            if (mesh == null)
+            if (!TryKey(replay, renderer, out var key, out var mesh))
                 return null;
-
-            var gameObjectIdentifier = replay.GetRecordIdentifier(renderer.gameObject.GetInstanceID());
-            var meshIdentifier = replay.GetRecordIdentifier(mesh.GetInstanceID());
-
-            if (gameObjectIdentifier == Guid.Empty || meshIdentifier == Guid.Empty)
-                return null;
-
-            // Two GameObjects might have the same sharedMesh. We add the gameObjectIdentifier as a discriminator.
-            var key = HashCode.Combine(gameObjectIdentifier, meshIdentifier);
             if (_meshValues.TryGetValue(key, out var values) || create == null)
                 return values;
 
@@ -72,6 +62,49 @@ namespace PLUME.Viewer
             values.Name = renderer.gameObject.name + "_" + (uint)key;
             _meshValues.Add(key, values);
             return values;
+        }
+
+        /// <summary>
+        /// Samples together the meshes of the renderers that have no values yet, as <see cref="ValuesOf"/> would one
+        /// after the other: a sampler sampling on the GPU pays its passes once for all.
+        /// </summary>
+        /// <exception cref="MeshSamplingException">A mesh cannot be sampled: none is.</exception>
+        internal void CreateAll(PlayerContext replay, IReadOnlyList<Renderer> renderers)
+        {
+            var created = new List<(int Key, Mesh Mesh, Vector3 WorldScale)>();
+            var names = new List<string>();
+            foreach (var renderer in renderers)
+            {
+                if (!TryKey(replay, renderer, out var key, out var mesh) || _meshValues.ContainsKey(key) ||
+                    created.Exists(receiver => receiver.Key == key))
+                    continue;
+                created.Add((key, mesh, renderer.transform.lossyScale));
+                names.Add(renderer.gameObject.name + "_" + (uint)key);
+            }
+
+            var samplers = Sampler.SampleAll(created);
+            for (var i = 0; i < created.Count; i++)
+                _meshValues.Add(created[i].Key, new MeshHeatmapValues(samplers[i]) { Name = names[i] });
+        }
+
+        // The key of a renderer's values: those of its object and mesh in the record; false for a renderer without a
+        // mesh, or one the record does not identify.
+        private static bool TryKey(PlayerContext replay, Renderer renderer, out int key, out Mesh mesh)
+        {
+            key = 0;
+            mesh = RendererGeometry.MeshOf(renderer);
+            if (mesh == null)
+                return false;
+
+            var gameObjectIdentifier = replay.GetRecordIdentifier(renderer.gameObject.GetInstanceID());
+            var meshIdentifier = replay.GetRecordIdentifier(mesh.GetInstanceID());
+
+            if (gameObjectIdentifier == Guid.Empty || meshIdentifier == Guid.Empty)
+                return false;
+
+            // Two GameObjects might have the same sharedMesh. We add the gameObjectIdentifier as a discriminator.
+            key = HashCode.Combine(gameObjectIdentifier, meshIdentifier);
+            return true;
         }
 
         internal override void Apply(SymbolicFormula formula)
