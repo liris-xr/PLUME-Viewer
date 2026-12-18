@@ -6,6 +6,7 @@ using System.Threading;
 using Cysharp.Threading.Tasks;
 using PLUME.UI.Element;
 using PLUME.Viewer.Pickers;
+using PLUME.Viewer.Player.Module.Unity;
 using PLUME.Viewer.Visualizers;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -305,6 +306,17 @@ namespace PLUME.Viewer
             {
                 menu.AddItem(preset.ToString("0.##", CultureInfo.InvariantCulture) + "×",
                     Mathf.Approximately(preset, player.GetPlaySpeed()), () => SetPlaySpeed(preset));
+            }
+
+            // Next to the speeds, which the audio depends on: it is only heard at 1x.
+            if (player.GetPlayerModule<AudioPlayerModule>() is { } audio)
+            {
+                menu.AddSeparator();
+                var hearFrom = menu.AddSubmenu("Hear from");
+                hearFrom.AddItem("Recorded listener", audio.hearFrom == HearFrom.RecordedListener,
+                    () => audio.hearFrom = HearFrom.RecordedListener);
+                hearFrom.AddItem("Viewport camera", audio.hearFrom == HearFrom.ViewportCamera,
+                    () => audio.hearFrom = HearFrom.ViewportCamera);
             }
 
             menu.DropDown(_mainWindowUI.SpeedButton);
