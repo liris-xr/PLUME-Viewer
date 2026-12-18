@@ -68,9 +68,13 @@ namespace PLUME.Tests
         private VisibilityBuffer _hits;
         private readonly List<RecordQueries> _queries = new();
 
+        // The viewer's, as the player owns them.
+        private HiddenObjects _hiddenObjects;
+
         [SetUp]
         public void SetUp()
         {
+            _hiddenObjects = new HiddenObjects(() => null);
             _path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
             _record = RecordQueriesTests.WriteRecord(_path);
             // The renderers of the parent and of the child.
@@ -110,6 +114,7 @@ namespace PLUME.Tests
         [TearDown]
         public void TearDown()
         {
+            _hiddenObjects.Dispose();
             _hits.Dispose();
 
             foreach (var queries in _queries)
@@ -498,11 +503,11 @@ namespace PLUME.Tests
             {
                 var child = frame.ObjectOf(RecordQueriesTests.ChildObject);
                 child.transform.position = new Vector3(0, 0.5f, 0);
-                HiddenObjects.SetHidden(frame.Context, RecordQueriesTests.Parent, true);
-                hiddenByParent = !HiddenObjects.IsHidden(frame.Context, RecordQueriesTests.Child) &&
-                                 HiddenObjects.IsHiddenByParent(frame.Context, child);
+                _hiddenObjects.SetHidden(frame.Context, RecordQueriesTests.Parent, true);
+                hiddenByParent = !_hiddenObjects.IsHidden(frame.Context, RecordQueriesTests.Child) &&
+                                 _hiddenObjects.IsHiddenByParent(frame.Context, child);
                 var pose = new Pose(new Vector3(0.25f, 1, 0.1f), Down);
-                _hits.Draw(frame.Context, ~0, pose, Lens, shown.Add, HiddenObjects.Of(frame.Context));
+                _hits.Draw(frame.Context, ~0, pose, Lens, shown.Add, _hiddenObjects.Of(frame.Context));
                 analysed.Add(frame.Pick(new Ray(pose.position, Vector3.down)));
             }));
             AsyncGPUReadback.WaitAllRequests();
@@ -524,11 +529,11 @@ namespace PLUME.Tests
             {
                 var child = frame.ObjectOf(RecordQueriesTests.ChildObject);
                 child.transform.position = new Vector3(5, 0, 0);
-                HiddenObjects.SetHidden(frame.Context, RecordQueriesTests.Parent, true, withChildren: false);
-                hiddenByParent = HiddenObjects.IsHiddenByParent(frame.Context, child);
+                _hiddenObjects.SetHidden(frame.Context, RecordQueriesTests.Parent, true, withChildren: false);
+                hiddenByParent = _hiddenObjects.IsHiddenByParent(frame.Context, child);
                 foreach (var x in new[] { 5.25f, 0.25f })
                     _hits.Draw(frame.Context, ~0, new Pose(new Vector3(x, 1, 0.1f), Down), Lens, shown.Add,
-                        HiddenObjects.Of(frame.Context));
+                        _hiddenObjects.Of(frame.Context));
             }));
             AsyncGPUReadback.WaitAllRequests();
 
@@ -553,17 +558,17 @@ namespace PLUME.Tests
                     HideByVisualizer(frame, Panel, terrain);
                 else
                 {
-                    HiddenObjects.SetHidden(frame.Context, Panel, true);
-                    HiddenObjects.SetHidden(frame.Context, terrain, true);
+                    _hiddenObjects.SetHidden(frame.Context, Panel, true);
+                    _hiddenObjects.SetHidden(frame.Context, terrain, true);
                 }
 
-                hidden.AddRange(HiddenObjects.GraphicsOf(frame.Context));
-                hidden.AddRange(HiddenObjects.TerrainsOf(frame.Context));
+                hidden.AddRange(_hiddenObjects.GraphicsOf(frame.Context));
+                hidden.AddRange(_hiddenObjects.TerrainsOf(frame.Context));
                 // On the panel over the parent's plane, then on the terrain alone.
                 foreach (var origin in new[] { new Vector3(0.25f, 1, 0.1f), new Vector3(5, 1, 5) })
                 {
                     _hits.Draw(frame.Context, ~0, new Pose(origin, Down), Lens, shown.Add,
-                        HiddenObjects.Of(frame.Context));
+                        _hiddenObjects.Of(frame.Context));
                     analysed.Add(frame.Pick(new Ray(origin, Vector3.down)));
                 }
             });
@@ -587,19 +592,19 @@ namespace PLUME.Tests
                 var image = frame.Find(new RecordedObject<Image>(Panel));
                 var terrain = frame.Find(new RecordedObject<GameObject>(terrainObject));
 
-                void Step() => steps.Add((HiddenObjects.GraphicsOf(replay).Count,
-                    HiddenObjects.TerrainsOf(replay).Count, HiddenObjects.Of(replay)?.Invoke(image) != true,
-                    HiddenObjects.IsHiddenByParent(replay, terrain)));
+                void Step() => steps.Add((_hiddenObjects.GraphicsOf(replay).Count,
+                    _hiddenObjects.TerrainsOf(replay).Count, _hiddenObjects.Of(replay)?.Invoke(image) != true,
+                    _hiddenObjects.IsHiddenByParent(replay, terrain)));
 
-                HiddenObjects.SetHidden(replay, Panel, true);
+                _hiddenObjects.SetHidden(replay, Panel, true);
                 HideByVisualizer(frame, Panel, terrainObject);
                 Step();
-                HiddenObjects.SetHidden(replay, Panel, false);
+                _hiddenObjects.SetHidden(replay, Panel, false);
                 Step();
-                HiddenObjects.SetHidden(replay, Panel, true);
-                HiddenObjects.SetHiddenBy(this, null);
+                _hiddenObjects.SetHidden(replay, Panel, true);
+                _hiddenObjects.SetHiddenBy(this, null);
                 Step();
-                HiddenObjects.SetHidden(replay, Panel, false);
+                _hiddenObjects.SetHidden(replay, Panel, false);
                 Step();
             });
 
@@ -618,11 +623,12 @@ namespace PLUME.Tests
         // Hides the objects in a visualizer's frame of the same replay, as VisualizerHost does, until the test ends.
         private void HideByVisualizer(Frame frame, params Guid[] gameObjects)
         {
-            var visualizerFrame = new Frame(frame.Context, frame.Timestamp, 0, true, hidden: _hiddenByVisualizer);
+            var visualizerFrame = new Frame(frame.Context, frame.Timestamp, 0, true,
+                hiddenInViewports: _hiddenByVisualizer);
             foreach (var gameObject in gameObjects)
-                visualizerFrame.Hide(new RecordedObject<GameObject>(gameObject));
+                visualizerFrame.HideInViewports(new RecordedObject<GameObject>(gameObject));
             visualizerFrame.Pass();
-            HiddenObjects.SetHiddenBy(this, _hiddenByVisualizer);
+            _hiddenObjects.SetHiddenBy(this, _hiddenByVisualizer);
         }
 
         // Runs one frame of a panel 0.5 m above the parent's plane, on a canvas nested in a world space one, and a
@@ -673,7 +679,7 @@ namespace PLUME.Tests
             }
             finally
             {
-                HiddenObjects.SetHiddenBy(this, null);
+                _hiddenObjects.SetHiddenBy(this, null);
                 Object.DestroyImmediate(terrainData);
                 Object.DestroyImmediate(rootCanvas);
             }

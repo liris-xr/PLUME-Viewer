@@ -120,7 +120,7 @@ namespace PLUME.Viewer.Pickers
                 }
 
                 // Not those the user hid, which the preview doesn't show.
-                if (HiddenObjects.Of(ReplayObjects.MainReplay) is { } hidden)
+                if (ReplayObjects.HiddenObjects.Of(ReplayObjects.MainReplay) is { } hidden)
                     _renderers.RemoveAll(hidden);
             }
 

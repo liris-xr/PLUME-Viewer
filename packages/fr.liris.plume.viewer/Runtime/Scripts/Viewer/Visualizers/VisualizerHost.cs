@@ -37,23 +37,8 @@ namespace PLUME.Viewer.Visualizers
         // The visualizers of data, by the type of data each draws, and their titles.
         private readonly List<(Type Type, Type Data, string Title)> _ofData;
 
-        // The viewports' cameras, as they ask for the layers: only their renders leave out what is hidden.
-        private readonly HashSet<Camera> _viewportCameras = new();
-
-        // The replayed renderers left out of the render under way, shown again once it ends.
-        private readonly List<Renderer> _leftOut = new();
-
-        // The replayed terrains left out of the render under way, with what they drew, drawn again once it ends.
-        private readonly List<(Terrain Terrain, bool Heightmap, bool TreesAndFoliage)> _leftOutTerrains = new();
-
-        // The replayed UI graphics hidden, culled for the renders of the frame, with their culling before.
-        private readonly List<(CanvasRenderer Renderer, bool Cull)> _culled = new();
-
         // See StartedLayers.
         private readonly List<Layer> _started = new();
-
-        // Made once: a predicate passed every frame.
-        private static readonly Predicate<Camera> IsDestroyed = camera => camera == null;
 
         /// <param name="list">Where the foldouts are added, in the Visualizers panel.</param>
         public VisualizerHost(Player.Player player, VisualElement list) : this(player, list, Find(), FindOfData())
@@ -81,16 +66,6 @@ namespace PLUME.Viewer.Visualizers
                 { hideFlags = HideFlags.HideAndDontSave };
             _composite.SetFloat(OpacityProperty, 1);
             Annotations.EveryViewport += Annotate;
-            // Around each render: by the render pipeline's hooks, or the built-in one's.
-            RenderPipelineManager.beginCameraRendering += OnBeginCameraRendering;
-            RenderPipelineManager.endCameraRendering += OnEndCameraRendering;
-            Camera.onPreCull += LeaveOutHidden;
-            Camera.onPostRender += ShowLeftOut;
-            // The canvases draw the UI graphics by batches they build once for all the renders of the frame, as they
-            // update: the graphics the user hid are culled then, after their culling by masks, restored once rendered.
-            _ = UnityEngine.UI.CanvasUpdateRegistry.instance;
-            Canvas.willRenderCanvases += CullHidden;
-            RenderPipelineManager.endContextRendering += OnEndContextRendering;
         }
 
         /// <summary>
@@ -153,7 +128,7 @@ namespace PLUME.Viewer.Visualizers
         public void Update()
         {
             // The built-in render pipeline tells no end of the frame's renders: before the visualizers see the replay.
-            ShowCulled();
+            _player.HiddenObjects.ShowCulled();
             if (!_player.IsRecordLoaded)
                 return;
 
@@ -170,7 +145,7 @@ namespace PLUME.Viewer.Visualizers
                 if (missing != null)
                 {
                     layer.Visualizer.Draw.Clear();
-                    HiddenObjects.SetHiddenBy(layer, null);
+                    _player.HiddenObjects.SetHiddenBy(layer, null);
                     layer.Updated = null;
                     continue;
                 }
@@ -187,7 +162,7 @@ namespace PLUME.Viewer.Visualizers
                 Call(layer, frame, static (on, played) => on.Visualizer.OnReplayUpdate(played));
                 // Stopped by an error, it hides nothing.
                 if (layer.Started)
-                    HiddenObjects.SetHiddenBy(layer, layer.Hidden);
+                    _player.HiddenObjects.SetHiddenBy(layer, layer.Hidden);
                 frame.Pass();
             }
         }
@@ -240,14 +215,6 @@ namespace PLUME.Viewer.Visualizers
         public void Dispose()
         {
             Annotations.EveryViewport -= Annotate;
-            RenderPipelineManager.beginCameraRendering -= OnBeginCameraRendering;
-            RenderPipelineManager.endCameraRendering -= OnEndCameraRendering;
-            Camera.onPreCull -= LeaveOutHidden;
-            Camera.onPostRender -= ShowLeftOut;
-            Canvas.willRenderCanvases -= CullHidden;
-            RenderPipelineManager.endContextRendering -= OnEndContextRendering;
-            ShowLeftOut(null);
-            ShowCulled();
             foreach (var layer in _layers.Where(layer => layer.Started))
                 Stop(layer);
             Object.Destroy(_composite);
@@ -304,9 +271,6 @@ namespace PLUME.Viewer.Visualizers
         // Not those of data, drawn by the viewports showing them.
         private void Annotate(Annotations annotations, Camera camera)
         {
-            _viewportCameras.RemoveWhere(IsDestroyed);
-            _viewportCameras.Add(camera);
-
             var started = StartedLayers();
             var drawsImage = false;
             foreach (var layer in started)
@@ -386,105 +350,13 @@ namespace PLUME.Viewer.Visualizers
         }
 
         // The main replay at the play time, held until its next recorded frame. Exact: its picks wait for the GPU.
-        // The objects it hides are listed in hidden.
-        private Frame CurrentFrame(ulong time, HashSet<int> hidden)
+        // The objects it hides from the viewports are listed in hiddenInViewports.
+        private Frame CurrentFrame(ulong time, HashSet<int> hiddenInViewports)
         {
             var record = _player.Record;
             var next = Math.Max(record.Frames.TimeAfter(time) ?? record.Duration, time);
-            return new Frame(_player.GetMainPlayerContext(), time, next - time, true, hidden: hidden);
-        }
-
-        private void OnBeginCameraRendering(ScriptableRenderContext context, Camera camera) => LeaveOutHidden(camera);
-
-        private void OnEndCameraRendering(ScriptableRenderContext context, Camera camera) => ShowLeftOut(camera);
-
-        // Leaves what the visualizers on and the user hid (see HiddenObjects) out of a viewport's render only: Unity
-        // draws every renderer and terrain on, so they are turned off for the render and back on as it ends, unseen by
-        // the replays, the gaze and the analyses.
-        private void LeaveOutHidden(Camera camera)
-        {
-            if (!_viewportCameras.Contains(camera))
-                return;
-
-            if (_player.GetMainPlayerContext() is { } replay)
-            {
-                var hidden = HiddenObjects.RenderersOf(replay);
-                for (var i = 0; i < hidden.Count; i++)
-                    LeaveOut(hidden[i]);
-
-                var terrains = HiddenObjects.TerrainsOf(replay);
-                for (var i = 0; i < terrains.Count; i++)
-                {
-                    var terrain = terrains[i];
-                    if (terrain == null || !terrain.drawHeightmap && !terrain.drawTreesAndFoliage)
-                        continue;
-
-                    _leftOutTerrains.Add((terrain, terrain.drawHeightmap, terrain.drawTreesAndFoliage));
-                    terrain.drawHeightmap = false;
-                    terrain.drawTreesAndFoliage = false;
-                }
-            }
-        }
-
-        private void LeaveOut(Renderer r)
-        {
-            if (r == null || r.forceRenderingOff)
-                return;
-
-            r.forceRenderingOff = true;
-            _leftOut.Add(r);
-        }
-
-        private void ShowLeftOut(Camera camera)
-        {
-            foreach (var r in _leftOut)
-            {
-                if (r != null)
-                    r.forceRenderingOff = false;
-            }
-            _leftOut.Clear();
-
-            foreach (var (terrain, heightmap, treesAndFoliage) in _leftOutTerrains)
-            {
-                if (terrain == null)
-                    continue;
-
-                terrain.drawHeightmap = heightmap;
-                terrain.drawTreesAndFoliage = treesAndFoliage;
-            }
-            _leftOutTerrains.Clear();
-        }
-
-        // Culls the UI graphics the visualizers on and the user hid for the renders of the frame: all of them, the
-        // viewports' only in fact.
-        private void CullHidden()
-        {
-            ShowCulled();
-            if (_player.GetMainPlayerContext() is not { } replay)
-                return;
-
-            var graphics = HiddenObjects.GraphicsOf(replay);
-            for (var i = 0; i < graphics.Count; i++)
-            {
-                if (graphics[i] == null)
-                    continue;
-
-                var canvasRenderer = graphics[i].canvasRenderer;
-                _culled.Add((canvasRenderer, canvasRenderer.cull));
-                canvasRenderer.cull = true;
-            }
-        }
-
-        private void OnEndContextRendering(ScriptableRenderContext context, List<Camera> cameras) => ShowCulled();
-
-        private void ShowCulled()
-        {
-            foreach (var (canvasRenderer, cull) in _culled)
-            {
-                if (canvasRenderer != null)
-                    canvasRenderer.cull = cull;
-            }
-            _culled.Clear();
+            return new Frame(_player.GetMainPlayerContext(), time, next - time, true,
+                hiddenInViewports: hiddenInViewports);
         }
 
         // What the visualizer waits for before it draws: the value its options reject, or else "Choose the XR camera
@@ -566,7 +438,7 @@ namespace PLUME.Viewer.Visualizers
 
             layer.Visualizer.Draw.Clear();
             layer.Visualizer.DestroyObjects();
-            HiddenObjects.SetHiddenBy(layer, null);
+            _player.HiddenObjects.SetHiddenBy(layer, null);
         }
 
         // Every value of the options, its private fields too (e.g. set by a control of its own), or null for none.

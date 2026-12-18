@@ -22,6 +22,9 @@ namespace PLUME.Viewer
         // made at the first Hide.
         private HashSet<int> _hidden;
 
+        // A visualizer's frame: the GameObjects it hides from the viewports, by instance id; null for an analysis'.
+        private readonly HashSet<int> _hiddenInViewports;
+
         // The children of an object hidden, listed into the same list each time.
         private static readonly List<Transform> Children = new();
 
@@ -35,11 +38,16 @@ namespace PLUME.Viewer
         /// <param name="generation">The generation replaying it, null for a visualizer's frame.</param>
         /// <param name="hidden">Where to list the objects hidden, cleared, reused from frame to frame; null to make
         /// one at the first <see cref="Hide{T}(RecordedObject{T})"/>.</param>
+        /// <param name="hiddenInViewports">A visualizer's frame: where to list the objects it hides from the viewports
+        /// (see <see cref="HideInViewports{T}"/>), cleared, reused from frame to frame; null for an analysis' frame.
+        /// </param>
         internal Frame(PlayerContext context, ulong timestamp, ulong held, bool isExact, HashSet<Guid> found = null,
-            RecordQueries generation = null, HashSet<int> hidden = null)
+            RecordQueries generation = null, HashSet<int> hidden = null, HashSet<int> hiddenInViewports = null)
         {
             hidden?.Clear();
             _hidden = hidden;
+            hiddenInViewports?.Clear();
+            _hiddenInViewports = hiddenInViewports;
             Context = context;
             Generation = generation;
             Timestamp = timestamp;
@@ -167,20 +175,11 @@ namespace PLUME.Viewer
         /// draw it in front of their receivers nor give it values, and the picks after it see through it (see
         /// <see cref="Pick"/>), e.g. for a position heatmap not to be shadowed by the body under its caster.
         /// <see cref="Find{T}"/> and <see cref="PoseOf{T}"/> still find it: no object is changed, and the next frame
-        /// shows it again. Nothing while the frame has none. On a visualizer's frame, it hides the object in that
-        /// viewport.
+        /// shows it again. Nothing while the frame has none. The viewports still show it, see
+        /// <see cref="HideInViewports{T}"/>.
         /// </summary>
-        public void Hide<T>(RecordedObject<T> recordedObject) where T : Object
-        {
-            var go = ObjectOf(recordedObject.Guid);
-            if (go == null)
-                return;
-
-            _hidden ??= new HashSet<int>();
-            go.GetComponentsInChildren(true, Children);
-            foreach (var t in Children)
-                _hidden.Add(t.gameObject.GetInstanceID());
-        }
+        public void Hide<T>(RecordedObject<T> recordedObject) where T : Object => AddTo(_hidden ??= new HashSet<int>(),
+            recordedObject);
 
         /// <summary>Leaves each of the recorded objects and their children out of this frame's geometry: see
         /// <see cref="Hide{T}(RecordedObject{T})"/>.</summary>
@@ -188,6 +187,30 @@ namespace PLUME.Viewer
         {
             foreach (var recordedObject in recordedObjects)
                 Hide(recordedObject);
+        }
+
+        /// <summary>
+        /// Hides a recorded object and its children from the viewports, as long as the visualizer whose frame this is
+        /// hides it in each of its frames, and is on: their renders and picks leave it out, as of those the user hid
+        /// (see <see cref="HiddenObjects"/>). This frame's own picks still see it, see <see cref="Hide{T}"/>. Nothing
+        /// while the frame has none.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">An analysis' frame, which never changes the viewports.
+        /// </exception>
+        public void HideInViewports<T>(RecordedObject<T> recordedObject) where T : Object => AddTo(
+            _hiddenInViewports ?? throw new InvalidOperationException(
+                "Only a visualizer's frame hides objects from the viewports."), recordedObject);
+
+        // The GameObject of a recorded object and its children, by instance id.
+        private void AddTo<T>(HashSet<int> ids, RecordedObject<T> recordedObject) where T : Object
+        {
+            var go = ObjectOf(recordedObject.Guid);
+            if (go == null)
+                return;
+
+            go.GetComponentsInChildren(true, Children);
+            foreach (var t in Children)
+                ids.Add(t.gameObject.GetInstanceID());
         }
 
         /// <summary>Whether the GameObject of a component is hidden in this frame so far (see
