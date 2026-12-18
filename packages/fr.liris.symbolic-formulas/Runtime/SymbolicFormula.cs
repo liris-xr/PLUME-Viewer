@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
 using Unity.Jobs;
@@ -45,11 +46,28 @@ namespace Liris.SymbolicFormulas
         private GraphicsBuffer instructionBuffer;
         private GraphicsBuffer constantBuffer;
 
+        // The kernel properties of each name a formula is bound as: building them anew at each bind allocates.
+        private static readonly Dictionary<string, (int Instructions, int Constants, int Length, int InputMask)>
+            PropertiesByName = new Dictionary<string, (int, int, int, int)>();
+
         private SymbolicFormula(int inputCount, Func<SymbolicFloat> formula)
         {
             this.inputCount = inputCount;
             (Instructions, Constants, InputMask) = Recording.Compile(formula);
         }
+
+        /// <summary>A formula of named inputs of this program, e.g. one a <see cref="SymbolicFormulaCache"/> keeps.
+        /// </summary>
+        internal SymbolicFormula(Instruction[] instructions, float[] constants, uint inputMask)
+        {
+            Instructions = instructions;
+            Constants = constants;
+            InputMask = inputMask;
+        }
+
+        /// <summary>Changes whenever <see cref="Constants"/> are written again in place (see
+        /// <see cref="SymbolicFormulaCache.Compile{TInputs}"/>).</summary>
+        internal int ConstantsVersion { get; set; }
 
         /// <summary>
         /// The inputs the formula reads, bit k for input k: a kernel can skip computing the others. An input the
@@ -189,10 +207,17 @@ namespace Liris.SymbolicFormulas
         internal void Bind(ComputeShader shader, int kernel, string name, GraphicsBuffer instructions,
             GraphicsBuffer constants)
         {
-            shader.SetBuffer(kernel, name + "_instructions", instructions);
-            shader.SetBuffer(kernel, name + "_constants", constants);
-            shader.SetInt(name + "_length", Instructions.Length);
-            shader.SetInt(name + "_inputMask", unchecked((int)InputMask));
+            if (!PropertiesByName.TryGetValue(name, out var properties))
+            {
+                properties = (Shader.PropertyToID(name + "_instructions"), Shader.PropertyToID(name + "_constants"),
+                    Shader.PropertyToID(name + "_length"), Shader.PropertyToID(name + "_inputMask"));
+                PropertiesByName.Add(name, properties);
+            }
+
+            shader.SetBuffer(kernel, properties.Instructions, instructions);
+            shader.SetBuffer(kernel, properties.Constants, constants);
+            shader.SetInt(properties.Length, Instructions.Length);
+            shader.SetInt(properties.InputMask, unchecked((int)InputMask));
         }
 
         /// <summary>A copy of the formula in native memory, to evaluate in jobs; dispose it.</summary>
