@@ -587,7 +587,7 @@ namespace PLUME.Tests
                 : At(i * 0.02, new Vector3(i / 10 * 0.1f, 1, 2))).ToArray();
             var scanpath = new Scanpath();
             scanpath.Bind(new ScanpathResult(null, fixations));
-            scanpath.Parameters.Fade = 10;
+            scanpath.Parameters.TrailLength = 10;
             var record = new Record(null);
             record.Ids.Declare(new GameObjectDeclaration
                 { Id = 1, Guid = CubeA.ToString(), TransformGuid = Guid.NewGuid().ToString() });

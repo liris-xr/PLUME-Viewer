@@ -146,12 +146,32 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             : entry.Fixation.LocalCentroid;
     }
 
+    /// <summary>Which fixations and smooth pursuits a scanpath draws, as gaze replays offer.</summary>
+    public enum ScanpathTrail
+    {
+        /// <summary>Those ended less than the trail's length before the replayed time.</summary>
+        Recent,
+        /// <summary>All those started by the replayed time.</summary>
+        UpToNow,
+        /// <summary>All of them, whatever the replayed time: a static gaze plot.</summary>
+        Whole,
+    }
+
     public class ScanpathVisualizerParameters : AnalysisParameters
     {
+        [Tooltip("Which fixations and smooth pursuits are drawn. Recent: those of the last seconds. Up to now: all " +
+                 "those so far. Whole: all of the record's, whatever the time, as a static gaze plot.")]
+        public ScanpathTrail Trail = ScanpathTrail.Recent;
+
         [Unit("s")]
-        [Tooltip("How long a fixation or smooth pursuit stays drawn after it ends, fading out: the scanpath of the " +
-                 "last seconds only.")]
-        public float Fade = 5;
+        [Tooltip("How long a fixation or smooth pursuit stays drawn after it ends.")]
+        [RelevantIf(nameof(IsRecent))]
+        public float TrailLength = 5;
+
+        [Tooltip("The older fade out, the trail's oldest faintest: the order reads at a glance. Faded ones lose " +
+                 "their number.")]
+        [RelevantIf(nameof(FollowsTime))]
+        public bool Fade = true;
 
         [Tooltip("Fixations around the same spot of one object drawn as one disc, its area their total duration, " +
                  "numbered with all of theirs: a spot looked at again and again reads as one. Hover its number to " +
@@ -169,12 +189,16 @@ namespace PLUME.Viewer.Analyses.GazeFixations
 
         [Tooltip("A ray from the eye, where it was, to each fixation.")]
         public bool HeadRays;
+
+        private bool IsRecent => Trail == ScanpathTrail.Recent;
+
+        private bool FollowsTime => Trail != ScanpathTrail.Whole;
     }
 
     /// <summary>
     /// The order of the gaze fixations and smooth pursuits, revealed with the replay, as 2D gaze plots draw them: each
-    /// started by the replayed time, and ended less than <see cref="ScanpathVisualizerParameters.Fade"/> before it,
-    /// numbered while not faded. A fixation as a softly filled disc with a thin outline lying on its surface, its area
+    /// started by the replayed time, and ended less than the trail's length before it, or as the
+    /// <see cref="ScanpathVisualizerParameters.Trail"/> says, numbered while not faded. A fixation as a softly filled disc with a thin outline lying on its surface, its area
     /// as its duration within bounds, on its object's surface as it is now; a smooth pursuit as a thick line along the
     /// path of the gaze over the surfaces it moved on, as they are now; the saccades between them as thin lines from
     /// spot to spot, under the discs, following the objects too, fading from the earlier to the later; the older fading
@@ -259,12 +283,14 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             _update++;
             _shown.Clear();
             var inOrder = Data.InOrder;
+            var trail = Parameters.Trail;
             for (var i = 0; i < inOrder.Count; i++)
             {
                 var (fixation, pursuit) = inOrder[i];
-                if ((fixation?.Start ?? pursuit.Start) > frame.Time)
+                if (trail != ScanpathTrail.Whole && (fixation?.Start ?? pursuit.Start) > frame.Time)
                     break;
-                if (frame.Time - (fixation?.End ?? pursuit.End) > Parameters.Fade)
+                if (trail == ScanpathTrail.Recent &&
+                    frame.Time - (fixation?.End ?? pursuit.End) > Parameters.TrailLength)
                     continue;
 
                 _shown.Add(i);
@@ -272,6 +298,9 @@ namespace PLUME.Viewer.Analyses.GazeFixations
                     AddTo(ref _groups[_groupOf[i]], i, fixation, frame);
             }
 
+            // Over the trail's length, or since the record's start: the oldest shown faintest.
+            var fadeOver = !Parameters.Fade || trail == ScanpathTrail.Whole ? 0
+                : trail == ScanpathTrail.Recent ? Parameters.TrailLength : frame.Time;
             (Vector3 Spot, Color Color, int Group)? previous = null;
             for (var s = 0; s < _shown.Count; s++)
             {
@@ -280,7 +309,9 @@ namespace PLUME.Viewer.Analyses.GazeFixations
                 var isLast = s == _shown.Count - 1;
                 var color = isLast ? Last : Past;
                 // Eased: the older fade out slowly at first, then quickly.
-                var age = Mathf.Clamp01((float)(frame.Time - (fixation?.End ?? pursuit.End)) / Parameters.Fade);
+                var age = fadeOver > 0
+                    ? Mathf.Clamp01((float)((frame.Time - (fixation?.End ?? pursuit.End)) / fadeOver))
+                    : 0;
                 color.a = isLast ? 1 : 1 - Mathf.SmoothStep(0, 1, age);
                 if (pursuit != null)
                 {
