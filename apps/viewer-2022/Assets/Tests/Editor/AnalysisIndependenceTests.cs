@@ -212,13 +212,15 @@ namespace PLUME.Tests
             private readonly bool _fog;
             private readonly Color _ambientLight;
             private int _frames;
+            private readonly HiddenObjects _hiddenObjects;
 
             public ViewerShowingSomethingElse(Record record, GameObject modules)
             {
                 _main = new Replay(record, null, modules.transform, true);
                 ReplayTests.Seek(_main, 10);
-                HiddenObjects.SetHidden(_main.Context, RecordQueriesTests.Parent, true);
-                HiddenObjects.SetHiddenBy(this,
+                _hiddenObjects = new HiddenObjects(() => _main.Context);
+                _hiddenObjects.SetHidden(_main.Context, RecordQueriesTests.Parent, true);
+                _hiddenObjects.SetHiddenBy(this,
                     new HashSet<int> { _main.Context.GetReplayInstanceId(RecordQueriesTests.Child).Value });
 
                 _viewport = new GameObject("Viewport").AddComponent<Camera>();
@@ -254,8 +256,7 @@ namespace PLUME.Tests
                 _viewport.targetTexture = null;
                 Object.DestroyImmediate(texture);
                 Object.DestroyImmediate(_viewport.gameObject);
-                HiddenObjects.SetHiddenBy(this, null);
-                HiddenObjects.SetHidden(_main.Context, RecordQueriesTests.Parent, false);
+                _hiddenObjects.Dispose();
                 _main.Dispose();
             }
         }

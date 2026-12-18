@@ -48,8 +48,8 @@ namespace PLUME.Viewer
 
         /// <summary>
         /// Draws the replay's <paramref name="frame"/>, valid during this call only: called when the current frame or
-        /// its options change. <see cref="Draw"/> is empty at the call; hiding an object in the frame hides it in the
-        /// viewports.
+        /// its options change. <see cref="Draw"/> is empty at the call; an object hidden from the viewports
+        /// (<see cref="Frame.HideInViewports{T}"/>) stays hidden while each update hides it.
         /// </summary>
         protected internal virtual void OnReplayUpdate(Frame frame)
         {

@@ -194,6 +194,12 @@ over the one below it, **Annotations**, the **Views**' UI, their legends, the in
 **Annotations** (`Annotations`):
 Lines, rings, images and labels a **Viewport** draws at points of the world, e.g. a trajectory or the eye gaze.
 
+**Hidden objects** (`HiddenObjects`):
+The objects the **Viewports** leave out of their renders and picks, owned by the player: those the user hid by the
+eye of their row in the hierarchy, and those each **Visualizer** on hides from them (`Frame.HideInViewports`). The
+replay, the inspector and the analyses still see them. Not to be confused with an object hidden in one frame
+(`Frame.Hide`), which only that frame's projections and picks see through.
+
 **Visualizer** (`Visualizer`):
 A live display of the **Replay** at its current frame, drawn in every **Viewport** as a layer: a plain class the viewer
 finds and lists in the Visualizers panel, with options made as **Parameters** are (`Visualizer<TParameters>`), drawing

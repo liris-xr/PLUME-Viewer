@@ -26,6 +26,17 @@ namespace PLUME.Viewer
         // An object to show once replayed, e.g. after a jump to its first appearance.
         private Guid _pendingReveal;
 
+        // The objects hidden from the viewports, which the eyes of the rows show and change.
+        private HiddenObjects _hiddenObjects;
+
+        /// <summary>Shows and changes the objects hidden from the viewports, the player's, by the eyes of the rows.
+        /// </summary>
+        internal void Show(HiddenObjects hiddenObjects)
+        {
+            _hiddenObjects = hiddenObjects;
+            hiddenObjects.Changed += HierarchyTree.RefreshItems;
+        }
+
         private void Awake()
         {
             var root = document.rootVisualElement;
@@ -46,7 +57,6 @@ namespace PLUME.Viewer
             };
             ViewerSelection.changed += Reveal;
             ViewerSelection.revealRequested += OnRevealRequested;
-            HiddenObjects.changed += HierarchyTree.RefreshItems;
             HierarchyTree.ClearSelection();
         }
 
@@ -124,8 +134,8 @@ namespace PLUME.Viewer
                 return;
 
             var replay = ReplayObjects.MainReplay;
-            HiddenObjects.SetHidden(replay, item.GameObjectGuid, !HiddenObjects.IsHidden(replay, item.GameObjectGuid),
-                withChildren);
+            _hiddenObjects.SetHidden(replay, item.GameObjectGuid,
+                !_hiddenObjects.IsHidden(replay, item.GameObjectGuid), withChildren);
         }
 
         // Like in the Unity hierarchy: a selected row drags the whole selection, any other row only itself. Several
@@ -160,8 +170,9 @@ namespace PLUME.Viewer
             // Null once destroyed, until the tree is rebuilt.
             var go = item.GameObject;
             var replay = ReplayObjects.IsAvailable ? ReplayObjects.MainReplay : null;
-            var hidden = replay != null && HiddenObjects.IsHidden(replay, item.GameObjectGuid);
-            var hiddenByParent = !hidden && go != null && replay != null && HiddenObjects.IsHiddenByParent(replay, go);
+            var hidden = replay != null && _hiddenObjects.IsHidden(replay, item.GameObjectGuid);
+            var hiddenByParent = !hidden && go != null && replay != null &&
+                                 _hiddenObjects.IsHiddenByParent(replay, go);
             eye.style.display = item.IsScene ? DisplayStyle.None : DisplayStyle.Flex;
             eye.EnableInClassList("hierarchy-eye--hidden", hidden);
             eye.EnableInClassList("hierarchy-eye--hidden-by-parent", hiddenByParent);
@@ -202,7 +213,8 @@ namespace PLUME.Viewer
         {
             ViewerSelection.changed -= Reveal;
             ViewerSelection.revealRequested -= OnRevealRequested;
-            HiddenObjects.changed -= HierarchyTree.RefreshItems;
+            if (_hiddenObjects != null)
+                _hiddenObjects.Changed -= HierarchyTree.RefreshItems;
         }
 
         private IEnumerable<int> SelectedIds()

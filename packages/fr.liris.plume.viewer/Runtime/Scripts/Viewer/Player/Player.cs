@@ -70,6 +70,9 @@ namespace PLUME.Viewer.Player
 
         private AnalysisLayers _layers;
 
+        /// <summary>The objects hidden from the viewports, by the user or the visualizers.</summary>
+        public HiddenObjects HiddenObjects { get; private set; }
+
         /// <summary>The visualizers, which the results' cards open visualizers of data with; null until the main
         /// window is set up.</summary>
         internal VisualizerHost Visualizers { get; set; }
@@ -99,6 +102,7 @@ namespace PLUME.Viewer.Player
             }
 
             Instance = this;
+            HiddenObjects = new HiddenObjects(GetMainPlayerContext);
             _scenePath = gameObject.scene.path;
             transform.parent = null;
             DontDestroyOnLoad(gameObject);
@@ -242,6 +246,7 @@ namespace PLUME.Viewer.Player
 
             // Unassigned when this instance lost the singleton race and aborted its Awake.
             _primaryRig?.Dispose();
+            HiddenObjects?.Dispose();
 
             foreach (var rig in _clonedRigs)
                 rig.Dispose();
