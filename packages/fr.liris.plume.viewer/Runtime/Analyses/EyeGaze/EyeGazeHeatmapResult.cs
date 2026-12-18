@@ -14,7 +14,11 @@ namespace PLUME.Viewer.Analyses.EyeGaze
         Vertex,
 
         /// <summary>Points uniform over the receivers' surfaces (see <see cref="TriangleGridSampler"/>).</summary>
-        Surface
+        Surface,
+
+        /// <summary>Blue noise over the receivers' surfaces, points no closer than a spacing (see
+        /// <see cref="PoissonDiskSampler"/>).</summary>
+        PoissonDisk
     }
 
     [ParametersLayout("eye_gaze_heatmap_options")]
@@ -28,7 +32,9 @@ namespace PLUME.Viewer.Analyses.EyeGaze
         [Tooltip("Object: the time the centre of the gaze hits each object, as a whole, of every object the XR " +
                  "camera draws.\nVertex: the receivers' mesh vertices: lighter and exports per vertex, but only as " +
                  "fine as the mesh. Coarse on large low-poly faces.\nSurface: evenly spaced points over every " +
-                 "triangle of the receivers: same resolution everywhere, independent of the mesh.")]
+                 "triangle of the receivers: same resolution everywhere, independent of the mesh.\nPoisson disk: blue " +
+                 "noise over the receivers, points no closer than a spacing: the same density whatever the " +
+                 "triangles, without the grid's regular pattern.")]
         public EyeGazeGranularity Granularity = EyeGazeGranularity.Surface;
 
         // Per object, every object hit counts: no receivers.
@@ -59,10 +65,17 @@ namespace PLUME.Viewer.Analyses.EyeGaze
         [RelevantIf(nameof(IsPerSurface))]
         public float Density = 1000;
 
+        /// <summary>The least distance between two Poisson disk samples.</summary>
+        [Unit("m")]
+        [RelevantIf(nameof(IsPoissonDisk))]
+        public float Spacing = 0.03f;
+
         // Per vertex or per surface, projected through a lens around the gaze.
         private bool IsProjected => Granularity != EyeGazeGranularity.Object;
 
         private bool IsPerSurface => Granularity == EyeGazeGranularity.Surface;
+
+        private bool IsPoissonDisk => Granularity == EyeGazeGranularity.PoissonDisk;
     }
 
     /// <summary>The eye gaze heatmap: the gaze duration on each object as a whole, or at the receivers' sample points,

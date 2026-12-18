@@ -1,0 +1,49 @@
+#include "../../Shaders/MeshData.cginc"
+#include "../../Shaders/SplitDispatch.cginc"
+#include "../../Shaders/AddValues.cginc"
+
+// The kernel of PoissonDiskSampler: adding a projection or a region to its samples, each a triangle and the
+// barycentric weights of its second and third corners, placed on the receiver's vertices as they are drawn.
+
+struct point_sample
+{
+    uint triangle_index;
+    float2 weights;
+};
+
+uint n_samples;
+StructuredBuffer<point_sample> points_buffer;
+RWStructuredBuffer<float> samples_value_buffer;
+
+#pragma kernel project
+[numthreads(64, 1, 1)]
+void project(const uint id : SV_DispatchThreadID)
+{
+    const uint sample_index = id.x + x_dispatch_index * dispatch_max_thread_group;
+
+    if (sample_index >= n_samples)
+        return;
+
+    const point_sample s = points_buffer[sample_index];
+    const uint3 triangle_indices = load_triangle_indices(s.triangle_index);
+    const float3 pos0 = load_vertex_position(triangle_indices[0]);
+    const float3 pos1 = load_vertex_position(triangle_indices[1]);
+    const float3 pos2 = load_vertex_position(triangle_indices[2]);
+    const float3 w = float3(1 - s.weights.x - s.weights.y, s.weights.x, s.weights.y);
+
+    const float3 local_pos = pos0 * w.x + pos1 * w.y + pos2 * w.z;
+
+    // The vertices' normals interpolated, else the triangle's.
+    float3 local_normal =
+        load_vertex_normal(triangle_indices[0]) * w.x +
+        load_vertex_normal(triangle_indices[1]) * w.y +
+        load_vertex_normal(triangle_indices[2]) * w.z;
+    if (vertex_buffer_normal_offset < 0)
+        local_normal = cross(pos1 - pos0, pos2 - pos0);
+
+    float added;
+    if (!add_sample(local_pos, local_normal, added))
+        return;
+
+    samples_value_buffer[sample_index] += added;
+}

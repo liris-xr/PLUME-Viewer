@@ -12,6 +12,7 @@
         <ui:Foldout text="Advanced" value="false" class="module-advanced">
             <plume:ParameterField name="Spread"/>
             <plume:ParameterField name="Density"/>
+            <plume:ParameterField name="Spacing"/>
         </ui:Foldout>
     </plume:ParameterGroup>
 </ui:UXML>

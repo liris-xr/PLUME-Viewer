@@ -34,9 +34,23 @@ namespace PLUME.Viewer.Analyses.Position
         [Tooltip("Gaussian footprint width, in standard deviations")]
         public float Spread = 4;
 
+        [Tooltip("Triangle grid: evenly spaced points over every triangle, for a density.\nPoisson disk: blue " +
+                 "noise, points no closer than a spacing, the same density whatever the triangles.")]
+        public SurfaceSampling Sampling = SurfaceSampling.TriangleGrid;
+
         /// <summary>The density of the sample points uniform over surfaces.</summary>
         [Unit("samples/m²")]
+        [RelevantIf(nameof(IsGrid))]
         public float Density = 1000;
+
+        /// <summary>The least distance between two Poisson disk samples.</summary>
+        [Unit("m")]
+        [RelevantIf(nameof(IsPoisson))]
+        public float Spacing = 0.03f;
+
+        private bool IsGrid => Sampling == SurfaceSampling.TriangleGrid;
+
+        private bool IsPoisson => Sampling == SurfaceSampling.PoissonDisk;
     }
 
     public class PositionHeatmapResult : AnalysisResult
