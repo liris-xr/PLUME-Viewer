@@ -109,6 +109,7 @@ namespace PLUME.Viewer
                 recent.AddItem("No recent records", false, null, false);
 
             menu.AddItem("Close Record", false, () => _player.OpenRecord(null), _player.IsRecordLoaded);
+            menu.AddItem("Record Info…", false, ShowRecordInfo, _player.IsRecordLoaded);
             menu.AddSeparator();
             menu.AddItem("Save Screenshot…", false, () => Viewport.Active.TakeScreenshot(), CanSaveScreenshot,
                 _screenshotShortcut.Keys);
@@ -169,20 +170,22 @@ namespace PLUME.Viewer
             var body = new VisualElement();
             body.Add(Row("Viewer", version));
             body.Add(Row("Unity", Application.unityVersion));
-
-            if (_player.IsRecordLoaded)
-            {
-                var metadata = _player.Record.metadata;
-                var recorder = metadata.RecorderVersion;
-                body.Add(Text("Record", "dialog__section"));
-                body.Add(Row("Name", metadata.Name));
-                body.Add(Row("Recorder", $"{recorder?.Name} {recorder?.Major}.{recorder?.Minor}.{recorder?.Patch}"));
-                body.Add(Row("File", _player.RecordPath));
-                foreach (var (label, value) in SessionContext.Setup(metadata, _player.Record.OtherSamples))
-                    body.Add(Row(label, value));
-            }
-
             ShowDialog("About PLUME", body);
+        }
+
+        // What the record says of itself and of the session's setup.
+        private void ShowRecordInfo()
+        {
+            var metadata = _player.Record.metadata;
+            var recorder = metadata.RecorderVersion;
+            var body = new VisualElement();
+            body.Add(Row("Name", metadata.Name));
+            body.Add(Row("Recorder", $"{recorder?.Name} {recorder?.Major}.{recorder?.Minor}.{recorder?.Patch}"));
+            body.Add(Row("File", _player.RecordPath));
+            foreach (var (label, value) in SessionContext.Setup(metadata, _player.Record.OtherSamples))
+                body.Add(Row(label, value));
+
+            ShowDialog("Record Info", body);
         }
 
         private static VisualElement Row(string label, string value)
