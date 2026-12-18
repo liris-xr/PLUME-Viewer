@@ -35,6 +35,7 @@ namespace PLUME.Viewer
         // reading an action of the record (e.g. XRI's "XRI Head/Position").
         private readonly Dictionary<string, string> _actionsByBindings = new();
         private readonly List<ulong> _originChanges = new();
+        private readonly List<(ulong Time, SessionStateUpdate State)> _sessionStates = new();
         private readonly Dictionary<Guid, List<(ulong Time, Guid Parent)>> _parents = new();
         private readonly Dictionary<uint, List<(ulong Time, RigComponent State)>> _rig = new();
 
@@ -103,6 +104,9 @@ namespace PLUME.Viewer
                                                      lastSettings.TrackingOriginUpdates))
                             _originChanges.Add(time);
                         lastSettings = settings;
+                        break;
+                    case SessionStateUpdate state:
+                        _sessionStates.Add((time, state));
                         break;
                     case TransformUpdate { ParentTransform: { } parent } transform:
                         ListOf(_parents, gameObjectOf(transform.Component)).Add((time, gameObjectOf(parent)));
@@ -237,9 +241,10 @@ namespace PLUME.Viewer
 
         /// <summary>
         /// Why the value of <paramref name="action"/> performed at <paramref name="time"/> is left out, its frame
-        /// holding all the same (see <see cref="Read(string, string, Guid)"/>), or null when it is usable: no control
-        /// bound then, the eye tracker not tracked or not bound, or the tracking origin or the bound controls changed
-        /// in its frame or the one before.
+        /// holding all the same (see <see cref="Read(string, string, Guid)"/>), or null when it is usable: the headset
+        /// not worn or the application not focused in it (e.g. behind a system menu), no control bound then, the eye
+        /// tracker not tracked or not bound, or the tracking origin or the bound controls changed in its frame or the
+        /// one before.
         /// </summary>
         /// <param name="headPose">Whether the gaze read is the head pose, not an eye tracker's.</param>
         /// <returns>The reason in a few words, for summaries, e.g. "not tracked", then for the user.</returns>
@@ -247,6 +252,13 @@ namespace PLUME.Viewer
         {
             if (!_controls.TryGetValue(action, out var history))
                 return null;
+
+            // Records without the session state have none of these.
+            var session = Latest(_sessionStates, time);
+            if (session is { HasUserPresent: true, UserPresent: false })
+                return ("headset off", "the headset was not worn");
+            if (session is { HasXrFocused: true, XrFocused: false })
+                return ("unfocused", "the application was not focused in the headset (e.g. a system menu)");
 
             var controls = Latest(history, time);
             if (controls == null)
