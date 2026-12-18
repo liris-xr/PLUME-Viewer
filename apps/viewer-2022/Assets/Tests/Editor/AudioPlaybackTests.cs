@@ -180,6 +180,77 @@ namespace PLUME.Tests
             Assert.AreEqual(5.5, At(playback, 6).Value, 1e-9);
         }
 
+        // A record has a frame's polled state before its commands, at the same instant.
+        [Test]
+        public void Pause_AfterThePolledStop_PausesWhereTheClipWas()
+        {
+            var playback = new AudioPlayback();
+            playback.Play(0, 0);
+            playback.SetPlaying(2, false);
+            playback.Pause(2);
+
+            playback.UnPause(5);
+            Assert.AreEqual(3, At(playback, 6).Value, 1e-9);
+        }
+
+        [Test]
+        public void UnPause_AfterThePolledPlay_ResumesWhereTheClipWasPaused()
+        {
+            var playback = new AudioPlayback();
+            playback.Play(0, 0);
+            playback.Pause(2);
+            playback.SetPlaying(5, true);
+            playback.UnPause(5);
+
+            Assert.AreEqual(3, At(playback, 6).Value, 1e-9);
+        }
+
+        [Test]
+        public void PlayOneShot_AfterThePolledPlay_DoesNotPlayTheClip()
+        {
+            var playback = new AudioPlayback();
+            playback.SetPlaying(1, true);
+            playback.PlayOneShot(1);
+
+            Assert.IsNull(At(playback, 2));
+            playback.SetPlaying(3, false);
+            Assert.IsNull(At(playback, 4));
+        }
+
+        [Test]
+        public void PlayOneShot_WhileTheClipPlays_LetsItPlay()
+        {
+            var playback = new AudioPlayback();
+            playback.Play(0, 0);
+            playback.PlayOneShot(1);
+
+            Assert.AreEqual(2, At(playback, 2).Value, 1e-9);
+        }
+
+        [Test]
+        public void Play_AfterThePolledPlay_StartsWhereASeekPutIt()
+        {
+            var playback = new AudioPlayback();
+            playback.Seek(0, 4);
+            playback.SetPlaying(1, true);
+            playback.Play(1, 0);
+
+            Assert.AreEqual(5, At(playback, 2).Value, 1e-9);
+        }
+
+        [Test]
+        public void Seeks_CountTheApplicationsSeeksOfThePlayingClip_NotTheKeyframes()
+        {
+            var playback = new AudioPlayback();
+            playback.Seek(0, 4);
+            playback.Play(1, 0);
+            playback.SetPlaying(2, true, 5);
+            Assert.AreEqual(0, playback.Seeks);
+
+            playback.Seek(3, 1);
+            Assert.AreEqual(1, playback.Seeks);
+        }
+
         [Test]
         public void PolledNotPlaying_BeforeAScheduledStart_KeepsTheSchedule()
         {

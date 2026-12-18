@@ -32,13 +32,27 @@ namespace PLUME.Viewer.Player.Module.Unity
         // Set by a seek while the source does not play: the next play starts there.
         private double _startPosition;
 
+        // The record has the polled state of a frame before its commands: a play or stop the polled state did, and the
+        // state before it, for the command of the same instant to tell what it was (UnPause, PlayOneShot, Pause).
+        private double _polledPlayTime = double.NaN;
+        private bool _pausedBeforePolledPlay;
+        private double _positionBeforePolledPlay;
+        private double _startPositionBeforePolledPlay;
+        private double _polledStopTime = double.NaN;
+        private double _positionAtPolledStop;
+
+        /// <summary>How many times the clip was moved while playing: the replay moves the clip then, however
+        /// little.</summary>
+        public int Seeks { get; private set; }
+
         /// <summary>Play or PlayDelayed, PlayScheduled: plays the clip from the start, after the delay.</summary>
         public void Play(double time, double delay)
         {
             _playing = true;
             _paused = false;
             _anchorTime = time + Math.Max(delay, 0);
-            _position = _startPosition;
+            // After a play the polled state started at the same instant, which took the start position already.
+            _position = time == _polledPlayTime ? _startPositionBeforePolledPlay : _startPosition;
             _startPosition = 0;
             _endTime = double.PositiveInfinity;
         }
@@ -67,7 +81,16 @@ namespace PLUME.Viewer.Player.Module.Unity
         public void Pause(double time)
         {
             if (!_playing)
+            {
+                // Stopped by the polled state first: paused where it was then.
+                if (time == _polledStopTime)
+                {
+                    _paused = true;
+                    _position = _positionAtPolledStop;
+                }
+
                 return;
+            }
 
             _position = PositionAt(time);
             _playing = false;
@@ -77,12 +100,35 @@ namespace PLUME.Viewer.Player.Module.Unity
         public void UnPause(double time)
         {
             if (!_paused)
+            {
+                // Started by the polled state first: it resumes rather than starts over.
+                if (time == _polledPlayTime && _pausedBeforePolledPlay)
+                {
+                    _position = _positionBeforePolledPlay;
+                    _anchorTime = time;
+                }
+
                 return;
+            }
 
             _paused = false;
             _playing = true;
             _anchorTime = time;
             _endTime = double.PositiveInfinity;
+        }
+
+        /// <summary>
+        /// PlayOneShot. The polled state has the source playing while a one-shot plays: that is not a play of its
+        /// clip.
+        /// </summary>
+        public void PlayOneShot(double time)
+        {
+            if (time != _polledPlayTime || !_playing)
+                return;
+
+            _playing = false;
+            _paused = _pausedBeforePolledPlay;
+            _position = _positionBeforePolledPlay;
         }
 
         /// <summary>The application set the position, in seconds of the clip.</summary>
@@ -93,6 +139,7 @@ namespace PLUME.Viewer.Player.Module.Unity
                 // A play not started yet starts from there.
                 _anchorTime = Math.Max(_anchorTime, time);
                 _position = position;
+                Seeks++;
             }
             else if (_paused)
             {
@@ -131,16 +178,28 @@ namespace PLUME.Viewer.Player.Module.Unity
         public void SetPlaying(double time, bool playing, double? position = null)
         {
             if (playing && !_playing && !_held)
+            {
+                _polledPlayTime = time;
+                _pausedBeforePolledPlay = _paused;
+                _positionBeforePolledPlay = _position;
+                _startPositionBeforePolledPlay = _startPosition;
                 Play(time, 0);
+            }
             else if (!playing && _playing && time >= _anchorTime && !_held)
+            {
+                _polledStopTime = time;
+                _positionAtPolledStop = PositionAt(time);
                 Stop();
+            }
 
             if (!position.HasValue)
                 return;
 
+            // Where the replay already has it, give or take a frame: not a seek of the application.
             if (playing && _playing)
             {
-                Seek(time, position.Value);
+                _anchorTime = Math.Max(_anchorTime, time);
+                _position = position.Value;
             }
             else if (!playing && !_playing)
             {

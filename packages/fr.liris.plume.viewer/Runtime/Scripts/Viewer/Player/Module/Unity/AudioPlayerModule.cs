@@ -35,6 +35,10 @@ namespace PLUME.Viewer.Player.Module.Unity
         // Beyond it, a playing clip is moved to where the record has it, e.g. after a seek or a hitch of the viewer.
         private const double MaxDrift = 0.15;
 
+        // The replay's clock steps by physics frames: a clip may end by itself up to about a step before the record has
+        // it end, and its end is not played again then.
+        private const float EndLagSteps = 2;
+
         // A one-shot is only played when replayed as it happens, not when the replay catches up (e.g. after a seek).
         private const double OneShotWindow = 0.1;
 
@@ -50,6 +54,9 @@ namespace PLUME.Viewer.Player.Module.Unity
 
             // The replay started the clip, as opposed to one-shots, which go on by themselves.
             public bool Started;
+
+            // The playback's seeks the clip was moved to.
+            public int SyncedSeeks;
         }
 
         private readonly Dictionary<Guid, Source> _sources = new();
@@ -226,17 +233,24 @@ namespace PLUME.Viewer.Player.Module.Unity
 
             if (!source.Started || !audio.isPlaying)
             {
+                if (source.Started && !audio.loop &&
+                    clip.length - position <= EndLagSteps * Time.fixedDeltaTime * Math.Abs(audio.pitch))
+                    return;
+
                 audio.Play();
                 audio.time = (float)position;
                 source.Started = true;
+                source.SyncedSeeks = source.Playback.Seeks;
                 return;
             }
 
             var drift = Math.Abs(audio.time - position);
             if (audio.loop)
                 drift = Math.Min(drift, clip.length - drift);
-            if (drift > MaxDrift)
+            // The application's seeks are replayed however short.
+            if (drift > MaxDrift || source.SyncedSeeks != source.Playback.Seeks)
                 audio.time = (float)position;
+            source.SyncedSeeks = source.Playback.Seeks;
         }
 
         // The replay is heard from its own listener, as the replayed listeners may be several, or none.
@@ -411,6 +425,7 @@ namespace PLUME.Viewer.Player.Module.Unity
                 }
                 case AudioSourceEvent.EventOneofCase.PlayOneShot:
                 {
+                    playback.PlayOneShot(time);
                     var clip = ctx.GetOrDefaultAssetByIdentifier<AudioClip>(sample.PlayOneShot.Clip);
                     if (clip != null)
                         _oneShots.Add((source, clip, sample.PlayOneShot.VolumeScale, time));
