@@ -187,7 +187,7 @@ points blended with those nearby facing the same way. Baked when shown, again wh
 read the values, never the texture. Values at the vertices, and points on a mesh with more triangles than texels, are
 drawn at the vertices instead.
 
-**Layer stack** (`ViewportLayers`):
+**Draw order** (`ViewportLayers`):
 The one order a **Viewport** draws over its render, on screen and in screenshots: the **Views**' images, each mixed
 over the one below it, **Annotations**, the **Views**' UI, their legends, the indicators.
 
