@@ -173,13 +173,15 @@ namespace PLUME.Viewer
             Predicate<Component> hidden, List<Component> drawn, Camera camera = null)
         {
             var components = ComponentsOf(replay);
-            Predicate<GameObject> isActive = replay.IsActiveInReplay;
+            var isActive = components.IsActive;
             // shortcut: culls every renderer of the replay at each draw, about 0.4 µs each; index them in space if
             // generations over scenes of many thousand renderers get slow.
-            ObjectIdRenderer.Cull(components.Renderers, components.LodGroups, view, lens,
-                r => hidden?.Invoke(r) != true && ObjectIdRenderer.IsDrawn(r, layerMask, isActive), Seen, isActive);
+            ObjectIdRenderer.Cull(components.Renderers, components.LodGroups, view, lens, layerMask, hidden, Seen,
+                isActive);
             drawn.Clear();
-            drawn.AddRange(Seen);
+            // By index: AddRange copies an IEnumerable through a new array.
+            for (var i = 0; i < Seen.Count; i++)
+                drawn.Add(Seen[i]);
 
             foreach (var terrain in components.Terrains)
             {
@@ -261,6 +263,8 @@ namespace PLUME.Viewer
         private static Components ComponentsOf(PlayerContext replay)
         {
             var components = Listed.GetOrCreateValue(replay);
+            // Made once: a delegate is a new object.
+            components.IsActive ??= replay.IsActiveInReplay;
             if (components.Version == replay.ComponentsVersion)
                 return components;
 
@@ -304,6 +308,7 @@ namespace PLUME.Viewer
 
         private sealed class Components
         {
+            public Predicate<GameObject> IsActive;
             public int Version = -1;
             public readonly List<Renderer> Renderers = new();
             public readonly List<LODGroup> LodGroups = new();

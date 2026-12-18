@@ -25,15 +25,40 @@ namespace PLUME.Viewer
         /// replay and view versions.</summary>
         internal readonly struct Key : IEquatable<Key>
         {
-            private readonly (int, int, int, Matrix4x4, Matrix4x4, int, int, int) _value;
+            // Fields rather than a tuple: one of more than 7 items nests the rest, which its equality boxes.
+            private readonly int _target;
+            private readonly int _width;
+            private readonly int _height;
+            private readonly Matrix4x4 _view;
+            private readonly Matrix4x4 _projection;
+            private readonly int _cullingMask;
+            private readonly int _replayVersion;
+            private readonly int _viewVersion;
 
             public Key(int target, int width, int height, Matrix4x4 view, Matrix4x4 projection, int cullingMask,
-                int replayVersion, int viewVersion) =>
-                _value = (target, width, height, view, projection, cullingMask, replayVersion, viewVersion);
+                int replayVersion, int viewVersion)
+            {
+                _target = target;
+                _width = width;
+                _height = height;
+                _view = view;
+                _projection = projection;
+                _cullingMask = cullingMask;
+                _replayVersion = replayVersion;
+                _viewVersion = viewVersion;
+            }
 
-            public bool Equals(Key other) => _value.Equals(other._value);
+            public bool Equals(Key other) => _target == other._target && _width == other._width &&
+                                             _height == other._height && _view.Equals(other._view) &&
+                                             _projection.Equals(other._projection) &&
+                                             _cullingMask == other._cullingMask &&
+                                             _replayVersion == other._replayVersion &&
+                                             _viewVersion == other._viewVersion;
+
             public override bool Equals(object obj) => obj is Key other && Equals(other);
-            public override int GetHashCode() => _value.GetHashCode();
+
+            public override int GetHashCode() => HashCode.Combine(_target, _width, _height, _view, _projection,
+                _cullingMask, _replayVersion, _viewVersion);
         }
 
         private Key? _recordedFor;

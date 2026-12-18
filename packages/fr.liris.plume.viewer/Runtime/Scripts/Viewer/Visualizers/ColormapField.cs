@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using PLUME.UI.Element;
 using UnityEngine;
 using UnityEngine.Scripting;
@@ -80,10 +81,20 @@ namespace PLUME.Viewer.Visualizers
             SetValueWithoutNotify(Colormap.Viridis);
         }
 
+        // Loaded once each: the views ask for theirs every frame, and naming one allocates.
+        private static readonly Dictionary<int, Texture2D> Textures = new();
+
         /// <summary>The colors of <paramref name="colormap"/>, from the first to the last, in a texture one texel
         /// high.</summary>
-        public static Texture2D Texture(Colormap colormap) =>
-            Resources.Load<Texture2D>($"Textures/Colormaps/{colormap.ToString().ToLowerInvariant()}");
+        public static Texture2D Texture(Colormap colormap)
+        {
+            if (Textures.TryGetValue((int)colormap, out var texture) && texture != null)
+                return texture;
+
+            texture = Resources.Load<Texture2D>($"Textures/Colormaps/{colormap.ToString().ToLowerInvariant()}");
+            Textures[(int)colormap] = texture;
+            return texture;
+        }
 
         /// <summary>Whether <paramref name="colormap"/> diverges from a neutral middle, e.g. for differences: a
         /// heatmap's auto range is then centred on 0.</summary>

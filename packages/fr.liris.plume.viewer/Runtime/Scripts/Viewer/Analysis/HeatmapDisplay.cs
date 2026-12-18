@@ -59,7 +59,7 @@ namespace PLUME.Viewer
     /// The colors of a heatmap's values, as <c>MeshHeatmap.cginc</c> draws them: the position of each value on the
     /// color map, from 0 at <see cref="Min"/> to 1 at <see cref="Max"/>, clamped. Values in seconds.
     /// </summary>
-    public readonly struct HeatmapMapping
+    public readonly struct HeatmapMapping : IEquatable<HeatmapMapping>
     {
         // The decades the log scale spans below the range's end.
         private const float LogDecades = 3;
@@ -113,6 +113,14 @@ namespace PLUME.Viewer
             var extent = Mathf.Max(Mathf.Abs(range.x), Mathf.Abs(range.y));
             return new Vector2(-extent, extent);
         }
+
+        public bool Equals(HeatmapMapping other) => Min.Equals(other.Min) && Max.Equals(other.Max) &&
+                                                     Scale == other.Scale && Transparent == other.Transparent &&
+                                                     ClipsAbove == other.ClipsAbove;
+
+        public override bool Equals(object obj) => obj is HeatmapMapping other && Equals(other);
+
+        public override int GetHashCode() => HashCode.Combine(Min, Max, Scale, Transparent, ClipsAbove);
 
         /// <summary>The shader's parameters: (min, max, scale, 1 when transparent below min).</summary>
         public Vector4 ShaderParameters => new(Min, Max, (float)Scale, Transparent ? 1 : 0);
