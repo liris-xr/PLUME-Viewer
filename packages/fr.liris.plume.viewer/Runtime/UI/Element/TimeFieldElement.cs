@@ -32,6 +32,7 @@ namespace PLUME.UI.Element
             set
             {
                 _showHours = value >= 3_600_000_000_000;
+                _formatted = false;
                 SetTimeWithoutNotify(_time);
             }
         }
@@ -69,9 +70,19 @@ namespace PLUME.UI.Element
 
         public void SetTimeWithoutNotify(ulong time)
         {
+            // Set every frame: formatted again only once the millisecond shown changes.
+            if (_formatted && time / 1_000_000 == _time / 1_000_000)
+            {
+                _time = time;
+                return;
+            }
+
             _timeTextField.SetValueWithoutNotify(Format(time, _showHours));
             _time = time;
+            _formatted = true;
         }
+
+        private bool _formatted;
 
         public bool IsFocused()
         {

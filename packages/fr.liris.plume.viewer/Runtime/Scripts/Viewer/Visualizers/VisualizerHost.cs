@@ -46,6 +46,9 @@ namespace PLUME.Viewer.Visualizers
         // See StartedLayers.
         private readonly List<Layer> _started = new();
 
+        // Made once: a predicate passed every frame.
+        private static readonly Predicate<Camera> IsDestroyed = camera => camera == null;
+
         /// <param name="list">Where the foldouts are added, in the Visualizers panel.</param>
         public VisualizerHost(Player.Player player, VisualElement list) : this(player, list, Find(), FindOfData())
         {
@@ -283,7 +286,7 @@ namespace PLUME.Viewer.Visualizers
         // Over each viewport: what each visualizer on draws, from the bottom layer, its image parts into its own image.
         private void Annotate(Annotations annotations, Camera camera)
         {
-            _viewportCameras.RemoveWhere(viewport => viewport == null);
+            _viewportCameras.RemoveWhere(IsDestroyed);
             _viewportCameras.Add(camera);
 
             var started = StartedLayers();
@@ -295,12 +298,13 @@ namespace PLUME.Viewer.Visualizers
             }
 
             if (drawsImage)
-            {
-                // Copied, as the image is drawn later, once the layers started may have changed.
-                var drawn = started.ToList();
-                annotations.DrawImage(image => Compose(image, camera, annotations, drawn));
-            }
+                DrawImage(annotations, camera, started.ToList());
         }
+
+        // Apart from Annotate, called every frame: the closure is only allocated while a visualizer draws an image.
+        // The layers are a copy, as the image is drawn later, once the layers started may have changed.
+        private void DrawImage(Annotations annotations, Camera camera, List<Layer> layers) =>
+            annotations.DrawImage(image => Compose(image, camera, annotations, layers));
 
         // Each layer drawn into an image of its own, cleared, as a part can clear it: the bottom one into the image
         // itself, the others then over it.
