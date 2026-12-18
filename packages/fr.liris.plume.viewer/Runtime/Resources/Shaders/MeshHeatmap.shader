@@ -34,6 +34,11 @@ Shader "Hidden/PLUME/MeshHeatmap"
             SamplerState mesh_color_linear_clamp_sampler;
             // (1 / width, 1 / height, width, height)
             float4 mesh_color_texture_size;
+            // The finest texels' typical spacing in the rest pose: the levels of every triangle are chosen from it, so
+            // that triangles sharing a side read the same level there.
+            float mesh_color_texel_size;
+            // The largest magnitude of the values, as float bits, which the texture holds divided by.
+            StructuredBuffer<uint> mesh_color_scale;
 
             float mesh_color_sample(const uint patch_index, const float2 w)
             {
@@ -46,19 +51,22 @@ Shader "Hidden/PLUME/MeshHeatmap"
             // The value at a point of the drawn triangle, in its rest pose: its weights there whatever the pose drawn,
             // as the interpolation of the rest pose is linear; between the two levels whose texels are nearest a pixel
             // apart, as trilinear filtering would. Measured in the rest pose rather than in lattice steps, which are
-            // closer across a thin triangle than along it.
+            // closer across a thin triangle than along it, against the mesh's texel spacing rather than the triangle's.
             float mesh_color_value(const float3 rest, const uint primitive)
             {
                 const mesh_color_triangle t = mesh_color_triangles[triangle_offset + primitive];
                 const float2 w = float2(dot(t.d0, rest - t.origin), dot(t.d1, rest - t.origin));
                 // Pixels of a 2x2 quad are of the same triangle: the derivatives are its own.
                 const float pixel = max(length(ddx(rest)), length(ddy(rest)));
-                const float lod = clamp(log2(pixel / t.texel_size), 0, t.levels - 1);
+                const float lod = clamp(log2(pixel / mesh_color_texel_size), 0, t.levels - 1);
                 const uint level = (uint)lod;
                 const float2 inside = mesh_color_clamp(w);
                 const float value = mesh_color_sample(t.first_patch + level, inside);
                 const float blend = lod - level;
-                return blend > 0 ? lerp(value, mesh_color_sample(t.first_patch + level + 1, inside), blend) : value;
+                const float normalised = blend > 0
+                    ? lerp(value, mesh_color_sample(t.first_patch + level + 1, inside), blend)
+                    : value;
+                return normalised * asfloat(mesh_color_scale[0]);
             }
             #elif defined(_VERTICES)
             // Float values stored as uint bits; read with asfloat()

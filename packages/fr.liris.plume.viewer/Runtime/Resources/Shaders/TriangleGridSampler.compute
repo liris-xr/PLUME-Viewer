@@ -38,7 +38,9 @@ void compute_triangles_resolution(const uint id : SV_DispatchThreadID)
      * (2) #s = (r + 1) * (r + 2) / 2
      */
     const float delta = 1 + 8 * samples_density * triangle_area;
-    const uint resolution = max(1, ceil((-3 + sqrt(delta)) / 2.0));
+    // The nearest power of two: triangles sharing a side then agree on it at the lower of their resolutions, which
+    // divides the other (see MeshColorLayout).
+    const uint resolution = 1u << (uint)round(log2(max(1.0, (-3 + sqrt(delta)) / 2.0)));
 
     triangles_resolution_buffer[triangle_index] = resolution;
     InterlockedMax(triangles_max_resolution_buffer[0], resolution);

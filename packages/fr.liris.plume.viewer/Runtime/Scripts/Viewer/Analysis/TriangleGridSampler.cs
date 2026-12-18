@@ -8,9 +8,10 @@ namespace PLUME.Viewer
 {
     /// <summary>
     /// Samples evenly spaced over every triangle of a receiver's mesh, on a regular grid (Mesh Colors, cf.
-    /// http://www.cemyuksel.com/research/meshcolors/): a triangle of resolution r has (r + 1)(r + 2) / 2 samples, r set
-    /// by its area in the world for <see cref="Density"/>. Its lattice is the display's (see
-    /// <see cref="MeshColorLayout"/>): its values are copied there as they are, filtered over each triangle.
+    /// http://www.cemyuksel.com/research/meshcolors/): a triangle of resolution r has (r + 1)(r + 2) / 2 samples, r the
+    /// power of two nearest what its area in the world needs for <see cref="Density"/>. Its lattice is the display's (see
+    /// <see cref="MeshColorLayout"/>): its values are copied there inside each triangle, its sides and corners
+    /// showing the mean of the triangles sharing them.
     /// </summary>
     public sealed class TriangleGridSampler : SurfaceSampler
     {
@@ -235,7 +236,7 @@ namespace PLUME.Viewer
         // Each triangle's lattice is its patch's: a copy.
         private protected override int[] PatchResolutions(Vector3[] vertices, int[] triangles) => _resolutions;
 
-        private protected override string BakeKernel => "bake_grid";
+        private protected override string BakeSource => "grid";
 
         private protected override void BindBakeSource(ComputeShader shader, int kernel, GraphicsBuffer values)
         {
