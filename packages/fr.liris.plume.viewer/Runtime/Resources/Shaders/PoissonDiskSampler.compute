@@ -2,8 +2,18 @@
 #include "../../Shaders/SplitDispatch.cginc"
 #include "../../Shaders/AddValues.cginc"
 
-// The kernel of PoissonDiskSampler: adding a projection or a region to its samples, each a triangle and the
+// The kernels of PoissonDiskSampler: sampling a receiver's mesh (Bowers et al. 2010, "Parallel Poisson Disk Sampling
+// with Spectrum Analysis on Surfaces"), then adding a projection or a region to its samples, each a triangle and the
 // barycentric weights of its second and third corners, placed on the receiver's vertices as they are drawn.
+//
+// Sampling: candidates uniform over the rest pose scaled to the world, each triangle getting about its area times the
+// density (count_candidates, then a scan); each candidate is a number, its triangle found from the scan and its point
+// from a hash of the number, so that it is never stored but where it is tested. They are grouped by bucket, a cell of
+// a grid r / sqrt(3) wide hashed (cell_counts, a scan, place_candidates): a cell then holds at most one sample of a side.
+// The cells are in 27 phases by their coordinates modulo 3, so that two cells of a phase are at least two cells, more
+// than r, apart: those of a phase test a candidate each at once without conflict (select), a phase after the other,
+// against the samples kept around, trial after trial, the last trial taking each cell's remaining candidates in turn.
+// The samples kept are then ordered by the bake's hash grid (compact, hash_count, a scan, hash_place).
 
 struct point_sample
 {
@@ -11,9 +21,369 @@ struct point_sample
     float2 weights;
 };
 
+// A candidate: its point in the world's scale, and its number, with ACCEPTED once kept.
+struct candidate
+{
+    float3 position;
+    uint id;
+};
+
+#define ACCEPTED 0x80000000u
+#define PHASES 27
+#define GROUP_SIZE 64
+#define SCAN_GROUP_SIZE 256
+
 uint n_samples;
 StructuredBuffer<point_sample> points_buffer;
 RWStructuredBuffer<float> samples_value_buffer;
+
+float3 scale;
+uint n_triangles;
+float density;
+// The cells of the grid, r / sqrt(3) wide; the spacing r squared.
+float inverse_cell_size;
+float radius_squared;
+uint n_candidates;
+uint buckets_per_phase;
+uint phase;
+uint trial;
+uint sweep;
+
+RWStructuredBuffer<uint> triangle_start;
+RWStructuredBuffer<uint> bucket_start;
+// Where the next candidate is placed in a bucket, then how many samples it keeps, first in it.
+RWStructuredBuffer<uint> bucket_fill;
+RWStructuredBuffer<uint> most_candidates;
+RWStructuredBuffer<candidate> candidates;
+RWStructuredBuffer<uint> accepted_count;
+RWStructuredBuffer<uint> accepted_ids;
+
+// The bake's hash grid, as MeshColorBake.compute reads it.
+float points_inverse_radius;
+uint points_table_size;
+RWStructuredBuffer<uint> cell_start;
+RWStructuredBuffer<uint> cell_fill;
+RWStructuredBuffer<point_sample> sorted_points;
+RWStructuredBuffer<float3> sorted_positions;
+RWStructuredBuffer<float3> sorted_normals;
+
+RWStructuredBuffer<uint> clear_target;
+uint clear_count;
+uint clear_value;
+
+RWStructuredBuffer<uint> scan_buffer;
+RWStructuredBuffer<uint> scan_sums;
+uint scan_count;
+
+// SplitDispatch counts groups.
+uint thread_index(const uint id)
+{
+    return id + x_dispatch_index * dispatch_max_thread_group * GROUP_SIZE;
+}
+
+// Hash Functions for GPU Rendering (Jarzynski and Olano 2020).
+uint pcg(const uint v)
+{
+    const uint state = v * 747796405u + 2891336453u;
+    const uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    return (word >> 22u) ^ word;
+}
+
+float unit(const uint hash)
+{
+    return (hash >> 8) * (1.0 / 16777216.0);
+}
+
+float3 world_position(const uint vertex)
+{
+    return load_vertex_position(vertex) * scale;
+}
+
+// The triangle of a candidate: the last whose first candidate is not after it.
+uint triangle_of(const uint id)
+{
+    uint low = 0;
+    uint high = n_triangles - 1;
+    while (low < high)
+    {
+        const uint middle = (low + high + 1) / 2;
+        if (triangle_start[middle] <= id)
+            low = middle;
+        else
+            high = middle - 1;
+    }
+    return low;
+}
+
+void candidate_point(const uint id, out uint triangle_index, out float2 weights, out float3 position)
+{
+    triangle_index = triangle_of(id);
+    // Uniform over the triangle.
+    const float root = sqrt(unit(pcg(2 * id)));
+    const float u = unit(pcg(2 * id + 1));
+    weights = float2(root * (1 - u), root * u);
+    const uint3 corners = load_triangle_indices(triangle_index);
+    const float3 p0 = world_position(corners.x);
+    position = p0 + (world_position(corners.y) - p0) * weights.x + (world_position(corners.z) - p0) * weights.y;
+}
+
+float3 face_normal(const uint id)
+{
+    const uint3 corners = load_triangle_indices(triangle_of(id));
+    const float3 p0 = world_position(corners.x);
+    return cross(world_position(corners.y) - p0, world_position(corners.z) - p0);
+}
+
+// The cell's coordinate modulo 3, by an unsigned modulo: shifted by a multiple of 3 to be positive.
+uint modulo_3(const int value)
+{
+    return (uint)(value + 1610612736) % 3u;
+}
+
+// The cell's bucket: those of a phase together, the cell hashed among them (Teschner et al. 2003). Cells sharing a
+// bucket are of the same phase: never tested at once.
+uint bucket_of(const int3 cell)
+{
+    const uint hash = (uint)cell.x * 73856093u ^ (uint)cell.y * 19349663u ^ (uint)cell.z * 83492791u;
+    const uint cell_phase = modulo_3(cell.x) + 3 * modulo_3(cell.y) + 9 * modulo_3(cell.z);
+    return hash % buckets_per_phase * PHASES + cell_phase;
+}
+
+int3 cell_of(const float3 position)
+{
+    return (int3)floor(position * inverse_cell_size);
+}
+
+#pragma kernel clear
+[numthreads(GROUP_SIZE, 1, 1)]
+void clear(const uint id : SV_DispatchThreadID)
+{
+    const uint i = thread_index(id);
+    if (i < clear_count)
+        clear_target[i] = clear_value;
+}
+
+// An exclusive scan of each block of scan_buffer, the blocks' sums in scan_sums.
+groupshared uint scan_shared[SCAN_GROUP_SIZE];
+
+#pragma kernel scan_blocks
+[numthreads(SCAN_GROUP_SIZE, 1, 1)]
+void scan_blocks(const uint thread : SV_GroupThreadID, const uint group_id : SV_GroupID)
+{
+    const uint group = group_id + x_dispatch_index * dispatch_max_thread_group;
+    const uint i = group * SCAN_GROUP_SIZE + thread;
+    const uint value = i < scan_count ? scan_buffer[i] : 0;
+    scan_shared[thread] = value;
+    GroupMemoryBarrierWithGroupSync();
+    for (uint offset = 1; offset < SCAN_GROUP_SIZE; offset <<= 1)
+    {
+        const uint added = thread >= offset ? scan_shared[thread - offset] : 0;
+        GroupMemoryBarrierWithGroupSync();
+        scan_shared[thread] += added;
+        GroupMemoryBarrierWithGroupSync();
+    }
+
+    if (i < scan_count)
+        scan_buffer[i] = scan_shared[thread] - value;
+    if (thread == SCAN_GROUP_SIZE - 1)
+        scan_sums[group] = scan_shared[thread];
+}
+
+// Adds to each block the scanned sums of those before it.
+#pragma kernel scan_add
+[numthreads(SCAN_GROUP_SIZE, 1, 1)]
+void scan_add(const uint thread : SV_GroupThreadID, const uint group_id : SV_GroupID)
+{
+    const uint group = group_id + x_dispatch_index * dispatch_max_thread_group;
+    const uint i = group * SCAN_GROUP_SIZE + thread;
+    if (i < scan_count)
+        scan_buffer[i] += scan_sums[group];
+}
+
+// Each triangle's candidates, the area times the density rounded up or down at random: as many as the density over
+// the surface on average. One more entry, 0, for the scan's total.
+#pragma kernel count_candidates
+[numthreads(GROUP_SIZE, 1, 1)]
+void count_candidates(const uint id : SV_DispatchThreadID)
+{
+    const uint t = thread_index(id);
+    if (t > n_triangles)
+        return;
+    if (t == n_triangles)
+    {
+        triangle_start[t] = 0;
+        return;
+    }
+
+    const uint3 corners = load_triangle_indices(t);
+    const float3 p0 = world_position(corners.x);
+    const float area = length(cross(world_position(corners.y) - p0, world_position(corners.z) - p0)) / 2;
+    triangle_start[t] = (uint)floor(area * density + unit(pcg(t ^ 0x5bd1e995u)));
+}
+
+#pragma kernel cell_counts
+[numthreads(GROUP_SIZE, 1, 1)]
+void cell_counts(const uint id : SV_DispatchThreadID)
+{
+    const uint i = thread_index(id);
+    if (i >= n_candidates)
+        return;
+    uint triangle_index;
+    float2 weights;
+    float3 position;
+    candidate_point(i, triangle_index, weights, position);
+    InterlockedAdd(bucket_start[bucket_of(cell_of(position))], 1);
+}
+
+#pragma kernel place_candidates
+[numthreads(GROUP_SIZE, 1, 1)]
+void place_candidates(const uint id : SV_DispatchThreadID)
+{
+    const uint i = thread_index(id);
+    if (i >= n_candidates)
+        return;
+    uint triangle_index;
+    float2 weights;
+    float3 position;
+    candidate_point(i, triangle_index, weights, position);
+    const uint bucket = bucket_of(cell_of(position));
+    uint slot;
+    InterlockedAdd(bucket_fill[bucket], 1, slot);
+    candidate c;
+    c.position = position;
+    c.id = i;
+    candidates[bucket_start[bucket] + slot] = c;
+    InterlockedMax(most_candidates[0], slot + 1);
+}
+
+// Whether no sample kept is closer than the spacing, but those facing the other way (normals more than a right angle
+// apart), e.g. on the other side of a thin wall: each side is covered on its own.
+bool fits(const uint index)
+{
+    const candidate tested = candidates[index];
+    const float3 normal = face_normal(tested.id & ~ACCEPTED);
+    const float3 grid = tested.position * inverse_cell_size;
+    const int3 cell = (int3)floor(grid);
+    const float3 within = grid - cell;
+
+    for (int x = -2; x <= 2; ++x)
+    for (int y = -2; y <= 2; ++y)
+    for (int z = -2; z <= 2; ++z)
+    {
+        // The neighbour's distance along each axis, in cells: skipped beyond r, sqrt(3) cells, with a margin for
+        // rounding.
+        const int3 offset = int3(x, y, z);
+        const float3 gap = offset == 0 ? 0 : offset > 0 ? offset - within : -offset - 1 + within;
+        if (dot(gap, gap) >= 3.01)
+            continue;
+
+        const uint bucket = bucket_of(cell + offset);
+        const uint start = bucket_start[bucket];
+        for (uint i = start; i < start + bucket_fill[bucket]; ++i)
+        {
+            const candidate other = candidates[i];
+            const float3 d = other.position - tested.position;
+            if (dot(d, d) < radius_squared && dot(face_normal(other.id & ~ACCEPTED), normal) >= 0)
+                return false;
+        }
+    }
+
+    return true;
+}
+
+// The cells of a phase, each testing its candidate of the trial, or all its remaining ones on the sweep.
+// A bucket of a phase testing its candidate of the trial, or all its remaining ones on the sweep.
+void select_in(const uint m, const uint bucket_phase, const uint bucket_trial, const bool bucket_sweep)
+{
+    const uint bucket = m * PHASES + bucket_phase;
+    const uint start = bucket_start[bucket];
+    const uint end = bucket_start[bucket + 1];
+    const uint last = bucket_sweep ? end : min(end, start + bucket_trial + 1);
+    for (uint i = start + bucket_trial; i < last; ++i)
+    {
+        if (!fits(i))
+            continue;
+        // Moved after the bucket's other samples, before its candidates left out, all tested already.
+        const uint kept = start + bucket_fill[bucket];
+        candidate c = candidates[i];
+        c.id |= ACCEPTED;
+        candidates[i] = candidates[kept];
+        candidates[kept] = c;
+        bucket_fill[bucket] = bucket_fill[bucket] + 1;
+    }
+}
+
+// The buckets of a phase, a dispatch per phase and trial.
+#pragma kernel select_samples
+[numthreads(GROUP_SIZE, 1, 1)]
+void select_samples(const uint id : SV_DispatchThreadID)
+{
+    const uint m = thread_index(id);
+    if (m < buckets_per_phase)
+        select_in(m, phase, trial, sweep);
+}
+
+#pragma kernel compact
+[numthreads(GROUP_SIZE, 1, 1)]
+void compact(const uint id : SV_DispatchThreadID)
+{
+    const uint i = thread_index(id);
+    if (i >= n_candidates || (candidates[i].id & ACCEPTED) == 0)
+        return;
+    uint slot;
+    InterlockedAdd(accepted_count[0], 1, slot);
+    accepted_ids[slot] = candidates[i].id & ~ACCEPTED;
+}
+
+// As cell_hash in MeshColorBake.compute.
+uint bake_hash(const float3 position)
+{
+    const int3 cell = (int3)floor(position * points_inverse_radius);
+    return ((uint)cell.x * 73856093u ^ (uint)cell.y * 19349663u ^ (uint)cell.z * 83492791u) % points_table_size;
+}
+
+#pragma kernel hash_count
+[numthreads(GROUP_SIZE, 1, 1)]
+void hash_count(const uint id : SV_DispatchThreadID)
+{
+    const uint i = thread_index(id);
+    if (i >= n_samples)
+        return;
+    uint triangle_index;
+    float2 weights;
+    float3 position;
+    candidate_point(accepted_ids[i], triangle_index, weights, position);
+    InterlockedAdd(cell_start[bake_hash(position)], 1);
+}
+
+// Each sample at its place in the bake's order, with its position and its normal as the projection takes it: the
+// mesh's normals interpolated, else its triangle's.
+#pragma kernel hash_place
+[numthreads(GROUP_SIZE, 1, 1)]
+void hash_place(const uint id : SV_DispatchThreadID)
+{
+    const uint i = thread_index(id);
+    if (i >= n_samples)
+        return;
+    point_sample s;
+    float3 position;
+    candidate_point(accepted_ids[i], s.triangle_index, s.weights, position);
+    const uint hash = bake_hash(position);
+    uint slot;
+    InterlockedAdd(cell_fill[hash], 1, slot);
+    slot += cell_start[hash];
+
+    const uint3 corners = load_triangle_indices(s.triangle_index);
+    const float3 w = float3(1 - s.weights.x - s.weights.y, s.weights.x, s.weights.y);
+    float3 normal = (load_vertex_normal(corners.x) * w.x + load_vertex_normal(corners.y) * w.y +
+        load_vertex_normal(corners.z) * w.z) / scale;
+    if (dot(normal, normal) == 0)
+        normal = face_normal(accepted_ids[i]);
+
+    sorted_points[slot] = s;
+    sorted_positions[slot] = position;
+    sorted_normals[slot] = normalize(normal);
+}
 
 #pragma kernel project
 [numthreads(64, 1, 1)]

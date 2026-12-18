@@ -112,8 +112,11 @@ the face's normal and the distance. Whatever is drawn is hit, opaque or transpar
 **Sampler** (`SurfaceSampler`, `ObjectSampler`):
 Where a heatmap keeps its values on the mesh of one receiver, and what is done to values there: adding through a
 **Projection** or a **Region**, baking them for display and exporting them. A grid over each triangle for a density (`TriangleGridSampler`), blue noise
-no closer than a spacing in metres, the same points for the same mesh (`PoissonDiskSampler`), or the mesh's vertices
-(`VertexSampler`). It holds no values: each **Result** keeps its own, one per sample. On whole objects, one
+no closer than a spacing in metres, sampled on the GPU, other points each time (`PoissonDiskSampler`), or the mesh's
+vertices (`VertexSampler`). It holds no values: each **Result** keeps its own, one per sample. Results combine point by
+point only at the same samples: those made with the same sampler, or Poisson disk samples of the same spacing, which are
+shared per receiver mesh and spacing while a result holds them, freed with the last. Comparing results of different
+records would need one resampled at the other's samples (not implemented). On whole objects, one
 value per object (`ObjectSampler`), added to one object at a time, e.g. one more interaction: it needs no mesh and keeps
 the values itself.
 

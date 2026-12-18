@@ -84,9 +84,17 @@ namespace PLUME.Viewer
 
         internal override void Apply(ValueStore other, SymbolicFormula formula)
         {
-            if (other is not SampleValues samples || samples.Sampler != Sampler)
-                throw new ArgumentException("Only values of the same sampler combine: make both sets with the " +
-                                            "same sampler instance.", nameof(other));
+            if (other is not SampleValues samples || !samples.Sampler.SharesSamples(Sampler))
+                throw new ArgumentException("Only values at the same samples combine: make both sets with the " +
+                                            "same sampler instance, or Poisson disk samplers of the same spacing.",
+                    nameof(other));
+
+            // Shared samples are kept while a set uses them: a receiver of both has the same in each.
+            foreach (var (key, otherValues) in samples._meshValues)
+            {
+                if (_meshValues.TryGetValue(key, out var values) && values.Sampler != otherValues.Sampler)
+                    throw new ArgumentException($"'{values.Name}' has other samples in each set.", nameof(other));
+            }
 
             // A receiver only the other has gets values, from 0.
             foreach (var (key, otherValues) in samples._meshValues)
