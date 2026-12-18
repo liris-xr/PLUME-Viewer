@@ -194,14 +194,13 @@ namespace PLUME.Tests
                 if (!xrCamera.TryGetComponent<Camera>(out _))
                     xrCamera.AddComponent<Camera>();
                 served.AddRange(gaze.SamplesIn(frame));
+                gaze.ServeSamplesIn(frame);
             }));
 
-            // Those sampled in the range, each held until the next or its frame's end; before each frame's first, the
-            // one held from before: the whole range, 25 ns.
-            Assert.That(served.Select(sample => sample.Time),
-                Is.EqualTo(new[] { TimeRange.ToSeconds(12), TimeRange.ToSeconds(25) }));
-            // The one at 12 reports the gaze held since 5 again: kept, told.
-            Assert.That(served.Select(sample => sample.Repeats), Is.EqualTo(new[] { true, false }));
+            // The one at 12 reports the gaze held since 5 again: no new measure, the one at 25 the only one. Served
+            // each held until the next or its frame's end; before each frame's first, the one held from before: the
+            // whole range, 25 ns.
+            Assert.That(served.Select(sample => sample.Time), Is.EqualTo(new[] { TimeRange.ToSeconds(25) }));
             Assert.That(gaze.Served.Used, Is.EqualTo(25));
             Assert.That(gaze.Served.Total, Is.EqualTo(25));
             Assert.That(gaze.Unusable(TimeRange.FromNanoseconds(10, 35)), Is.Null);
@@ -227,11 +226,12 @@ namespace PLUME.Tests
                 if (!xrCamera.TryGetComponent<Camera>(out _))
                     xrCamera.AddComponent<Camera>();
                 served.AddRange(gaze.SamplesIn(frame));
+                gaze.ServeSamplesIn(frame);
             }));
 
             Assert.That(served.Select(sample => sample.Time),
                 Is.EqualTo(new[] { TimeRange.ToSeconds(25), TimeRange.ToSeconds(28) }));
-            Assert.That(served.Select(sample => sample.Repeats), Is.All.False);
+            Assert.That(served.Select(sample => sample.HeldUntil), Is.EqualTo(served.Select(sample => sample.Time)));
             // The update at 5, held from before the range and through the re-report: the whole range still.
             Assert.That((gaze.Served.Used, gaze.Served.Total), Is.EqualTo((25UL, 25UL)));
         }
@@ -250,7 +250,7 @@ namespace PLUME.Tests
                 var xrCamera = frame.ObjectOf(RecordQueriesTests.ChildObject);
                 if (!xrCamera.TryGetComponent<Camera>(out _))
                     xrCamera.AddComponent<Camera>();
-                gaze.SamplesIn(frame);
+                gaze.ServeSamplesIn(frame);
             }));
 
             Assert.That((gaze.Served.Used, gaze.Served.Total), Is.EqualTo((23UL, 35UL)));

@@ -34,14 +34,15 @@ namespace PLUME.Viewer
         public string Reason { get; }
     }
 
-    /// <summary>A gaze sample, placed in the world.</summary>
+    /// <summary>A gaze sample, a new measure, placed in the world.</summary>
     public readonly struct GazeSample
     {
-        public GazeSample(double time, Pose pose, bool repeats = false)
+        /// <param name="heldUntil">See <see cref="HeldUntil"/>; its time when null.</param>
+        public GazeSample(double time, Pose pose, double? heldUntil = null)
         {
             Time = time;
             Pose = pose;
-            Repeats = repeats;
+            HeldUntil = heldUntil ?? time;
         }
 
         /// <summary>When it was sampled, in seconds from the record's start: when its device was updated, which a
@@ -52,13 +53,14 @@ namespace PLUME.Viewer
         public Pose Pose { get; }
 
         /// <summary>
-        /// Whether it reports the gaze of the sample before again, unchanged, in a record without its devices' update
-        /// times (see <see cref="InputAction.DeviceUpdateAge"/>): e.g. a composite reading the eye gaze again as the
-        /// head moves, or an eye tracker holding its output. Such a record cannot tell them apart, so this is no new
-        /// measure for sure, but the gaze still held then: it holds the gaze on, weighing nothing else. A record with
-        /// update times leaves out the samples reporting an update again, and has none.
+        /// Until when it is the gaze, in seconds from the record's start, in a record without its devices' update
+        /// times (see <see cref="InputAction.DeviceUpdateAge"/>): the last of the samples in a row after it reporting
+        /// its values again, e.g. a composite reading the eye gaze again as the head moves, or an eye tracker holding
+        /// its output, which such a record cannot tell apart: no new measure for sure, but the gaze still held then.
+        /// Its own time when none does, or in a record with update times: there, a sample reporting its devices'
+        /// update again is no new measure, and tells nothing of when the eye was.
         /// </summary>
-        public bool Repeats { get; }
+        public double HeldUntil { get; }
     }
 
     /// <summary>
@@ -67,10 +69,10 @@ namespace PLUME.Viewer
     /// <see cref="Reading"/>). A record may hold several, e.g. one per person. The viewer shows its field, suggests its
     /// camera and actions from the record, reads the user's choice for it in every panel (see
     /// <see cref="GazeChoices"/>), and waits for what it lacks before generating. It answers at the eye tracker's rate:
-    /// the samples a frame holds (see <see cref="SamplesIn"/>) and what each looks at (see <see cref="Pick"/>); and the
-    /// gaze at a frame's time (see <see cref="At"/>). Only whether a sample is usable varies over time: one that isn't,
-    /// e.g. while the eye tracker lost tracking, is left out. A generation's result tells the frame its gaze was read
-    /// in and the gaze it left out, and fails without any usable gaze (see <see cref="Served"/>).
+    /// the new measures a frame holds (see <see cref="SamplesIn"/>) and what each looks at (see <see cref="Pick"/>);
+    /// and the gaze at a frame's time (see <see cref="At"/>). Only whether a sample is usable varies over time: one that
+    /// isn't, e.g. while the eye tracker lost tracking, is left out. A generation's result tells the frame its gaze was
+    /// read in and the gaze it left out, and fails without any usable gaze (see <see cref="Served"/>).
     /// </summary>
     public sealed class GazeSource
     {
@@ -133,9 +135,9 @@ namespace PLUME.Viewer
         internal GazeReading Reading => _actions.Reading.With(_frameChoice, _headPoseAccepted);
 
         /// <summary>
-        /// How much gaze <see cref="At"/> and <see cref="SamplesIn"/> served a generation, and why they left the rest
-        /// out, each frame or sample for the time it is held; null for a source serving none (see
-        /// <see cref="Serving"/>).
+        /// How much gaze <see cref="At"/> and the samples read (see <see cref="ServeSamplesIn"/>) served a generation,
+        /// and why they left the rest out, each frame or sample for the time it is held; null for a source serving none
+        /// (see <see cref="Serving"/>).
         /// </summary>
         internal EyeGazeSourceTally Served { get; private set; }
 
@@ -193,37 +195,74 @@ namespace PLUME.Viewer
         }
 
         /// <summary>
-        /// The gaze samples a frame holds, at the eye tracker's rate: those sampled from its time (or the range's
-        /// start) until the next frame's, placed in the world with its XR rig, those left out skipped (see
-        /// <see cref="At"/>). Over a range, the samples of each frame replayed, in order.
+        /// The new measures of the gaze a frame holds, at the eye tracker's rate: those sampled from its time (or the
+        /// range's start) until the next frame's, each held until reported again no more (see
+        /// <see cref="GazeSample.HeldUntil"/>), within the range, placed in the world with its XR rig, those left out
+        /// skipped (see <see cref="At"/>). Over a range, the samples of each frame replayed, in order. Its time is when
+        /// its devices were updated, its pose the gaze then placed with the XR rig of the frame it is reported in:
+        /// the rig's tracking space held over the frame, which a teleport moves at a frame's end (see
+        /// <see cref="Place"/>).
         /// </summary>
         public IReadOnlyList<GazeSample> SamplesIn(Frame frame)
         {
             var samples = new List<GazeSample>();
             var camera = SeeingCameraAt(frame);
-            var from = Math.Max(frame.Timestamp, frame.Generation?.TimeRange.StartNanoseconds ?? 0);
-            var to = from + TimeRange.ToNanoseconds(frame.Duration);
+            if (camera == null)
+                return samples;
+
+            var (from, to) = SpanOf(frame);
+            var end = frame.Generation?.TimeRange.EndNanoseconds ?? to;
             var reading = Reading;
-            var times = _actions.SampleTimesIn(from, to);
-            // Until its first sample, the gaze held from before, or none sampled yet: served as by At, for the report
-            // to tell the whole time range.
-            var first = times.Count > 0 ? times[0] : to;
-            if (first > from)
-                Serve(from, first - from,
-                    camera == null ? NoCamera : LeftOut(_actions.Moment(_actions.HeldAt(from)), reading));
-            for (var i = 0; i < times.Count; i++)
+            bool Usable(ulong time) => LeftOut(_actions.Moment(_actions.HeldAt(time + 1)), reading) == null;
+            foreach (var time in _actions.SampleTimesIn(from, to))
             {
+                if (_actions.ReportsAgain(time) || !Usable(time))
+                    continue;
+
+                var until = time;
+                for (var next = _actions.DeviceTimed ? null : _actions.TimeAfter(until);
+                     next < end && _actions.ReportsAgain(next.Value) && Usable(next.Value);
+                     next = _actions.TimeAfter(until))
+                    until = next.Value;
                 // Read just after it is sampled.
-                var held = _actions.HeldAt(times[i] + 1);
-                var leftOut = camera == null ? NoCamera : LeftOut(_actions.Moment(held), reading);
-                // Held until the next sample, or the frame's end.
-                Serve(times[i], (i + 1 < times.Count ? times[i + 1] : to) - times[i], leftOut);
-                if (leftOut == null)
-                    samples.Add(new GazeSample(TimeRange.ToSeconds(held.DeviceTime),
-                        Place(held.Pose, reading, camera.transform), _actions.Repeats(times[i])));
+                var held = _actions.HeldAt(time + 1);
+                samples.Add(new GazeSample(TimeRange.ToSeconds(held.DeviceTime),
+                    Place(held.Pose, reading, camera.transform), until > time ? TimeRange.ToSeconds(until) : null));
             }
 
             return samples;
+        }
+
+        /// <summary>
+        /// Tells a generation reading the samples a frame holds (see <see cref="SamplesIn"/>) what they serve it, for
+        /// its result to tell the gaze it left out and to fail without any usable gaze (see <see cref="Served"/>):
+        /// sample by sample, each held until the next or the frame's end; before the first, the gaze held from before,
+        /// or none sampled yet, as by <see cref="At"/>, for the report to tell the whole time range. Once per frame
+        /// read; nothing for a source serving no generation.
+        /// </summary>
+        public void ServeSamplesIn(Frame frame)
+        {
+            if (Served == null)
+                return;
+
+            var camera = SeeingCameraAt(frame);
+            var (from, to) = SpanOf(frame);
+            var reading = Reading;
+            var times = _actions.SampleTimesIn(from, to);
+            var first = times.Count > 0 ? times[0] : to;
+            if (first > from)
+                Count(Served, from, first - from,
+                    camera == null ? NoCamera : LeftOut(_actions.Moment(_actions.HeldAt(from)), reading));
+            for (var i = 0; i < times.Count; i++)
+                Count(Served, times[i], (i + 1 < times.Count ? times[i + 1] : to) - times[i],
+                    camera == null ? NoCamera : LeftOut(_actions.Moment(_actions.HeldAt(times[i] + 1)), reading));
+        }
+
+        // The span of the record a frame holds, in nanoseconds: from its time, or the range's start, to the next's.
+        private static (ulong From, ulong To) SpanOf(Frame frame)
+        {
+            var from = Math.Max(frame.Timestamp, frame.Generation?.TimeRange.StartNanoseconds ?? 0);
+            return (from, from + TimeRange.ToNanoseconds(frame.Duration));
         }
 
         /// <summary>
@@ -485,32 +524,38 @@ namespace PLUME.Viewer
             public Held HeldAt(ulong time) =>
                 new(RecordInputActions.HeldAt(_positions, time), RecordInputActions.HeldAt(_rotations, time));
 
-            /// <summary>The times either part of the gaze is sampled in [from, to), in order: the eye tracker's rate,
-            /// but for the samples reporting the devices' update of the gaze held again, e.g. a composite reading the
-            /// eye gaze again as the head is updated before rendering, which a record with update times tells.
+            /// <summary>The times either part of the gaze is sampled in [from, to), in order: the eye tracker's rate.
             /// </summary>
-            public List<ulong> SampleTimesIn(ulong from, ulong to)
-            {
-                var times = TimesIn(_positions, from, to).Concat(TimesIn(_rotations, from, to)).Distinct()
-                    .OrderBy(time => time);
-                return (_deviceTimed.Value ? times.Where(time => !ReportsAgain(time)) : times).ToList();
-            }
+            public List<ulong> SampleTimesIn(ulong from, ulong to) =>
+                TimesIn(_positions, from, to).Concat(TimesIn(_rotations, from, to)).Distinct().OrderBy(time => time)
+                    .ToList();
 
-            /// <summary>Whether the gaze sampled at a time is the one held just before, in a record without update
-            /// times (see <see cref="GazeSample.Repeats"/>).</summary>
-            public bool Repeats(ulong time)
+            /// <summary>Whether the record tells its devices' update times (see <see cref="GazeSample.HeldUntil"/>).
+            /// </summary>
+            public bool DeviceTimed => _deviceTimed.Value;
+
+            /// <summary>The first time after another either part of the gaze is sampled, null for none.</summary>
+            public ulong? TimeAfter(ulong time) =>
+                (_positions.TimeAfter(time), _rotations.TimeAfter(time)) switch
+                {
+                    ({ } position, { } rotation) => Math.Min(position, rotation),
+                    var (position, rotation) => position ?? rotation
+                };
+
+            /// <summary>
+            /// Whether the gaze sampled at a time is no new measure but the one held just before reported again (see
+            /// <see cref="GazeSample.HeldUntil"/>): its devices' update the same, or, in a record without update times,
+            /// its values.
+            /// </summary>
+            public bool ReportsAgain(ulong time)
             {
                 var (before, after) = (HeldAt(time), HeldAt(time + 1));
-                return !_deviceTimed.Value && Complete(before) && Complete(after) &&
-                       before.Position.Payload.Vector3.Equals(after.Position.Payload.Vector3) &&
-                       before.Rotation.Payload.Quaternion.Equals(after.Rotation.Payload.Quaternion);
-            }
-
-            // Whether the gaze sampled at a time reports the devices' update of the one held just before.
-            private bool ReportsAgain(ulong time)
-            {
-                var (before, after) = (HeldAt(time), HeldAt(time + 1));
-                return Complete(before) && Complete(after) && before.DeviceTime == after.DeviceTime;
+                if (!Complete(before) || !Complete(after))
+                    return false;
+                return _deviceTimed.Value
+                    ? before.DeviceTime == after.DeviceTime
+                    : before.Position.Payload.Vector3.Equals(after.Position.Payload.Vector3) &&
+                      before.Rotation.Payload.Quaternion.Equals(after.Rotation.Payload.Quaternion);
             }
 
             private static bool Complete(Held held) => held.Position != null && held.Rotation != null;
