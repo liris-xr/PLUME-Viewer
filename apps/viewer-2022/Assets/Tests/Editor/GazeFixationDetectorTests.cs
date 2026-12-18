@@ -125,6 +125,27 @@ namespace PLUME.Tests
             Assert.That(fixations, Has.Count.EqualTo(1));
         }
 
+        [Test]
+        public void SamplesRepeatingTheGazeBefore_HoldTheFixationOn_CountingForNothingElse()
+        {
+            // 300 ms: an eye exactly still, each update repeating the first one's gaze; then 300 ms at 3° left, each
+            // update reported again 3 ms later, as the input system does at a frame's start.
+            var still = Times(0, 0.3).Select((t, i) => AtTheWall(t, 0))
+                .Select((entry, i) => (new GazeSample(entry.Item1.Time, entry.Item1.Pose, i > 0), entry.Item2,
+                    entry.Item3));
+            var reported = Times(0.31, 0.61).SelectMany(t => new[] { AtTheWall(t, -3), AtTheWall(t + 0.003, -3) })
+                .Select((entry, i) => (new GazeSample(entry.Item1.Time, entry.Item1.Pose, i % 2 == 1), entry.Item2,
+                    entry.Item3));
+
+            var (fixations, _) = Detect(still.Concat(reported).ToList(), Nothing);
+
+            Assert.That(fixations, Has.Count.EqualTo(2));
+            Assert.That(fixations[0].Duration, Is.EqualTo(0.3 - 1 / Rate).Within(1e-9));
+            Assert.That(fixations[0].SampleCount, Is.EqualTo(1));
+            Assert.That(fixations[1].End, Is.EqualTo(0.61 - 1 / Rate + 0.003).Within(1e-6));
+            Assert.That(fixations[1].SampleCount, Is.EqualTo(Times(0.31, 0.61).Count()));
+        }
+
         private static readonly RecordedObject<GameObject> Carried = new(Guid.NewGuid());
 
         [Test]

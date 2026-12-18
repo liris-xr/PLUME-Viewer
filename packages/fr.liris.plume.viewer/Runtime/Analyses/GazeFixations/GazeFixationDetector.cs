@@ -405,8 +405,11 @@ namespace PLUME.Viewer.Analyses.GazeFixations
                 if (samples.Count > 0)
                 {
                     var hits = new Task<PickHit?>[samples.Count];
+                    // A repeat's pick is not read.
                     for (var i = 0; i < hits.Length; i++)
-                        hits[i] = gaze.PickAsync(frame, samples[i].Pose);
+                        hits[i] = samples[i].Repeats
+                            ? Task.FromResult<PickHit?>(null)
+                            : gaze.PickAsync(frame, samples[i].Pose);
                     picked.Add((index, samples, frame.Find(gaze.Camera).transform.rotation, hits));
                 }
 
@@ -505,6 +508,15 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             if (_window != null && sample.Time - _lastTime > MaxGap)
                 Close();
             _lastTime = sample.Time;
+            // The gaze held on, no new measure: no gap, the window lasting until it unless it repeats an outlier,
+            // nothing else.
+            if (sample.Repeats)
+            {
+                if (_held.Count == 0)
+                    _window?.HoldUntil(sample.Time);
+                return;
+            }
+
             var landing = Land(sample, hit, poseOf, unit);
             // Kept first: a window it closes classifies the samples before, which it is a neighbour of.
             Keep(landing, head, poseOf, locate);
@@ -1189,6 +1201,8 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             private readonly Vector3 _worldSpot;
             private readonly bool _worldSky;
             private readonly Spread _world = new();
+            // The last sample repeating the gaze of one before.
+            private double _heldUntil = double.NegativeInfinity;
 
             public Window(Landing first)
             {
@@ -1204,10 +1218,12 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             public List<Landing> Landed { get; } = new();
 
             public double Start => Samples[0].Sample.Time;
-            public double End => Samples[^1].Sample.Time;
+            public double End => Math.Max(Samples[^1].Sample.Time, _heldUntil);
             public double Duration => End - Start;
 
             public Anchor Majority => MajorityWith(null);
+
+            public void HoldUntil(double time) => _heldUntil = time;
 
             // The anchor most samples hit of the unit most samples hit, one more sample on an anchor unless null; the
             // first hit on a tie.
@@ -1350,6 +1366,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
 
                 _world.Merge(later._world, worldShift);
                 Samples.AddRange(later.Samples);
+                _heldUntil = Math.Max(_heldUntil, later._heldUntil);
             }
 
             // On the spot of the majority anchor, re-placed at each sample its pose was read at, if its gaze held
