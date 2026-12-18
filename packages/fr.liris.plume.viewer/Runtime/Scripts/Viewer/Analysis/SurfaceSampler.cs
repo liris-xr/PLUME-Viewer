@@ -215,21 +215,22 @@ namespace PLUME.Viewer
         }
 
         /// <summary>
-        /// The finest resolution of each triangle's patch (see <c>MeshColors.cginc</c>), at least 1; null to show the
-        /// values at the vertices.
+        /// The finest resolution of each triangle's patch (see <c>MeshColors.cginc</c>), a power of two; null to show
+        /// the values at the vertices.
         /// </summary>
         /// <param name="vertices">The rest pose.</param>
         private protected abstract int[] PatchResolutions(Vector3[] vertices, int[] triangles);
 
-        /// <summary>The kernel of <c>MeshColorBake.compute</c> baking the finest level of the patches.</summary>
-        private protected abstract string BakeKernel { get; }
+        /// <summary>The suffix of the kernels of <c>MeshColorBake.compute</c> reading the samples into patches, e.g.
+        /// "grid" for <c>bake_grid</c>.</summary>
+        private protected abstract string BakeSource { get; }
 
         /// <summary>The kernel of <c>MeshColorBake.compute</c> baking the values at the vertices, without patches.
         /// </summary>
         private protected virtual string VertexBakeKernel => "gather_vertices";
 
-        /// <summary>Binds what <see cref="BakeKernel"/>, or <see cref="VertexBakeKernel"/> at the vertices, reads of
-        /// the samples and their values.</summary>
+        /// <summary>Binds what the kernels of <see cref="BakeSource"/>, or <see cref="VertexBakeKernel"/> at the
+        /// vertices, read of the samples and their values.</summary>
         private protected abstract void BindBakeSource(ComputeShader shader, int kernel, GraphicsBuffer values);
 
         /// <summary>
@@ -241,8 +242,25 @@ namespace PLUME.Viewer
         internal void Bake(GraphicsBuffer values, BakedValues baked)
         {
             var layout = Layout;
+            if (layout != null)
+            {
+                layout.Bake(this, BakeSource, values, baked);
+                return;
+            }
+
             var shader = MeshColorLayout.BakeShader;
-            var kernel = shader.FindKernel(layout == null ? VertexBakeKernel : BakeKernel);
+            var kernel = shader.FindKernel(VertexBakeKernel);
+            BindBake(shader, kernel, values);
+            baked.VertexValues ??= new GraphicsBuffer(GraphicsBuffer.Target.Structured, VertexCount, sizeof(float));
+            shader.SetBuffer(kernel, VertexValuesProperty, baked.VertexValues);
+            shader.SetInt(VertexCountProperty, VertexCount);
+            shader.SplitDispatch(kernel, (VertexCount + 63) / 64, 1);
+        }
+
+        /// <summary>Binds the rest pose and the samples and their values to a kernel of <c>MeshColorBake.compute</c>.
+        /// </summary>
+        internal void BindBake(ComputeShader shader, int kernel, GraphicsBuffer values)
+        {
             shader.SetBuffer(kernel, VertexBufferProperty, VertexBuffer);
             shader.SetInt(VertexBufferStrideProperty, VertexBuffer.stride);
             shader.SetInt(PositionOffsetProperty, VertexPositionOffset);
@@ -250,19 +268,6 @@ namespace PLUME.Viewer
             shader.SetBuffer(kernel, IndexBufferProperty, IndexBuffer);
             shader.SetInt(IndexBufferStrideProperty, IndexBuffer.stride);
             BindBakeSource(shader, kernel, values);
-
-            if (layout != null)
-            {
-                if (baked.Texture == null)
-                    baked.Texture = layout.NewTexture();
-                layout.Bake(kernel, baked.Texture);
-                return;
-            }
-
-            baked.VertexValues ??= new GraphicsBuffer(GraphicsBuffer.Target.Structured, VertexCount, sizeof(float));
-            shader.SetBuffer(kernel, VertexValuesProperty, baked.VertexValues);
-            shader.SetInt(VertexCountProperty, VertexCount);
-            shader.SplitDispatch(kernel, (VertexCount + 63) / 64, 1);
         }
 
         /// <summary>
@@ -290,7 +295,7 @@ namespace PLUME.Viewer
             material.SetBuffer(VertexBufferProperty, VertexBuffer);
             material.SetInteger(VertexBufferStrideProperty, VertexBuffer.stride);
             material.SetInteger(PositionOffsetProperty, VertexPositionOffset);
-            Layout.Bind(material, baked.Texture);
+            Layout.Bind(material, baked);
             material.EnableKeyword("_MESH_COLORS");
             return true;
         }

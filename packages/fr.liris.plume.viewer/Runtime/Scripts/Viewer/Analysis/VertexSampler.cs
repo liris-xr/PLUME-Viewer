@@ -41,7 +41,7 @@ namespace PLUME.Viewer
         // drawing them at the vertices, which interpolates them exactly as well.
         private protected override int[] PatchResolutions(Vector3[] vertices, int[] triangles) => null;
 
-        private protected override string BakeKernel => null;
+        private protected override string BakeSource => null;
 
         private protected override string VertexBakeKernel => "copy_vertices";
 

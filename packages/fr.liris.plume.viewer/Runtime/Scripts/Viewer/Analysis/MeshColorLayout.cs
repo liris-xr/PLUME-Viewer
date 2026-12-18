@@ -34,6 +34,25 @@ namespace PLUME.Viewer
         private static readonly int PatchesDisplayProperty = Shader.PropertyToID("mesh_color_patches");
         private static readonly int TextureDisplayProperty = Shader.PropertyToID("mesh_color_texture");
         private static readonly int TextureSizeProperty = Shader.PropertyToID("mesh_color_texture_size");
+        private static readonly int TexelSizeProperty = Shader.PropertyToID("mesh_color_texel_size");
+        private static readonly int ScaleDisplayProperty = Shader.PropertyToID("mesh_color_scale");
+        private static readonly int ScaleProperty = Shader.PropertyToID("scale");
+        private static readonly int ValueCountProperty = Shader.PropertyToID("n_values");
+        private static readonly int SamplesValueProperty = Shader.PropertyToID("samples_value_buffer");
+        private static readonly int LevelProperty = Shader.PropertyToID("level");
+        private static readonly int DisplayTrianglesProperty = Shader.PropertyToID("display_triangles");
+        private static readonly int WeldedVerticesProperty = Shader.PropertyToID("welded_vertices");
+        private static readonly int SideEdgesProperty = Shader.PropertyToID("side_edges");
+        private static readonly int EdgesProperty = Shader.PropertyToID("edges");
+        private static readonly int EdgeIncidentsProperty = Shader.PropertyToID("edge_incidents");
+        private static readonly int VertexFirstIncidentProperty = Shader.PropertyToID("vertex_first_incident");
+        private static readonly int VertexIncidentsProperty = Shader.PropertyToID("vertex_incidents");
+        private static readonly int SharedValuesProperty = Shader.PropertyToID("shared_values");
+        private static readonly int SharedVertexCountProperty = Shader.PropertyToID("n_shared_vertices");
+        private static readonly int EdgeCountProperty = Shader.PropertyToID("n_edges");
+
+        // The largest magnitude is found from 0.
+        private static readonly uint[] ZeroScale = { 0 };
 
         private static ComputeShader _shader;
 
@@ -56,7 +75,18 @@ namespace PLUME.Viewer
             public Vector3 D1;
             public uint FirstPatch;
             public uint Levels;
-            public float TexelSize;
+        }
+
+        // A side shared by triangles, as MeshColorBake.compute reads it.
+        [StructLayout(LayoutKind.Sequential)]
+        private struct Edge
+        {
+            public uint FirstValue;
+            public uint Resolution;
+            public uint Low;
+            public uint High;
+            public uint FirstIncident;
+            public uint IncidentCount;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -95,29 +125,138 @@ namespace PLUME.Viewer
         // Each level's work items and lattice points.
         private readonly (int Start, int Count, int Points)[] _levels;
 
+        // The finest texels' median spacing in the rest pose, which every triangle's level is chosen from.
+        private readonly float _texelSize;
+
+        // What the triangles share, for the bake (see MeshColorBake.compute): the vertices welded by position, each
+        // triangle's sides as edges, the edges, and the triangles at each edge and vertex.
+        private readonly GraphicsBuffer _welded;
+        private readonly GraphicsBuffer _sideEdges;
+        private readonly GraphicsBuffer _edges;
+        private readonly GraphicsBuffer _edgeIncidents;
+        private readonly GraphicsBuffer _vertexFirstIncident;
+        private readonly GraphicsBuffer _vertexIncidents;
+        private readonly int _sharedVertexCount;
+        private readonly int _edgeCount;
+        private readonly int _edgePointCount;
+
         /// <param name="vertices">The rest pose.</param>
-        /// <param name="resolutions">The finest resolution of each triangle, at least 1.</param>
+        /// <param name="resolutions">The finest resolution of each triangle, a power of two: the triangles sharing a
+        /// side agree on it at the lower of theirs, which the other's divides.</param>
+        /// <exception cref="ArgumentException">A resolution is not a power of two.</exception>
         /// <exception cref="MeshSamplingException">The patches do not fit in a texture.</exception>
         internal MeshColorLayout(Vector3[] vertices, int[] triangles, int[] resolutions, string meshName)
         {
+            foreach (var resolution in resolutions)
+            {
+                if (resolution < 1 || !Mathf.IsPowerOfTwo(resolution))
+                    throw new ArgumentException($"A triangle's resolution, {resolution}, is not a power of two.",
+                        nameof(resolutions));
+            }
+
             var maxSize = Math.Min(SystemInfo.maxTextureSize, 16384);
             _packing = Pack(resolutions, maxSize) ?? throw new MeshSamplingException(
                 $"Mesh '{meshName}' needs more texels to show its values than a {maxSize}² texture holds.");
 
             var count = resolutions.Length;
             var display = new Triangle[count];
+            var texelSizes = new float[count];
             for (var t = 0; t < count; t++)
             {
                 Vector3 v0 = vertices[triangles[3 * t]], v1 = vertices[triangles[3 * t + 1]],
                     v2 = vertices[triangles[3 * t + 2]];
                 var (origin, d0, d1) = Duals(v0, v1, v2);
                 var longest = Mathf.Max((v1 - v0).magnitude, Mathf.Max((v2 - v1).magnitude, (v0 - v2).magnitude));
+                texelSizes[t] = longest / resolutions[t];
                 display[t] = new Triangle
                 {
                     Origin = origin, D0 = d0, D1 = d1, FirstPatch = (uint)_packing.FirstPatch[t],
-                    Levels = (uint)_packing.Levels[t], TexelSize = Mathf.Max(longest / resolutions[t], 1e-12f)
+                    Levels = (uint)_packing.Levels[t]
                 };
             }
+
+            Array.Sort(texelSizes);
+            _texelSize = Mathf.Max(count > 0 ? texelSizes[count / 2] : 1, 1e-12f);
+
+            // Vertices at the same rest position are one: triangles split by UV seams or hard edges still share sides.
+            var weldedIds = new Dictionary<Vector3, int>();
+            var welded = new uint[vertices.Length];
+            for (var v = 0; v < vertices.Length; v++)
+            {
+                if (!weldedIds.TryGetValue(vertices[v], out var id))
+                    weldedIds.Add(vertices[v], id = weldedIds.Count);
+                welded[v] = (uint)id;
+            }
+
+            _sharedVertexCount = weldedIds.Count;
+
+            // Each side, from (corner a, corner b): 0 from the third corner to the first, 1 from the third to the
+            // second, 2 from the second to the first, as MeshColorBake.compute numbers them.
+            var sideCorners = new[] { (2, 0), (2, 1), (1, 0) };
+            var edgeIds = new Dictionary<(uint, uint), int>();
+            var edgeList = new List<Edge>();
+            var edgeTriangles = new List<List<uint>>();
+            var sideEdges = new uint[3 * count];
+            var vertexTriangles = new List<uint>[_sharedVertexCount];
+            for (var t = 0; t < count; t++)
+            {
+                for (var corner = 0; corner < 3; corner++)
+                {
+                    var vertex = welded[triangles[3 * t + corner]];
+                    (vertexTriangles[vertex] ??= new List<uint>()).Add((uint)t << 2 | (uint)corner);
+                }
+
+                for (var side = 0; side < 3; side++)
+                {
+                    var a = welded[triangles[3 * t + sideCorners[side].Item1]];
+                    var b = welded[triangles[3 * t + sideCorners[side].Item2]];
+                    var key = (Math.Min(a, b), Math.Max(a, b));
+                    if (!edgeIds.TryGetValue(key, out var edge))
+                    {
+                        edgeIds.Add(key, edge = edgeList.Count);
+                        edgeList.Add(new Edge { Low = key.Item1, High = key.Item2, Resolution = uint.MaxValue });
+                        edgeTriangles.Add(new List<uint>());
+                    }
+
+                    var shared = edgeList[edge];
+                    shared.Resolution = Math.Min(shared.Resolution, (uint)resolutions[t]);
+                    edgeList[edge] = shared;
+                    edgeTriangles[edge].Add((uint)t << 2 | (uint)side);
+                    sideEdges[3 * t + side] = (uint)edge;
+                }
+            }
+
+            var edgeIncidents = new List<uint>(3 * count);
+            var edgeValues = 0L;
+            for (var e = 0; e < edgeList.Count; e++)
+            {
+                var shared = edgeList[e];
+                shared.FirstValue = (uint)edgeValues;
+                shared.FirstIncident = (uint)edgeIncidents.Count;
+                shared.IncidentCount = (uint)edgeTriangles[e].Count;
+                edgeValues += shared.Resolution - 1;
+                edgeIncidents.AddRange(edgeTriangles[e]);
+                edgeList[e] = shared;
+            }
+
+            var vertexFirst = new uint[_sharedVertexCount + 1];
+            var vertexIncidents = new List<uint>(3 * count);
+            for (var v = 0; v < _sharedVertexCount; v++)
+            {
+                vertexFirst[v] = (uint)vertexIncidents.Count;
+                if (vertexTriangles[v] != null)
+                    vertexIncidents.AddRange(vertexTriangles[v]);
+            }
+
+            vertexFirst[_sharedVertexCount] = (uint)vertexIncidents.Count;
+            _edgeCount = edgeList.Count;
+            _edgePointCount = (int)edgeValues;
+            _welded = Upload(welded, sizeof(uint));
+            _sideEdges = Upload(sideEdges, 3 * sizeof(uint), count);
+            _edges = Upload(edgeList.ToArray(), Marshal.SizeOf<Edge>());
+            _edgeIncidents = Upload(edgeIncidents.ToArray(), sizeof(uint));
+            _vertexFirstIncident = Upload(vertexFirst, sizeof(uint));
+            _vertexIncidents = Upload(vertexIncidents.ToArray(), sizeof(uint));
 
             // Each level's lattice points, patch by patch: a thread per point.
             var maxLevels = 0;
@@ -148,6 +287,16 @@ namespace PLUME.Viewer
             _patches.SetData(_packing.Patches);
             _work = new GraphicsBuffer(GraphicsBuffer.Target.Structured, work.Count, Marshal.SizeOf<WorkItem>());
             _work.SetData(work);
+        }
+
+        // A buffer of the data, at least one element: an empty one cannot be bound.
+        private static GraphicsBuffer Upload<T>(T[] data, int stride, int count = -1) where T : struct
+        {
+            var buffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, Math.Max(1, count < 0 ? data.Length : count),
+                stride);
+            if (data.Length > 0)
+                buffer.SetData(data);
+            return buffer;
         }
 
         internal int Width => _packing.Width;
@@ -184,31 +333,60 @@ namespace PLUME.Viewer
             _shader != null ? _shader : _shader = Resources.Load<ComputeShader>(Kernels);
 
         /// <summary>
-        /// Bakes values into <paramref name="texture"/> (see <see cref="NewTexture"/>): the finest level by
-        /// <paramref name="kernel"/> of <see cref="BakeShader"/>, the sampler's, its sources already bound; each coarser one
-        /// from the one before. On the GPU, without waiting.
+        /// Bakes <paramref name="values"/> of <paramref name="sampler"/>'s samples into <paramref name="baked"/>,
+        /// making its texture (see <see cref="NewTexture"/>) and scale the first time: the largest magnitude, the values
+        /// shared at the vertices and along the sides, the finest level, each coarser one from the one before. On the
+        /// GPU, without waiting.
         /// </summary>
-        internal void Bake(int kernel, RenderTexture texture)
+        /// <param name="source">The sampler's kernels' suffix in <c>MeshColorBake.compute</c>, e.g. "grid".</param>
+        internal void Bake(SurfaceSampler sampler, string source, GraphicsBuffer values, BakedValues baked)
         {
             var shader = BakeShader;
+            if (baked.Texture == null)
+                baked.Texture = NewTexture();
+            baked.Scale ??= new GraphicsBuffer(GraphicsBuffer.Target.Structured, 1, sizeof(uint));
+
+            // The largest magnitude, which every texel is divided by.
+            baked.Scale.SetData(ZeroScale);
+            var maxAbs = shader.FindKernel("max_abs");
+            shader.SetBuffer(maxAbs, SamplesValueProperty, values);
+            shader.SetBuffer(maxAbs, ScaleProperty, baked.Scale);
+            shader.SetInt(ValueCountProperty, values.count);
+            Dispatch(maxAbs, values.count);
+            var finish = shader.FindKernel("finish_scale");
+            shader.SetBuffer(finish, ScaleProperty, baked.Scale);
+            shader.Dispatch(finish, 1, 1, 1);
+
             var texelCount = Width * Height;
             using var texels = new GraphicsBuffer(GraphicsBuffer.Target.Structured, texelCount, sizeof(float));
+            using var shared = new GraphicsBuffer(GraphicsBuffer.Target.Structured,
+                Math.Max(1, _sharedVertexCount + _edgePointCount), sizeof(float));
             shader.SetInt(TexelsWidthProperty, Width);
             shader.SetInt(TexelCountProperty, texelCount);
+            shader.SetInt(SharedVertexCountProperty, _sharedVertexCount);
+            shader.SetInt(EdgeCountProperty, _edgeCount);
 
             // Texels outside the patches are read with no weight by filtering at a lattice point: 0, not garbage.
             var clear = shader.FindKernel("clear");
             shader.SetBuffer(clear, TexelsProperty, texels);
             Dispatch(clear, texelCount);
 
+            var vertices = shader.FindKernel("shared_vertices_" + source);
+            Bind(sampler, values, baked, vertices, texels, shared);
+            Dispatch(vertices, _sharedVertexCount);
+            var edges = shader.FindKernel("shared_edges_" + source);
+            Bind(sampler, values, baked, edges, texels, shared);
+            shader.SetInt(PointCountProperty, _edgePointCount);
+            Dispatch(edges, _edgePointCount);
+
+            var finest = shader.FindKernel("bake_" + source);
             var downsample = shader.FindKernel("downsample");
             for (var level = 0; level < _levels.Length; level++)
             {
-                var levelKernel = level == 0 ? kernel : downsample;
+                var levelKernel = level == 0 ? finest : downsample;
                 var (start, count, points) = _levels[level];
-                shader.SetBuffer(levelKernel, PatchesProperty, _patches);
-                shader.SetBuffer(levelKernel, WorkProperty, _work);
-                shader.SetBuffer(levelKernel, TexelsProperty, texels);
+                Bind(sampler, values, baked, levelKernel, texels, shared);
+                shader.SetInt(LevelProperty, level);
                 shader.SetInt(WorkStartProperty, start);
                 shader.SetInt(WorkCountProperty, count);
                 shader.SetInt(PointCountProperty, points);
@@ -217,17 +395,39 @@ namespace PLUME.Viewer
 
             var copy = shader.FindKernel("to_texture");
             shader.SetBuffer(copy, TexelsProperty, texels);
-            shader.SetTexture(copy, TextureOutProperty, texture);
+            shader.SetTexture(copy, TextureOutProperty, baked.Texture);
             Dispatch(copy, texelCount);
         }
 
-        /// <summary>Binds the layout and a texture baked with it to a material of <c>MeshHeatmap.shader</c>.</summary>
-        internal void Bind(Material material, Texture texture)
+        // What a kernel of the patches reads: the sampler's mesh and samples, the layout, what is shared, the scale.
+        private void Bind(SurfaceSampler sampler, GraphicsBuffer values, BakedValues baked, int kernel,
+            GraphicsBuffer texels, GraphicsBuffer shared)
+        {
+            var shader = BakeShader;
+            sampler.BindBake(shader, kernel, values);
+            shader.SetBuffer(kernel, PatchesProperty, _patches);
+            shader.SetBuffer(kernel, WorkProperty, _work);
+            shader.SetBuffer(kernel, TexelsProperty, texels);
+            shader.SetBuffer(kernel, ScaleProperty, baked.Scale);
+            shader.SetBuffer(kernel, DisplayTrianglesProperty, _triangles);
+            shader.SetBuffer(kernel, WeldedVerticesProperty, _welded);
+            shader.SetBuffer(kernel, SideEdgesProperty, _sideEdges);
+            shader.SetBuffer(kernel, EdgesProperty, _edges);
+            shader.SetBuffer(kernel, EdgeIncidentsProperty, _edgeIncidents);
+            shader.SetBuffer(kernel, VertexFirstIncidentProperty, _vertexFirstIncident);
+            shader.SetBuffer(kernel, VertexIncidentsProperty, _vertexIncidents);
+            shader.SetBuffer(kernel, SharedValuesProperty, shared);
+        }
+
+        /// <summary>Binds the layout and values baked with it to a material of <c>MeshHeatmap.shader</c>.</summary>
+        internal void Bind(Material material, BakedValues baked)
         {
             material.SetBuffer(TrianglesDisplayProperty, _triangles);
             material.SetBuffer(PatchesDisplayProperty, _patches);
-            material.SetTexture(TextureDisplayProperty, texture);
+            material.SetTexture(TextureDisplayProperty, baked.Texture);
+            material.SetBuffer(ScaleDisplayProperty, baked.Scale);
             material.SetVector(TextureSizeProperty, new Vector4(1f / Width, 1f / Height, Width, Height));
+            material.SetFloat(TexelSizeProperty, _texelSize);
         }
 
         private static void Dispatch(int kernel, int threads) =>
@@ -370,11 +570,23 @@ namespace PLUME.Viewer
         internal long DisplayBytes => (long)Width * Height * 2 + _triangles.count * (long)_triangles.stride +
                                      _patches.count * (long)_patches.stride;
 
+        /// <summary>The buffers only the bake reads, for measures.</summary>
+        internal long BakeBytes => Bytes(_work) + Bytes(_welded) + Bytes(_sideEdges) + Bytes(_edges) +
+                                  Bytes(_edgeIncidents) + Bytes(_vertexFirstIncident) + Bytes(_vertexIncidents);
+
+        private static long Bytes(GraphicsBuffer buffer) => buffer.count * (long)buffer.stride;
+
         public void Dispose()
         {
             _triangles.Dispose();
             _patches.Dispose();
             _work.Dispose();
+            _welded.Dispose();
+            _sideEdges.Dispose();
+            _edges.Dispose();
+            _edgeIncidents.Dispose();
+            _vertexFirstIncident.Dispose();
+            _vertexIncidents.Dispose();
         }
     }
 
@@ -383,6 +595,11 @@ namespace PLUME.Viewer
     internal sealed class BakedValues : IDisposable
     {
         public RenderTexture Texture;
+
+        /// <summary>The largest magnitude of the values, as float bits, which <see cref="Texture"/> holds them
+        /// divided by: 16 bits then hold any range, with their relative precision.</summary>
+        public GraphicsBuffer Scale;
+
         public GraphicsBuffer VertexValues;
 
         /// <summary>The version of the set baked, -1 for none.</summary>
@@ -391,6 +608,7 @@ namespace PLUME.Viewer
         public void Dispose()
         {
             VertexValues?.Dispose();
+            Scale?.Dispose();
             if (Texture == null)
                 return;
             Texture.Release();

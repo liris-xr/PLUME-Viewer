@@ -447,7 +447,8 @@ namespace PLUME.Viewer
             shader.SplitDispatch(kernel, Mathf.CeilToInt(SampleCount / (float)threadGroupSizeX), 1);
         }
 
-        // Texels about half a spacing apart along each triangle's longest side; at the vertices when the triangles are
+        // Texels about half a spacing apart along each triangle's longest side, a power of two of them (see
+        // MeshColorLayout); at the vertices when the triangles are
         // so fine that there would be more of them than of texels over the surface.
         private protected override int[] PatchResolutions(Vector3[] vertices, int[] triangles)
         {
@@ -461,13 +462,14 @@ namespace PLUME.Viewer
                 var c = Vector3.Scale(vertices[triangles[3 * t + 2]], _scale);
                 area += Vector3.Cross(b - a, c - a).magnitude / 2;
                 var longest = Mathf.Max((b - a).magnitude, Mathf.Max((c - b).magnitude, (a - c).magnitude));
-                resolutions[t] = Mathf.Clamp(Mathf.CeilToInt(longest / texel), 1, MaxPatchResolution);
+                resolutions[t] = Mathf.Min(Mathf.ClosestPowerOfTwo(Mathf.Max(1, Mathf.RoundToInt(longest / texel))),
+                    MaxPatchResolution);
             }
 
             return area / (texel * texel) < resolutions.Length ? null : resolutions;
         }
 
-        private protected override string BakeKernel => "bake_points";
+        private protected override string BakeSource => "points";
 
         private protected override void BindBakeSource(ComputeShader shader, int kernel, GraphicsBuffer values)
         {

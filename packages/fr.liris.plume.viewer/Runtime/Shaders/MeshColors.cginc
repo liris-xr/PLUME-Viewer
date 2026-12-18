@@ -8,8 +8,14 @@
 // c(x, y - 1) + c(x - 1, y) - c(x - 1, y - 1): filtering along that side then gives the line between its points, as
 // along the two others. Two triangles of the same resolution share a rectangle r + 4 texels wide and r + 1 high, the
 // second turned half a turn (flipped), its texels (r + 3 - x, r - y): their sides past the diagonal are two texels
-// apart, so filtering never mixes them. A level halves the resolution (rounded up) until 1, each in a patch of its own:
-// filtering inside a patch never reads another's, at any level.
+// apart, so filtering never mixes them. A level halves the resolution until 1, each in a patch of its own: filtering
+// inside a patch never reads another's, at any level.
+//
+// Resolutions are powers of two, so that the triangles sharing a side agree on it: the side holds the same values in
+// each, at the lower of their resolutions (its points are points of both lattices), between the same values at the
+// shared corners; the points of the finer lattice between them are interpolated. Filtering along a side then gives the
+// same line from either triangle, at every level, and the values are stored divided by the largest magnitude of the
+// mesh (kept beside the texture), so that 16 bits hold any range.
 #ifndef PLUME_MESH_COLORS_CG_INCLUDED
 #define PLUME_MESH_COLORS_CG_INCLUDED
 
@@ -21,8 +27,7 @@ struct mesh_color_patch
 };
 
 // A triangle: the weights of its first two corners at a point p of its plane in the rest pose are
-// (dot(d0, p - origin), dot(d1, p - origin)); its patches from the finest are first_patch to first_patch + levels - 1;
-// its finest texels are about texel_size apart in the rest pose, along its longest side.
+// (dot(d0, p - origin), dot(d1, p - origin)); its patches from the finest are first_patch to first_patch + levels - 1.
 struct mesh_color_triangle
 {
     float3 origin;
@@ -30,7 +35,6 @@ struct mesh_color_triangle
     float3 d1;
     uint first_patch;
     uint levels;
-    float texel_size;
 };
 
 uint mesh_color_resolution(const mesh_color_patch patch)

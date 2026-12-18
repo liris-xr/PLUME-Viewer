@@ -53,10 +53,11 @@ namespace PLUME.Tests
         [Test]
         public void ATriangleGrid_ScaledInTheWorld_HasTheSamplesOfItsWorldArea()
         {
-            // 2 m² at 10 samples/m²: resolution 5, so (5 + 1)(5 + 2) / 2 = 21 samples.
+            // 2 m² at 10 samples/m²: about resolution 4.8, the nearest power of two 4, so (4 + 1)(4 + 2) / 2 = 15
+            // samples.
             _sampler = TriangleGridSampler.Sample(_mesh, 10, Vector3.one * 2);
 
-            Assert.That(_sampler.SampleCount, Is.EqualTo(21));
+            Assert.That(_sampler.SampleCount, Is.EqualTo(15));
         }
 
         [Test]

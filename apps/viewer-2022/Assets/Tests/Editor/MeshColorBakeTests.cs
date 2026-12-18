@@ -82,13 +82,21 @@ namespace PLUME.Tests
             return baked;
         }
 
-        private static float[] Texels(RenderTexture texture)
+        // The values the texels stand for: the texture holds them divided by the scale beside it.
+        private static float[] Texels(BakedValues baked)
         {
-            var request = AsyncGPUReadback.Request(texture);
+            var request = AsyncGPUReadback.Request(baked.Texture);
             request.WaitForCompletion();
             Assert.That(request.hasError, Is.False);
-            return request.GetData<ushort>().Select(Mathf.HalfToFloat).ToArray();
+            var scale = new uint[1];
+            baked.Scale.GetData(scale);
+            var factor = BitConverter.Int32BitsToSingle((int)scale[0]);
+            return request.GetData<ushort>().Select(texel => Mathf.HalfToFloat(texel) * factor).ToArray();
         }
+
+        // Within 16 bits' precision of a value of that magnitude, the scale's.
+        private static NUnit.Framework.Constraints.Constraint Near(float value, float magnitude) =>
+            Is.EqualTo(value).Within(1e-3f * magnitude);
 
         private static float TexelAt(float[] texels, MeshColorLayout layout, Vector2Int texel) =>
             texels[texel.y * layout.Width + texel.x];
@@ -117,26 +125,62 @@ namespace PLUME.Tests
             return new Vector2(Vector3.Dot(d0, point - origin), Vector3.Dot(d1, point - origin));
         }
 
-        [Test]
-        public void TheGrid_IsCopiedAsItIs_ItsSamplesAtTheTexelCentres()
+        // A triangle alone: no side or corner shared, its values as they are, whatever their magnitude.
+        [TestCase(1f)]
+        [TestCase(1e6f)]
+        [TestCase(1e-6f)]
+        public void TheGrid_IsCopiedAsItIs_ItsSamplesAtTheTexelCentres(float magnitude)
         {
-            var sampler = Sampled(TriangleGridSampler.Sample(Square(), 200, Vector3.one));
-            // Whole numbers, exact in 16 bits.
-            var values = Values(sampler, (i, _) => i % 1000);
-            var texels = Texels(Bake(sampler, values).Texture);
+            var mesh = new Mesh { vertices = new[] { Vector3.zero, Vector3.right, Vector3.up }, triangles = new[] { 0, 1, 2 } };
+            _created.Add(mesh);
+            var sampler = Sampled(TriangleGridSampler.Sample(mesh, 200, Vector3.one));
+            var values = Values(sampler, (i, _) => (i % 7 + 1) * magnitude);
+            var texels = Texels(Bake(sampler, values));
             var layout = sampler.Layout;
 
+            var r = layout.PatchOf(0, 0).R;
+            Assert.That(r, Is.GreaterThan(4).And.EqualTo(Mathf.ClosestPowerOfTwo(r)), "a lattice, a power of two");
+            // Numbered as the grid numbers its samples: rows from the second corner.
             var sample = 0;
-            for (var triangle = 0; triangle < 2; triangle++)
+            for (var row = 0; row <= r; row++)
+            for (var col = 0; col <= row; col++, sample++)
+                Assert.That(TexelAt(texels, layout, layout.Texel(0, 0, col, r - row)),
+                    Near((sample % 7 + 1) * magnitude, 7 * magnitude), $"({col}, {r - row})");
+        }
+
+        // Inside each triangle its own samples; on the side and corners they share, the mean of both.
+        [Test]
+        public void TheGrid_ShowsTheMeanOfTheTrianglesOnTheSidesTheyShare()
+        {
+            var mesh = Square();
+            var sampler = Sampled(TriangleGridSampler.Sample(mesh, 200, Vector3.one));
+            var values = Values(sampler, (i, _) => i % 2);
+            var texels = Texels(Bake(sampler, values));
+            var layout = sampler.Layout;
+            var r = layout.PatchOf(0, 0).R;
+            Assert.That(layout.PatchOf(1, 0).R, Is.EqualTo(r));
+
+            // Triangle 0's diagonal (its first two corners, x + y = r) is triangle 1's side from its third corner to
+            // its first (y = 0): both hold the mean of their two samples at each point.
+            var first = 0;
+            var second = (r + 1) * (r + 2) / 2;
+            for (var x = 1; x < r; x++)
             {
-                var r = layout.PatchOf(triangle, 0).R;
-                Assert.That(r, Is.GreaterThan(4), "a lattice, not only the corners");
-                // Numbered as the grid numbers its samples: rows from the second corner.
-                for (var row = 0; row <= r; row++)
-                for (var col = 0; col <= row; col++, sample++)
-                    Assert.That(TexelAt(texels, layout, layout.Texel(triangle, 0, col, r - row)),
-                        Is.EqualTo(sample % 1000), $"triangle {triangle}, ({col}, {r - row})");
+                var a = (first + Index(x, r - x, r)) % 2;
+                var b = (second + Index(x, 0, r)) % 2;
+                Assert.That(TexelAt(texels, layout, layout.Texel(0, 0, x, r - x)), Near((a + b) / 2f, 1), $"x {x}");
+                Assert.That(TexelAt(texels, layout, layout.Texel(1, 0, x, 0)), Near((a + b) / 2f, 1), $"x {x}");
             }
+
+            // Inside, each its own.
+            Assert.That(TexelAt(texels, layout, layout.Texel(0, 0, 1, 1)), Near((first + Index(1, 1, r)) % 2, 1));
+        }
+
+        // The grid's sample at a lattice point, as SurfaceSamples.cginc numbers them.
+        private static int Index(int x, int y, int r)
+        {
+            var row = r - y;
+            return x + row * (row + 1) / 2;
         }
 
         // Patches of resolution 1 would hold them only: they are drawn at the vertices, interpolated exactly.
@@ -160,7 +204,7 @@ namespace PLUME.Tests
             var sampler = Sampled(PoissonDiskSampler.Sample(mesh, 0.05f, Vector3.one));
             // A slope: blending averages it locally.
             var values = Values(sampler, (_, position) => position.x);
-            var first = Texels(Bake(sampler, values).Texture);
+            var first = Texels(Bake(sampler, values));
             var layout = sampler.Layout;
 
             for (var triangle = 0; triangle < 2; triangle++)
@@ -175,7 +219,7 @@ namespace PLUME.Tests
                 }
             }
 
-            Assert.That(Texels(Bake(sampler, values).Texture), Is.EqualTo(first), "the same bake");
+            Assert.That(Texels(Bake(sampler, values)), Is.EqualTo(first), "the same bake");
         }
 
         private static Vector3 PointOf(Mesh mesh, int triangle, float w0, float w1)
@@ -220,7 +264,7 @@ namespace PLUME.Tests
                 Assert.That(sampler.SampleCount - front, Is.InRange(0.55f / (0.05f * 0.05f), 0.75f / (0.05f * 0.05f)));
             }
 
-            var texels = Texels(Bake(sampler, values).Texture);
+            var texels = Texels(Bake(sampler, values));
             var layout = sampler.Layout;
 
             for (var triangle = 0; triangle < 4; triangle++)
@@ -247,7 +291,7 @@ namespace PLUME.Tests
             var mesh = Square();
             var sampler = Sampled(Sample(samplerType, mesh, 0.05f));
             var values = Values(sampler, (_, position) => Mathf.Sin(5 * position.x) + position.y * position.y);
-            var texels = Texels(Bake(sampler, values).Texture);
+            var texels = Texels(Bake(sampler, values));
             var layout = sampler.Layout;
             Assert.That(layout.PatchOf(0, 0).R, Is.EqualTo(layout.PatchOf(1, 0).R), "the same resolution");
 
@@ -258,6 +302,40 @@ namespace PLUME.Tests
                     var point = new Vector3(s, s);
                     Assert.That(Filtered(texels, layout, 0, level, Weights(mesh, 0, point)),
                         Is.EqualTo(Filtered(texels, layout, 1, level, Weights(mesh, 1, point))).Within(4e-3f),
+                        $"level {level} at {point}");
+                }
+            }
+        }
+
+        // A long triangle and a short one on the side from (0, 0) to (1, 0): finer lattices on the long one, yet the
+        // side filtered from either is the same at every level the display reads, each triangle's last kept beyond.
+        [TestCase(typeof(TriangleGridSampler))]
+        [TestCase(typeof(PoissonDiskSampler))]
+        public void ASideSharedByTrianglesOfDifferentResolutions_ShowsTheSameValuesFromBoth(Type samplerType)
+        {
+            var mesh = new Mesh
+            {
+                vertices = new[] { Vector3.zero, Vector3.right, new Vector3(0.5f, 3), new Vector3(0.5f, -0.1f) },
+                triangles = new[] { 0, 1, 2, 1, 0, 3 }
+            };
+            mesh.RecalculateNormals();
+            _created.Add(mesh);
+            var sampler = Sampled(Sample(samplerType, mesh, 0.05f));
+            var values = Values(sampler, (_, position) => Mathf.Sin(7 * position.x) + position.y);
+            var texels = Texels(Bake(sampler, values));
+            var layout = sampler.Layout;
+            Assert.That(layout.PatchOf(0, 0).R, Is.GreaterThan(layout.PatchOf(1, 0).R), "different resolutions");
+
+            var levels = Mathf.Max(layout.LevelsOf(0), layout.LevelsOf(1));
+            for (var level = 0; level < levels; level++)
+            {
+                var long_ = Mathf.Min(level, layout.LevelsOf(0) - 1);
+                var short_ = Mathf.Min(level, layout.LevelsOf(1) - 1);
+                for (var s = 0f; s <= 1; s += 1 / 64f)
+                {
+                    var point = new Vector3(s, 0);
+                    Assert.That(Filtered(texels, layout, 0, long_, Weights(mesh, 0, point)),
+                        Near(Filtered(texels, layout, 1, short_, Weights(mesh, 1, point)), 2),
                         $"level {level} at {point}");
                 }
             }

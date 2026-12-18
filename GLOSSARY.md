@@ -161,8 +161,10 @@ reading its **Mesh color texture**. One per set shown, shared by its views and r
 **Mesh color texture** (`MeshColorLayout`):
 A receiver's values baked for display, whatever its **Sampler**: a patch of texels per triangle and per level in one
 texture (Yuksel's Mesh Color Textures), found from the triangle drawn and the point's place in it, never from the mesh's
-UVs, so that the display is a filtered texture read, smooth and without seams. The grid is copied, Poisson points
-blended with those nearby facing the same way. Baked when shown, again when the values change; exports and statistics
+UVs, so that the display is a filtered texture read, smooth and without seams: resolutions are powers of two, and
+the triangles sharing a side or corner hold the same values there, the mean of theirs, at the lower of their
+resolutions. Values are stored divided by their largest magnitude, any range in 16 bits. The grid is copied, Poisson
+points blended with those nearby facing the same way. Baked when shown, again when the values change; exports and statistics
 read the values, never the texture. Values at the vertices, and points on a mesh with more triangles than texels, are
 drawn at the vertices instead.
 
