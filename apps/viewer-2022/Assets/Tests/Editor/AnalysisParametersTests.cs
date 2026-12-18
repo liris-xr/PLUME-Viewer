@@ -474,6 +474,7 @@ namespace PLUME.Tests
                     "Ignored: _None_",
                     "Radius (m): 0.5",
                     "Spread (σ): 4",
+                    "Sampling: TriangleGrid",
                     "Density (samples/m²): 1000"
                 }));
             }

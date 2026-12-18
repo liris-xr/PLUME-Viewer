@@ -26,9 +26,12 @@ namespace PLUME.Viewer.Analyses.EyeGaze
             var perObject = parameters.Granularity == EyeGazeGranularity.Object;
             var heat = perObject
                 ? new SpatialValues(new ObjectSampler())
-                : new SpatialValues(parameters.Granularity == EyeGazeGranularity.Vertex
-                        ? new VertexSampler()
-                        : new TriangleGridSampler { Density = parameters.Density },
+                : new SpatialValues(parameters.Granularity switch
+                    {
+                        EyeGazeGranularity.Vertex => new VertexSampler(),
+                        EyeGazeGranularity.PoissonDisk => new PoissonDiskSampler { Spacing = parameters.Spacing },
+                        _ => (SurfaceSampler)new TriangleGridSampler { Density = parameters.Density }
+                    },
                     record.Resolve(parameters.Receivers));
             if (parameters.Fixations is { } fixationParameters)
                 return await FixationTime(parameters, fixationParameters, heat);

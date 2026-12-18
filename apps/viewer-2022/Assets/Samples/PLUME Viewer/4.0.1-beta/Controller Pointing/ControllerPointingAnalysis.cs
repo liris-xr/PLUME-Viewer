@@ -31,12 +31,22 @@ namespace PLUME.Viewer.Samples.ControllerPointing
         public RecordedObject<GameObject>[] Ignored = { };
 
         [RelevantIf(nameof(PerSurface))]
+        public SurfaceSampling Sampling = SurfaceSampling.TriangleGrid;
+
+        [RelevantIf(nameof(PerGrid))]
         [Unit("samples/m²")] public float SampleDensity = 1000;
+
+        [RelevantIf(nameof(PerPoissonDisk))]
+        [Unit("m")] public float SampleSpacing = 0.03f;
 
         [RelevantIf(nameof(PerSurface))]
         [Unit("m")] public float RayWidth = 0.1f;
 
         private bool PerSurface => Mode == PointingMode.Surface;
+
+        private bool PerGrid => PerSurface && Sampling == SurfaceSampling.TriangleGrid;
+
+        private bool PerPoissonDisk => PerSurface && Sampling == SurfaceSampling.PoissonDisk;
     }
 
     public class ControllerPointing : Analysis<ControllerPointingParameters, ControllerPointingResult>
@@ -47,7 +57,9 @@ namespace PLUME.Viewer.Samples.ControllerPointing
         {
             var perSurface = parameters.Mode == PointingMode.Surface;
             var pointingDuration = perSurface
-                ? new SpatialValues(new TriangleGridSampler { Density = parameters.SampleDensity },
+                ? new SpatialValues(parameters.Sampling == SurfaceSampling.PoissonDisk
+                        ? new PoissonDiskSampler { Spacing = parameters.SampleSpacing }
+                        : new TriangleGridSampler { Density = parameters.SampleDensity },
                     Record.Resolve(parameters.Receivers))
                 : new SpatialValues(new ObjectSampler());
 

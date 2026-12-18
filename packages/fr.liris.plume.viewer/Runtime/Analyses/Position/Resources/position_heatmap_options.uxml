@@ -7,6 +7,8 @@
     <ui:Foldout text="Advanced" value="false" class="module-advanced">
         <plume:ParameterField name="Radius"/>
         <plume:ParameterField name="Spread"/>
+        <plume:ParameterField name="Sampling"/>
         <plume:ParameterField name="Density"/>
+        <plume:ParameterField name="Spacing"/>
     </ui:Foldout>
 </ui:UXML>

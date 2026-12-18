@@ -122,8 +122,9 @@ triangle is gone.
 
 **Sampler** (`SurfaceSampler`, `ObjectSampler`):
 Where a heatmap keeps its values on the mesh of one receiver, and what is done to values there: adding through a
-**Projection** or a **Region**, drawing and exporting them. A grid over each triangle for a density (`TriangleGridSampler`), or the mesh's
-vertices (`VertexSampler`). It holds no values: each **Result** keeps its own, one per sample. On whole objects, one
+**Projection** or a **Region**, drawing and exporting them. A grid over each triangle for a density (`TriangleGridSampler`), blue noise
+no closer than a spacing in metres, the same points for the same mesh (`PoissonDiskSampler`), or the mesh's vertices
+(`VertexSampler`). It holds no values: each **Result** keeps its own, one per sample. On whole objects, one
 value per object (`ObjectSampler`), added to one object at a time, e.g. one more interaction: it needs no mesh and keeps
 the values itself.
 
