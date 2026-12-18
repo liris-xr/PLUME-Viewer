@@ -140,7 +140,8 @@ namespace PLUME
         /// </summary>
         public List<RawSample> ParseFrameData(SampleFilter filter = null)
         {
-            var data = new List<RawSample>();
+            // Sized up front when every data is kept: a list grown sample by sample leaves its outgrown arrays as garbage.
+            var data = new List<RawSample>(filter == null ? CountFrameData() : 0);
 
             var sample = Sample;
             var position = _payloadStart;
@@ -159,6 +160,23 @@ namespace PLUME
             }
 
             return data;
+        }
+
+        // The number of data of the frame sample read, of known types or not.
+        private int CountFrameData()
+        {
+            var count = 0;
+            var sample = Sample;
+            var position = _payloadStart;
+            while (position < _payloadEnd)
+            {
+                var tag = ReadTag(sample, ref position);
+                if (tag == FrameDataTag)
+                    count++;
+                Skip(sample, tag, ref position);
+            }
+
+            return count;
         }
 
         /// <summary>Whether the message has the field, read from its bytes without parsing it.</summary>
