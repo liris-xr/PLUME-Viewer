@@ -125,8 +125,9 @@ namespace PLUME.Viewer.Player.Module.Unity
         /// The polled AudioSource.isPlaying. A play no command started (e.g. play on awake, or a keyframe replayed
         /// after a seek) starts from the start, or from <paramref name="position"/>; a clip that ended stops.
         /// </summary>
-        /// <param name="position">Where a playing clip is then, in seconds of the clip, as a keyframe records it: the
-        /// clip goes on from there at the current rate.</param>
+        /// <param name="position">Where the clip is then, in seconds of the clip, as a keyframe records it: a playing
+        /// clip goes on from there at the current rate; a clip not playing is paused there (a stopped one has no
+        /// position), so that UnPause resumes from there.</param>
         public void SetPlaying(double time, bool playing, double? position = null)
         {
             if (playing && !_playing && !_held)
@@ -134,8 +135,18 @@ namespace PLUME.Viewer.Player.Module.Unity
             else if (!playing && _playing && time >= _anchorTime && !_held)
                 Stop();
 
-            if (playing && _playing && position.HasValue)
+            if (!position.HasValue)
+                return;
+
+            if (playing && _playing)
+            {
                 Seek(time, position.Value);
+            }
+            else if (!playing && !_playing)
+            {
+                _paused = true;
+                _position = position.Value;
+            }
         }
 
         /// <summary>Where the clip is heard at <paramref name="time"/>, in seconds of the clip.</summary>

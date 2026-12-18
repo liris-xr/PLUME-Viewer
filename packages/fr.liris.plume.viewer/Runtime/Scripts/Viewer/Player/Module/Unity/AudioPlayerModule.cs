@@ -365,7 +365,7 @@ namespace PLUME.Viewer.Player.Module.Unity
                 audio.SetCustomCurve(AudioSourceCurveType.CustomRolloff, update.VolumeRolloff.ToEngineType());
 
             // Play on awake is not applied: the replay starts the clips itself, a play on awake being polled as
-            // playing. A keyframe also says where a playing clip is, for a replay starting from it.
+            // playing. A keyframe also says where a playing or paused clip is, for a replay starting from it.
             if (update.HasIsPlaying && ctx.IsMain)
             {
                 var clip = audio.clip;
