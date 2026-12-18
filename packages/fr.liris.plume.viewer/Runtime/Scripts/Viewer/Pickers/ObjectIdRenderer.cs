@@ -514,24 +514,38 @@ namespace PLUME.Viewer.Pickers
             graphic.GetComponentsInParent(true, RectMasks);
             graphic.GetComponentsInParent(true, Masks);
             var worldToGraphic = graphic.transform.worldToLocalMatrix;
-            foreach (var mask in RectMasks.Where(m => m.enabled).Cast<Component>()
-                         .Concat(Masks.Where(m => m.enabled && m.graphic != null && m.graphic.enabled)))
+            // Plain loops: called for every graphic of every draw, where LINQ allocated a few objects each time.
+            foreach (var mask in RectMasks)
             {
-                var toGraphic = worldToGraphic * mask.transform.localToWorldMatrix;
-                if (!IsMovedAndScaled(toGraphic))
-                    continue;
+                if (mask.enabled && !ClipBy(mask.transform, worldToGraphic, ref rect))
+                    return null;
+            }
 
-                var maskRect = ((RectTransform)mask.transform).rect;
-                Vector2 a = toGraphic.MultiplyPoint3x4(maskRect.min);
-                Vector2 b = toGraphic.MultiplyPoint3x4(maskRect.max);
-                rect = Rect.MinMaxRect(Mathf.Max(rect.xMin, Mathf.Min(a.x, b.x)),
-                    Mathf.Max(rect.yMin, Mathf.Min(a.y, b.y)), Mathf.Min(rect.xMax, Mathf.Max(a.x, b.x)),
-                    Mathf.Min(rect.yMax, Mathf.Max(a.y, b.y)));
-                if (rect.width <= 0 || rect.height <= 0)
+            foreach (var mask in Masks)
+            {
+                if (mask.enabled && mask.graphic != null && mask.graphic.enabled &&
+                    !ClipBy(mask.transform, worldToGraphic, ref rect))
                     return null;
             }
 
             return rect;
+        }
+
+        // Clips the rectangle by the mask's when the mask is only moved and scaled relative to it; false when nothing
+        // is left.
+        private static bool ClipBy(Transform mask, Matrix4x4 worldToGraphic, ref Rect rect)
+        {
+            var toGraphic = worldToGraphic * mask.localToWorldMatrix;
+            if (!IsMovedAndScaled(toGraphic))
+                return true;
+
+            var maskRect = ((RectTransform)mask).rect;
+            Vector2 a = toGraphic.MultiplyPoint3x4(maskRect.min);
+            Vector2 b = toGraphic.MultiplyPoint3x4(maskRect.max);
+            rect = Rect.MinMaxRect(Mathf.Max(rect.xMin, Mathf.Min(a.x, b.x)),
+                Mathf.Max(rect.yMin, Mathf.Min(a.y, b.y)), Mathf.Min(rect.xMax, Mathf.Max(a.x, b.x)),
+                Mathf.Min(rect.yMax, Mathf.Max(a.y, b.y)));
+            return rect.width > 0 && rect.height > 0;
         }
 
         // Whether the matrix maps the XY plane onto itself without rotating it: x and y only scaled, z left 0.
