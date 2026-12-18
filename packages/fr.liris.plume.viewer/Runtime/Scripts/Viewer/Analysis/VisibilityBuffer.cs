@@ -75,6 +75,14 @@ namespace PLUME.Viewer
         // Every pick draws its ray into the single texel of this one, on the main thread, waiting for it.
         private static VisibilityBuffer _picks;
 
+        // A pick with a tolerance draws its cone into this one (see PickAsync), this many texels across, odd for the
+        // ray to be at the centre of one: 0.3° each for a tolerance of 1°.
+        private const int ConeResolution = 7;
+        private static VisibilityBuffer _cones;
+
+        // A cone's near plane, in metres from the ray's origin: a perspective's cannot be at it.
+        private const float ConeNear = 0.01f;
+
         // Each replay's renderers, LOD groups, terrains and UI graphics, listed again only when its components change.
         private static readonly ConditionalWeakTable<PlayerContext, Components> Listed = new();
 
@@ -176,13 +184,17 @@ namespace PLUME.Viewer
         /// <summary>
         /// What <see cref="Pick"/> finds, drawn now but read back without waiting for the GPU: completes a few frames
         /// later, or at once by <see cref="AsyncGPUReadback.WaitAllRequests"/>, the replay then moved on. Picks in a row
-        /// so cost the GPU one round trip in all, not one each.
+        /// so cost the GPU one round trip in all, not one each. With a tolerance, the surface of an object in front of
+        /// what the ray hits within that angle of it is hit instead (see <see cref="ConeTexel"/>).
         /// </summary>
+        /// <param name="tolerance">In degrees, none when 0.</param>
         internal static Task<PickHit?> PickAsync(PlayerContext replay, Ray ray, int layerMask,
-            Predicate<Component> hidden = null)
+            Predicate<Component> hidden = null, float tolerance = 0)
         {
             if (ray.direction == Vector3.zero)
                 return Task.FromResult<PickHit?>(null);
+            if (tolerance > 0)
+                return PickConeAsync(replay, ray, layerMask, hidden, tolerance);
 
             var hitAtCentre = DrawPick(replay, ray, layerMask, hidden);
             var picked = new TaskCompletionSource<PickHit?>();
@@ -205,6 +217,79 @@ namespace PLUME.Viewer
                 Complete();
             });
             return picked.Task;
+        }
+
+        // As PickAsync, the ray's cone drawn and read back whole.
+        private static Task<PickHit?> PickConeAsync(PlayerContext replay, Ray ray, int layerMask,
+            Predicate<Component> hidden, float tolerance)
+        {
+            if (_cones == null || _cones.Image == null || _cones._surfaces == null)
+                _cones = new VisibilityBuffer(ConeResolution, true);
+            var pointOfView = new Pose(ray.origin, Quaternion.LookRotation(ray.direction));
+            _cones.Draw(replay, layerMask, pointOfView,
+                Matrix4x4.Perspective(2 * tolerance, 1, ConeNear, MaxPickDistance), hidden: hidden);
+            var hitAt = _cones.HitAtCentre(replay, pointOfView);
+            var picked = new TaskCompletionSource<PickHit?>();
+            Vector4[] texels = null, surfaces = null;
+            void Complete()
+            {
+                if (texels == null || surfaces == null)
+                    return;
+                var (x, y) = ConeTexel(texels, ConeResolution);
+                var centre = ConeResolution / 2;
+                // An object in front, as wide as the tolerance more: hit along the ray, at its distance there, off its
+                // surface, for the gaze over it not to jump by the tolerance from one sample to the next.
+                picked.SetResult(hitAt(texels[y * ConeResolution + x],
+                    x == centre && y == centre ? surfaces[y * ConeResolution + x] : Vector4.zero));
+            }
+
+            ReadWhole(_cones.Image, request =>
+            {
+                texels = Texels(request);
+                Complete();
+            });
+            ReadWhole(_cones._surfaces, request =>
+            {
+                surfaces = Texels(request);
+                Complete();
+            });
+            return picked.Task;
+        }
+
+        /// <summary>
+        /// The texel of a cone around a ray that it hits, as an area of interest widened by a margin counts it (Orquin
+        /// et al. 2016): its centre's, the ray's, unless a surface within the cone is in front of it by a tenth of its
+        /// distance at least, the edge of an object over what is behind it, not the seam of two touching ones, or over
+        /// the sky; then, of the nearest such surface, its texel nearest the centre: the ray hits it there, at its
+        /// distance, as if it were wider by the tolerance.
+        /// </summary>
+        /// <param name="texels">A cone's <see cref="Image"/>, row by row, the cone the disc inscribed in it.</param>
+        /// <param name="resolution">Its width and height, odd.</param>
+        internal static (int X, int Y) ConeTexel(IReadOnlyList<Vector4> texels, int resolution)
+        {
+            var centre = resolution / 2;
+            int Offset(int i) => (i % resolution - centre) * (i % resolution - centre) +
+                                 (i / resolution - centre) * (i / resolution - centre);
+            var inCone = resolution * resolution / 4f;
+            var atCentre = texels[centre * resolution + centre];
+            var front = atCentre.y > 0 ? atCentre.x * 0.9f : float.PositiveInfinity;
+            var nearest = -1;
+            for (var i = 0; i < texels.Count; i++)
+            {
+                if (texels[i].y > 0 && texels[i].x < front && Offset(i) <= inCone)
+                    (nearest, front) = (i, texels[i].x);
+            }
+
+            if (nearest < 0)
+                return (centre, centre);
+            var closest = nearest;
+            for (var i = 0; i < texels.Count; i++)
+            {
+                if (texels[i].y == texels[nearest].y && Offset(i) < Offset(closest))
+                    closest = i;
+            }
+
+            return (closest % resolution, closest / resolution);
         }
 
         // Draws a ray into the picks' buffer, returning what it sees at its centre from the texels read there.
@@ -342,6 +427,14 @@ namespace PLUME.Viewer
                     surfacePoint);
             };
         }
+
+        // The texels read, row by row, zero when the read failed.
+        private static Vector4[] Texels(AsyncGPUReadbackRequest request) => request.hasError
+            ? new Vector4[request.width * request.height]
+            : request.GetData<Vector4>().ToArray();
+
+        private static void ReadWhole(RenderTexture target, Action<AsyncGPUReadbackRequest> read) =>
+            AsyncGPUReadback.Request(target, 0, TextureFormat.RGBAFloat, read);
 
         // The texel read, zero when the read failed.
         private static Vector4 Texel(AsyncGPUReadbackRequest request) =>

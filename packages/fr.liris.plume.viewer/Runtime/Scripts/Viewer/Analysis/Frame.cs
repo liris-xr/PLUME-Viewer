@@ -136,10 +136,13 @@ namespace PLUME.Viewer
         /// picks wait for the GPU once in all, e.g. all those of a generation. Its renderer may be destroyed by then.
         /// </summary>
         /// <param name="layerMask">The layers hit, e.g. a camera's culling mask; all by default.</param>
-        public Task<PickHit?> PickAsync(Ray ray, int layerMask = ~0)
+        /// <param name="tolerance">In degrees: the surface of an object in front of what the ray hits, within that
+        /// angle of it, is hit instead, its point nearest the ray, e.g. for a gaze, as the eye tracker's accuracy
+        /// allows; none by default.</param>
+        public Task<PickHit?> PickAsync(Ray ray, int layerMask = ~0, float tolerance = 0)
         {
             CheckValid();
-            return VisibilityBuffer.PickAsync(Context, ray, layerMask, IsHidden);
+            return VisibilityBuffer.PickAsync(Context, ray, layerMask, IsHidden, tolerance);
         }
 
         /// <summary>

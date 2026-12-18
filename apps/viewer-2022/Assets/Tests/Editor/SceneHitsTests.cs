@@ -420,6 +420,70 @@ namespace PLUME.Tests
             Assert.That(hits[1], Is.Null);
         }
 
+        // A gaze grazing past a small object onto what is behind it, as the eye tracker's inaccuracy has it, looks at
+        // that object.
+        [TestCase(0.5f, true)]
+        [TestCase(2f, false)]
+        public void APickWithATolerance_HitsAnObjectInFrontWithinIt_AlongTheRay(float degrees, bool onChild)
+        {
+            var hits = new List<(Task<PickHit?> Tolerant, Task<PickHit?> Exact, Vector3 Origin)>();
+
+            // Down from 0.5 m above the child's plane, 0.5 m above the parent's, past its edge along x then along z.
+            var queries = Queries(10, 15);
+            RecordQueriesTests.Run(queries, queries.HeldFrames(frame =>
+            {
+                var child = frame.ObjectOf(RecordQueriesTests.ChildObject);
+                child.transform.position = new Vector3(-0.3f, 0.5f, -0.3f);
+                var corner = child.GetComponent<Renderer>().bounds.max;
+                var past = 0.5f * Mathf.Tan(degrees * Mathf.Deg2Rad);
+                foreach (var edge in new[] { new Vector3(corner.x, 0.5f, -0.3f), new Vector3(-0.3f, 0.5f, corner.z) })
+                {
+                    var origin = edge + new Vector3(edge.x == corner.x ? past : 0, 0.5f, edge.z == corner.z ? past : 0);
+                    var ray = new Ray(origin, Vector3.down);
+                    hits.Add((frame.PickAsync(ray, ~0, 1), frame.PickAsync(ray), origin));
+                }
+            }));
+            AsyncGPUReadback.WaitAllRequests();
+
+            Assert.That(hits, Has.Count.EqualTo(2));
+            foreach (var (tolerant, exact, origin) in hits)
+            {
+                Assert.That(exact.Result?.Renderer.name, Is.EqualTo("Parent"), "the ray alone");
+                var hit = tolerant.Result!.Value;
+                Assert.That(hit.Renderer.name, Is.EqualTo(onChild ? "Child" : "Parent"));
+                if (onChild)
+                    Assert.That(hit.Point, Is.EqualTo(origin + 0.5f * Vector3.down).Using(Vector3EqualityComparer(1e-3f)),
+                        "along the ray, at its distance");
+                else
+                    Assert.That(hit.Point, Is.EqualTo(exact.Result.Value.Point).Using(Vector3EqualityComparer(1e-3f)));
+            }
+        }
+
+        private static IEqualityComparer<Vector3> Vector3EqualityComparer(float tolerance) =>
+            new UnityEngine.TestTools.Utils.Vector3EqualityComparer(tolerance);
+
+        [Test]
+        public void ACone_HitsItsCentre_UnlessAnObjectIsInFrontWithinIt_ByATenthOfItsDistance()
+        {
+            // 7 by 7 texels: x the distance, y the id; the far one 2 m away, id 1, everywhere.
+            Vector4[] Cone(params (int X, int Y, float Distance, int Id)[] texels)
+            {
+                var cone = Enumerable.Repeat(new Vector4(2, 1, 0, 0), 49).ToArray();
+                foreach (var (x, y, distance, id) in texels)
+                    cone[y * 7 + x] = new Vector4(distance, id, 0, 0);
+                return cone;
+            }
+
+            Assert.That(VisibilityBuffer.ConeTexel(Cone(), 7), Is.EqualTo((3, 3)));
+            Assert.That(VisibilityBuffer.ConeTexel(Cone((6, 3, 1, 2), (5, 3, 1.5f, 2)), 7), Is.EqualTo((5, 3)),
+                "the nearer one's texel nearest the centre");
+            Assert.That(VisibilityBuffer.ConeTexel(Cone((5, 3, 1.85f, 2)), 7), Is.EqualTo((3, 3)), "touching");
+            Assert.That(VisibilityBuffer.ConeTexel(Cone((6, 6, 1, 2)), 7), Is.EqualTo((3, 3)), "outside the cone");
+            var sky = new Vector4[49];
+            sky[3] = new Vector4(5, 1, 0, 0);
+            Assert.That(VisibilityBuffer.ConeTexel(sky, 7), Is.EqualTo((3, 0)), "the sky at its centre");
+        }
+
         // The viewports draw and pick what VisibilityBuffer collects, as the user's hidden objects leave it.
         [Test]
         public void AnObjectTheUserHid_IsLeftOutOfTheViewports_WithItsChildren_NotOutOfTheAnalyses()

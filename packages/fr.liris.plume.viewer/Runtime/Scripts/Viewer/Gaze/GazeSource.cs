@@ -247,7 +247,9 @@ namespace PLUME.Viewer
 
         /// <summary>What <see cref="Pick"/> finds, without waiting for the GPU (see <see cref="Frame.PickAsync"/>).
         /// </summary>
-        public Task<PickHit?> PickAsync(Frame frame, Pose eye)
+        /// <param name="tolerance">In degrees: an object in front within that angle of the gaze is hit instead (see
+        /// <see cref="Frame.PickAsync"/>); none by default.</param>
+        public Task<PickHit?> PickAsync(Frame frame, Pose eye, float tolerance = 0)
         {
             var camera = SeeingCameraAt(frame);
             if (camera == null)
@@ -255,7 +257,8 @@ namespace PLUME.Viewer
 
             var near = camera.nearClipPlane;
             // As the pick completes, not on the next frame as an await would.
-            return frame.PickAsync(new Ray(eye.position + eye.forward * near, eye.forward), camera.cullingMask)
+            return frame.PickAsync(new Ray(eye.position + eye.forward * near, eye.forward), camera.cullingMask,
+                    tolerance)
                 .ContinueWith(picked => FromEye(picked.Result, near), TaskContinuationOptions.ExecuteSynchronously);
         }
 
