@@ -43,6 +43,9 @@ namespace PLUME.Viewer.Visualizers
         // The replayed renderers left out of the render under way, shown again once it ends.
         private readonly List<Renderer> _leftOut = new();
 
+        // See StartedLayers.
+        private readonly List<Layer> _started = new();
+
         /// <param name="list">Where the foldouts are added, in the Visualizers panel.</param>
         public VisualizerHost(Player.Player player, VisualElement list) : this(player, list, Find(), FindOfData())
         {
@@ -102,11 +105,11 @@ namespace PLUME.Viewer.Visualizers
                 if (layer.Visualizer.Record != record)
                 {
                     layer.Visualizer.Record = record;
-                    Call(layer, () => layer.Visualizer.SetUpOptions(layer.Options));
+                    Call(layer, static on => on.Visualizer.SetUpOptions(on.Options));
                 }
 
-                Call(layer, () => layer.Form?.Refresh());
-                Call(layer, layer.Visualizer.RefreshOptions);
+                Call(layer, static on => on.Form?.Refresh());
+                Call(layer, static on => on.Visualizer.RefreshOptions());
                 if (layer.Failed)
                     continue;
 
@@ -143,7 +146,7 @@ namespace PLUME.Viewer.Visualizers
             // still shows the old one, and a frame read then would pair the new time with the old scene, kept once the
             // jump is done as the time doesn't change again.
             var time = _player.GetReplayedTimeInNanoseconds();
-            foreach (var layer in _layers.Where(layer => layer.Started).ToList())
+            foreach (var layer in StartedLayers())
             {
                 var missing = MissingInput(layer);
                 if (!layer.Started)
@@ -167,7 +170,7 @@ namespace PLUME.Viewer.Visualizers
                 layer.Visualizer.Draw.Clear();
                 layer.Hidden.Clear();
                 var frame = CurrentFrame(time);
-                Call(layer, () => layer.Visualizer.OnReplayUpdate(frame));
+                Call(layer, frame, static (on, played) => on.Visualizer.OnReplayUpdate(played));
                 if (layer.Started)
                     Hide(layer, frame);
                 frame.Pass();
@@ -283,12 +286,20 @@ namespace PLUME.Viewer.Visualizers
             _viewportCameras.RemoveWhere(viewport => viewport == null);
             _viewportCameras.Add(camera);
 
-            var started = _layers.Where(layer => layer.Started).ToList();
+            var started = StartedLayers();
+            var drawsImage = false;
             foreach (var layer in started)
-                Call(layer, () => layer.Visualizer.Draw.Annotate(annotations));
+            {
+                Call(layer, annotations, static (on, drawn) => on.Visualizer.Draw.Annotate(drawn));
+                drawsImage |= layer.Visualizer.Draw.HasImage || layer.Visualizer.ObjectRenderers().Any();
+            }
 
-            if (started.Any(layer => layer.Visualizer.Draw.HasImage || layer.Visualizer.ObjectRenderers().Any()))
-                annotations.DrawImage(image => Compose(image, camera, annotations, started));
+            if (drawsImage)
+            {
+                // Copied, as the image is drawn later, once the layers started may have changed.
+                var drawn = started.ToList();
+                annotations.DrawImage(image => Compose(image, camera, annotations, drawn));
+            }
         }
 
         // Each layer drawn into an image of its own, cleared, as a part can clear it: the bottom one into the image
@@ -312,7 +323,8 @@ namespace PLUME.Viewer.Visualizers
 
                 var own = bottom ? image : RenderTexture.GetTemporary(image.width, image.height, 24, image.format);
                 DrawObjects(own, camera, renderers);
-                Call(layer, () => layer.Visualizer.Draw.DrawImage(new DrawTarget(camera, own, annotations)));
+                Call(layer, new DrawTarget(camera, own, annotations),
+                    static (on, drawTarget) => on.Visualizer.Draw.DrawImage(drawTarget));
                 if (!bottom)
                 {
                     Graphics.Blit(own, image, _composite, LayerPass);
@@ -374,20 +386,29 @@ namespace PLUME.Viewer.Visualizers
             if (!_viewportCameras.Contains(camera))
                 return;
 
-            foreach (var r in _layers.Where(layer => layer.Started).SelectMany(layer => layer.Hidden))
+            foreach (var layer in _layers)
             {
-                if (r == null || r.forceRenderingOff)
+                if (!layer.Started)
                     continue;
 
-                r.forceRenderingOff = true;
-                _leftOut.Add(r);
+                foreach (var r in layer.Hidden)
+                {
+                    if (r == null || r.forceRenderingOff)
+                        continue;
+
+                    r.forceRenderingOff = true;
+                    _leftOut.Add(r);
+                }
             }
         }
 
         private void ShowLeftOut(Camera camera)
         {
-            foreach (var r in _leftOut.Where(r => r != null))
-                r.forceRenderingOff = false;
+            foreach (var r in _leftOut)
+            {
+                if (r != null)
+                    r.forceRenderingOff = false;
+            }
             _leftOut.Clear();
         }
 
@@ -416,13 +437,31 @@ namespace PLUME.Viewer.Visualizers
             return status;
         }
 
+        // The layers on, in a list reused every frame: a visualizer's code may turn one off while it is gone through.
+        private List<Layer> StartedLayers()
+        {
+            _started.Clear();
+            foreach (var layer in _layers)
+            {
+                if (layer.Started)
+                    _started.Add(layer);
+            }
+
+            return _started;
+        }
+
+        // The calls of every frame pass what they need rather than capture it, not to allocate a closure each time.
+        private void Call(Layer layer, Action<Layer> call) => Call(layer, call, static (on, action) => action(on));
+
+        private void Call(Layer layer, Action call) => Call(layer, call, static (_, action) => action());
+
         // Calls the visualizer's code: once it throws, the visualizer is turned off with the message, its drawing and
         // objects released.
-        private void Call(Layer layer, Action call)
+        private void Call<T>(Layer layer, T state, Action<Layer, T> call)
         {
             try
             {
-                call();
+                call(layer, state);
             }
             catch (Exception e)
             {

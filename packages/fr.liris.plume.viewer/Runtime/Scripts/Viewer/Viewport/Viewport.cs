@@ -438,7 +438,7 @@ namespace PLUME.Viewer
 
             var message = ViewModel.Message;
             _message.style.display = message != null ? DisplayStyle.Flex : DisplayStyle.None;
-            if (message is { } shown && !Equals(_shownMessage, message))
+            if (message is { } shown && (_shownMessage is not { } last || !last.Equals(shown)))
             {
                 _shownMessage = shown;
                 (_message.text, _message.tooltip) = (shown.Text, shown.Tooltip);

@@ -42,6 +42,19 @@ namespace PLUME.Viewer
 
         public IEnumerable<IViewportView> InCategory(string category) => _views.Where(v => v.Category == category);
 
+        /// <summary>Whether a view of the category is open, without allocating, e.g. for what is asked every frame.
+        /// </summary>
+        public bool AnyInCategory(string category)
+        {
+            foreach (var view in _views)
+            {
+                if (view.Category == category)
+                    return true;
+            }
+
+            return false;
+        }
+
         /// <returns>The view of that id, or null.</returns>
         public IViewportView Find(string id) => id == null ? null : _views.FirstOrDefault(v => v.Id == id);
 
