@@ -36,10 +36,11 @@ namespace PLUME.Viewer
     /// <summary>A gaze sample, placed in the world.</summary>
     public readonly struct GazeSample
     {
-        public GazeSample(double time, Pose pose)
+        public GazeSample(double time, Pose pose, bool repeats = false)
         {
             Time = time;
             Pose = pose;
+            Repeats = repeats;
         }
 
         /// <summary>When it was sampled, in seconds from the record's start.</summary>
@@ -47,6 +48,14 @@ namespace PLUME.Viewer
 
         /// <summary>At the eye, looking along +Z.</summary>
         public Pose Pose { get; }
+
+        /// <summary>
+        /// Whether it reports the gaze of the sample before again, unchanged: e.g. the input system's update at the
+        /// start of a frame reporting the device state its update before rendering read the frame before, or an eye
+        /// tracker holding its output. A record tells neither its device's updates nor their times, so this is no new
+        /// measure for sure, but the gaze still held then: it holds the gaze on, weighing nothing else.
+        /// </summary>
+        public bool Repeats { get; }
     }
 
     /// <summary>
@@ -208,7 +217,7 @@ namespace PLUME.Viewer
                 Serve(times[i], (i + 1 < times.Count ? times[i + 1] : to) - times[i], leftOut);
                 if (leftOut == null)
                     samples.Add(new GazeSample(TimeRange.ToSeconds(times[i]),
-                        Place(held.Pose, reading, camera.transform)));
+                        Place(held.Pose, reading, camera.transform), _actions.Repeats(times[i])));
             }
 
             return samples;
@@ -439,15 +448,15 @@ namespace PLUME.Viewer
             public Held HeldAt(ulong time) =>
                 new(RecordInputActions.HeldAt(_positions, time), RecordInputActions.HeldAt(_rotations, time));
 
-            /// <summary>The times either part of the gaze is sampled in [from, to), in order, but those reporting again
-            /// the gaze held, e.g. the input system's update before rendering repeating that of the frame: the eye
-            /// tracker's rate.</summary>
+            /// <summary>The times either part of the gaze is sampled in [from, to), in order: the eye tracker's rate.
+            /// </summary>
             public List<ulong> SampleTimesIn(ulong from, ulong to) =>
                 TimesIn(_positions, from, to).Concat(TimesIn(_rotations, from, to)).Distinct().OrderBy(time => time)
-                    .Where(time => !Repeats(time)).ToList();
+                    .ToList();
 
-            // Whether the gaze sampled at a time is the one held just before.
-            private bool Repeats(ulong time)
+            /// <summary>Whether the gaze sampled at a time is the one held just before (see
+            /// <see cref="GazeSample.Repeats"/>).</summary>
+            public bool Repeats(ulong time)
             {
                 var (before, after) = (HeldAt(time), HeldAt(time + 1));
                 return before.Position != null && before.Rotation != null && after.Position != null &&
