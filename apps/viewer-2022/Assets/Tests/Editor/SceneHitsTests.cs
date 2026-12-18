@@ -14,6 +14,7 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.UI;
 using CanvasUpdate = PLUME.Sample.Unity.UI.CanvasUpdate;
+using Frame = PLUME.Viewer.Frame;
 using Object = UnityEngine.Object;
 using RecordedRenderMode = PLUME.Sample.Unity.UI.RenderMode;
 
@@ -419,12 +420,97 @@ namespace PLUME.Tests
             Assert.That(shown[1], Is.Null, "the parent left out");
         }
 
-        // Terrains and UI graphics are drawn by neither renderers nor the same pass: left out all the same.
-        [Test]
-        public void AnObjectTheUserHid_LeavesItsTerrainAndUIOutOfTheViewports_NotOutOfTheAnalyses()
+        // Terrains and UI graphics are drawn by neither renderers nor the same pass: left out all the same, whoever hid
+        // them, the user or a visualizer in its frame.
+        [TestCase(false)]
+        [TestCase(true)]
+        public void AnObjectHidden_LeavesItsTerrainAndUIOutOfTheViewports_NotOutOfTheAnalyses(bool byVisualizer)
         {
-            // A panel 0.5 m above the parent's plane, on a canvas nested in a world space one, and a terrain 0.5 m
-            // below, 100 m wide, on objects of their own.
+            var hidden = new List<Component>();
+            var shown = new List<PickHit?>();
+            var analysed = new List<PickHit?>();
+            var terrainObject = PanelAndTerrain((frame, terrain) =>
+            {
+                if (byVisualizer)
+                    HideByVisualizer(frame, Panel, terrain);
+                else
+                {
+                    HiddenObjects.SetHidden(frame.Context, Panel, true);
+                    HiddenObjects.SetHidden(frame.Context, terrain, true);
+                }
+
+                hidden.AddRange(HiddenObjects.GraphicsOf(frame.Context));
+                hidden.AddRange(HiddenObjects.TerrainsOf(frame.Context));
+                // On the panel over the parent's plane, then on the terrain alone.
+                foreach (var origin in new[] { new Vector3(0.25f, 1, 0.1f), new Vector3(5, 1, 5) })
+                {
+                    _hits.Draw(frame.Context, ~0, new Pose(origin, Down), Lens, shown.Add,
+                        HiddenObjects.Of(frame.Context));
+                    analysed.Add(frame.Pick(new Ray(origin, Vector3.down)));
+                }
+            });
+
+            Assert.That(hidden.Select(component => component.GetType()),
+                Is.EquivalentTo(new[] { typeof(Image), typeof(Terrain) }), "what the viewports' renders leave out");
+            Assert.That(shown.Count, Is.EqualTo(2));
+            Assert.That(shown[0]?.Renderer.name, Is.EqualTo("Parent"), "through the panel");
+            Assert.That(shown[1], Is.Null, "through the terrain");
+            Assert.That(analysed.Select(hit => hit?.Object.Guid),
+                Is.EqualTo(new Guid?[] { Panel, terrainObject }), "both still seen by the analyses");
+        }
+
+        [Test]
+        public void AnObjectHiddenByTheUserAndAVisualizer_IsShownOnceBothShowIt()
+        {
+            var steps = new List<(int Graphics, int Terrains, bool PanelPicked, bool TerrainHiddenByParent)>();
+            PanelAndTerrain((frame, terrainObject) =>
+            {
+                var replay = frame.Context;
+                var image = frame.Find(new RecordedObject<Image>(Panel));
+                var terrain = frame.Find(new RecordedObject<GameObject>(terrainObject));
+
+                void Step() => steps.Add((HiddenObjects.GraphicsOf(replay).Count,
+                    HiddenObjects.TerrainsOf(replay).Count, HiddenObjects.Of(replay)?.Invoke(image) != true,
+                    HiddenObjects.IsHiddenByParent(replay, terrain)));
+
+                HiddenObjects.SetHidden(replay, Panel, true);
+                HideByVisualizer(frame, Panel, terrainObject);
+                Step();
+                HiddenObjects.SetHidden(replay, Panel, false);
+                Step();
+                HiddenObjects.SetHidden(replay, Panel, true);
+                HiddenObjects.SetHiddenBy(this, null);
+                Step();
+                HiddenObjects.SetHidden(replay, Panel, false);
+                Step();
+            });
+
+            Assert.That(steps, Is.EqualTo(new[]
+            {
+                (1, 1, false, false),
+                (1, 1, false, false), // the user shows the panel: the visualizer still hides it
+                (1, 0, false, false), // the visualizer turned off: the user still hides the panel
+                (0, 0, true, false),
+            }));
+        }
+
+        // The GameObjects the test's visualizer hides, listed from its frame as VisualizerHost lists them.
+        private readonly HashSet<int> _hiddenByVisualizer = new();
+
+        // Hides the objects in a visualizer's frame of the same replay, as VisualizerHost does, until the test ends.
+        private void HideByVisualizer(Frame frame, params Guid[] gameObjects)
+        {
+            var visualizerFrame = new Frame(frame.Context, frame.Timestamp, 0, true, hidden: _hiddenByVisualizer);
+            foreach (var gameObject in gameObjects)
+                visualizerFrame.Hide(new RecordedObject<GameObject>(gameObject));
+            visualizerFrame.Pass();
+            HiddenObjects.SetHiddenBy(this, _hiddenByVisualizer);
+        }
+
+        // Runs one frame of a panel 0.5 m above the parent's plane, on a canvas nested in a world space one, and a
+        // terrain 0.5 m below, 100 m wide, on objects of their own; inFrame is given the terrain's object, returned.
+        private Guid PanelAndTerrain(Action<Frame, Guid> inFrame)
+        {
             var terrainObject = Guid.NewGuid();
             foreach (var (id, guid) in new[] { (4u, Panel), (7u, terrainObject) })
             {
@@ -444,9 +530,6 @@ namespace PLUME.Tests
             var terrainData = new TerrainData { heightmapResolution = 33, size = new Vector3(100, 1, 100) };
             var rootCanvas = new GameObject("Root canvas", typeof(RectTransform), typeof(Canvas));
             rootCanvas.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
-            var hidden = new List<Component>();
-            var shown = new List<PickHit?>();
-            var analysed = new List<PickHit?>();
 
             try
             {
@@ -466,34 +549,18 @@ namespace PLUME.Tests
                         new ComponentIdentifier { Id = 17 });
                     terrain.terrainData = terrainData;
                     terrain.transform.position = new Vector3(-50, -0.5f, -50);
-
-                    HiddenObjects.SetHidden(frame.Context, Panel, true);
-                    HiddenObjects.SetHidden(frame.Context, terrainObject, true);
-                    hidden.AddRange(HiddenObjects.GraphicsOf(frame.Context));
-                    hidden.AddRange(HiddenObjects.TerrainsOf(frame.Context));
-                    // On the panel over the parent's plane, then on the terrain alone.
-                    foreach (var origin in new[] { new Vector3(0.25f, 1, 0.1f), new Vector3(5, 1, 5) })
-                    {
-                        _hits.Draw(frame.Context, ~0, new Pose(origin, Down), Lens, shown.Add,
-                            HiddenObjects.Of(frame.Context));
-                        analysed.Add(frame.Pick(new Ray(origin, Vector3.down)));
-                    }
+                    inFrame(frame, terrainObject);
                 }));
                 AsyncGPUReadback.WaitAllRequests();
             }
             finally
             {
+                HiddenObjects.SetHiddenBy(this, null);
                 Object.DestroyImmediate(terrainData);
                 Object.DestroyImmediate(rootCanvas);
             }
 
-            Assert.That(hidden.Select(component => component.GetType()),
-                Is.EquivalentTo(new[] { typeof(Image), typeof(Terrain) }), "what the viewports' renders leave out");
-            Assert.That(shown.Count, Is.EqualTo(2));
-            Assert.That(shown[0]?.Renderer.name, Is.EqualTo("Parent"), "through the panel");
-            Assert.That(shown[1], Is.Null, "through the terrain");
-            Assert.That(analysed.Select(hit => hit?.Object.Guid),
-                Is.EqualTo(new Guid?[] { Panel, terrainObject }), "both still seen by the analyses");
+            return terrainObject;
         }
 
         [Test]
