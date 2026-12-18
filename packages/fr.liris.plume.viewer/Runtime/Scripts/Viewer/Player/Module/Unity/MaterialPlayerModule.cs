@@ -64,8 +64,9 @@ namespace PLUME.Viewer.Player.Module.Unity
 
                     _block ??= new MaterialPropertyBlock();
                     _block.Clear();
-                    foreach (var property in blockUpdate.Properties)
-                        ApplyProperty(ctx, _block, property);
+                    // Indexed: a RepeatedField's enumerator is allocated.
+                    for (var i = 0; i < blockUpdate.Properties.Count; i++)
+                        ApplyProperty(ctx, _block, blockUpdate.Properties[i]);
 
                     var block = blockUpdate.Properties.Count == 0 ? null : _block;
                     if (blockUpdate.MaterialIndex < 0)
@@ -123,8 +124,9 @@ namespace PLUME.Viewer.Player.Module.Unity
             if (materialUpdate.HasRenderQueue)
                 material.renderQueue = materialUpdate.RenderQueue;
 
-            foreach (var property in materialUpdate.Properties)
+            for (var i = 0; i < materialUpdate.Properties.Count; i++)
             {
+                var property = materialUpdate.Properties[i];
                 switch (property.ValueCase)
                 {
                     case MaterialProperty.ValueOneofCase.FloatValue:

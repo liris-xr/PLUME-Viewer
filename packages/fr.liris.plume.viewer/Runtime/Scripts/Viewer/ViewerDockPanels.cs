@@ -29,7 +29,7 @@ namespace PLUME.Viewer
             { Name = name, Family = "Analysis", Icon = IconsPath + "analysis", Scrollable = true };
 
         /// <summary>The previews open, updated every frame by the main window.</summary>
-        public IReadOnlyCollection<Viewport> Previews => _previews.Values;
+        public Dictionary<DockPanel, Viewport>.ValueCollection Previews => _previews.Values;
 
         private readonly MainWindowUI _ui;
         private readonly Player.Player _player;

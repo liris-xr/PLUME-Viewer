@@ -31,7 +31,7 @@ namespace PLUME.Viewer.Player.Module.Unity
         private readonly Dictionary<Camera, bool> _recordedEnabled = new();
 
         /// <summary>The cameras this module replays: the replays of the analyses have modules of their own.</summary>
-        public IReadOnlyCollection<Camera> ReplayedCameras => _recordedEnabled.Keys;
+        public Dictionary<Camera, bool>.KeyCollection ReplayedCameras => _recordedEnabled.Keys;
 
         /// <summary>The size the camera rendered at in the recorded application (see <see cref="RenderedSize"/>).
         /// </summary>

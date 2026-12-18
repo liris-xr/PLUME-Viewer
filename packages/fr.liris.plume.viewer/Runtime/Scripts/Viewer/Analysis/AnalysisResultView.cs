@@ -31,15 +31,35 @@ namespace PLUME.Viewer
         }
 
         /// <summary>The result shown, null while it is generated: set once complete.</summary>
-        public AnalysisResult Result { get; internal set; }
+        public AnalysisResult Result
+        {
+            get => _result;
+            internal set => (_result, _name, _caption) = (value, null, null);
+        }
         public string Id { get; }
 
         /// <summary>Which of its result's data sets the viewports show it shows: 0, the first, for the result's own
         /// view.</summary>
-        public int ShownIndex { get; internal set; }
+        public int ShownIndex
+        {
+            get => _shownIndex;
+            internal set => (_shownIndex, _name, _caption) = (value, null, null);
+        }
 
         /// <summary>Updated by its <see cref="AnalysisResults{T}"/>, e.g. once results before it are deleted.</summary>
-        public ResultDescription Description { get; set; }
+        public ResultDescription Description
+        {
+            get => _description;
+            set => (_description, _name, _caption) = (value, null, null);
+        }
+
+        // What Name and Caption are made of, and them once made: asked every frame by the viewports showing it, they
+        // are made again only once one of these is set.
+        private AnalysisResult _result;
+        private int _shownIndex;
+        private ResultDescription _description;
+        private string _name;
+        private string _caption;
 
         /// <summary>When the result started to be generated.</summary>
         public DateTime Created { get; }
@@ -49,18 +69,19 @@ namespace PLUME.Viewer
         public string CustomName
         {
             get => _customName;
-            set => _customName = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+            set => (_customName, _name, _caption) = (string.IsNullOrWhiteSpace(value) ? null : value.Trim(), null, null);
         }
 
         /// <summary>E.g. "Position Heatmap 3", or the name the user gave it; followed by its data set's for a further
         /// one, e.g. "Eye Gaze 1 · Fixations".</summary>
-        public string Name => ShownIndex > 0 && Result?.ShownDataSets is { } dataSets && ShownIndex < dataSets.Count
-            ? $"{CustomName ?? Description.DefaultName} · {dataSets[ShownIndex].Name}"
-            : CustomName ?? Description.DefaultName;
+        public string Name => _name ??=
+            ShownIndex > 0 && Result?.ShownDataSets is { } dataSets && ShownIndex < dataSets.Count
+                ? $"{CustomName ?? Description.DefaultName} · {dataSets[ShownIndex].Name}"
+                : CustomName ?? Description.DefaultName;
 
         /// <summary>Atop the viewports showing it: its name, followed by what it is generated from, e.g. "Position
         /// Heatmap 3 · Main → PB Ground · 0:00–0:19.7".</summary>
-        public string Caption => $"{Name} · {Description.Summary}";
+        public string Caption => _caption ??= $"{Name} · {Description.Summary}";
 
         public string Category => ViewportViews.Analysis;
         public IReadOnlyList<string> Warnings => Result?.Warnings ?? Array.Empty<string>();
