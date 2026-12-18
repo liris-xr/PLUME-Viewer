@@ -3,7 +3,6 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
-using PLUME.Viewer.Pickers;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.UIElements;
@@ -37,7 +36,7 @@ namespace PLUME.Viewer.Visualizers
         // The visualizers of data, by the type of data each draws, and their titles.
         private readonly List<(Type Type, Type Data, string Title)> _ofData;
 
-        // The viewports' cameras, as they ask for the layers: only their renders leave out what visualizers hid.
+        // The viewports' cameras, as they ask for the layers: only their renders leave out what is hidden.
         private readonly HashSet<Camera> _viewportCameras = new();
 
         // The replayed renderers left out of the render under way, shown again once it ends.
@@ -46,7 +45,7 @@ namespace PLUME.Viewer.Visualizers
         // The replayed terrains left out of the render under way, with what they drew, drawn again once it ends.
         private readonly List<(Terrain Terrain, bool Heightmap, bool TreesAndFoliage)> _leftOutTerrains = new();
 
-        // The replayed UI graphics the user hid, culled for the renders of the frame, with their culling before.
+        // The replayed UI graphics hidden, culled for the renders of the frame, with their culling before.
         private readonly List<(CanvasRenderer Renderer, bool Cull)> _culled = new();
 
         // See StartedLayers.
@@ -171,7 +170,7 @@ namespace PLUME.Viewer.Visualizers
                 if (missing != null)
                 {
                     layer.Visualizer.Draw.Clear();
-                    layer.Hidden.Clear();
+                    HiddenObjects.SetHiddenBy(layer, null);
                     layer.Updated = null;
                     continue;
                 }
@@ -184,11 +183,11 @@ namespace PLUME.Viewer.Visualizers
 
                 layer.Updated = (time, options);
                 layer.Visualizer.Draw.Clear();
-                layer.Hidden.Clear();
-                var frame = CurrentFrame(time);
+                var frame = CurrentFrame(time, layer.Hidden);
                 Call(layer, frame, static (on, played) => on.Visualizer.OnReplayUpdate(played));
+                // Stopped by an error, it hides nothing.
                 if (layer.Started)
-                    Hide(layer, frame);
+                    HiddenObjects.SetHiddenBy(layer, layer.Hidden);
                 frame.Pass();
             }
         }
@@ -381,40 +380,25 @@ namespace PLUME.Viewer.Visualizers
         }
 
         // The main replay at the play time, held until its next recorded frame. Exact: its picks wait for the GPU.
-        private Frame CurrentFrame(ulong time)
+        // The objects it hides are listed in hidden.
+        private Frame CurrentFrame(ulong time, HashSet<int> hidden)
         {
             var record = _player.Record;
             var next = Math.Max(record.Frames.TimeAfter(time) ?? record.Duration, time);
-            return new Frame(_player.GetMainPlayerContext(), time, next - time, true);
+            return new Frame(_player.GetMainPlayerContext(), time, next - time, true, hidden: hidden);
         }
-
-        // The replayed renderers the visualizer hid in its frame, left out of the viewports' renders until its next
-        // update; the objects stay as they are. Turned off around the viewports' shaded renders, which are Unity's own,
-        // not a VisibilityBuffer's: what VisibilityBuffer draws between them still sees them.
-        // shortcut: renderers only, not terrains; and the viewports' object picking still finds them.
-        private static void Hide(Layer layer, Frame frame) =>
-            layer.Hidden.AddRange(ReplayObjects.Renderers.Where(r => r != null && frame.IsHidden(r)));
 
         private void OnBeginCameraRendering(ScriptableRenderContext context, Camera camera) => LeaveOutHidden(camera);
 
         private void OnEndCameraRendering(ScriptableRenderContext context, Camera camera) => ShowLeftOut(camera);
 
-        // Leaves what the visualizers on and the user hid out of a viewport's render only: Unity draws every renderer
-        // and terrain on, so they are turned off for the render and back on as it ends, unseen by the replays, the gaze
-        // and the analyses.
+        // Leaves what the visualizers on and the user hid (see HiddenObjects) out of a viewport's render only: Unity
+        // draws every renderer and terrain on, so they are turned off for the render and back on as it ends, unseen by
+        // the replays, the gaze and the analyses.
         private void LeaveOutHidden(Camera camera)
         {
             if (!_viewportCameras.Contains(camera))
                 return;
-
-            foreach (var layer in _layers)
-            {
-                if (!layer.Started)
-                    continue;
-
-                foreach (var r in layer.Hidden)
-                    LeaveOut(r);
-            }
 
             if (_player.GetMainPlayerContext() is { } replay)
             {
@@ -465,7 +449,8 @@ namespace PLUME.Viewer.Visualizers
             _leftOutTerrains.Clear();
         }
 
-        // Culls the UI graphics the user hid for the renders of the frame: all of them, the viewports' only in fact.
+        // Culls the UI graphics the visualizers on and the user hid for the renders of the frame: all of them, the
+        // viewports' only in fact.
         private void CullHidden()
         {
             ShowCulled();
@@ -575,7 +560,7 @@ namespace PLUME.Viewer.Visualizers
 
             layer.Visualizer.Draw.Clear();
             layer.Visualizer.DestroyObjects();
-            layer.Hidden.Clear();
+            HiddenObjects.SetHiddenBy(layer, null);
         }
 
         // Every value of the options, its private fields too (e.g. set by a control of its own), or null for none.
@@ -601,8 +586,8 @@ namespace PLUME.Viewer.Visualizers
             // Turned off by an error, until it is turned on again.
             public bool Failed;
 
-            // The replayed renderers it hid in its last frame.
-            public readonly List<Renderer> Hidden = new();
+            // The GameObjects it hides in its frame, by instance id, the set reused from frame to frame.
+            public readonly HashSet<int> Hidden = new();
 
             // The play time and the options it was last updated with, null for none since it started.
             public (ulong Time, object[] Options)? Updated;
