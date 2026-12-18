@@ -250,9 +250,9 @@ namespace PLUME.Viewer.Analyses.GazeFixations
     /// dropped; a fixation so merged is then merged with the one before when their spots, each of all its windows, are
     /// close enough: its first window alone, e.g. the end of a corrective saccade, may not be. A fixation goes to the
     /// object most of its samples hit, the parts of an object counted as one (see
-    /// <see cref="GazeEventReplay.DetectAsync"/>), so samples flipping to the background at an edge stay in it. What a sample hits is the first surface drawn along
-    /// its gaze: an object passing in front of the spot is hit instead, counted as an edge sample while the spot stays
-    /// the same.
+    /// <see cref="GazeEventReplay.DetectAsync"/>), so samples flipping to the background at an edge stay in it. What a
+    /// sample hits is the first surface drawn along its gaze: an object passing in front of the spot is hit instead,
+    /// counted as an edge sample while the spot stays the same.
     /// </para>
     /// <para>
     /// Smooth pursuits, from the rest: the samples in a row neither in a fixation nor in a saccade, without a gap, for
@@ -308,8 +308,12 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         private readonly List<GazeFixation> _deferred = new();
         private int _deferredEnd;
         private readonly Pursuit _pursuit;
+        // Its rules, and the noise they adapt to (see GazeNoise).
+        private readonly FixationParameters _parameters;
         private readonly GazeNoise _noise;
-        private readonly float _dispersionAsked;
+        // The dispersion limit, in degrees.
+        private readonly float _dispersion;
+        private readonly double _halfWindow;
         // The last sample classified in a saccade's time.
         private double _saccadeEnd = double.NegativeInfinity;
         // Reused to sort velocities, for their median.
@@ -340,40 +344,13 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         /// <see cref="FixationParameters.Dispersion"/>, and a pursuit's test takes the noise as white.</param>
         public GazeFixationDetector(FixationParameters parameters = null, GazeNoise noise = null)
         {
-            parameters ??= new FixationParameters();
+            _parameters = parameters ?? new FixationParameters();
             _noise = noise;
-            _dispersionAsked = parameters.Dispersion;
             _pursuit = new Pursuit(noise);
-            Dispersion = noise?.DispersionLimit(parameters.Dispersion) ?? parameters.Dispersion;
-            MinDuration = parameters.MinDuration;
-            MaxGap = parameters.MaxGap;
-            MaxOutliers = parameters.MaxOutliers;
-            MergeGap = parameters.MergeGap;
-            MergeAngle = parameters.MergeAngle;
-            SaccadeVelocity = noise?.SaccadeVelocity ?? parameters.SaccadeVelocity;
-            SaccadeOnsetVelocity = noise?.SaccadeOnsetVelocity ?? parameters.SaccadeVelocity;
+            _dispersion = noise?.DispersionLimit(_parameters.Dispersion) ?? _parameters.Dispersion;
             // A hair wider, for samples at exactly half the window on a rounded clock.
-            HalfWindow = parameters.VelocityWindow / 2 + 1e-6;
-            PursuitMinDuration = parameters.PursuitMinDuration;
-            PursuitMinVelocity = parameters.PursuitMinVelocity;
-            PursuitMaxVelocity = parameters.PursuitMaxVelocity;
-            PursuitNoiseGuard = parameters.PursuitNoiseGuard;
+            _halfWindow = _parameters.VelocityWindow / 2 + 1e-6;
         }
-
-        // Its rules (see FixationParameters), fixed once it is made.
-        private float Dispersion { get; }
-        private double MinDuration { get; }
-        private double MaxGap { get; }
-        private int MaxOutliers { get; }
-        private double MergeGap { get; }
-        private float MergeAngle { get; }
-        private float SaccadeVelocity { get; }
-        private float SaccadeOnsetVelocity { get; }
-        private double HalfWindow { get; }
-        private double PursuitMinDuration { get; }
-        private double PursuitMinVelocity { get; }
-        private double PursuitMaxVelocity { get; }
-        private double PursuitNoiseGuard { get; }
 
         /// <summary>Adds the next gaze sample.</summary>
         /// <param name="head">The head's rotation in the world at the sample's time, e.g. its XR camera's: the gaze's
@@ -390,7 +367,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             Func<SurfacePoint, (Vector3 Position, Vector3 Normal)?> locate = null,
             RecordedObject<GameObject> unit = default)
         {
-            if (_window != null && sample.Time - _lastTime > MaxGap)
+            if (_window != null && sample.Time - _lastTime > _parameters.MaxGap)
                 Close();
             _lastTime = sample.HeldUntil;
             var landing = Land(sample, hit, poseOf, unit);
@@ -413,7 +390,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             _previous = null;
             ClassifyBefore(double.PositiveInfinity);
             EndPursuit();
-            return new GazeEvents(_fixations, _pursuits, _noise, _dispersionAsked);
+            return new GazeEvents(_fixations, _pursuits, _noise, _parameters.Dispersion);
         }
 
         // Keeps the pending fixation, complete, if it lasts long enough: merged with the one before when they look at
@@ -422,7 +399,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         {
             var complete = _pending;
             _pending = null;
-            if (complete == null || complete.Duration < MinDuration)
+            if (complete == null || complete.Duration < _parameters.MinDuration)
                 return;
 
             if (_previous != null && CanMerge(_previous, complete))
@@ -440,7 +417,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         // at as in a smooth pursuit, its samples then classified as the others.
         private void Emit(FixationWindow window)
         {
-            var fixation = window.ToFixation(Dispersion);
+            var fixation = window.ToFixation(_dispersion);
             ClassifyBefore(fixation.Start);
             var end = _next;
             while (end < _count && _moments[end].Time <= fixation.End)
@@ -465,13 +442,13 @@ namespace PLUME.Viewer.Analyses.GazeFixations
                     if (pursuit != null)
                         _pursuits.Add(pursuit);
                     else
-                        _fixations.Add(window.ToFixation(Dispersion, from, to));
+                        _fixations.Add(window.ToFixation(_dispersion, from, to));
             _next = end;
             // The velocity filter reaches back half its window, then its median as long again, from the next sample, at
             // least to the one before.
             var time = _next < _count ? _moments[_next].Time : _lastTime;
             var first = Math.Max(_first, _next - 1);
-            while (first > _first && time - _moments[first - 1].Time <= HalfWindow + EyeVelocity.MedianTime)
+            while (first > _first && time - _moments[first - 1].Time <= _halfWindow + EyeVelocity.MedianTime)
                 first--;
             _first = first;
         }
@@ -485,7 +462,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
                 var saccade = _next >= _deferredEnd && IsSaccade(_next);
                 if (saccade)
                     _saccadeEnd = moment.Time;
-                if (saccade || _pursuit.IsOpen && moment.Time - _pursuit.End > MaxGap)
+                if (saccade || _pursuit.IsOpen && moment.Time - _pursuit.End > _parameters.MaxGap)
                     EndPursuit();
                 if (!saccade && (_next < _deferredEnd || moment.Time - _saccadeEnd > GlissadeTime))
                     _pursuit.Add(moment.Time, moment.Path, moment.WorldPath, moment.Point);
@@ -527,7 +504,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         {
             var track = window.SpotTrack();
             var count = track.Count;
-            if (count < 3 || track[^1].Time - track[0].Time < PursuitMinDuration)
+            if (count < 3 || track[^1].Time - track[0].Time < _parameters.PursuitMinDuration)
                 return null;
 
             // The spot's path across the gaze, in degrees, each step seen from the eye of its sample: the eye's own
@@ -549,7 +526,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
 
             // Over half the shortest pursuit on either side, at least a neighbour, the slower: long enough for the
             // steps of frames' poses sampled at the gaze's times to average out, and the motion's onset and end sharp.
-            var halfSpan = PursuitMinDuration / 2 + 1e-6;
+            var halfSpan = _parameters.PursuitMinDuration / 2 + 1e-6;
             var moving = new bool[count];
             for (var i = 0; i < count; i++)
             {
@@ -560,7 +537,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
                     to++;
                 var before = SpeedOver(from < i ? from : i, from < i ? i : to);
                 var after = to > i ? SpeedOver(i, to) : before;
-                moving[i] = Mathf.Min(before, after) >= PursuitMinVelocity;
+                moving[i] = Mathf.Min(before, after) >= _parameters.PursuitMinVelocity;
             }
 
             var runs = new List<(int First, int Last)>();
@@ -571,8 +548,8 @@ namespace PLUME.Viewer.Analyses.GazeFixations
                 var last = i;
                 while (last + 1 < count && moving[last + 1])
                     last++;
-                if (track[last].Time - track[i].Time >= PursuitMinDuration &&
-                    (path[last] - path[i]).magnitude >= Dispersion)
+                if (track[last].Time - track[i].Time >= _parameters.PursuitMinDuration &&
+                    (path[last] - path[i]).magnitude >= _dispersion)
                     runs.Add((i, last));
 
                 i = last;
@@ -584,7 +561,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             var parts = new List<(double Start, double End, SmoothPursuit Pursuit)>();
             void AddStill(double start, double end)
             {
-                if (end - start >= MinDuration)
+                if (end - start >= _parameters.MinDuration)
                     parts.Add((start, end, null));
             }
 
@@ -631,9 +608,10 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         private bool IsPursuit(MotionFit fit, bool whole)
         {
             var (speed, error) = fit.Result();
-            return speed >= PursuitMinVelocity && speed >= PursuitNoiseGuard * error &&
+            return speed >= _parameters.PursuitMinVelocity && speed >= _parameters.PursuitNoiseGuard * error &&
                    speed * fit.Duration >= PathSpacing &&
-                   (!whole || speed <= PursuitMaxVelocity && fit.Duration >= PursuitMinDuration);
+                   (!whole || speed <= _parameters.PursuitMaxVelocity &&
+                       fit.Duration >= _parameters.PursuitMinDuration);
         }
 
         // Whether a sample is in a saccade: in a run of samples in a row, without a gap, faster than the onset
@@ -641,26 +619,28 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         // peak threshold; a saccade of 20 ms or more spans two samples.
         private bool IsSaccade(int index)
         {
+            var peakVelocity = _noise?.SaccadeVelocity ?? _parameters.SaccadeVelocity;
+            var onsetVelocity = _noise?.SaccadeOnsetVelocity ?? _parameters.SaccadeVelocity;
             var speed = Speed(index);
-            if (speed <= SaccadeOnsetVelocity)
+            if (speed <= onsetVelocity)
                 return false;
-            var peak = speed > SaccadeVelocity;
+            var peak = speed > peakVelocity;
             var run = 1;
             for (var i = index - 1;
-                 i >= _first && _moments[i + 1].Time - _moments[i].Time <= MaxGap &&
-                 (speed = Speed(i)) > SaccadeOnsetVelocity;
+                 i >= _first && _moments[i + 1].Time - _moments[i].Time <= _parameters.MaxGap &&
+                 (speed = Speed(i)) > onsetVelocity;
                  i--, run++)
-                peak |= speed > SaccadeVelocity;
+                peak |= speed > peakVelocity;
             for (var i = index + 1;
-                 i < _count && _moments[i].Time - _moments[i - 1].Time <= MaxGap &&
-                 (speed = Speed(i)) > SaccadeOnsetVelocity;
+                 i < _count && _moments[i].Time - _moments[i - 1].Time <= _parameters.MaxGap &&
+                 (speed = Speed(i)) > onsetVelocity;
                  i++, run++)
-                peak |= speed > SaccadeVelocity;
+                peak |= speed > peakVelocity;
             return run >= 2 && peak;
         }
 
         private float Speed(int index) =>
-            EyeVelocity.Speed(_moments, _first, _count, index, HalfWindow, MaxGap, ref _sorted);
+            EyeVelocity.Speed(_moments, _first, _count, index, _halfWindow, _parameters.MaxGap, ref _sorted);
 
         // Keeps a sample, for its velocity, its motion over what it looks at, and where it lands.
         private void Keep(in Landing landing, Quaternion head, Func<RecordedObject<GameObject>, Pose?> poseOf,
@@ -701,8 +681,8 @@ namespace PLUME.Viewer.Analyses.GazeFixations
                     oldest = i;
             }
 
-            var reference = own >= 0 && time - _lastOn[own].Time <= MaxGap ? own
-                : _latest >= 0 && time - _lastOn[_latest].Time <= MaxGap ? _latest : -1;
+            var reference = own >= 0 && time - _lastOn[own].Time <= _parameters.MaxGap ? own
+                : _latest >= 0 && time - _lastOn[_latest].Time <= _parameters.MaxGap ? _latest : -1;
             var path = reference >= 0 ? _lastOn[reference].Path : Vector2.zero;
             var eye = landing.Sample.Pose;
             if (reference >= 0 && _lastOn[reference].Spot.From(eye.position, poseOf, locate) is { } toSpot)
@@ -724,7 +704,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             var eye = landing.Sample.Pose;
             var last = _lastInWorld;
             var path = last.Path;
-            if (landing.Sample.Time - last.Time <= MaxGap)
+            if (landing.Sample.Time - last.Time <= _parameters.MaxGap)
                 path += Step(eye, head, last.Spot.From(eye.position));
             _lastInWorld = (landing.Sample.Time, landing.InWorld, path);
             return path;
@@ -779,7 +759,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             }
 
             framed = framed.Against(anchor, now);
-            if (_window.Holds(framed, anchor, Dispersion))
+            if (_window.Holds(framed, anchor, _dispersion))
             {
                 _window.Add(framed);
                 _window.Landed.Add(landing);
@@ -790,8 +770,8 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             // Too short for a fixation, the window slides past its first sample, e.g. the last of a saccade, as I-DT's
             // does, while the gaze stays where the sample before was: its first samples stray, not the new one. The
             // others are taken again, at most as many as a fixation's shortest has, each time.
-            if (_window.Duration < MinDuration && _window.Landed.Count > 1 && _held.Count == 0 &&
-                Vector3.Angle(landing.Sample.Pose.forward, _window.Landed[^1].Sample.Pose.forward) <= Dispersion)
+            if (_window.Duration < _parameters.MinDuration && _window.Landed.Count > 1 && _held.Count == 0 &&
+                Vector3.Angle(landing.Sample.Pose.forward, _window.Landed[^1].Sample.Pose.forward) <= _dispersion)
             {
                 var slid = _window.Landed.Skip(1).Append(landing).ToList();
                 _window = null;
@@ -801,7 +781,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             }
 
             // Held as landed: the next window may frame them otherwise.
-            if (_held.Count < MaxOutliers)
+            if (_held.Count < _parameters.MaxOutliers)
             {
                 _held.Add(landing);
                 return;
@@ -830,7 +810,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             }
 
             // A short window between two on the same spot, e.g. a glitch, doesn't keep them apart.
-            if (window.Duration < MinDuration && _pending != null)
+            if (window.Duration < _parameters.MinDuration && _pending != null)
                 return;
 
             Flush();
@@ -843,11 +823,11 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         private bool CanMerge(FixationWindow earlier, FixationWindow later)
         {
             var anchor = later.Majority;
-            if (earlier.Majority != anchor || later.Start - earlier.End > MergeGap)
+            if (earlier.Majority != anchor || later.Start - earlier.End > _parameters.MergeGap)
                 return false;
 
             bool Holds((float Distance, float Dispersion) merged) =>
-                merged.Distance <= MergeAngle && merged.Dispersion <= Dispersion;
+                merged.Distance <= _parameters.MergeAngle && merged.Dispersion <= _dispersion;
             return Holds(earlier.MergedOn(later, anchor)) ||
                    anchor.Target == FixationTarget.Object && Holds(earlier.MergedInWorld(later));
         }

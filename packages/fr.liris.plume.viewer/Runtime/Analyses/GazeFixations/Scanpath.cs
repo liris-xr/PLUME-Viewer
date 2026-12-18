@@ -71,8 +71,8 @@ namespace PLUME.Viewer.Analyses.GazeFixations
                 ? $"{detected.Fixations.Average(fixation => fixation.Duration):0.###} s"
                 : "");
             card.AddRow("Smooth pursuits", $"{detected.Pursuits.Count}");
-            if (detected.Noise is not { } noise)
-                return;
+            // Measured by every generation.
+            var noise = detected.Noise;
             card.AddRow("Gaze precision",
                 $"{noise.Precision:0.00}°, dispersion limit {detected.DispersionLimit:0.0#}°");
             card.AddRow("Saccade threshold", $"{noise.SaccadeVelocity:0}°/s");
