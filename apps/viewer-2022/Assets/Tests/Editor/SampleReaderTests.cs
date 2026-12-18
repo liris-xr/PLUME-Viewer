@@ -3,6 +3,7 @@ using Google.Protobuf;
 using Google.Protobuf.Reflection;
 using Google.Protobuf.WellKnownTypes;
 using NUnit.Framework;
+using Unity.Profiling;
 using PLUME.Sample;
 using PLUME.Sample.Common;
 using PLUME.Sample.Unity;
@@ -57,6 +58,47 @@ namespace PLUME.Tests
             Assert.AreEqual(1, data.Count);
             Assert.AreEqual(marker, data[0].Payload);
             Assert.AreEqual(7, data[0].Timestamp);
+        }
+
+        // The decoded data are kept as long as their segment, shared by the replays and the state they keep: decoding a
+        // frame allocates them, its list and nothing else.
+        [Test]
+        public void ParsesFrameDataAllocatingOnlyItsSamplesAndList()
+        {
+            const int sampleCount = 17;
+            var frame = new Frame();
+            for (var i = 0; i < sampleCount; i++)
+                frame.Data.Add(Any.Pack(new Marker()));
+            var reader = ReaderOf(new PackedSample { Payload = Any.Pack(frame) },
+                new PackedSample { Payload = Any.Pack(frame) });
+            // Once first, which finds the type of the samples.
+            reader.Read();
+            reader.ParseFrameData();
+            reader.Read();
+
+            // A recorder of the allocations of this thread only: the editor's other threads may allocate meanwhile.
+            using var allocations = new ProfilerRecorder(ProfilerCategory.Scripts, "GC.Alloc", 1,
+                ProfilerRecorderOptions.Default | ProfilerRecorderOptions.CollectOnlyOnCurrentThread);
+            allocations.Start();
+            var data = reader.ParseFrameData();
+            allocations.Stop();
+
+            Assert.AreEqual(sampleCount, data.Count);
+            // Each sample and its wrapper, the list and its array.
+            Assert.AreEqual(2 * sampleCount + 2, allocations.GetSample(0).Count);
+        }
+
+        [Test]
+        public void AllocationRecorderCountsEachAllocation()
+        {
+            using var allocations = new ProfilerRecorder(ProfilerCategory.Scripts, "GC.Alloc", 1,
+                ProfilerRecorderOptions.Default | ProfilerRecorderOptions.CollectOnlyOnCurrentThread);
+            allocations.Start();
+            var allocated = new Marker();
+            allocations.Stop();
+
+            Assert.IsNotNull(allocated);
+            Assert.AreEqual(1, allocations.GetSample(0).Count);
         }
 
         [Test]
