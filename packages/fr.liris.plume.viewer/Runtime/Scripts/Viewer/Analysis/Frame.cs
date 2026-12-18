@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using PLUME.Viewer.Player;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -127,6 +128,20 @@ namespace PLUME.Viewer
             if (hit?.SurfacePoint is { } surfacePoint)
                 SurfaceLocator.Seed(this, surfacePoint, hit.Value.Point, hit.Value.Normal);
             return hit;
+        }
+
+        /// <summary>
+        /// What <see cref="Pick"/> finds, drawn in this frame but without waiting for the GPU: the hit completes a few
+        /// frames later, or at once by <c>AsyncGPUReadback.WaitAllRequests</c>, once the replay moved on, so that many
+        /// picks wait for the GPU once in all, e.g. all those of a generation. Its renderer may be destroyed by then,
+        /// and its surface point, unlike a <see cref="Pick"/>'s, is located in this frame by the GPU (see
+        /// <see cref="Locate"/>).
+        /// </summary>
+        /// <param name="layerMask">The layers hit, e.g. a camera's culling mask; all by default.</param>
+        public Task<PickHit?> PickAsync(Ray ray, int layerMask = ~0)
+        {
+            CheckValid();
+            return VisibilityBuffer.PickAsync(Context, ray, layerMask, IsHidden);
         }
 
         /// <summary>

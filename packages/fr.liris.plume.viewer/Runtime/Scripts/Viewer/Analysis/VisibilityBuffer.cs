@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
 using PLUME.Viewer.Pickers;
 using PLUME.Viewer.Player;
 using UnityEngine;
@@ -148,7 +149,7 @@ namespace PLUME.Viewer
                 return;
 
             var hitAtCentre = HitAtCentre(replay, pointOfView);
-            ReadCentre(Image, request => centre(hitAtCentre(request, Vector4.zero)));
+            ReadCentre(Image, request => centre(hitAtCentre(Texel(request), Vector4.zero)));
         }
 
         /// <summary>
@@ -164,16 +165,57 @@ namespace PLUME.Viewer
             if (ray.direction == Vector3.zero)
                 return null;
 
-            if (_picks == null || _picks.Image == null || _picks._surfaces == null)
-                _picks = new VisibilityBuffer(1, true);
-            var pointOfView = new Pose(ray.origin, Quaternion.LookRotation(ray.direction));
-            _picks.Draw(replay, layerMask, pointOfView, RayLens, hidden: hidden);
-            var hitAtCentre = _picks.HitAtCentre(replay, pointOfView);
+            var hitAtCentre = DrawPick(replay, ray, layerMask, hidden);
             var request = ReadCentre(_picks.Image);
             var surface = ReadCentre(_picks._surfaces);
             request.WaitForCompletion();
             surface.WaitForCompletion();
-            return hitAtCentre(request, surface.hasError ? Vector4.zero : surface.GetData<Vector4>()[0]);
+            return hitAtCentre(Texel(request), Texel(surface));
+        }
+
+        /// <summary>
+        /// What <see cref="Pick"/> finds, drawn now but read back without waiting for the GPU: completes a few frames
+        /// later, or at once by <see cref="AsyncGPUReadback.WaitAllRequests"/>, the replay then moved on. Picks in a row
+        /// so cost the GPU one round trip in all, not one each.
+        /// </summary>
+        internal static Task<PickHit?> PickAsync(PlayerContext replay, Ray ray, int layerMask,
+            Predicate<Component> hidden = null)
+        {
+            if (ray.direction == Vector3.zero)
+                return Task.FromResult<PickHit?>(null);
+
+            var hitAtCentre = DrawPick(replay, ray, layerMask, hidden);
+            var picked = new TaskCompletionSource<PickHit?>();
+            Vector4? centre = null, surface = null;
+            void Complete()
+            {
+                if (centre is { } c && surface is { } s)
+                    picked.SetResult(hitAtCentre(c, s));
+            }
+
+            // Each read as its texel is when requested: the next pick may draw over it before it is done.
+            ReadCentre(_picks.Image, request =>
+            {
+                centre = Texel(request);
+                Complete();
+            });
+            ReadCentre(_picks._surfaces, request =>
+            {
+                surface = Texel(request);
+                Complete();
+            });
+            return picked.Task;
+        }
+
+        // Draws a ray into the picks' buffer, returning what it sees at its centre from the texels read there.
+        private static Func<Vector4, Vector4, PickHit?> DrawPick(PlayerContext replay, Ray ray, int layerMask,
+            Predicate<Component> hidden)
+        {
+            if (_picks == null || _picks.Image == null || _picks._surfaces == null)
+                _picks = new VisibilityBuffer(1, true);
+            var pointOfView = new Pose(ray.origin, Quaternion.LookRotation(ray.direction));
+            _picks.Draw(replay, layerMask, pointOfView, RayLens, hidden: hidden);
+            return _picks.HitAtCentre(replay, pointOfView);
         }
 
         /// <summary>
@@ -256,7 +298,7 @@ namespace PLUME.Viewer
 
         // What the texel read at the centre shows, of what is drawn now, with the texel of _surfaces there, zero when
         // not read: the replay may move on, or destroy them, before the read.
-        private Func<AsyncGPUReadbackRequest, Vector4, PickHit?> HitAtCentre(PlayerContext replay, Pose pointOfView)
+        private Func<Vector4, Vector4, PickHit?> HitAtCentre(PlayerContext replay, Pose pointOfView)
         {
             var drawn = _drawn.ToArray();
             var objects = new RecordedObject<GameObject>[drawn.Length];
@@ -273,9 +315,8 @@ namespace PLUME.Viewer
                         replay.GetRecordIdentifier(drawn[i].gameObject.GetInstanceID()));
             }
 
-            return (request, surface) =>
+            return (centre, surface) =>
             {
-                var centre = request.hasError ? Vector4.zero : request.GetData<Vector4>()[0];
                 var index = (int)centre.y - 1;
                 if (index < 0 || index >= drawn.Length)
                     return null;
@@ -294,6 +335,10 @@ namespace PLUME.Viewer
                     pointOfView.rotation * new Vector3(normal.x, normal.y, -normal.z), centre.x, surfacePoint);
             };
         }
+
+        // The texel read, zero when the read failed.
+        private static Vector4 Texel(AsyncGPUReadbackRequest request) =>
+            request.hasError ? Vector4.zero : request.GetData<Vector4>()[0];
 
         // The texel at the centre of a target.
         private static AsyncGPUReadbackRequest ReadCentre(RenderTexture target,

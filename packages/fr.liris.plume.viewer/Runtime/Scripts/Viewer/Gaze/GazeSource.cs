@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
 using PLUME.Sample.Unity;
 using PLUME.Viewer.Pickers;
 using UnityEngine;
@@ -229,10 +230,27 @@ namespace PLUME.Viewer
                 return null;
 
             var near = camera.nearClipPlane;
-            var hit = frame.Pick(new Ray(eye.position + eye.forward * near, eye.forward), camera.cullingMask);
-            // Its distance from the eye, as the visualizer's.
-            return hit is { } h ? new PickHit(h.Object, h.Renderer, h.Point, h.Normal, near + h.Distance) : null;
+            return FromEye(frame.Pick(new Ray(eye.position + eye.forward * near, eye.forward), camera.cullingMask),
+                near);
         }
+
+        /// <summary>What <see cref="Pick"/> finds, without waiting for the GPU (see <see cref="Frame.PickAsync"/>).
+        /// </summary>
+        public Task<PickHit?> PickAsync(Frame frame, Pose eye)
+        {
+            var camera = SeeingCameraAt(frame);
+            if (camera == null)
+                return Task.FromResult<PickHit?>(null);
+
+            var near = camera.nearClipPlane;
+            // As the pick completes, not on the next frame as an await would.
+            return frame.PickAsync(new Ray(eye.position + eye.forward * near, eye.forward), camera.cullingMask)
+                .ContinueWith(picked => FromEye(picked.Result, near), TaskContinuationOptions.ExecuteSynchronously);
+        }
+
+        // Its distance from the eye, as the visualizer's.
+        private static PickHit? FromEye(PickHit? hit, float near) =>
+            hit is { } h ? new PickHit(h.Object, h.Renderer, h.Point, h.Normal, near + h.Distance) : null;
 
         /// <summary>The frustum the gaze sees through, twice the foveal angle wide, from its XR camera's near plane on,
         /// nothing nearer being drawn for the eye: the eye gaze heatmap's lens, and the visualizer's footprint.

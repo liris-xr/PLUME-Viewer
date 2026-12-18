@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace PLUME.Viewer.Analyses.GazeFixations
 {
@@ -353,34 +354,56 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         public IReadOnlyList<SmoothPursuit> Pursuits => _pursuits;
 
         /// <summary>
-        /// The gaze fixations and smooth pursuits of a time range of a record, replaying it: each gaze sample, at the
-        /// eye tracker's rate, picks what its centre hits (see <see cref="GazeSource.Pick"/>), the first surface drawn
-        /// along it, through the objects ignored. Each in time order, named after its object as the hierarchy named it
-        /// when first hit.
+        /// The gaze fixations and smooth pursuits of a time range of a record, replaying it twice: each gaze sample, at
+        /// the eye tracker's rate, picks what its centre hits (see <see cref="GazeSource.Pick"/>), the first surface
+        /// drawn along it, through the objects ignored. Each in time order, named after its object as the hierarchy
+        /// named it when first hit.
         /// </summary>
         public static async Task<(IReadOnlyList<GazeFixation> Fixations, IReadOnlyList<SmoothPursuit> Pursuits)>
             DetectAsync(Record record, TimeRange range, GazeSource gaze, RecordedObject<GameObject>[] ignored,
                 FixationParameters parameters)
         {
-            var detector = new GazeFixationDetector(parameters);
-            var names = new Dictionary<RecordedObject<GameObject>, string>();
+            // The first replay draws what each sample hits, read back once at its end: a GPU round trip per sample
+            // would cost more than all the rest. The second feeds them to the detector, with the frames' poses.
+            var picked = new List<(int Frame, IReadOnlyList<GazeSample> Samples, Quaternion Head,
+                Task<PickHit?>[] Hits)>();
+            var index = 0;
             await foreach (var frame in record.ReplayFramesAsync(range))
             {
                 frame.Hide(ignored);
                 var samples = gaze.SamplesIn(frame);
-                if (samples.Count == 0)
+                if (samples.Count > 0)
+                {
+                    var hits = new Task<PickHit?>[samples.Count];
+                    for (var i = 0; i < hits.Length; i++)
+                        hits[i] = gaze.PickAsync(frame, samples[i].Pose);
+                    picked.Add((index, samples, frame.Find(gaze.Camera).transform.rotation, hits));
+                }
+
+                index++;
+            }
+
+            AsyncGPUReadback.WaitAllRequests();
+
+            var detector = new GazeFixationDetector(parameters);
+            var names = new Dictionary<RecordedObject<GameObject>, string>();
+            var next = 0;
+            index = 0;
+            await foreach (var frame in record.ReplayFramesAsync(range))
+            {
+                if (next == picked.Count || picked[next].Frame != index++)
                     continue;
 
+                var (_, samples, head, hits) = picked[next++];
                 // Made once a frame, not per sample.
                 Func<RecordedObject<GameObject>, Pose?> poseOf = frame.PoseOf;
                 Func<SurfacePoint, (Vector3 Position, Vector3 Normal)?> locate = frame.Locate;
-                var head = frame.Find(gaze.Camera).transform.rotation;
-                foreach (var sample in samples)
+                for (var i = 0; i < hits.Length; i++)
                 {
-                    var hit = gaze.Pick(frame, sample.Pose);
+                    var hit = await hits[i];
                     if (hit is { Object: { IsEmpty: false } obj } && !names.ContainsKey(obj))
                         names[obj] = frame.Find(obj)?.name;
-                    detector.Add(sample, head, hit, poseOf, locate);
+                    detector.Add(samples[i], head, hit, poseOf, locate);
                 }
             }
 

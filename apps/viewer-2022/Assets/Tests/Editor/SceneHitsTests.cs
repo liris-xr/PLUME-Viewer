@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using NUnit.Framework;
 using PLUME.Sample;
 using PLUME.Sample.Unity;
@@ -144,13 +145,14 @@ namespace PLUME.Tests
         }
 
         // What the gaze hits at each frame held in [start, end], in order: its XR camera an object of its own, with a
-        // camera drawing those layers from that near plane, each frame set up first.
+        // camera drawing those layers from that near plane, each frame set up first; read once all are drawn when
+        // later.
         private List<PickHit?> GazeHits(ulong start, ulong end, Action<Viewer.Frame> setUp = null, float near = 0.3f,
-            int cullingMask = ~0, bool cameraObjectsSeen = false)
+            int cullingMask = ~0, bool cameraObjectsSeen = false, bool later = false)
         {
             var gaze = new GazeSource(_record, XRCamera, GazePosition, GazeRotation, EyeGazeCoordinateSystem.World,
                 cameraObjectsSeen: cameraObjectsSeen);
-            var hits = new List<PickHit?>();
+            var hits = new List<Task<PickHit?>>();
             var queries = Queries(start, end);
             RecordQueriesTests.Run(queries, queries.HeldFrames(frame =>
             {
@@ -161,9 +163,13 @@ namespace PLUME.Tests
                 camera.nearClipPlane = near;
                 camera.cullingMask = cullingMask;
                 setUp?.Invoke(frame);
-                hits.Add(gaze.At(frame) is { } eye ? gaze.Pick(frame, eye.Pose) : null);
+                hits.Add(gaze.At(frame) is not { } eye ? Task.FromResult<PickHit?>(null)
+                    : later ? gaze.PickAsync(frame, eye.Pose)
+                    : Task.FromResult(gaze.Pick(frame, eye.Pose)));
             }));
-            return hits;
+            AsyncGPUReadback.WaitAllRequests();
+            Assert.That(hits.All(hit => hit.IsCompleted), "every pick read");
+            return hits.Select(hit => hit.Result).ToList();
         }
 
         [Test]
@@ -265,6 +271,21 @@ namespace PLUME.Tests
             Assert.That(hits.Select(hit => hit?.Object.Guid), Is.EqualTo(new Guid?[]
                 { RecordQueriesTests.Parent, RecordQueriesTests.Parent, RecordQueriesTests.Child }));
             Assert.That(hits[0]?.Distance, Is.EqualTo(1).Within(1e-3));
+        }
+
+        // Each frame's picks read once the replay moved on, as the detection of fixations reads them.
+        [Test]
+        public void TheGazesPicksReadLater_HitWhatItsPicksHit()
+        {
+            Gaze(5, Vector3.up, Down);
+            Gaze(25, new Vector3(8, 1, 0), Down);
+
+            var later = GazeHits(10, 35, later: true);
+
+            Assert.That(later.Select(hit => (hit?.Object, hit?.Point, hit?.Normal, hit?.Distance)),
+                Is.EqualTo(GazeHits(10, 35).Select(hit => (hit?.Object, hit?.Point, hit?.Normal, hit?.Distance))));
+            Assert.That(later.Select(hit => hit?.Object.Guid), Is.EqualTo(new Guid?[]
+                { RecordQueriesTests.Parent, RecordQueriesTests.Parent, RecordQueriesTests.Child }));
         }
 
         [Test]
