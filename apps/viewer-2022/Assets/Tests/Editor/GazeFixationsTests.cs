@@ -324,13 +324,16 @@ namespace PLUME.Tests
         }
 
         // What the scanpath of these fixations and pursuits adds to a viewport at that time, the replay holding cube A;
-        // moved there first, if given; its fixations grouped unless told.
+        // moved there first, if given; its fixations grouped unless told, its trail the recent, fading, unless told.
         private static Annotations ScanpathAt(IReadOnlyList<GazeFixation> fixations, double time,
-            Pose? cubeA = null, IReadOnlyList<SmoothPursuit> pursuits = null, bool grouped = true)
+            Pose? cubeA = null, IReadOnlyList<SmoothPursuit> pursuits = null, bool grouped = true,
+            ScanpathTrail trail = ScanpathTrail.Recent, bool fade = true)
         {
             var scanpath = new Scanpath();
             scanpath.Bind(new ScanpathResult(null, fixations, pursuits));
             scanpath.Parameters.GroupFixations = grouped;
+            scanpath.Parameters.Trail = trail;
+            scanpath.Parameters.Fade = fade;
             var record = new Record(null);
             record.Ids.Declare(new GameObjectDeclaration
                 { Id = 1, Guid = CubeA.ToString(), TransformGuid = Guid.NewGuid().ToString() });
@@ -417,6 +420,33 @@ namespace PLUME.Tests
 
             Assert.That(annotations.Labels.Select(label => label.Text), Is.EqualTo(new[] { "2", "3" }));
             Assert.That(Segments(annotations), Is.EqualTo(new[] { (points[1], points[2]) }));
+        }
+
+        [TestCase(ScanpathTrail.UpToNow, new[] { "1", "2", "3" })]
+        [TestCase(ScanpathTrail.Whole, new[] { "1", "2", "3", "4" })]
+        public void TheScanpathsTrail_DrawsUpToNow_OrTheWholeRecord(ScanpathTrail trail, string[] numbers)
+        {
+            var points = new[] { new Vector3(0, 0, 2), new Vector3(0, 1, 2), new Vector3(1, 1, 2),
+                new Vector3(1, 0, 2) };
+            var fixations = new[] { At(0, points[0]), At(16.8, points[1]), At(19.9, points[2]), At(25, points[3]) };
+
+            // Unfaded, every one drawn keeps its number.
+            using var annotations = ScanpathAt(fixations, 20.1, trail: trail, fade: false);
+
+            Assert.That(annotations.Labels.Select(label => label.Text), Is.EqualTo(numbers));
+        }
+
+        [Test]
+        public void TheScanpath_FadesItsTrailUpToNow_TheOldestLosingItsNumber()
+        {
+            var points = new[] { new Vector3(0, 0, 2), new Vector3(0, 1, 2), new Vector3(1, 1, 2) };
+            // Ended 19.9 s, 3.1 s and 0 s before: the first faded over the 20.1 s since the start.
+            var fixations = new[] { At(0, points[0]), At(16.8, points[1]), At(19.9, points[2]) };
+
+            using var annotations = ScanpathAt(fixations, 20.1, trail: ScanpathTrail.UpToNow);
+
+            Assert.That(annotations.Labels.Select(label => label.Text), Is.EqualTo(new[] { "2", "3" }));
+            Assert.That(Segments(annotations), Has.Count.EqualTo(2), "faded, the first is still drawn");
         }
 
         [Test]
