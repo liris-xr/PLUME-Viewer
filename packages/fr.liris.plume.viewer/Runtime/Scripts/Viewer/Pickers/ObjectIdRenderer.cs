@@ -503,20 +503,38 @@ namespace PLUME.Viewer.Pickers
                             materialOf?.Invoke(terrain, 0) ?? material, 0, pass);
                         break;
                     case Graphic graphic when ClippedRect(graphic) is { } rect:
-                        // Coplanar, drawn without depth by the canvas in their order: each nearer than those before.
-                        // shortcut: nearer along the canvas's front, farther for a canvas seen from behind.
-                        var t = graphic.transform;
-                        var nearer = Mathf.Max(DrawOrder(graphic), 0) * GraphicSpacing /
-                                     Mathf.Max(Mathf.Abs(t.lossyScale.z), 1e-6f);
                         // UI shaders draw both sides.
                         cmd.SetGlobalFloat(CullProperty, (float)CullMode.Off);
                         setUp?.Invoke(cmd, graphic);
-                        cmd.DrawMesh(Quad(quads++, rect),
-                            t.localToWorldMatrix * Matrix4x4.Translate(new Vector3(0, 0, -nearer)),
+                        cmd.DrawMesh(Quad(quads++, rect), QuadToWorld(graphic),
                             materialOf?.Invoke(graphic, 0) ?? material, 0, pass);
                         break;
                 }
             }
+        }
+
+        /// <summary>The world bounds of the quad <see cref="Draw"/> draws for the UI graphic, before its masks clip it.
+        /// </summary>
+        public static Bounds BoundsOf(Graphic graphic)
+        {
+            var rect = graphic.rectTransform.rect;
+            var toWorld = QuadToWorld(graphic);
+            var bounds = new Bounds(toWorld.MultiplyPoint3x4(rect.min), Vector3.zero);
+            bounds.Encapsulate(toWorld.MultiplyPoint3x4(new Vector3(rect.xMin, rect.yMax)));
+            bounds.Encapsulate(toWorld.MultiplyPoint3x4(rect.max));
+            bounds.Encapsulate(toWorld.MultiplyPoint3x4(new Vector3(rect.xMax, rect.yMin)));
+            return bounds;
+        }
+
+        // From the graphic's space to the world, where its quad is drawn: coplanar graphics are drawn without depth by
+        // the canvas in their order, so each is nearer than those before.
+        // shortcut: nearer along the canvas's front, farther for a canvas seen from behind. A deactivated graphic's
+        // order outside a draw, e.g. its bounds', is that of the last draw, a hierarchy change behind.
+        private static Matrix4x4 QuadToWorld(Graphic graphic)
+        {
+            var t = graphic.transform;
+            var nearer = Mathf.Max(DrawOrder(graphic), 0) * GraphicSpacing / Mathf.Max(Mathf.Abs(t.lossyScale.z), 1e-6f);
+            return t.localToWorldMatrix * Matrix4x4.Translate(new Vector3(0, 0, -nearer));
         }
 
         // The rectangle of the graphic in its space, clipped by its masks that are rectangles in that space, i.e. only
