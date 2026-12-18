@@ -159,9 +159,10 @@ namespace PLUME.Viewer.Visualizers
             var camera = target.Camera;
             var gaze = _gaze.Value;
 
-            // Everything the camera sees hides the gaze behind it, and gets its footprint if the gaze sees it.
+            // Everything the camera sees hides the gaze behind it, and gets its footprint if the gaze sees it; but what
+            // the user hid, which the viewport doesn't show.
             VisibilityBuffer.Collect(_replay, camera.worldToCameraMatrix, camera.projectionMatrix, camera.cullingMask,
-                null, _drawn, camera);
+                HiddenObjects.Of(_replay), _drawn, camera);
             _drawnIds.Clear();
             foreach (var component in _drawn)
                 _drawnIds.Add(_hits.IdOf(component));

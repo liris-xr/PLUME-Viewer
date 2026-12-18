@@ -50,8 +50,10 @@ namespace PLUME.Viewer
             int imageVersion = 0)
         {
             using var _ = DrawMarker.Auto();
+            // The objects the user hid are left out of what the camera sees.
             var key = new RedrawCache.Key(target.GetInstanceID(), target.width, target.height,
-                camera.worldToCameraMatrix, camera.projectionMatrix, camera.cullingMask, replayVersion, viewVersion);
+                camera.worldToCameraMatrix, camera.projectionMatrix, camera.cullingMask,
+                HashCode.Combine(replayVersion, HiddenObjects.Version), viewVersion);
             var step = _cache.Next(key, imageVersion, target.IsCreated());
             if (step == RedrawCache.Step.Keep)
                 return;

@@ -365,6 +365,34 @@ namespace PLUME.Tests
             Assert.That(hits[1], Is.Null);
         }
 
+        // The viewports draw and pick what VisibilityBuffer collects, as the user's hidden objects leave it.
+        [Test]
+        public void AnObjectTheUserHid_IsLeftOutOfTheViewports_WithItsChildren_NotOutOfTheAnalyses()
+        {
+            var shown = new List<PickHit?>();
+            var analysed = new List<PickHit?>();
+            var hiddenByParent = false;
+
+            // Down on the child's plane, 0.5 m above the parent's.
+            var queries = Queries(10, 15);
+            RecordQueriesTests.Run(queries, queries.HeldFrames(frame =>
+            {
+                var child = frame.ObjectOf(RecordQueriesTests.ChildObject);
+                child.transform.position = new Vector3(0, 0.5f, 0);
+                HiddenObjects.SetHidden(frame.Context, RecordQueriesTests.Parent, true);
+                hiddenByParent = !HiddenObjects.IsHidden(frame.Context, RecordQueriesTests.Child) &&
+                                 HiddenObjects.IsHiddenByParent(frame.Context, child);
+                var pose = new Pose(new Vector3(0.25f, 1, 0.1f), Down);
+                _hits.Draw(frame.Context, ~0, pose, Lens, shown.Add, HiddenObjects.Of(frame.Context));
+                analysed.Add(frame.Pick(new Ray(pose.position, Vector3.down)));
+            }));
+            AsyncGPUReadback.WaitAllRequests();
+
+            Assert.That(hiddenByParent, Is.True, "the child hidden with its parent");
+            Assert.That(shown.Single(), Is.Null, "the parent and its child left out");
+            Assert.That(analysed.Single()?.Renderer.name, Is.EqualTo("Child"), "both still seen by the analyses");
+        }
+
         [Test]
         public void TheVisualizersStatus_NamesTheObjectTheGazeHits()
         {

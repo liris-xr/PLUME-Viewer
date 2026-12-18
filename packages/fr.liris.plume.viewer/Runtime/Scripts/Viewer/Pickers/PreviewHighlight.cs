@@ -118,6 +118,10 @@ namespace PLUME.Viewer.Pickers
                     go.GetComponentsInChildren(ChildRenderers);
                     _renderers.AddRange(ChildRenderers);
                 }
+
+                // Not those the user hid, which the preview doesn't show.
+                if (HiddenObjects.Of(ReplayObjects.MainReplay) is { } hidden)
+                    _renderers.RemoveAll(hidden);
             }
 
             _overlay.style.display = _renderers.Count > 0 ? DisplayStyle.Flex : DisplayStyle.None;
