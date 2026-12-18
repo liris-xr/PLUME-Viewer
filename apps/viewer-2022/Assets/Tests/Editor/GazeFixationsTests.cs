@@ -62,7 +62,7 @@ namespace PLUME.Tests
             var all = samples.ToList();
             Quaternion HeadAt(double time) => headAt?.Invoke(time) ?? Quaternion.identity;
             var detector = new GazeFixationDetector(null, GazeNoise.Measure(all
-                .Where(entry => !entry.Sample.Repeats).Select(entry => (entry.Sample.Time,
+                .Select(entry => (entry.Sample.Time,
                     Quaternion.Inverse(HeadAt(entry.Sample.Time)) * entry.Sample.Pose.forward,
                     entry.Sample.Pose.forward)).ToList()));
             foreach (var (sample, hit) in all)

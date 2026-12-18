@@ -392,20 +392,14 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         {
             if (_window != null && sample.Time - _lastTime > MaxGap)
                 Close();
-            _lastTime = sample.Time;
-            // The gaze held on, no new measure: no gap, the window lasting until it unless it repeats an outlier,
-            // nothing else.
-            if (sample.Repeats)
-            {
-                if (_held.Count == 0)
-                    _window?.HoldUntil(sample.Time);
-                return;
-            }
-
+            _lastTime = sample.HeldUntil;
             var landing = Land(sample, hit, poseOf, unit);
             // Kept first: a window it closes classifies the samples before, which it is a neighbour of.
             Keep(landing, head, poseOf, locate);
             Step(landing, poseOf, locate);
+            // Held on, no new measure until then: no gap, the window lasting until then unless the sample strays.
+            if (sample.HeldUntil > sample.Time && _held.Count == 0)
+                _window?.HoldUntil(sample.HeldUntil);
         }
 
         /// <summary>The fixations and smooth pursuits found, once the last sample is added, with the noise it adapted

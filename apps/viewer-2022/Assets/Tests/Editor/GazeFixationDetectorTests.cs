@@ -127,16 +127,18 @@ namespace PLUME.Tests
         }
 
         [Test]
-        public void SamplesRepeatingTheGazeBefore_HoldTheFixationOn_CountingForNothingElse()
+        public void MeasuresHeldOn_HoldTheFixationOn_CountingForNothingElse()
         {
-            // 300 ms: an eye exactly still, each update repeating the first one's gaze; then 300 ms at 3° left, each
-            // update reported again 3 ms later, as the input system does at a frame's start.
-            var still = Times(0, 0.3).Select((t, i) => AtTheWall(t, 0))
-                .Select((entry, i) => (new GazeSample(entry.Item1.Time, entry.Item1.Pose, i > 0), entry.Item2,
-                    entry.Item3));
-            var reported = Times(0.31, 0.61).SelectMany(t => new[] { AtTheWall(t, -3), AtTheWall(t + 0.003, -3) })
-                .Select((entry, i) => (new GazeSample(entry.Item1.Time, entry.Item1.Pose, i % 2 == 1), entry.Item2,
-                    entry.Item3));
+            // 300 ms: an eye exactly still, its first measure held on, each update repeating its gaze; then 300 ms at
+            // 3° left, each measure reported again 3 ms later, as the input system does at a frame's start.
+            var (first, firstHit, firstUnit) = AtTheWall(0, 0);
+            var still = new[]
+            {
+                (new GazeSample(first.Time, first.Pose, Times(0, 0.3).Last()), firstHit, firstUnit)
+            };
+            var reported = Times(0.31, 0.61).Select(t => AtTheWall(t, -3))
+                .Select(entry => (new GazeSample(entry.Item1.Time, entry.Item1.Pose, entry.Item1.Time + 0.003),
+                    entry.Item2, entry.Item3));
 
             var (fixations, _) = Detect(still.Concat(reported).ToList(), Nothing);
 
@@ -504,6 +506,26 @@ namespace PLUME.Tests
             }
             else
                 Assert.That(fixations[0].Target, Is.EqualTo(FixationTarget.Sky));
+        }
+
+        [Test]
+        public void AMeasureHeldOn_LastsUntilReportedNoMore_BridgingWhatWouldBeAGap()
+        {
+            // On one spot, the eye tracker's measures stopping for 0.1 s, more than the largest gap, while the last is
+            // reported again unchanged; the last measure held on 50 ms too.
+            var samples = Times(0, 0.7).Where(t => t < 0.3 || t >= 0.4).Select(t => AtTheWall(t, 0)).ToList();
+            var beforeTheGap = samples.FindLastIndex(entry => entry.Item1.Time < 0.3);
+            var (last, hit, unit) = samples[beforeTheGap];
+            var held = samples.ToList();
+            held[beforeTheGap] = (new GazeSample(last.Time, last.Pose, 0.4 - 1 / Rate), hit, unit);
+            var (end, endHit, endUnit) = held[^1];
+            held[^1] = (new GazeSample(end.Time, end.Pose, end.Time + 0.05), endHit, endUnit);
+
+            var (fixations, _) = Detect(held, Nothing);
+
+            Assert.That(fixations, Has.Count.EqualTo(1));
+            Assert.That(fixations[0].End, Is.EqualTo(end.Time + 0.05));
+            Assert.That(Detect(samples, Nothing).Fixations, Has.Count.EqualTo(2), "a gap without the hold");
         }
 
         [Test]

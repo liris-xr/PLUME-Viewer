@@ -99,7 +99,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         // Where the first sample landed in the world, and the gaze from there.
         private readonly AnchoredSpot _worldSpot;
         private readonly GazeSpread _world = new();
-        // The last sample repeating the gaze of one before.
+        // Until when its last sample was held on (see GazeSample.HeldUntil).
         private double _heldUntil = double.NegativeInfinity;
 
         public FixationWindow(Landing first)

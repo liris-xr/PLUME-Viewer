@@ -39,14 +39,12 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             {
                 frame.Hide(ignored);
                 var samples = gaze.SamplesIn(frame);
+                gaze.ServeSamplesIn(frame);
                 if (samples.Count > 0)
                 {
                     var hits = new Task<PickHit?>[samples.Count];
-                    // A repeat's pick is not read.
                     for (var i = 0; i < hits.Length; i++)
-                        hits[i] = samples[i].Repeats
-                            ? Task.FromResult<PickHit?>(null)
-                            : gaze.PickAsync(frame, samples[i].Pose, parameters.ObjectTolerance);
+                        hits[i] = gaze.PickAsync(frame, samples[i].Pose, parameters.ObjectTolerance);
                     picked.Add((index, samples, frame.Find(gaze.Camera).transform.rotation, hits));
                 }
 
@@ -55,9 +53,9 @@ namespace PLUME.Viewer.Analyses.GazeFixations
 
             AsyncGPUReadback.WaitAllRequests();
 
-            var noise = GazeNoise.Measure(picked.SelectMany(entry => entry.Samples.Where(sample => !sample.Repeats)
-                .Select(sample => (sample.Time, Quaternion.Inverse(entry.Head) * sample.Pose.forward,
-                    sample.Pose.forward))).ToList(), parameters);
+            var noise = GazeNoise.Measure(picked.SelectMany(entry => entry.Samples.Select(sample =>
+                (sample.Time, Quaternion.Inverse(entry.Head) * sample.Pose.forward, sample.Pose.forward))).ToList(),
+                parameters);
             var detector = new GazeFixationDetector(parameters, noise);
             var names = new Dictionary<RecordedObject<GameObject>, string>();
             // shortcut: an object's unit is taken where it first is, an object reparented later, e.g. by a grab that
