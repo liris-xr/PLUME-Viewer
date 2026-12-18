@@ -4,5 +4,12 @@
     "references": [
         "Liris.SymbolicFormulas",
         "PLUME.Viewer"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.unity.modules.physics",
+            "expression": "",
+            "define": "PHYSICS_ENABLED"
+        }
     ]
 }
