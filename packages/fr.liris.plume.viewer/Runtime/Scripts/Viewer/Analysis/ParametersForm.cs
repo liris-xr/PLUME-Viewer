@@ -130,6 +130,10 @@ namespace PLUME.Viewer
         /// <summary>The values the fields are set to.</summary>
         public AnalysisParameters Parameters { get; }
 
+        /// <summary>Changes whenever the parameters are edited through the fields, e.g. for what depends on them to be
+        /// worked out again only then.</summary>
+        public int Version { get; private set; }
+
         /// <summary>Reads the fields into the parameters: once any changed, or once made, applies OnValidate and shows
         /// what it fixed or rejected, and which parameters and groups to display.</summary>
         public void Refresh()
@@ -137,7 +141,15 @@ namespace PLUME.Viewer
             foreach (var section in _sections)
                 section.Refresh();
 
+            // Called every frame: the values are only read, which boxes them, once a field shows another.
             var edited = !_validated;
+            foreach (var binding in _bindings)
+                edited |= binding.Changed();
+
+            if (!edited)
+                return;
+
+            edited = !_validated;
             foreach (var binding in _bindings)
             {
                 var value = binding.Read();
@@ -150,14 +162,20 @@ namespace PLUME.Viewer
             }
 
             if (!edited)
+            {
+                foreach (var binding in _bindings)
+                    binding.Seen();
                 return;
+            }
 
             _validated = true;
+            Version++;
             // A gaze source's field tells the choice it waits for itself.
             var rejected = Parameters.Validate(gazeChoice: false);
             foreach (var binding in _bindings)
             {
                 binding.Write(binding.Parameter.Field.GetValue(Parameters));
+                binding.Seen();
                 binding.Field.style.display = Display(binding.Parameter.IsRelevant(Parameters));
                 var isRejected = rejected?.ParameterName == binding.Parameter.Name;
                 binding.Rejection.text = !isRejected ? "" : _shows ? ToShow(rejected.Message) : rejected.Message;
@@ -319,10 +337,9 @@ namespace PLUME.Viewer
             InputActionField action when typeof(IRecordedInputAction).IsAssignableFrom(type) => Bind(action,
                 value => Activator.CreateInstance(type, value), value => ((IRecordedInputAction)value).Name),
             GazeSourceField gaze when type == typeof(GazeSource) => new Binding(gaze.Read,
-                value => gaze.Show((GazeSource)value)),
-            GroupField group => new Binding(group.Read, group.Show),
-            _ when type == typeof(TimeRange) && control.Q<TimeRangeField>() is { } range => new Binding(
-                () => range.value, value => range.SetValueWithoutNotify((TimeRange)value)),
+                value => gaze.Show((GazeSource)value), () => gaze.Changed, () => { }),
+            GroupField group => new Binding(group.Read, group.Show, group.Changed, group.Seen),
+            _ when type == typeof(TimeRange) && control.Q<TimeRangeField>() is { } range => BindRange(range),
             MarkerPickerField markers when type == typeof(string[]) => Bind(markers,
                 value => (value ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries),
                 value => string.Join("\n", (string[])value ?? Array.Empty<string>())),
@@ -355,23 +372,39 @@ namespace PLUME.Viewer
             var scope = set.Q<EnumField>();
             var objects = set.Q<ObjectPickerField>();
             var all = (IRecordedObjectSet)type.GetProperty(nameof(RecordedObjectSet<GameObject>.All))!.GetValue(null);
+            var seen = (Scope: scope.value, Objects: objects.value);
             return new Binding(() => all.With((RecordedObjectScope)scope.value, GuidList.Parse(objects.value)), value =>
-            {
-                var shown = (IRecordedObjectSet)value ?? all;
-                scope.SetValueWithoutNotify(shown.Scope);
-                objects.SetValueWithoutNotify(GuidList.Format(shown.Guids));
-                objects.style.display = Display(shown.Scope != RecordedObjectScope.All);
-            });
+                {
+                    var shown = (IRecordedObjectSet)value ?? all;
+                    scope.SetValueWithoutNotify(shown.Scope);
+                    objects.SetValueWithoutNotify(GuidList.Format(shown.Guids));
+                    objects.style.display = Display(shown.Scope != RecordedObjectScope.All);
+                }, () => !Same(scope.value, seen.Scope) || objects.value != seen.Objects,
+                () => seen = (scope.value, objects.value));
         }
 
-        private static Binding Bind<T>(BaseField<T> control, Func<T, object> toParameter, Func<object, T> toControl) =>
-            new(() => toParameter(control.value), value =>
+        private static Binding Bind<T>(BaseField<T> control, Func<T, object> toParameter, Func<object, T> toControl)
+        {
+            var seen = control.value;
+            return new Binding(() => toParameter(control.value), value =>
             {
                 // Not while it is being typed in, unless it changed.
                 var shown = toControl(value);
-                if (!EqualityComparer<T>.Default.Equals(control.value, shown))
+                if (!Same(control.value, shown))
                     control.SetValueWithoutNotify(shown);
-            });
+            }, () => !Same(control.value, seen), () => seen = control.value);
+        }
+
+        private static Binding BindRange(TimeRangeField range)
+        {
+            var seen = range.value;
+            return new Binding(() => range.value, value => range.SetValueWithoutNotify((TimeRange)value),
+                () => !range.value.Equals(seen), () => seen = range.value);
+        }
+
+        // Without boxing: the same object, e.g. an enum field's value, or values equal as the type tells.
+        private static bool Same<T>(T a, T b) =>
+            default(T) == null && ReferenceEquals(a, b) || EqualityComparer<T>.Default.Equals(a, b);
 
         // A group's section: its title, a checkbox in it unless the group is always on, then a form of its fields
         // while on. Off, its form is kept, for the group to come back as it was.
@@ -401,6 +434,13 @@ namespace PLUME.Viewer
             }
 
             public object Read() => _switch is { value: false } ? null : Form().Parameters;
+
+            // Switched, or its form edited, since last seen.
+            private (bool On, int Version) _seen;
+
+            public bool Changed() => (_switch?.value ?? true, _form?.Version ?? -1) != _seen;
+
+            public void Seen() => _seen = (_switch?.value ?? true, _form?.Version ?? -1);
 
             public void Show(object value)
             {
@@ -432,19 +472,24 @@ namespace PLUME.Viewer
             }
         }
 
-        // A parameter's field: its value read, and shown.
+        // A parameter's field: its value read, and shown; whether it shows another than when last seen, told without
+        // reading it, as that is asked every frame.
         private sealed class Binding
         {
             public readonly Func<object> Read;
             public readonly Action<object> Write;
+            public readonly Func<bool> Changed;
+            public readonly Action Seen;
             public AnalysisParameter Parameter;
             public ParameterField Field;
             public HelpBox Rejection;
 
-            public Binding(Func<object> read, Action<object> write)
+            public Binding(Func<object> read, Action<object> write, Func<bool> changed, Action seen)
             {
                 Read = read;
                 Write = write;
+                Changed = changed;
+                Seen = seen;
             }
         }
     }

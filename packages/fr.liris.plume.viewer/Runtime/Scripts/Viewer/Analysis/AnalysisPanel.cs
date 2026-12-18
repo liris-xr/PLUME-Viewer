@@ -83,6 +83,11 @@ namespace PLUME.Viewer
         // Made once the record is loaded, for the parameters left empty to take it (see Open).
         private ParametersForm _options;
 
+        // What generating waits for, as of the version of the parameters it was worked out for.
+        private int? _missingChecked;
+        private string _missingInput;
+        private string _missingShown;
+
         public AnalysisPanel(Analysis<TParameters, TResult> analysis)
         {
             _analysis = analysis;
@@ -185,9 +190,17 @@ namespace PLUME.Viewer
             _options.Refresh();
             var generating = _analysis.Status == AnalysisStatus.Generating;
             var otherAnalysisGenerating = _player.IsAnalysisGenerating && !generating;
-            var missingInput = generating ? null : _parameters.MissingInput();
+            // Worked out again once the parameters are edited only: it reads them all, which allocates.
+            if (_missingChecked != _options.Version)
+            {
+                _missingChecked = _options.Version;
+                _missingInput = _parameters.MissingInput();
+                _missingShown = _missingInput == null ? null : _parameters.MissingInput(gazeChoice: false);
+            }
+
+            var missingInput = generating ? null : _missingInput;
             _generateButton.SetEnabled(!generating && !otherAnalysisGenerating && missingInput == null);
-            var missingShown = missingInput == null ? null : _parameters.MissingInput(gazeChoice: false);
+            var missingShown = generating ? null : _missingShown;
             SetGenerationMessage(generating ? null
                 : missingShown != null ? (missingShown, HelpBoxMessageType.Error)
                 : GenerationMessage);

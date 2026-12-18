@@ -21,6 +21,10 @@ namespace PLUME.Viewer
     {
         private static readonly ConditionalWeakTable<Record, Choices> PerRecord = new();
 
+        /// <summary>Changes whenever a choice is made or the choices of a record are loaded, e.g. for the fields
+        /// showing them to read them again only then.</summary>
+        public static int Version { get; private set; }
+
         /// <summary>
         /// Reads the choices kept for the record file at <paramref name="recordPath"/>, and keeps the choices made
         /// from now on with it: in "record.plm.viewer.json" next to it, or else, the folder being read-only, in the
@@ -39,6 +43,7 @@ namespace PLUME.Viewer
             };
             PerRecord.Remove(record);
             PerRecord.Add(record, choices);
+            Version++;
 
             var file = choices.Files.FirstOrDefault(File.Exists);
             if (file == null)
@@ -72,6 +77,7 @@ namespace PLUME.Viewer
         {
             var choices = PerRecord.GetValue(record, _ => new());
             choices.PerSource[source] = choice;
+            Version++;
             if (choices.Files != null)
                 Save(choices);
         }
