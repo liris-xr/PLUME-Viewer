@@ -1,9 +1,9 @@
 ﻿using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using Cysharp.Threading.Tasks;
 using Google.Protobuf;
+using Google.Protobuf.Collections;
 using Google.Protobuf.Reflection;
 using PLUME.Sample;
 using PLUME.Sample.Unity;
@@ -518,39 +518,80 @@ namespace PLUME.Viewer.Player
         // whole list (e.g. a renderer's materials), not items to add.
         private static void MergeRecordedFields(IMessage recorded, IMessage update)
         {
-            foreach (var field in update.Descriptor.Fields.InDeclarationOrder())
+            var fields = update.Descriptor.Fields.InDeclarationOrder();
+            for (var i = 0; i < fields.Count; i++)
             {
-                var accessor = field.Accessor;
-
-                if (field.IsMap)
-                {
-                    var source = (IDictionary)accessor.GetValue(update);
-
-                    if (source.Count == 0)
-                        continue;
-
-                    var map = (IDictionary)accessor.GetValue(recorded);
-                    map.Clear();
-                    foreach (DictionaryEntry entry in source)
-                        map[entry.Key] = entry.Value;
-                }
-                else if (field.IsRepeated)
-                {
-                    var source = (IList)accessor.GetValue(update);
-
-                    if (source.Count == 0)
-                        continue;
-
-                    var list = (IList)accessor.GetValue(recorded);
-                    list.Clear();
-                    foreach (var item in source)
-                        list.Add(item);
-                }
-                else if (!field.HasPresence || accessor.HasValue(update))
-                {
-                    accessor.SetValue(recorded, accessor.GetValue(update));
-                }
+                var field = fields[i];
+                if (field.IsRepeated || !field.HasPresence || field.Accessor.HasValue(update))
+                    CopierOf(field)(recorded, update);
             }
+        }
+
+        // Copies a field of an update sample over the recorded one, through its typed property: the reflection
+        // accessors box every value, for every field of every update sample played. Made once per field.
+        private static readonly Dictionary<FieldDescriptor, Action<IMessage, IMessage>> FieldCopiers = new();
+
+        private static Action<IMessage, IMessage> CopierOf(FieldDescriptor field)
+        {
+            if (FieldCopiers.TryGetValue(field, out var copier))
+                return copier;
+
+            var messageType = field.ContainingType.ClrType;
+            var property = messageType.GetProperty(field.PropertyName)!;
+            var (name, types) = field.IsMap
+                ? (nameof(MapCopier), new[] { messageType }.Concat(property.PropertyType.GetGenericArguments()))
+                : field.IsRepeated
+                    ? (nameof(ListCopier), new[] { messageType, property.PropertyType.GetGenericArguments()[0] })
+                    : (nameof(ValueCopier), new[] { messageType, property.PropertyType });
+            copier = (Action<IMessage, IMessage>)typeof(PlayerContext)
+                .GetMethod(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+                .MakeGenericMethod(types.ToArray()).Invoke(null, new object[] { property });
+            FieldCopiers[field] = copier;
+            return copier;
+        }
+
+        private static Action<IMessage, IMessage> ValueCopier<TMessage, TValue>(System.Reflection.PropertyInfo property)
+        {
+            var get = (Func<TMessage, TValue>)Delegate.CreateDelegate(typeof(Func<TMessage, TValue>),
+                property.GetGetMethod());
+            var set = (Action<TMessage, TValue>)Delegate.CreateDelegate(typeof(Action<TMessage, TValue>),
+                property.GetSetMethod());
+            return (recorded, update) => set((TMessage)recorded, get((TMessage)update));
+        }
+
+        private static Action<IMessage, IMessage> ListCopier<TMessage, TItem>(System.Reflection.PropertyInfo property)
+        {
+            var get = (Func<TMessage, RepeatedField<TItem>>)Delegate.CreateDelegate(
+                typeof(Func<TMessage, RepeatedField<TItem>>), property.GetGetMethod());
+            return (recorded, update) =>
+            {
+                var source = get((TMessage)update);
+                if (source.Count == 0)
+                    return;
+
+                var list = get((TMessage)recorded);
+                list.Clear();
+                for (var i = 0; i < source.Count; i++)
+                    list.Add(source[i]);
+            };
+        }
+
+        // shortcut: enumerating a map allocates its enumerator; no update sample holds one yet.
+        private static Action<IMessage, IMessage> MapCopier<TMessage, TKey, TValue>(
+            System.Reflection.PropertyInfo property)
+        {
+            var get = (Func<TMessage, MapField<TKey, TValue>>)Delegate.CreateDelegate(
+                typeof(Func<TMessage, MapField<TKey, TValue>>), property.GetGetMethod());
+            return (recorded, update) =>
+            {
+                var source = get((TMessage)update);
+                if (source.Count == 0)
+                    return;
+
+                var map = get((TMessage)recorded);
+                map.Clear();
+                map.Add(source);
+            };
         }
 
         public void SetGameObjectTag(GameObject go, string tag)
