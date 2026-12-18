@@ -215,10 +215,8 @@ namespace PLUME.Tests
         }
 
         [Test]
-        public void StackedViews_AreMixedOverTheTopOneCoveringTheRender_TheirLegendsTopFirst()
+        public void StackedViews_AreMixedOverTheBottomOneHidingTheRender_TheirLegendsTopFirst()
         {
-            var below = new ViewportSlots(_layers.Overlay, _layers.Annotations, null)
-                { Layer = Texture("trajectory"), Opacity = 0.5f, CoversRender = true };
             var position = new ViewportSlots(_layers.Overlay, _layers.Annotations, null)
             {
                 Layer = Texture("position"), CoversRender = true, HidesOutline = true,
@@ -230,8 +228,7 @@ namespace PLUME.Tests
                 Legend = new LegendSpec("Gaze", null, 0, 2, "s")
             };
 
-            _layers.Show(new[] { (below, "Trajectory 1"), (position, "Position Heatmap 1"), (gaze, "Eye Gaze 1") },
-                false);
+            _layers.Show(new[] { (position, "Position Heatmap 1"), (gaze, "Eye Gaze 1") }, false);
 
             Assert.That(_layers.CameraRenders, Is.False, "under the position heatmap covering it");
             Assert.That(_layers.CoveringLayer.name, Is.EqualTo("position"));

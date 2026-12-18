@@ -136,8 +136,8 @@ namespace PLUME.Tests
         {
             var overlay = new VisualElement();
             var annotations = new Annotations();
-            return new ViewportViewModel(views, layers, new ViewportViewHost(views, overlay, annotations, null),
-                new ViewportLayerStack(views, overlay, annotations, null), null);
+            return new ViewportViewModel(views, layers, new ViewportLayerStack(views, overlay, annotations, null),
+                null);
         }
 
         // The views it shows, the bottom one first.

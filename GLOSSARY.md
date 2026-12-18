@@ -157,6 +157,12 @@ A pane of the main window showing the **Replay**, with a camera of its own.
 What a **Viewport** shows besides its plain render: a buffer, chosen in its View field instead of the render; or a
 **Result**'s data set, or a **Data visualizer** drawing it, stacked in an **Analysis layer** over the render.
 
+**View stack** (`ViewportLayerStack`):
+What a **Viewport** shows, from the bottom: the visible **Views** of the **Analysis layer** chosen over its render, or
+the buffer chosen alone. Each view is isolated from the others, its display settings kept while it is hidden. The stack
+alone decides which view hides the render (its image covering it at full opacity): nothing under it is drawn nor
+updated, the camera's render included.
+
 **Analysis layer** (`AnalysisLayer`, `AnalysisLayers`):
 A named stack of **Views** of **Results**, of any analyses, e.g. an eye gaze heatmap under its **Scanpath**, each
 shown or hidden, drawn from the bottom one up; a view is once in a layer, in as many layers as wanted. A **Viewport**
