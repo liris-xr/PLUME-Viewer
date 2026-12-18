@@ -556,8 +556,7 @@ namespace PLUME.Sample.Unity.UI {
     public const int ColorFieldNumber = 3;
     private global::PLUME.Sample.Common.Color color_;
     /// <summary>
-    /// Vertex color multiplier set through CanvasRenderer.SetColor/SetAlpha, e.g. by Selectable color tint
-    /// transitions (CrossFadeColor) and CanvasGroup-independent alpha fades.
+    /// Vertex color multiplier (CanvasRenderer.SetColor/SetAlpha), e.g. Selectable tints and CrossFade fades.
     /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]

@@ -605,9 +605,8 @@ namespace PLUME.Sample.Unity.UI {
 
     private int caretPosition_;
     /// <summary>
-    /// Caret (selection focus) and selection anchor positions, as indices in the text string (which, for
-    /// TMP_InputField, may contain rich text tags). The selection spans from the anchor to the caret, the caret is
-    /// shown when they are equal.
+    /// Indices in the text string (with rich text tags for TMP_InputField). The selection spans from the anchor to
+    /// the caret, the caret is shown when they are equal.
     /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
