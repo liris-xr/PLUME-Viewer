@@ -11,16 +11,19 @@ namespace Liris.SymbolicFormulas
     public readonly struct SymbolicFloat
     {
         private readonly Recording recording;
+        private readonly int version;
         private readonly int node;
 
-        internal SymbolicFloat(Recording recording, int node)
+        internal SymbolicFloat(Recording recording, int version, int node)
         {
             this.recording = recording;
+            this.version = version;
             this.node = node;
         }
 
-        /// <summary>The recorded node, once checked to belong to the formula being compiled.</summary>
-        internal int Node => recording == Recording.Active
+        /// <summary>The recorded node, once checked to belong to the formula being compiled: recordings are reused,
+        /// a value of an earlier formula is of another version.</summary>
+        internal int Node => Recording.IsActive(recording, version)
             ? node
             : throw new InvalidOperationException("This symbolic value belongs to another formula.");
 

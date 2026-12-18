@@ -165,6 +165,56 @@ namespace Liris.SymbolicFormulas.Tests
             }
         }
 
+        private static float weight;
+
+        // A formula recorded each frame keeps its program: the cache's formula comes back with the new constants, and
+        // once the program is known, recording it again allocates nothing.
+        [Test]
+        public void ACache_KeepsOneFormulaPerProgram_ItsConstantsWrittenAgain_WithoutAllocating()
+        {
+            using var cache = new SymbolicFormulaCache();
+            // Reads a static field: a lambda capturing a local would itself be a new object each time.
+            Func<Sample, SymbolicFloat> formula = sample => weight * Exp(-Dot(sample.Projected, sample.Projected));
+            var inputs = new float[Slots];
+            inputs[6] = 0;
+
+            weight = 2;
+            var first = cache.Compile(formula);
+            Assert.AreEqual(2, first.Evaluate(inputs), 1e-6f);
+            weight = 5;
+            var second = cache.Compile(formula);
+            Assert.AreSame(first, second, "one formula per program");
+            Assert.AreEqual(5, second.Evaluate(inputs), 1e-6f);
+            Assert.AreNotSame(first, cache.Compile<Sample>(sample => sample.Projected.x), "another program");
+
+            for (var i = 0; i < 10; i++)
+                cache.Compile(formula);
+            Assert.That(() =>
+            {
+                for (var i = 0; i < 100; i++)
+                {
+                    weight = i;
+                    cache.Compile(formula);
+                }
+            }, UnityEngine.TestTools.Constraints.ConstraintExtensions.AllocatingGCMemory(Is.Not));
+            Assert.AreEqual(99, cache.Compile(formula).Evaluate(inputs), 1e-6f);
+        }
+
+        // A recording is reused from one formula to the next: a value of an earlier one is refused.
+        [Test]
+        public void AValueOfAnEarlierFormula_IsRefused()
+        {
+            var kept = default(SymbolicFloat);
+            SymbolicFormula.Compile(x =>
+            {
+                kept = x;
+                return x;
+            });
+
+            var e = Assert.Throws<ArgumentException>(() => SymbolicFormula.Compile(x => x + kept));
+            StringAssert.Contains("belongs to another formula", e.Message);
+        }
+
         [Test]
         public void AKernelFillingNamedInputsComputesVectorsAsCSharp(
             [ValueSource(nameof(Cases))] VectorCase vectorCase)

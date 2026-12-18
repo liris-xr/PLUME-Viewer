@@ -1,5 +1,18 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- `SymbolicFormulaCache.Compile<TInputs>`: records a formula into the one the cache keeps for its program, its
+  constants written again in place, so that a formula recorded every frame (e.g. capturing the frame's duration)
+  allocates nothing once its program is known.
+
+### Changed
+
+- Recording reuses one recording per thread, and `SymbolicFormulaCache.Bind` finds programs and binds kernel properties
+  without building strings: neither allocates in steady state.
+
 ## [0.2.0] - 2026-12-16
 
 ### Added
