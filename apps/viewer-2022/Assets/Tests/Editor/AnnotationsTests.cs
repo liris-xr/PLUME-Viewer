@@ -218,7 +218,7 @@ namespace PLUME.Tests
             }
 
             Object.DestroyImmediate(cube);
-            var dimmed = annotations.Element.Query<Label>().ToList()
+            var dimmed = annotations.Element.Query<Label>(className: "viewport-label").ToList()
                 .ToDictionary(label => label.text, label => label.ClassListContains("viewport-label--occluded"));
             Assert.That(dimmed, Is.EqualTo(new Dictionary<string, bool> { ["Behind"] = true, ["In front"] = false }));
         }
