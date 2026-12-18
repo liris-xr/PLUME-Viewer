@@ -176,7 +176,9 @@ namespace PLUME.Tests
         public void TheGazeServed_IsWhatTheResultTells_SampleBySample()
         {
             Gaze(5, Vector3.up, Down);
-            Gaze(12, Vector3.up, Down);
+            Gaze(12, new Vector3(0, 2, 0), Down);
+            // Reported again, as the input system's update before rendering does: no new sample.
+            Gaze(18, new Vector3(0, 2, 0), Down);
             Gaze(25, new Vector3(8, 1, 0), Down);
             var gaze = new GazeSource(_record, RecordQueriesTests.Child, GazePosition, GazeRotation,
                 EyeGazeCoordinateSystem.World).Serving();

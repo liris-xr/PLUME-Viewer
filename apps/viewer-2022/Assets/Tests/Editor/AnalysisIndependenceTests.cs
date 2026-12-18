@@ -74,8 +74,10 @@ namespace PLUME.Tests
             });
 
             var down = Quaternion.Euler(90, 0, 0);
+            // Each sample a new measure, 0.1 mm apart, as a tracker's: one repeating the gaze held is none.
             for (ulong time = 0; time <= Second; time += Second / 100)
-                Gaze(time, time < Second / 2 ? new Vector3(0.25f, 1, 0.1f) : new Vector3(8, 1, 0.1f), down);
+                Gaze(time, (time < Second / 2 ? new Vector3(0.25f, 1, 0.1f) : new Vector3(8, 1, 0.1f)) +
+                           Vector3.right * (time / (Second / 100) % 2 * 1e-4f), down);
 
             _modules = RecordQueriesTests.Modules();
             _plane = new Mesh
