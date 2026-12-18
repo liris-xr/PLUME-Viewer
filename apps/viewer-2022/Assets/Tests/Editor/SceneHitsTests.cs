@@ -128,17 +128,17 @@ namespace PLUME.Tests
             return queries;
         }
 
-        // Looking from there, in the world, from that time on.
-        private void Gaze(ulong time, Vector3 position, Quaternion rotation)
+        // Looking from there, in the world, from that time on: from the eye tracker's update that long before.
+        private void Gaze(ulong time, Vector3 position, Quaternion rotation, ulong deviceUpdateAge = 0)
         {
             _record.AddInputActionSample(new RawSample<InputAction>(time, new InputAction
             {
-                Name = GazePosition, Phase = InputActionPhase.Performed,
+                Name = GazePosition, Phase = InputActionPhase.Performed, DeviceUpdateAge = deviceUpdateAge,
                 Vector3 = new PLUME.Sample.Common.Vector3 { X = position.x, Y = position.y, Z = position.z }
             }));
             _record.AddInputActionSample(new RawSample<InputAction>(time, new InputAction
             {
-                Name = GazeRotation, Phase = InputActionPhase.Performed,
+                Name = GazeRotation, Phase = InputActionPhase.Performed, DeviceUpdateAge = deviceUpdateAge,
                 Quaternion = new PLUME.Sample.Common.Quaternion
                     { X = rotation.x, Y = rotation.y, Z = rotation.z, W = rotation.w }
             }));
@@ -200,6 +200,35 @@ namespace PLUME.Tests
             Assert.That(gaze.Served.Used, Is.EqualTo(25));
             Assert.That(gaze.Served.Total, Is.EqualTo(25));
             Assert.That(gaze.Unusable(TimeRange.FromNanoseconds(10, 35)), Is.Null);
+        }
+
+        [Test]
+        public void TheGazeReportedAgain_IsLeftOut_EachSampleAtItsDeviceUpdate()
+        {
+            Gaze(5, Vector3.up, Down);
+            // The update at 5 reported again, e.g. as the head is updated before rendering.
+            Gaze(12, Vector3.up, Down, deviceUpdateAge: 7);
+            Gaze(25, new Vector3(8, 1, 0), Down);
+            // A new update at 28, of the same gaze, reported at 30.
+            Gaze(30, new Vector3(8, 1, 0), Down, deviceUpdateAge: 2);
+            var gaze = new GazeSource(_record, RecordQueriesTests.Child, GazePosition, GazeRotation,
+                EyeGazeCoordinateSystem.World).Serving();
+            var served = new List<GazeSample>();
+
+            var queries = Queries(10, 35);
+            RecordQueriesTests.Run(queries, queries.HeldFrames(frame =>
+            {
+                var xrCamera = frame.ObjectOf(RecordQueriesTests.ChildObject);
+                if (!xrCamera.TryGetComponent<Camera>(out _))
+                    xrCamera.AddComponent<Camera>();
+                served.AddRange(gaze.SamplesIn(frame));
+            }));
+
+            Assert.That(served.Select(sample => sample.Time),
+                Is.EqualTo(new[] { TimeRange.ToSeconds(25), TimeRange.ToSeconds(28) }));
+            Assert.That(served.Select(sample => sample.Repeats), Is.All.False);
+            // The update at 5, held from before the range and through the re-report: the whole range still.
+            Assert.That((gaze.Served.Used, gaze.Served.Total), Is.EqualTo((25UL, 25UL)));
         }
 
         // As the eye gaze heatmap's report tells it frame by frame: here, 12 ns of 35 before the first sample.
