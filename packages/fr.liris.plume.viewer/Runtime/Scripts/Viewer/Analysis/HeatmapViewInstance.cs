@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using PLUME.Viewer.Pickers;
 using PLUME.Viewer.Player;
 using PLUME.Viewer.Visualizers;
@@ -48,8 +47,24 @@ namespace PLUME.Viewer
         private readonly Material _objectValues = new(Shader) { hideFlags = HideFlags.HideAndDontSave };
         private RenderTexture _target;
 
+        // What the redraw calls back, made once: the frame drawn is in the fields after them.
+        private readonly Action<CommandBuffer, IReadOnlyList<Component>> _record;
+        private readonly Action<CommandBuffer> _setParameters;
+        private readonly Func<int, Vector4> _valueOfDraw;
+        private readonly Func<Component, int, Material> _materialOf;
+        private readonly Func<Component, bool> _shown;
+        private readonly List<Component> _shownDrawn = new();
+        private Camera _camera;
+        private PlayerContext _replay;
+        private IReadOnlyList<Component> _drawn;
+        private Predicate<Component> _hidden;
+
         // The mapping last drawn, which Manual starts from.
         private HeatmapMapping _mapping;
+
+        // The legend last shown, and what it shows: the mapping, the unit and factor shown, the colors and the name.
+        private LegendSpec? _legend;
+        private (HeatmapMapping Mapping, string Unit, float Factor, Texture2D Colors, string Name) _legendShows;
 
         // Fields whose label, value or state follow other settings.
         private FloatField _minField;
@@ -66,7 +81,12 @@ namespace PLUME.Viewer
         {
             _source = source;
             _result = result;
-            _drawing = new HeatmapDrawing(source);
+            _drawing = HeatmapDrawing.Of(source);
+            _record = Record;
+            _setParameters = SetParameters;
+            _valueOfDraw = i => new Vector4(_drawing.ValueOf(_replay, _drawn[i]), 0, 0, 0);
+            _materialOf = (component, subMesh) => _drawing.MaterialOf(_replay, component, subMesh);
+            _shown = component => !_hidden(component);
             _slots = slots;
             // The settings last used are remembered for each kind of heatmap.
             _scale = new ColorScale<HeatmapDisplaySettings>(slots, savedState,
@@ -117,14 +137,16 @@ namespace PLUME.Viewer
             _slots.Legend = _settings.manualRange || autoRange != Vector2.zero ? Legend() : null;
 
             var target = Target(camera.pixelWidth, camera.pixelHeight);
-            // While the result fills, only the values and the range change: the draws are executed again, unrecorded.
+            // While the result fills, only the values and the range change: the draws are executed again, unrecorded,
+            // with the values baked again.
+            _drawing.Update();
             var imageVersion = HashCode.Combine(_mapping.ShaderParameters, _settings.opacity, _settings.colormap,
                 _source.Version);
+            _camera = camera;
+            _replay = replay;
             // The objects the generation hid are known once it ends.
             _redraw.Draw(target, camera, frame.ReplayVersion,
-                HashCode.Combine(_drawing.Version, _source.Hidden.Count),
-                (cmd, drawn) => Record(cmd, target, camera, replay, drawn), cmd => SetParameters(cmd, camera),
-                imageVersion);
+                HashCode.Combine(_drawing.Version, _source.Hidden.Count), _record, _setParameters, imageVersion);
             _slots.Layer = target;
         }
 
@@ -167,12 +189,12 @@ namespace PLUME.Viewer
         }
 
         // The colors of this viewport, read by the draws.
-        private void SetParameters(CommandBuffer cmd, Camera camera)
+        private void SetParameters(CommandBuffer cmd)
         {
             // Of its view, not its transform: an XR eye's view is off the camera's (see MainCamera.Eye). Its backward
             // direction, and its position with w = 1.
-            var cameraToWorld = camera.cameraToWorldMatrix;
-            var eye = camera.orthographic ? cameraToWorld.GetColumn(2) : cameraToWorld.GetColumn(3);
+            var cameraToWorld = _camera.cameraToWorldMatrix;
+            var eye = _camera.orthographic ? cameraToWorld.GetColumn(2) : cameraToWorld.GetColumn(3);
             cmd.SetGlobalVector(EyeProperty, eye);
             cmd.SetGlobalVector(MappingProperty, _mapping.ShaderParameters);
             cmd.SetGlobalFloat(OpacityProperty, _settings.opacity);
@@ -181,19 +203,28 @@ namespace PLUME.Viewer
 
         // The objects of the replay with their values, but those the generation hid, e.g. a vignette in front of the
         // camera that would cover the view, then the no surface style behind them.
-        private void Record(CommandBuffer cmd, RenderTexture target, Camera camera, PlayerContext replay,
-            IReadOnlyList<Component> drawn)
+        private void Record(CommandBuffer cmd, IReadOnlyList<Component> drawn)
         {
-            if (VisibilityBuffer.HiddenOf(replay, _source.Hidden) is { } hidden)
-                drawn = drawn.Where(component => !hidden(component)).ToList();
+            _drawn = drawn;
+            // Hidden objects are few and rarely any: the list is only filtered then.
+            if (_source.Hidden.Count > 0 && (_hidden = VisibilityBuffer.HiddenOf(_replay, _source.Hidden)) != null)
+            {
+                _shownDrawn.Clear();
+                foreach (var component in drawn)
+                {
+                    if (_shown(component))
+                        _shownDrawn.Add(component);
+                }
+
+                _drawn = _shownDrawn;
+            }
 
             // The value of each draw is the object's, as MeshHeatmap.cginc reads it.
-            ObjectIdRenderer.Record(cmd, target, camera.worldToCameraMatrix, camera.projectionMatrix, drawn,
-                i => new Vector4(_drawing.ValueOf(replay, drawn[i]), 0, 0, 0), _objectValues, ValuesPass,
-                materialOf: (component, subMesh) => _drawing.MaterialOf(replay, component, subMesh));
+            ObjectIdRenderer.Record(cmd, _target, _camera.worldToCameraMatrix, _camera.projectionMatrix, _drawn,
+                _valueOfDraw, _objectValues, ValuesPass, materialOf: _materialOf);
 
             // Where no surface was drawn, the depth the clear left.
-            cmd.SetRenderTarget(target);
+            cmd.SetRenderTarget(_target);
             cmd.DrawProcedural(Matrix4x4.identity, _objectValues, NoSurfacePass, MeshTopology.Triangles, 3);
         }
 
@@ -214,15 +245,24 @@ namespace PLUME.Viewer
             return _target;
         }
 
-        // The mapping as drawn, in the unit shown, its scale named when it is not linear.
+        // The mapping as drawn, in the unit shown, its scale named when it is not linear: made again only once what
+        // it shows changed, its title and ticks being new objects.
         private LegendSpec Legend()
         {
             var (unit, factor) = ShownUnit;
+            var shows = (_mapping, unit, factor, _settings.ColormapTexture, _source.ValueName);
+            if (_legend is { } legend && _legendShows.Mapping.Equals(shows._mapping) && _legendShows.Unit == unit &&
+                _legendShows.Factor.Equals(factor) && _legendShows.Colors == shows.ColormapTexture &&
+                _legendShows.Name == shows.ValueName)
+                return legend;
+
             var title = _settings.scale == HeatmapScale.Linear
                 ? _source.ValueName
                 : $"{_source.ValueName} ({ScaleName(_settings.scale)})";
-            return _scale.Legend(title, _mapping.Min * factor, _mapping.Max * factor, unit, _mapping.Ticks(factor),
+            _legendShows = shows;
+            _legend = _scale.Legend(title, _mapping.Min * factor, _mapping.Max * factor, unit, _mapping.Ticks(factor),
                 _mapping.ClipsAbove);
+            return _legend.Value;
         }
 
         private static string ScaleName(HeatmapScale scale) => scale == HeatmapScale.SquareRoot ? "sqrt" : "log";
