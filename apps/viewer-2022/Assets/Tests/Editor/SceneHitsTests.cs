@@ -176,9 +176,7 @@ namespace PLUME.Tests
         public void TheGazeServed_IsWhatTheResultTells_SampleBySample()
         {
             Gaze(5, Vector3.up, Down);
-            Gaze(12, new Vector3(0, 2, 0), Down);
-            // Reported again, as the input system's update before rendering does: no new sample.
-            Gaze(18, new Vector3(0, 2, 0), Down);
+            Gaze(12, Vector3.up, Down);
             Gaze(25, new Vector3(8, 1, 0), Down);
             var gaze = new GazeSource(_record, RecordQueriesTests.Child, GazePosition, GazeRotation,
                 EyeGazeCoordinateSystem.World).Serving();
@@ -197,6 +195,8 @@ namespace PLUME.Tests
             // one held from before: the whole range, 25 ns.
             Assert.That(served.Select(sample => sample.Time),
                 Is.EqualTo(new[] { TimeRange.ToSeconds(12), TimeRange.ToSeconds(25) }));
+            // The one at 12 reports the gaze held since 5 again: kept, told.
+            Assert.That(served.Select(sample => sample.Repeats), Is.EqualTo(new[] { true, false }));
             Assert.That(gaze.Served.Used, Is.EqualTo(25));
             Assert.That(gaze.Served.Total, Is.EqualTo(25));
             Assert.That(gaze.Unusable(TimeRange.FromNanoseconds(10, 35)), Is.Null);
