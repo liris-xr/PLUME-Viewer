@@ -42,7 +42,6 @@ namespace PLUME.UI.Element
         private readonly VisualElement _markerStem;
 
         private ulong _time;
-        private ulong _duration;
         private ulong _timeDivisionDuration;
         private float _timeDivisionWidth;
 
@@ -72,19 +71,9 @@ namespace PLUME.UI.Element
             UpdateTimeOffset();
         }
 
-        /// <summary>Spans the marker over a duration from its time, e.g. while the headset is off.</summary>
-        public void SetDuration(ulong duration)
-        {
-            _duration = duration;
-            UpdateTimeOffset();
-        }
-
         private void UpdateTimeOffset()
         {
             _marker.Q("time-offset").style.left = _time / (float)TimeDivisionDuration * TimeDivisionWidth;
-            var width = Mathf.Max(1, _duration / (float)TimeDivisionDuration * TimeDivisionWidth);
-            _markerStem.style.minWidth = width;
-            _markerStem.style.maxWidth = width;
         }
 
         public ulong TimeDivisionDuration

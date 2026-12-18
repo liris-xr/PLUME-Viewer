@@ -10,8 +10,8 @@ namespace PLUME.Viewer
 {
     /// <summary>
     /// The context of the session that the recorder wrote: what qualifies the data over time (the headset off, the
-    /// application unfocused, a device's tracking lost, a recenter, the frame hitches, the haptic impulses), shown on
-    /// the timeline, and the setup, shown with the record's information. Records without them have none.
+    /// application unfocused, a device's tracking lost, a recenter, the frame hitches, the haptic impulses), not shown for
+    /// now, and the setup, shown with the record's information. Records without them have none.
     /// </summary>
     internal static class SessionContext
     {

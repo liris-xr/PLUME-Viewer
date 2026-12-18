@@ -149,7 +149,7 @@ namespace PLUME.Viewer
 
             var groups = new Dictionary<string, MarkerGroup>();
 
-            void AddMarker(RawSample<Marker> s, ulong duration)
+            foreach (var s in player.Record.MarkerSamples)
             {
                 var label = s.Payload.Label;
 
@@ -160,24 +160,13 @@ namespace PLUME.Viewer
                 }
 
                 var markerElement = new TimelineMarkerElement();
-                // A span is translucent, the markers within it showing through.
-                markerElement.SetColor(duration > 0 ? new Color(group.Color.r, group.Color.g, group.Color.b, 0.35f)
-                    : group.Color);
+                markerElement.SetColor(group.Color);
                 markerElement.SetTime(s.Timestamp);
-                markerElement.SetDuration(duration);
                 Timeline.AddMarker(markerElement);
 
                 group.Samples.Add(s);
                 group.Elements.Add(markerElement);
             }
-
-            foreach (var s in player.Record.MarkerSamples)
-                AddMarker(s, 0);
-
-            // The session's context, listed and shown as markers: e.g. a span while the headset is off.
-            foreach (var events in SessionContext.Of(player.Record.OtherSamples, player.Record.Duration))
-            foreach (var (start, end) in events.Spans)
-                AddMarker(new RawSample<Marker>(start, new Marker { Label = events.Label }), end - start);
 
             foreach (var (markerLabel, group) in groups.OrderBy(pair => pair.Key))
             {
