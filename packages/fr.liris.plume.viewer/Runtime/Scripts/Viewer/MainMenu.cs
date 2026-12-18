@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using PLUME.Sample;
 using PLUME.UI.Element;
 using PLUME.Viewer.Pickers;
 using UnityEngine;
@@ -158,7 +159,10 @@ namespace PLUME.Viewer
             ShowDialog("Keyboard Shortcuts", body);
         }
 
-        private void ShowAbout()
+        private void ShowAbout() => ShowDialog("About PLUME", About());
+
+        /// <summary>The About dialog's rows: the viewer's version and Unity's.</summary>
+        internal static VisualElement About()
         {
             var version =
 #if UNITY_EDITOR
@@ -170,22 +174,24 @@ namespace PLUME.Viewer
             var body = new VisualElement();
             body.Add(Row("Viewer", version));
             body.Add(Row("Unity", Application.unityVersion));
-            ShowDialog("About PLUME", body);
+            return body;
         }
 
-        // What the record says of itself and of the session's setup.
-        private void ShowRecordInfo()
+        private void ShowRecordInfo() => ShowDialog("Record Info",
+            RecordInfo(_player.Record.metadata, _player.RecordPath, _player.Record.OtherSamples));
+
+        /// <summary>The Record Info dialog's rows: what the record says of itself and of the session's setup.</summary>
+        internal static VisualElement RecordInfo(RecordMetadata metadata, string path, IEnumerable<RawSample> samples)
         {
-            var metadata = _player.Record.metadata;
             var recorder = metadata.RecorderVersion;
             var body = new VisualElement();
             body.Add(Row("Name", metadata.Name));
             body.Add(Row("Recorder", $"{recorder?.Name} {recorder?.Major}.{recorder?.Minor}.{recorder?.Patch}"));
-            body.Add(Row("File", _player.RecordPath));
-            foreach (var (label, value) in SessionContext.Setup(metadata, _player.Record.OtherSamples))
+            body.Add(Row("File", path));
+            foreach (var (label, value) in SessionContext.Setup(metadata, samples))
                 body.Add(Row(label, value));
 
-            ShowDialog("Record Info", body);
+            return body;
         }
 
         private static VisualElement Row(string label, string value)
@@ -199,8 +205,7 @@ namespace PLUME.Viewer
 
         private static Label Text(string text, string className)
         {
-            // As written: a path's backslashes are no escapes, e.g. "\r" in "\rework" a carriage return.
-            var label = new Label(text) { parseEscapeSequences = false, enableRichText = false };
+            var label = new Label(text).AsWritten();
             label.AddToClassList(className);
             return label;
         }

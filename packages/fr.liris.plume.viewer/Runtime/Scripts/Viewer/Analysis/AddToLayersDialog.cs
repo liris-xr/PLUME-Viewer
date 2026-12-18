@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using PLUME.UI.Element;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -140,7 +141,7 @@ namespace PLUME.Viewer
 
         private static Label Text(string text, string className)
         {
-            var label = new Label(text) { enableRichText = false };
+            var label = new Label(text).AsWritten();
             label.AddToClassList(className);
             return label;
         }

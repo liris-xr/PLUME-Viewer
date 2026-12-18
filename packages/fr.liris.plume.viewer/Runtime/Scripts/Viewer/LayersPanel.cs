@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using PLUME.UI.Element;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -116,7 +117,7 @@ namespace PLUME.Viewer
             visible.RegisterValueChangedCallback(evt => _layers.SetVisible(layer, view, evt.newValue));
             row.Add(visible);
 
-            var label = new Label(view.Name) { tooltip = view.Caption };
+            var label = new Label(view.Name) { tooltip = view.Caption }.AsWritten();
             label.AddToClassList("layers-panel__entry-name");
             label.EnableInClassList("layers-panel__entry-name--hidden", !entry.Visible);
             row.Add(label);

@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using PLUME.UI.Element;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.UIElements;
@@ -694,7 +695,7 @@ namespace PLUME.Viewer.Visualizers
                 Visualizer = visualizer;
                 Root = Resources.Load<VisualTreeAsset>(ContainerTemplatePath).Instantiate();
                 Root.styleSheets.Add(Resources.Load<StyleSheet>(StyleSheetPath));
-                Root.Q<Toggle>().Q<Label>().text = title ?? visualizer.Title;
+                Root.Q<Toggle>().Q<Label>().AsWritten().text = title ?? visualizer.Title;
 
                 Error.style.display = DisplayStyle.None;
                 try
