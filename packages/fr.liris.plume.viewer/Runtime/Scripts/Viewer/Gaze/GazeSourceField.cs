@@ -137,12 +137,21 @@ namespace PLUME.Viewer
         public GazeSource Read()
         {
             var record = ReplayObjects.IsAvailable ? ReplayObjects.Record : null;
+            _read = (record, _camera.value, _position.value, _rotation.value, GazeChoices.Version);
             if (record == null)
                 return Gaze;
 
             Refresh(record, GuidList.Parse(_camera.value).FirstOrDefault(), _position.ActionName, _rotation.ActionName);
             return Gaze;
         }
+
+        // What Read was last given: _read is compared every frame, Read itself allocates.
+        private (Record Record, string Camera, string Position, string Rotation, int Choices) _read;
+
+        /// <summary>Whether <see cref="Read"/> could read another gaze since last called: its fields, the record or a
+        /// choice changed. Not the time range, which Read is called again for with the other fields.</summary>
+        public bool Changed => (ReplayObjects.IsAvailable ? ReplayObjects.Record : null, _camera.value, _position.value,
+            _rotation.value, GazeChoices.Version) != _read;
 
         /// <summary>Shows a gaze source set in the parameters, e.g. before a record is loaded.</summary>
         public void Show(GazeSource gaze)

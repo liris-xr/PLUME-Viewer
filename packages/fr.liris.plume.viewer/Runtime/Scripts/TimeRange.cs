@@ -7,7 +7,7 @@ namespace PLUME.Viewer
     /// <see cref="Bounds"/>), e.g. the record's whole duration (see <see cref="Record.FullRange"/>). The record keeps
     /// its times in nanoseconds: they are converted here, and only here.
     /// </summary>
-    public readonly struct TimeRange
+    public readonly struct TimeRange : IEquatable<TimeRange>
     {
         private readonly double _boundsStart;
         private readonly double _boundsEnd;
@@ -67,5 +67,14 @@ namespace PLUME.Viewer
         internal ulong StartNanoseconds => ToNanoseconds(Start);
 
         internal ulong EndNanoseconds => ToNanoseconds(End);
+
+        // Typed, as the fields compare their range every frame: the struct's default equality boxes it.
+        public bool Equals(TimeRange other) => Start == other.Start && End == other.End &&
+                                               _isBounded == other._isBounded && _boundsStart == other._boundsStart &&
+                                               _boundsEnd == other._boundsEnd;
+
+        public override bool Equals(object obj) => obj is TimeRange other && Equals(other);
+
+        public override int GetHashCode() => HashCode.Combine(Start, End, _isBounded, _boundsStart, _boundsEnd);
     }
 }
