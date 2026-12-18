@@ -41,7 +41,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
 
     /// <summary>
     /// The scanpath: the gaze fixations and smooth pursuits in the order they came, anchored to the objects looked at
-    /// (see <see cref="GazeFixationDetector.DetectAsync"/>), as a table, drawn by the <see cref="Scanpath"/>
+    /// (see <see cref="GazeEventReplay.DetectAsync"/>), as a table, drawn by the <see cref="Scanpath"/>
     /// visualizer.
     /// </summary>
     public class ScanpathAnalysis : Analysis<ScanpathParameters, ScanpathResult>
@@ -52,7 +52,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
 
         public override async Task<ScanpathResult> Generate(ScanpathParameters parameters)
         {
-            var detected = await GazeFixationDetector.DetectAsync(Record, parameters.Range, parameters.Gaze,
+            var detected = await GazeEventReplay.DetectAsync(Record, parameters.Range, parameters.Gaze,
                 parameters.Ignored, parameters.Fixations);
             var result = new ScanpathResult(TableOf(detected.InOrder), detected);
             if (detected.Warning is { } warning)

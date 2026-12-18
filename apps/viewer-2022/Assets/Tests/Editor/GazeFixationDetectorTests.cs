@@ -222,7 +222,7 @@ namespace PLUME.Tests
             DetectMeasured(IReadOnlyList<(GazeSample Sample, PickHit? Hit, RecordedObject<GameObject> Unit)> samples,
                 FixationParameters parameters = null)
         {
-            var noise = GazeFixationDetector.MeasureNoise(samples
+            var noise = GazeNoise.Measure(samples
                 .Select(entry => (entry.Sample.Time, entry.Sample.Pose.forward, entry.Sample.Pose.forward)).ToList(),
                 parameters);
             var detector = new GazeFixationDetector(parameters, noise);
@@ -365,7 +365,7 @@ namespace PLUME.Tests
             var noisy = Coloured((int)(10 * Rate), 0.45, 0.05, 2)
                 .Select((noise, i) => AtTheWall(i / Rate, noise.x, noise.y)).ToList();
 
-            var cleanNoise = GazeFixationDetector.MeasureNoise(clean
+            var cleanNoise = GazeNoise.Measure(clean
                 .Select(entry => (entry.Item1.Time, entry.Item1.Pose.forward, entry.Item1.Pose.forward)).ToList());
             var (fixations, _, noisyNoise) = DetectMeasured(noisy);
 
@@ -504,6 +504,43 @@ namespace PLUME.Tests
             }
             else
                 Assert.That(fixations[0].Target, Is.EqualTo(FixationTarget.Sky));
+        }
+
+        [Test]
+        public void ASpreadsDispersion_IsItsFarthestGazeFromTheirMean_ThroughItsHull()
+        {
+            var random = new Random(3);
+            var spread = new GazeSpread();
+            var gazes = new List<Vector2>();
+            for (var i = 0; i < 200; i++)
+            {
+                var gaze = new Vector2((float)random.NextDouble(), (float)random.NextDouble());
+                var mean = (gazes.Aggregate(Vector2.zero, (sum, g) => sum + g) + gaze) / (gazes.Count + 1);
+                var expected = gazes.Append(gaze).Max(g => (g - mean).magnitude);
+
+                Assert.That(spread.With(gaze), Is.EqualTo(expected).Within(1e-5f));
+                spread.Add(gaze);
+                gazes.Add(gaze);
+                Assert.That(spread.Dispersion, Is.EqualTo(expected).Within(1e-5f));
+            }
+        }
+
+        [Test]
+        public void TheEyesSpeed_LessItsMedianAround_IsNoneForASteadyTurn_AndAJumpForASaccade()
+        {
+            // The eye turning 20°/s for 0.5 s, then 300°/s for 30 ms, then still, at the rate.
+            var times = Times(0, 1).ToList();
+            float Yaw(double t) => t < 0.5 ? 20 * (float)t : t < 0.53 ? 10 + 300 * (float)(t - 0.5) : 19;
+            var samples = times.Select(t => new TimedDirection(t, Quaternion.Euler(0, Yaw(t), 0) * Vector3.forward))
+                .ToArray();
+            var sorted = Array.Empty<float>();
+            float SpeedAt(double time) => EyeVelocity.Speed(samples, 0, samples.Length,
+                times.FindIndex(t => t >= time), 0.015 + 1e-6, 0.075, ref sorted);
+
+            Assert.That(EyeVelocity.Velocity(samples, 0, samples.Length, 30, 0.015 + 1e-6, 0.075).magnitude,
+                Is.EqualTo(20).Within(0.5f));
+            Assert.That(SpeedAt(0.25), Is.LessThan(1));
+            Assert.That(SpeedAt(0.515), Is.GreaterThan(150));
         }
     }
 }

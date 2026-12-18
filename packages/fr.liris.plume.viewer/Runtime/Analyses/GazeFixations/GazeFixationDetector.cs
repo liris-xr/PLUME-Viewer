@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using UnityEngine;
-using UnityEngine.Rendering;
+using static PLUME.Viewer.Analyses.GazeFixations.GazeGeometry;
 
 namespace PLUME.Viewer.Analyses.GazeFixations
 {
@@ -87,107 +87,6 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         [Tooltip("A gaze this close to the edge of an object in front of what it hits looks at that object: a small " +
                  "or thin one is not lost to what is behind it for the eye tracker's inaccuracy.")]
         public float ObjectTolerance = 1;
-    }
-
-    /// <summary>
-    /// How noisy a recording's gaze is, measured on all its samples before its fixations are told (see
-    /// <see cref="GazeFixationDetector.DetectAsync"/>): the saccade thresholds its noise allows, its precision, and how
-    /// its noise drifts over time.
-    /// <para>
-    /// The thresholds are Nyström and Holmqvist's (2010), data-driven: the peak threshold the median plus 6 standard
-    /// deviations of the speeds under it, iterated from <see cref="FixationParameters.SaccadeVelocity"/> until it
-    /// settles, between 30°/s and it, the onset threshold the median plus 3, at least half the peak's; robust
-    /// estimators (the median absolute deviation), for VR's few samples per saccade not to inflate them. The speed is
-    /// the eye's in the head less its median over 200 ms around (see <see cref="GazeFixationDetector"/>): the slow
-    /// motion of the eye counter-rotating as the head turns cancelled, which would raise them.
-    /// </para>
-    /// <para>
-    /// The noise is measured where the gaze is slow, below the onset threshold both in the head and in the world, by
-    /// its variogram up to 200 ms, from the median of the squared second differences of samples a lag apart, which a
-    /// steady motion, e.g. a smooth pursuit, leaves out: its precision is the RMS sample-to-sample angle and the
-    /// standard deviation (Holmqvist et al. 2012), the latter from the variogram's sill, and its autocovariance
-    /// follows. Eye trackers filter their gaze, so its noise is coloured, correlated over tens of milliseconds
-    /// (Niehorster et al. 2021): a line fitted to noise alone slopes far more than for white noise, which a smooth
-    /// pursuit's test must allow for.
-    /// </para>
-    /// </summary>
-    public sealed class GazeNoise
-    {
-        /// <summary>A fixation's dispersion limit is at least this many times the precision: a sample of Gaussian noise
-        /// strays past it about once in ten thousand.</summary>
-        public const float DispersionPerPrecision = 3;
-
-        /// <summary>The lowest saccade threshold, in degrees per second, that of Tobii's I-VT filter (Olsen 2012): the
-        /// eye's velocity at 90–200 Hz, over a 30 ms window, is no finer.</summary>
-        public const float MinSaccadeVelocity = 30;
-
-        // The autocovariance of the noise along each axis across the gaze, in squared degrees, every lag step from 0,
-        // 0 past its last: null when not measured.
-        private readonly double[] _autocovariance;
-        private readonly double _lagStep;
-
-        internal GazeNoise(float saccadeVelocity, float saccadeOnsetVelocity, float precision, float sampleToSample,
-            double lagStep = 0, double[] autocovariance = null)
-        {
-            SaccadeVelocity = saccadeVelocity;
-            SaccadeOnsetVelocity = saccadeOnsetVelocity;
-            Precision = precision;
-            SampleToSample = sampleToSample;
-            _lagStep = lagStep;
-            _autocovariance = autocovariance;
-        }
-
-        /// <summary>The peak threshold, in degrees per second: a saccade's samples, faster than the onset threshold,
-        /// reach it.</summary>
-        public float SaccadeVelocity { get; }
-
-        /// <summary>Where a saccade starts and ends, in degrees per second.</summary>
-        public float SaccadeOnsetVelocity { get; }
-
-        /// <summary>The standard deviation of the gaze around where it holds, in degrees: the RMS angle between a
-        /// sample and the samples' mean.</summary>
-        public float Precision { get; }
-
-        /// <summary>The RMS angle between samples in a row, in degrees.</summary>
-        public float SampleToSample { get; }
-
-        /// <summary>The dispersion fixations are held within: at least that asked, and
-        /// <see cref="DispersionPerPrecision"/> times the precision, for the noise not to split them.</summary>
-        public float DispersionLimit(float dispersion) => Mathf.Max(dispersion, DispersionPerPrecision * Precision);
-
-        /// <summary>
-        /// The variance of the slope of the least-squares line fitted to the noise alone, along each axis, for that
-        /// many samples evenly over a duration in seconds: in squared degrees per second, 0 unless measured.
-        /// </summary>
-        internal double SlopeVariance(int count, double duration)
-        {
-            if (_autocovariance == null || count < 3 || duration <= 0)
-                return 0;
-
-            var step = duration / (count - 1);
-            // Samples farther apart are uncorrelated.
-            var reach = (int)(_lagStep * (_autocovariance.Length - 1) / step);
-            double spread = 0, sum = 0;
-            for (var i = 0; i < count; i++)
-            {
-                var ti = i * step - duration / 2;
-                spread += ti * ti;
-                for (var j = Math.Max(0, i - reach); j <= Math.Min(count - 1, i + reach); j++)
-                    sum += ti * (j * step - duration / 2) * Autocovariance(Math.Abs(i - j) * step);
-            }
-
-            return Math.Max(sum, 0) / (spread * spread);
-        }
-
-        // Interpolated between the lags measured.
-        private double Autocovariance(double lag)
-        {
-            var at = lag / _lagStep;
-            var below = (int)at;
-            if (below >= _autocovariance.Length - 1)
-                return 0;
-            return _autocovariance[below] + (_autocovariance[below + 1] - _autocovariance[below]) * (at - below);
-        }
     }
 
     /// <summary>What a gaze fixation is anchored to.</summary>
@@ -350,8 +249,8 @@ namespace PLUME.Viewer.Analyses.GazeFixations
     /// within the dispersion of the mean of both, then those shorter than <see cref="FixationParameters.MinDuration"/>
     /// dropped; a fixation so merged is then merged with the one before when their spots, each of all its windows, are
     /// close enough: its first window alone, e.g. the end of a corrective saccade, may not be. A fixation goes to the
-    /// object most of its samples hit, the parts of an object counted as one (see <see cref="DetectAsync"/>), so
-    /// samples flipping to the background at an edge stay in it. What a sample hits is the first surface drawn along
+    /// object most of its samples hit, the parts of an object counted as one (see
+    /// <see cref="GazeEventReplay.DetectAsync"/>), so samples flipping to the background at an edge stay in it. What a sample hits is the first surface drawn along
     /// its gaze: an object passing in front of the spot is hit instead, counted as an edge sample while the spot stays
     /// the same.
     /// </para>
@@ -395,11 +294,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
 
         // A smooth pursuit's motion is fitted by lines over this time, in seconds: long enough for the noise to average
         // out, short enough for a curved path to be about straight.
-        private const double SteadyTime = 0.2;
-
-        // The eye's velocity is less its median over this long on either side, in seconds: a saccade, 80 ms at most,
-        // is less than half of it.
-        private const double MedianTime = 0.1;
+        internal const double SteadyTime = 0.2;
 
         // A glissade, the eye settling after a saccade, lasts this long at most, in seconds (Nyström and Holmqvist
         // 2010).
@@ -430,17 +325,17 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         private int _first;
         private int _next;
         private int _count;
-        private Window _window;
+        private FixationWindow _window;
         // The last windows merged, kept until a window that cannot merge with them, at least as long as the shortest
         // fixation, replaces them.
-        private Window _pending;
+        private FixationWindow _pending;
         // The fixation before the pending one, kept until the pending one is complete, which may merge with it.
-        private Window _previous;
+        private FixationWindow _previous;
         private double _lastTime = double.NegativeInfinity;
 
         /// <param name="parameters">Its rules, the defaults when null.</param>
-        /// <param name="noise">The noise of the gaze to be added (see <see cref="MeasureNoise"/>), which its saccade
-        /// thresholds, dispersion limit and smooth pursuits' test adapt to; when null, the saccade threshold is
+        /// <param name="noise">The noise of the gaze to be added (see <see cref="GazeNoise.Measure"/>), which its
+        /// saccade thresholds, dispersion limit and smooth pursuits' test adapt to; when null, the saccade threshold is
         /// <see cref="FixationParameters.SaccadeVelocity"/>, the dispersion limit
         /// <see cref="FixationParameters.Dispersion"/>, and a pursuit's test takes the noise as white.</param>
         public GazeFixationDetector(FixationParameters parameters = null, GazeNoise noise = null)
@@ -480,242 +375,6 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         private double PursuitMaxVelocity { get; }
         private double PursuitNoiseGuard { get; }
 
-        /// <summary>
-        /// The gaze fixations and smooth pursuits of a time range of a record, replaying it twice: each gaze sample, at
-        /// the eye tracker's rate, picks what its centre hits (see <see cref="GazeSource.Pick"/>), the first surface
-        /// drawn along it, through the objects ignored, or an object in front of it within
-        /// <see cref="FixationParameters.ObjectTolerance"/> (see <see cref="Frame.PickAsync"/>). Each in time order,
-        /// named after its object as the hierarchy named it when first hit; with the noise of the gaze, measured on all
-        /// its samples first (see <see cref="MeasureNoise"/>), which the detection adapts to.
-        /// <para>
-        /// The parts of an object count as one for the object a fixation is on: the nearest of the object hit and its
-        /// ancestors with a rigidbody, which moves as one body, e.g. an interactable and its visuals; else, in the XR
-        /// rig, the tracked device it hangs from in the rig's tracking space, e.g. a controller with its thumbstick,
-        /// buttons and base; else the object hit. A fixation on an object of several parts is then neither split
-        /// between them nor lost to the background around them.
-        /// </para>
-        /// </summary>
-        public static async Task<GazeEvents> DetectAsync(Record record, TimeRange range, GazeSource gaze, RecordedObject<GameObject>[] ignored,
-                FixationParameters parameters)
-        {
-            parameters ??= new FixationParameters();
-            // The first replay draws what each sample hits, read back once at its end: a GPU round trip per sample
-            // would cost more than all the rest. The second feeds them to the detector, with the frames' poses.
-            var picked = new List<(int Frame, IReadOnlyList<GazeSample> Samples, Quaternion Head,
-                Task<PickHit?>[] Hits)>();
-            var index = 0;
-            await foreach (var frame in record.ReplayFramesAsync(range))
-            {
-                frame.Hide(ignored);
-                var samples = gaze.SamplesIn(frame);
-                if (samples.Count > 0)
-                {
-                    var hits = new Task<PickHit?>[samples.Count];
-                    // A repeat's pick is not read.
-                    for (var i = 0; i < hits.Length; i++)
-                        hits[i] = samples[i].Repeats
-                            ? Task.FromResult<PickHit?>(null)
-                            : gaze.PickAsync(frame, samples[i].Pose, parameters.ObjectTolerance);
-                    picked.Add((index, samples, frame.Find(gaze.Camera).transform.rotation, hits));
-                }
-
-                index++;
-            }
-
-            AsyncGPUReadback.WaitAllRequests();
-
-            var noise = MeasureNoise(picked.SelectMany(entry => entry.Samples.Where(sample => !sample.Repeats)
-                .Select(sample => (sample.Time, Quaternion.Inverse(entry.Head) * sample.Pose.forward,
-                    sample.Pose.forward))).ToList(), parameters);
-            var detector = new GazeFixationDetector(parameters, noise);
-            var names = new Dictionary<RecordedObject<GameObject>, string>();
-            // shortcut: an object's unit is taken where it first is, an object reparented later, e.g. by a grab that
-            // parents, keeps it; look it up per frame if a record needs it.
-            var units = new Dictionary<RecordedObject<GameObject>, RecordedObject<GameObject>>();
-            var next = 0;
-            index = 0;
-            await foreach (var frame in record.ReplayFramesAsync(range))
-            {
-                if (next == picked.Count || picked[next].Frame != index++)
-                    continue;
-
-                var (_, samples, head, hits) = picked[next++];
-                // Made once a frame, not per sample.
-                Func<RecordedObject<GameObject>, Pose?> poseOf = frame.PoseOf;
-                Func<SurfacePoint, (Vector3 Position, Vector3 Normal)?> locate = frame.Locate;
-                for (var i = 0; i < hits.Length; i++)
-                {
-                    var hit = await hits[i];
-                    var unit = default(RecordedObject<GameObject>);
-                    if (hit is { Object: { IsEmpty: false } obj })
-                    {
-                        if (!names.ContainsKey(obj))
-                            names[obj] = frame.Find(obj)?.name;
-                        if (!units.TryGetValue(obj, out unit))
-                            units[obj] = unit = UnitOf(frame, obj, gaze.Camera);
-                    }
-
-                    detector.Add(samples[i], head, hit, poseOf, locate, unit);
-                }
-            }
-
-            var detected = detector.Finish();
-            foreach (var gazeEvent in detected.InOrder)
-                gazeEvent.Name = gazeEvent.Target switch
-                {
-                    FixationTarget.Sky => "(sky)",
-                    FixationTarget.Unidentified => "(unidentified)",
-                    FixationTarget.World => "(world)",
-                    _ => names.TryGetValue(gazeEvent.Object, out var name) && name != null
-                        ? name
-                        : gazeEvent.Object.ToString()
-                };
-            return detected;
-        }
-
-        /// <summary>The noise of gaze samples (see <see cref="GazeNoise"/>), in time order without repeats.</summary>
-        /// <param name="samples">Each sample's time in seconds, the direction of its gaze in the head, and in the
-        /// world.</param>
-        /// <param name="parameters">The rules of the detection, the defaults when null.</param>
-        internal static GazeNoise MeasureNoise(IReadOnlyList<(double Time, Vector3 EyeInHead, Vector3 Gaze)> samples,
-            FixationParameters parameters = null)
-        {
-            parameters ??= new FixationParameters();
-            var count = samples.Count;
-            var halfWindow = parameters.VelocityWindow / 2 + 1e-6;
-            var inHead = new Moment[count];
-            // The gaze in the world, in place of the eye in the head, for its velocity there.
-            var inWorld = new Moment[count];
-            for (var i = 0; i < count; i++)
-            {
-                inHead[i] = new Moment { Time = samples[i].Time, EyeInHead = samples[i].EyeInHead };
-                inWorld[i] = new Moment { Time = samples[i].Time, EyeInHead = samples[i].Gaze };
-            }
-
-            var sorted = Array.Empty<float>();
-            var speeds = new float[count];
-            for (var i = 0; i < count; i++)
-                speeds[i] = Speed(inHead, 0, count, i, halfWindow, parameters.MaxGap, ref sorted);
-
-            // Nyström and Holmqvist's iteration, by the median and the median absolute deviation.
-            var ascending = (float[])speeds.Clone();
-            Array.Sort(ascending);
-            var deviations = new float[count];
-            double peak = parameters.SaccadeVelocity, median = 0, sigma = 0;
-            for (var iteration = 0; iteration < 100; iteration++)
-            {
-                var under = 0;
-                while (under < count && ascending[under] < peak)
-                    under++;
-                if (under == 0)
-                    break;
-                median = Median(ascending, 0, under);
-                for (var i = 0; i < under; i++)
-                    deviations[i] = Mathf.Abs(ascending[i] - (float)median);
-                Array.Sort(deviations, 0, under);
-                // The standard deviation of normal data.
-                sigma = 1.4826 * Median(deviations, 0, under);
-                var next = median + 6 * sigma;
-                var settled = Math.Abs(next - peak) < 1;
-                peak = next;
-                if (settled)
-                    break;
-            }
-
-            var saccadeVelocity = Mathf.Min(parameters.SaccadeVelocity,
-                Mathf.Max(GazeNoise.MinSaccadeVelocity, (float)peak));
-            var onset = Mathf.Clamp((float)(median + 3 * sigma), saccadeVelocity / 2, saccadeVelocity);
-
-            // The runs of still samples, -1 for none, each from its first.
-            var runOf = new int[count];
-            for (var i = 0; i < count; i++)
-            {
-                var still = speeds[i] <= onset && Velocity(inWorld, 0, count, i, halfWindow, parameters.MaxGap)
-                    .magnitude <= onset;
-                runOf[i] = !still ? -1
-                    : i > 0 && runOf[i - 1] >= 0 && samples[i].Time - samples[i - 1].Time <= parameters.MaxGap
-                        ? runOf[i - 1]
-                        : i;
-            }
-
-            // The semivariogram along each axis, by lags of the median step between samples, up to a smooth pursuit's
-            // span, from second differences, which steady motion under the onset threshold, e.g. a pursuit or the
-            // parallax of a walking eye, does not change: their 2D squares, Rayleigh distributed if Gaussian, have a
-            // mean of their median over ln 2, 4 (4 γ(k) - γ(2k)) for the semivariogram γ.
-            var steps = new List<double>();
-            for (var i = 1; i < count; i++)
-                if (samples[i].Time - samples[i - 1].Time <= parameters.MaxGap)
-                    steps.Add(samples[i].Time - samples[i - 1].Time);
-            if (steps.Count == 0)
-                return new GazeNoise(saccadeVelocity, onset, 0, 0);
-            steps.Sort();
-            var lagStep = steps[steps.Count / 2];
-            var lags = Math.Max(1, (int)Math.Round(SteadyTime / lagStep));
-            var second = new List<double> { 0 };
-            var squares = new float[count];
-            for (var lag = 1; lag <= lags; lag++)
-            {
-                var triples = 0;
-                for (var i = 0; i + 2 * lag < count; i++)
-                    if (runOf[i] >= 0 && runOf[i + 2 * lag] == runOf[i])
-                        squares[triples++] = (samples[i].Gaze - 2 * samples[i + lag].Gaze + samples[i + 2 * lag].Gaze)
-                            .sqrMagnitude * Mathf.Rad2Deg * Mathf.Rad2Deg;
-                // Too few to tell.
-                if (triples < 10)
-                    break;
-                Array.Sort(squares, 0, triples);
-                second.Add(Median(squares, 0, triples) / Math.Log(2) / 4);
-            }
-
-            lags = second.Count - 1;
-            if (lags == 0)
-                return new GazeNoise(saccadeVelocity, onset, 0, 0);
-            // shortcut: the noise is taken as uncorrelated past the longest lag measured, a pursuit's span, its sill
-            // reached there; measure longer lags if a tracker's noise drifts much more slowly.
-            var semivariogram = new double[lags + 1];
-            var sill = Math.Max(second[lags] / 3, 0);
-            for (var lag = lags; lag >= 1; lag--)
-                semivariogram[lag] = Math.Max((second[lag] + (2 * lag >= lags ? sill : semivariogram[2 * lag])) / 4, 0);
-            var autocovariance = semivariogram.Select(gamma => Math.Max(sill - gamma, 0)).ToArray();
-            autocovariance[0] = sill;
-            return new GazeNoise(saccadeVelocity, onset, (float)Math.Sqrt(2 * sill),
-                (float)(2 * Math.Sqrt(semivariogram[1])), lagStep, autocovariance);
-        }
-
-        // In degrees, exact for small angles, which Vector3.Angle's arc cosine rounds to hundredths of a degree.
-        private static float Angle(Vector3 from, Vector3 to) =>
-            Mathf.Atan2(Vector3.Cross(from, to).magnitude, Vector3.Dot(from, to)) * Mathf.Rad2Deg;
-
-        // The median of a sorted segment.
-        private static double Median(float[] sorted, int start, int length) => length % 2 == 1
-            ? sorted[start + length / 2]
-            : (sorted[start + length / 2 - 1] + sorted[start + length / 2]) / 2.0;
-
-        // The unit of an object hit (see DetectAsync); the object itself when that unit is not recorded.
-        private static RecordedObject<GameObject> UnitOf(Frame frame, RecordedObject<GameObject> obj,
-            RecordedObject<Camera> camera)
-        {
-            var hit = frame.Find(obj)?.transform;
-            if (hit == null)
-                return obj;
-            var trackingSpace = frame.Find(camera)?.transform.parent;
-            Transform unit = null;
-#if PHYSICS_ENABLED
-            for (var t = hit; unit == null && t != null; t = t.parent)
-                if (t.TryGetComponent<Rigidbody>(out _))
-                    unit = t;
-#endif
-            for (var t = hit; unit == null && trackingSpace != null && t.parent != null; t = t.parent)
-                if (t.parent == trackingSpace)
-                    unit = t;
-            if (unit == null || unit == hit)
-                return obj;
-            foreach (var (recorded, go) in frame.Objects)
-                if (go.transform == unit)
-                    return recorded;
-            return obj;
-        }
-
         /// <summary>Adds the next gaze sample.</summary>
         /// <param name="head">The head's rotation in the world at the sample's time, e.g. its XR camera's: the gaze's
         /// velocity is that of the eye in it.</param>
@@ -725,7 +384,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         /// <param name="locate">Where a point of a surface is at the sample's time, null when it cannot be located, e.g.
         /// <c>frame.Locate</c>; none when null, the spots then placed where their objects are.</param>
         /// <param name="unit">What the object hit counts as for the object most samples hit, e.g. a controller for its
-        /// thumbstick (see <see cref="DetectAsync"/>); the object hit when empty.</param>
+        /// thumbstick (see <see cref="GazeEventReplay.DetectAsync"/>); the object hit when empty.</param>
         public void Add(GazeSample sample, Quaternion head, PickHit? hit,
             Func<RecordedObject<GameObject>, Pose?> poseOf,
             Func<SurfacePoint, (Vector3 Position, Vector3 Normal)?> locate = null,
@@ -785,7 +444,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
 
         // A fixation, complete: the samples before it classified, then it kept unless its gaze moves over what it looks
         // at as in a smooth pursuit, its samples then classified as the others.
-        private void Emit(Window window)
+        private void Emit(FixationWindow window)
         {
             var fixation = window.ToFixation(Dispersion);
             ClassifyBefore(fixation.Start);
@@ -818,7 +477,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             // least to the one before.
             var time = _next < _count ? _moments[_next].Time : _lastTime;
             var first = Math.Max(_first, _next - 1);
-            while (first > _first && time - _moments[first - 1].Time <= HalfWindow + MedianTime)
+            while (first > _first && time - _moments[first - 1].Time <= HalfWindow + EyeVelocity.MedianTime)
                 first--;
             _first = first;
         }
@@ -870,7 +529,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         // or more, going farther than the dispersion limit, which a hand's tremor or slow drift does not: the gaze, held
         // within that limit of the spot, moved in the world too. Still stretches too short for a fixation are neither,
         // as short fixations are dropped elsewhere. A pursuit's path, in the world, is where the spot was.
-        private List<(double Start, double End, SmoothPursuit Pursuit)> Followed(Window window)
+        private List<(double Start, double End, SmoothPursuit Pursuit)> Followed(FixationWindow window)
         {
             var track = window.SpotTrack();
             var count = track.Count;
@@ -1006,80 +665,8 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             return run >= 2 && peak;
         }
 
-        private float Speed(int index) => Speed(_moments, _first, _count, index, HalfWindow, MaxGap, ref _sorted);
-
-        // The eye's speed in the head at a sample less its median velocity within MedianTime on either side, not
-        // across a gap, in degrees per second.
-        private static float Speed(Moment[] moments, int first, int count, int index, double halfWindow, double maxGap,
-            ref float[] sorted)
-        {
-            var time = moments[index].Time;
-            var from = index;
-            while (from > first && moments[from].Time - moments[from - 1].Time <= maxGap &&
-                   time - moments[from - 1].Time <= MedianTime)
-                from--;
-            var to = index;
-            while (to < count - 1 && moments[to + 1].Time - moments[to].Time <= maxGap &&
-                   moments[to + 1].Time - time <= MedianTime)
-                to++;
-
-            var length = to - from + 1;
-            if (sorted.Length < 3 * length)
-                sorted = new float[3 * length];
-            var velocity = Vector3.zero;
-            for (var i = from; i <= to; i++)
-            {
-                var v = Velocity(moments, first, count, i, halfWindow, maxGap);
-                if (i == index)
-                    velocity = v;
-                sorted[i - from] = v.x;
-                sorted[length + i - from] = v.y;
-                sorted[2 * length + i - from] = v.z;
-            }
-
-            var median = Vector3.zero;
-            for (var axis = 0; axis < 3; axis++)
-            {
-                Array.Sort(sorted, axis * length, length);
-                median[axis] = (float)Median(sorted, axis * length, length);
-            }
-
-            return (velocity - median).magnitude;
-        }
-
-        // The velocity of the eye in the head at a sample, in degrees per second: the slope of the least-squares line
-        // through the gaze's directions in the head within half the velocity window on either side, at least its
-        // neighbours, not across a gap (a Savitzky-Golay differentiator, on uneven times).
-        private static Vector3 Velocity(Moment[] moments, int first, int count, int index, double halfWindow,
-            double maxGap)
-        {
-            var time = moments[index].Time;
-            var from = index;
-            while (from > first && moments[from].Time - moments[from - 1].Time <= maxGap &&
-                   (from == index || time - moments[from - 1].Time <= halfWindow))
-                from--;
-            var to = index;
-            while (to < count - 1 && moments[to + 1].Time - moments[to].Time <= maxGap &&
-                   (to == index || moments[to + 1].Time - time <= halfWindow))
-                to++;
-            if (from == to)
-                return Vector3.zero;
-
-            double meanTime = 0;
-            for (var i = from; i <= to; i++)
-                meanTime += moments[i].Time - time;
-            meanTime /= to - from + 1;
-            double spread = 0;
-            var slope = Vector3.zero;
-            for (var i = from; i <= to; i++)
-            {
-                var dt = moments[i].Time - time - meanTime;
-                spread += dt * dt;
-                slope += (float)dt * moments[i].EyeInHead;
-            }
-
-            return spread > 0 ? slope * (float)(Mathf.Rad2Deg / spread) : Vector3.zero;
-        }
+        private float Speed(int index) =>
+            EyeVelocity.Speed(_moments, _first, _count, index, HalfWindow, MaxGap, ref _sorted);
 
         // Keeps a sample, for its velocity, its motion over what it looks at, and where it lands.
         private void Keep(in Landing landing, Quaternion head, Func<RecordedObject<GameObject>, Pose?> poseOf,
@@ -1159,34 +746,6 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             return new Vector2(Vector3.Dot(offset, right), Vector3.Dot(offset, up));
         }
 
-        // The direction of a gaze from a direction towards a spot, as angles across the latter, in degrees, along the
-        // world's horizontal and up there: their length is the angle between them, exactly (an azimuthal equidistant
-        // projection), and near the spot the distance between two is the angle between their gazes.
-        private static Vector2 Across(Vector3 gaze, Vector3 toSpot)
-        {
-            var right = Vector3.Cross(Vector3.up, toSpot);
-            // shortcut: a spot straight up or down has no horizontal, and within a degree or so of it the axes turn
-            // with the spot; take the head's horizontal if gaze straight up or down matters.
-            right = right.sqrMagnitude > 1e-8f ? right.normalized : Vector3.right;
-            var up = Vector3.Cross(toSpot, right);
-            var across = new Vector2(Vector3.Dot(gaze, right), Vector3.Dot(gaze, up));
-            var sine = across.magnitude;
-            return sine > 0 ? across * (Mathf.Atan2(sine, Vector3.Dot(gaze, toSpot)) * Mathf.Rad2Deg / sine) : default;
-        }
-
-        // From an eye towards a point of an anchor's frame posed so; for the sky, the point is a direction.
-        private static Vector3 Towards(Anchor anchor, Vector3 point, Pose eye, Pose pose) =>
-            new AnchoredSpot(anchor.Target, anchor.Object, point).From(eye.position, pose);
-
-        private static Vector3 Place(Pose pose, Vector3 local) => pose.position + pose.rotation * local;
-
-        // The frame of a window's spot on an object posed so: at its surface point where it is located now, or where
-        // the object places it when it is not, along the object's axes.
-        private static Pose SurfacePose((SurfacePoint Point, Vector3 Local) reference, Pose objectPose,
-            Func<SurfacePoint, (Vector3 Position, Vector3 Normal)?> locate) =>
-            new(new AnchoredSpot(FixationTarget.Object, default, reference.Local, surface: reference.Point)
-                .PlaceOn(objectPose, locate?.Invoke(reference.Point)).Position, objectPose.rotation);
-
         private static Landing Land(GazeSample sample, PickHit? hit, Func<RecordedObject<GameObject>, Pose?> poseOf,
             RecordedObject<GameObject> unit)
         {
@@ -1209,7 +768,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         {
             if (_window == null)
             {
-                _window = new Window(landing);
+                _window = new FixationWindow(landing);
                 return;
             }
 
@@ -1221,7 +780,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             {
                 // Its object is gone.
                 Close();
-                _window = new Window(landing);
+                _window = new FixationWindow(landing);
                 return;
             }
 
@@ -1286,8 +845,8 @@ namespace PLUME.Viewer.Analyses.GazeFixations
 
         // Whether two windows in a row look at the same spot, close enough in time: their mean gazes close enough and
         // all their samples within the dispersion of the mean of both, on what they look at or, for an object, in the
-        // world (see Window.MergedOn).
-        private bool CanMerge(Window earlier, Window later)
+        // world (see FixationWindow.MergedOn).
+        private bool CanMerge(FixationWindow earlier, FixationWindow later)
         {
             var anchor = later.Majority;
             if (earlier.Majority != anchor || later.Start - earlier.End > MergeGap)
@@ -1300,13 +859,16 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         }
 
         // A sample kept: its time, its gaze's direction in the head, its motion over what it looks at, where it lands.
-        private struct Moment
+        private struct Moment : ITimedDirection
         {
             public double Time;
             public Vector3 EyeInHead;
             public Vector2 Path;
             public Vector2 WorldPath;
             public PursuitPoint Point;
+
+            double ITimedDirection.Time => Time;
+            Vector3 ITimedDirection.Direction => EyeInHead;
         }
 
         // The last sample on a thing hit, to measure the gaze's motion over it from.
@@ -1382,638 +944,5 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             }
         }
 
-        // Steady motion fitted to a path over time, span by span: the mean speed of their least-squares lines, and its
-        // standard error from the scatter around them or the noise of the gaze, whichever is larger.
-        private struct MotionFit
-        {
-            private readonly double _span;
-            private readonly GazeNoise _noise;
-            private double _originTime;
-            private Vector2 _originPath;
-            private Line _previous;
-            private Line _current;
-            private double _speeds;
-            private double _errors;
-            private int _samples;
-
-            public MotionFit(double span, GazeNoise noise)
-            {
-                this = default;
-                _span = span;
-                _noise = noise;
-            }
-
-            public double Duration { get; private set; }
-
-            public void Add(double time, Vector2 path)
-            {
-                if (_previous.Count + _current.Count == 0)
-                    (_originTime, _originPath) = (time, path);
-                var t = time - _originTime;
-                Duration = t;
-                // The one before is kept open, for a short last one to join it.
-                if (_current.Count > 0 && t - _current.First >= _span)
-                {
-                    Commit(_previous);
-                    (_previous, _current) = (_current, default);
-                }
-
-                _current.Add(t, path - _originPath);
-            }
-
-            // In the path's units per second, weighed by their samples.
-            public (double Speed, double Error) Result()
-            {
-                var fit = this;
-                var current = _current;
-                if (current.Count < 3 || current.Last - current.First < _span / 2)
-                {
-                    fit._previous.Add(current);
-                    current = default;
-                }
-
-                fit.Commit(fit._previous);
-                fit.Commit(current);
-                return fit._samples == 0
-                    ? (0, double.PositiveInfinity)
-                    : (fit._speeds / fit._samples, Math.Sqrt(fit._errors / fit._samples));
-            }
-
-            private void Commit(Line line)
-            {
-                if (line.Fit(_noise) is not { } fitted)
-                    return;
-                _speeds += fitted.Speed * line.Count;
-                _errors += fitted.Error * fitted.Error * line.Count;
-                _samples += line.Count;
-            }
-        }
-
-        // Sums for the least-squares line through points over time.
-        private struct Line
-        {
-            public int Count;
-            public double First;
-            public double Last;
-            private double _t, _tt, _x, _y, _tx, _ty, _xx, _yy;
-
-            public void Add(double t, Vector2 p)
-            {
-                if (Count == 0)
-                    First = t;
-                Last = t;
-                Count++;
-                _t += t;
-                _tt += t * t;
-                _x += p.x;
-                _y += p.y;
-                _tx += t * p.x;
-                _ty += t * p.y;
-                _xx += p.x * p.x;
-                _yy += p.y * p.y;
-            }
-
-            public void Add(Line other)
-            {
-                if (other.Count == 0)
-                    return;
-                if (Count == 0)
-                {
-                    this = other;
-                    return;
-                }
-
-                Last = other.Last;
-                Count += other.Count;
-                _t += other._t;
-                _tt += other._tt;
-                _x += other._x;
-                _y += other._y;
-                _tx += other._tx;
-                _ty += other._ty;
-                _xx += other._xx;
-                _yy += other._yy;
-            }
-
-            // Its velocity, in the points' units per second; none under 2 points.
-            public Vector2 Slope()
-            {
-                var spread = _tt - _t * _t / Count;
-                return spread > 0
-                    ? new Vector2((float)((_tx - _t * _x / Count) / spread), (float)((_ty - _t * _y / Count) / spread))
-                    : Vector2.zero;
-            }
-
-            // Its speed, less what the noise adds to it on average, and the standard error of each of its velocity's
-            // components, from the scatter around it, or that of the noise's own slope over as many points as long, if
-            // measured and larger: coloured noise scatters little around a line it tilts; null under 3 points.
-            public (double Speed, double Error)? Fit(GazeNoise noise)
-            {
-                if (Count < 3)
-                    return null;
-                var spread = _tt - _t * _t / Count;
-                if (spread <= 0)
-                    return null;
-                var vx = (_tx - _t * _x / Count) / spread;
-                var vy = (_ty - _t * _y / Count) / spread;
-                var scatter = _xx - _x * _x / Count + _yy - _y * _y / Count - (vx * vx + vy * vy) * spread;
-                var variance = Math.Max(Math.Max(scatter, 0) / (2 * (Count - 2)) / spread,
-                    noise?.SlopeVariance(Count, Last - First) ?? 0);
-                // Each noisy component adds its variance to the squared speed's expectation.
-                return (Math.Sqrt(Math.Max(vx * vx + vy * vy - 2 * variance, 0)), Math.Sqrt(variance));
-            }
-        }
-        // What a sample's gaze lands on: an object, unidentified geometry or the sky; for an object, with the unit it
-        // counts as for the majority, which does not tell anchors apart.
-        private readonly struct Anchor : IEquatable<Anchor>
-        {
-            public Anchor(FixationTarget target, RecordedObject<GameObject> obj,
-                RecordedObject<GameObject> unit = default)
-            {
-                Target = target;
-                Object = obj;
-                Unit = unit;
-            }
-
-            public FixationTarget Target { get; }
-            public RecordedObject<GameObject> Object { get; }
-            public RecordedObject<GameObject> Unit { get; }
-
-            public bool IsOfUnit(Anchor other) => Target == other.Target && Unit == other.Unit;
-
-            public bool Equals(Anchor other) => Target == other.Target && Object == other.Object;
-            public override bool Equals(object obj) => obj is Anchor other && Equals(other);
-            public override int GetHashCode() => (int)Target * 397 ^ Object.GetHashCode();
-            public static bool operator ==(Anchor left, Anchor right) => left.Equals(right);
-            public static bool operator !=(Anchor left, Anchor right) => !left.Equals(right);
-        }
-
-        // A sample, where its gaze lands in the frame of what it hits, the point of the surface hit, and the window's
-        // anchor it was measured against, posed then: frames pass, so poses are kept.
-        private readonly struct Landing
-        {
-            public Landing(GazeSample sample, Anchor own, Vector3 local, Vector3 normal, Pose ownPose,
-                SurfacePoint? surface = null, Anchor? measuredAgainst = null, Pose anchorPose = default)
-            {
-                Sample = sample;
-                Own = own;
-                Local = local;
-                Normal = normal;
-                OwnPose = ownPose;
-                Surface = surface;
-                MeasuredAgainst = measuredAgainst;
-                AnchorPose = anchorPose;
-            }
-
-            public GazeSample Sample { get; }
-            public Anchor Own { get; }
-            public Vector3 Local { get; }
-            public Vector3 Normal { get; }
-            public Pose OwnPose { get; }
-            public SurfacePoint? Surface { get; }
-            public Anchor? MeasuredAgainst { get; }
-            public Pose AnchorPose { get; }
-
-            // Where it landed, on what it hit, as it hit it: before a window frames it.
-            public AnchoredSpot Spot => new(Own.Target, Own.Object, Local, Normal, Surface);
-
-            // Where it landed in the world: for the sky, its direction.
-            public AnchoredSpot InWorld => Own.Target == FixationTarget.Sky
-                ? new AnchoredSpot(FixationTarget.Sky, default, Sample.Pose.forward)
-                : new AnchoredSpot(FixationTarget.World, default, Place(OwnPose, Local));
-
-            public Landing Against(Anchor anchor, Pose pose) =>
-                new(Sample, Own, Local, Normal, OwnPose, Surface, anchor, pose);
-
-            // Where it lands in another frame of what it hits.
-            public Landing Reframed(Pose pose) => new(Sample, Own,
-                Quaternion.Inverse(pose.rotation) * (Place(OwnPose, Local) - pose.position), Normal, pose, Surface,
-                MeasuredAgainst, AnchorPose);
-
-            // In the frame of an anchor moved by -delta along its axes, which adds delta to where it lands.
-            public Landing Shifted(Anchor anchor, Vector3 delta)
-            {
-                Pose Shift(Pose pose) => new(pose.position - pose.rotation * delta, pose.rotation);
-                var anchorPose = MeasuredAgainst == anchor ? Shift(AnchorPose) : AnchorPose;
-                return Own == anchor
-                    ? new Landing(Sample, Own, Local + delta, Normal, Shift(OwnPose), Surface, MeasuredAgainst,
-                        anchorPose)
-                    : new Landing(Sample, Own, Local, Normal, OwnPose, Surface, MeasuredAgainst, anchorPose);
-            }
-
-            // The pose of an anchor at its time, if it was read.
-            public Pose? PoseFor(Anchor anchor) =>
-                Own == anchor ? OwnPose : MeasuredAgainst == anchor ? AnchorPose : null;
-        }
-
-        // Samples in a row, the sum of where they land on each anchor, in the order first hit, and where their gaze is
-        // from the spot of each anchor they are posed on, and from a spot in the world. On an object, from the first
-        // point of its surface hit, its reference, kept with where it was in the object then, or from the object's
-        // origin when the first sample on it hits no surface; its spot is where the first sample on it landed.
-        private sealed class Window
-        {
-            private readonly List<Entry> _landings = new();
-            // Where the first sample landed in the world, and the gaze from there.
-            private readonly AnchoredSpot _worldSpot;
-            private readonly Spread _world = new();
-            // The last sample repeating the gaze of one before.
-            private double _heldUntil = double.NegativeInfinity;
-
-            public Window(Landing first)
-            {
-                _worldSpot = first.InWorld;
-                Add(first);
-                Landed.Add(first);
-            }
-
-            public List<Landing> Samples { get; } = new();
-
-            // Its samples as they landed, before the window framed them.
-            public List<Landing> Landed { get; } = new();
-
-            public double Start => Samples[0].Sample.Time;
-            public double End => Math.Max(Samples[^1].Sample.Time, _heldUntil);
-            public double Duration => End - Start;
-
-            public Anchor Majority => MajorityWith(null);
-
-            public void HoldUntil(double time) => _heldUntil = time;
-
-            // The anchor most samples hit of the unit most samples hit, one more sample on an anchor unless null; the
-            // first hit on a tie.
-            public Anchor MajorityWith(Anchor? extra)
-            {
-                Entry best = null;
-                int bestOfUnit = 0, bestCount = 0;
-                foreach (var entry in _landings)
-                {
-                    var ofUnit = extra is { } more && more.IsOfUnit(entry.Anchor) ? 1 : 0;
-                    foreach (var other in _landings)
-                        if (other.Anchor.IsOfUnit(entry.Anchor))
-                            ofUnit += other.Count;
-                    var count = entry.Count + (extra == entry.Anchor ? 1 : 0);
-                    if (best == null || ofUnit > bestOfUnit ||
-                        ofUnit == bestOfUnit && entry.Anchor.IsOfUnit(best.Anchor) && count > bestCount)
-                        (best, bestOfUnit, bestCount) = (entry, ofUnit, count);
-                }
-
-                return best.Anchor;
-            }
-
-            public Vector3 Centroid(Anchor anchor)
-            {
-                var landing = EntryOf(anchor);
-                return landing.Sum / landing.Count;
-            }
-
-            // How much farther from its reference than from the earlier window's a point of the anchor lands; none
-            // when the earlier did not land on it.
-            public Vector3 Shift(Window earlier, Anchor anchor) => earlier.EntryOf(anchor) != null
-                ? ReferenceLocal(anchor) - earlier.ReferenceLocal(anchor)
-                : Vector3.zero;
-
-            // The pose of an anchor's frame in the window at the sample's time, null while its object is gone.
-            public Pose? PoseOf(Anchor anchor, Func<RecordedObject<GameObject>, Pose?> poseOf,
-                Func<SurfacePoint, (Vector3 Position, Vector3 Normal)?> locate)
-            {
-                if (anchor.Target != FixationTarget.Object)
-                    return Pose.identity;
-                if (poseOf(anchor.Object) is not { } pose)
-                    return null;
-                return ReferenceOf(anchor) is { } reference ? SurfacePose(reference, pose, locate) : pose;
-            }
-
-            // The landing in the window's frame of what it hits.
-            public Landing InFrame(Landing landing, Func<SurfacePoint, (Vector3 Position, Vector3 Normal)?> locate) =>
-                ReferenceOf(landing.Own) is { } reference
-                    ? landing.Reframed(SurfacePose(reference, landing.OwnPose, locate))
-                    : landing;
-
-            // Whether the window, given a sample posed on the anchor it is on, stays within a dispersion on that anchor
-            // or, for an object, in the world.
-            public bool Holds(Landing landing, Anchor anchor, float dispersion)
-            {
-                var entry = EntryOf(anchor);
-                if (entry.Spread.With(GazeFrom(entry, landing)) <= dispersion)
-                    return true;
-                return anchor.Target == FixationTarget.Object &&
-                       _world.With(Across(landing.Sample.Pose.forward, TowardsWorld(landing.Sample.Pose))) <=
-                       dispersion;
-            }
-
-            public void Add(Landing landing)
-            {
-                if (EntryOf(landing.Own) is { } counted)
-                {
-                    counted.Count++;
-                    counted.Sum += landing.Local;
-                    counted.Normals += landing.Normal;
-                }
-                else
-                {
-                    // The first on an object's surface is its reference.
-                    (SurfacePoint, Vector3)? reference = null;
-                    if (landing.Surface is { } surface)
-                    {
-                        reference = (surface, landing.Local);
-                        landing = landing.Reframed(new Pose(Place(landing.OwnPose, landing.Local),
-                            landing.OwnPose.rotation));
-                    }
-
-                    var entry = new Entry
-                    {
-                        Anchor = landing.Own, Count = 1, Sum = landing.Local, Normals = landing.Normal,
-                        Reference = reference, Spot = landing.Local
-                    };
-                    _landings.Add(entry);
-                    // shortcut: the samples before, for it to be on all of them should most samples come to hit it,
-                    // are taken from its spot where it is now, exact on static objects; poses are not kept per frame.
-                    foreach (var before in Samples)
-                        entry.Spread.Add(Across(before.Sample.Pose.forward,
-                            Towards(entry.Anchor, entry.Spot, before.Sample.Pose, landing.OwnPose)));
-                }
-
-                Samples.Add(landing);
-                EntryOf(landing.Own).Spread.Add(GazeFrom(EntryOf(landing.Own), landing));
-                if (landing.MeasuredAgainst is { } against && against != landing.Own)
-                    EntryOf(against).Spread.Add(GazeFrom(EntryOf(against), landing));
-                _world.Add(Across(landing.Sample.Pose.forward, TowardsWorld(landing.Sample.Pose)));
-            }
-
-            // The distance between the mean gazes of it and a later window on an anchor, in degrees, and the
-            // dispersion of both together: the later's gaze from its spot taken from the earlier's, as far from it as
-            // its spot is seen from its first sample.
-            public (float Distance, float Dispersion) MergedOn(Window later, Anchor anchor)
-            {
-                var theirs = later.EntryOf(anchor);
-                return EntryOf(anchor).Spread.Merged(theirs.Spread, later.SpotShift(this, theirs));
-            }
-
-            public (float Distance, float Dispersion) MergedInWorld(Window later) =>
-                _world.Merged(later._world, later.WorldShift(this));
-
-            // shortcut: from one reference to the other by where they were in their object, exact on rigid objects;
-            // the merge gap is too short for a surface to deform much.
-            public void Merge(Window later)
-            {
-                var worldShift = later.WorldShift(this);
-                foreach (var entry in later._landings)
-                {
-                    // As MergedOn has it, before the samples move to this window's frame.
-                    var spotShift = later.SpotShift(this, entry);
-                    var shift = later.Shift(this, entry.Anchor);
-                    for (var i = 0; i < later.Samples.Count; i++)
-                        later.Samples[i] = later.Samples[i].Shifted(entry.Anchor, shift);
-                    entry.Sum += entry.Count * shift;
-                    if (EntryOf(entry.Anchor) is not { } counted)
-                    {
-                        // An anchor keeps the reference of the first entry counted on it.
-                        _landings.Add(entry);
-                        continue;
-                    }
-
-                    counted.Count += entry.Count;
-                    counted.Sum += entry.Sum;
-                    counted.Normals += entry.Normals;
-                    counted.Spread.Merge(entry.Spread, spotShift);
-                }
-
-                _world.Merge(later._world, worldShift);
-                Samples.AddRange(later.Samples);
-                _heldUntil = Math.Max(_heldUntil, later._heldUntil);
-            }
-
-            // On the spot of the majority anchor, re-placed at each sample its pose was read at, if its gaze held
-            // within a dispersion there; else in the world.
-            public GazeFixation ToFixation(float dispersion) => ToFixation(dispersion, Start, End);
-
-            // Of its samples from one time to another, on the spot of the whole window, e.g. a still stretch between
-            // smooth pursuits of the object (see Followed).
-            public GazeFixation ToFixation(float dispersion, double from, double to)
-            {
-                var anchor = Majority;
-                var entry = EntryOf(anchor);
-                var whole = from <= Start && to >= End;
-                var samples = whole
-                    ? Samples
-                    : Samples.Where(sample => sample.Sample.Time >= from && sample.Sample.Time <= to).ToList();
-                var eye = samples.Aggregate(Vector3.zero, (sum, sample) => sum + sample.Sample.Pose.position) /
-                          samples.Count;
-                if (anchor.Target == FixationTarget.Object && entry.Spread.Dispersion > dispersion)
-                    return InWorld(eye);
-
-                var centroid = Centroid(anchor);
-                var posed = samples.Where(sample => sample.PoseFor(anchor) != null)
-                    .Select(sample => (Eye: sample.Sample.Pose, Pose: sample.PoseFor(anchor).Value)).ToList();
-                var sky = anchor.Target == FixationTarget.Sky;
-                Vector3? world = sky
-                    ? null
-                    : posed.Aggregate(Vector3.zero, (sum, sample) => sum + Place(sample.Pose, centroid)) / posed.Count;
-                var distance = sky
-                    ? float.PositiveInfinity
-                    : posed.Average(sample => Vector3.Distance(sample.Eye.position, Place(sample.Pose, centroid)));
-                var normal = entry.Normals.normalized;
-                var reference = ReferenceOf(anchor);
-                return new GazeFixation(Math.Max(from, Start), Math.Min(to, End),
-                    new AnchoredSpot(anchor.Target, anchor.Object,
-                        sky ? centroid.normalized : centroid + ReferenceLocal(anchor), normal, reference?.Point,
-                        reference != null ? centroid : Vector3.zero), world, eye, distance,
-                    whole ? entry.Spread.Dispersion : DispersionOf(samples, entry), samples.Count);
-            }
-
-            // The largest angle between the gaze of samples posed on an entry's anchor and their mean, in degrees.
-            private static float DispersionOf(List<Landing> samples, Entry entry)
-            {
-                var gazes = samples.Where(sample => sample.PoseFor(entry.Anchor) != null)
-                    .Select(sample => GazeFrom(entry, sample)).ToList();
-                var mean = gazes.Aggregate(Vector2.zero, (sum, gaze) => sum + gaze) / gazes.Count;
-                return gazes.Max(gaze => (gaze - mean).magnitude);
-            }
-
-            // Where the spot of its majority anchor, an object's, was in the world at each sample posed on it: when,
-            // from which eye.
-            public List<(double Time, Pose Eye, Vector3 Spot)> SpotTrack()
-            {
-                var anchor = Majority;
-                var centroid = Centroid(anchor);
-                return Samples.Where(sample => sample.PoseFor(anchor) != null)
-                    .Select(sample => (sample.Sample.Time, sample.Sample.Pose,
-                        Place(sample.PoseFor(anchor).Value, centroid))).ToList();
-            }
-
-            // Static in the world, at the mean of the points hit.
-            private GazeFixation InWorld(Vector3 eye)
-            {
-                var hits = Samples.Where(sample => sample.Own.Target != FixationTarget.Sky).ToList();
-                var spot = hits.Aggregate(Vector3.zero, (sum, hit) => sum + Place(hit.OwnPose, hit.Local)) / hits.Count;
-                var normal = hits.Aggregate(Vector3.zero, (sum, hit) => sum + hit.OwnPose.rotation * hit.Normal)
-                    .normalized;
-                var distance = Samples.Average(sample => Vector3.Distance(sample.Sample.Pose.position, spot));
-                return new GazeFixation(Start, End, new AnchoredSpot(FixationTarget.World, default, spot, normal), spot,
-                    eye, distance, _world.Dispersion, Samples.Count);
-            }
-
-            // Where a sample's gaze is from the spot of an entry's anchor, posed as the sample has it.
-            private static Vector2 GazeFrom(Entry entry, Landing landing)
-            {
-                var eye = landing.Sample.Pose;
-                return Across(eye.forward, Towards(entry.Anchor, entry.Spot, eye, landing.PoseFor(entry.Anchor).Value));
-            }
-
-            private Vector3 TowardsWorld(Pose eye) => _worldSpot.From(eye.position);
-
-            // How far the spot of one of its entries is from the earlier window's spot on the same anchor, across the
-            // gaze, seen from its first sample posed on it: what a gaze is from its spot, plus that, is from the
-            // earlier's. None when the earlier did not land on it.
-            private Vector2 SpotShift(Window earlier, Entry entry)
-            {
-                if (earlier.EntryOf(entry.Anchor) is not { } theirs)
-                    return Vector2.zero;
-                var anchor = entry.Anchor;
-                var first = Samples.First(sample => sample.PoseFor(anchor) != null);
-                var (eye, pose) = (first.Sample.Pose, first.PoseFor(anchor).Value);
-                return Across(Towards(anchor, entry.Spot, eye, pose),
-                    Towards(anchor, theirs.Spot - Shift(earlier, anchor), eye, pose));
-            }
-
-            // As SpotShift, for the spots in the world.
-            private Vector2 WorldShift(Window earlier)
-            {
-                var eye = Samples[0].Sample.Pose;
-                return Across(TowardsWorld(eye), earlier.TowardsWorld(eye));
-            }
-
-            private Entry EntryOf(Anchor anchor)
-            {
-                foreach (var entry in _landings)
-                    if (entry.Anchor == anchor)
-                        return entry;
-                return null;
-            }
-
-            private (SurfacePoint Point, Vector3 Local)? ReferenceOf(Anchor anchor) => EntryOf(anchor)?.Reference;
-
-            // Where the reference of an anchor was in its object; its origin without one.
-            private Vector3 ReferenceLocal(Anchor anchor) => ReferenceOf(anchor)?.Local ?? Vector3.zero;
-
-            private sealed class Entry
-            {
-                public Anchor Anchor;
-                public int Count;
-                public Vector3 Sum;
-                public Vector3 Normals;
-                public (SurfacePoint Point, Vector3 Local)? Reference;
-                // Where the first sample on it landed, in the window's frame of it.
-                public Vector3 Spot;
-                public readonly Spread Spread = new();
-            }
-        }
-
-        // Gazes, as angles from a spot across them (see Across): their mean, and the vertices of their convex hull, the
-        // farthest of which from any point is as far as the farthest gaze. A gaze within the hull leaves it as is, so
-        // the hull of the scatter around a fixation keeps a handful of vertices: a gaze is added and its dispersion
-        // read in constant time, amortised.
-        private sealed class Spread
-        {
-            private static readonly Comparison<Vector2> ByX = (a, b) =>
-                a.x != b.x ? a.x.CompareTo(b.x) : a.y.CompareTo(b.y);
-
-            private List<Vector2> _hull = new();
-            private List<Vector2> _points = new();
-            private Vector2 _sum;
-            private int _count;
-
-            // The largest angle between a gaze and their mean, in degrees.
-            public float Dispersion => _count == 0 ? 0 : Mathf.Sqrt(Farthest(_sum / _count, Vector2.zero));
-
-            // Its dispersion were a gaze added.
-            public float With(Vector2 gaze)
-            {
-                var mean = (_sum + gaze) / (_count + 1);
-                return Mathf.Sqrt(Mathf.Max(Farthest(mean, Vector2.zero), (gaze - mean).sqrMagnitude));
-            }
-
-            public void Add(Vector2 gaze)
-            {
-                _sum += gaze;
-                _count++;
-                if (Encloses(gaze))
-                    return;
-                _points.Clear();
-                _points.AddRange(_hull);
-                _points.Add(gaze);
-                Rebuild();
-            }
-
-            // The distance between its mean and a later one's, those of the later moved by a shift, and the
-            // dispersion of both.
-            public (float Distance, float Dispersion) Merged(Spread later, Vector2 shift)
-            {
-                var mean = (_sum + later._sum + later._count * shift) / (_count + later._count);
-                return ((_sum / _count - later._sum / later._count - shift).magnitude,
-                    Mathf.Sqrt(Mathf.Max(Farthest(mean, Vector2.zero), later.Farthest(mean, shift))));
-            }
-
-            public void Merge(Spread later, Vector2 shift)
-            {
-                _sum += later._sum + later._count * shift;
-                _count += later._count;
-                _points.Clear();
-                _points.AddRange(_hull);
-                foreach (var vertex in later._hull)
-                    _points.Add(vertex + shift);
-                Rebuild();
-            }
-
-            // The squared distance from a point to the farthest vertex, moved by a shift.
-            private float Farthest(Vector2 point, Vector2 shift)
-            {
-                var farthest = 0f;
-                foreach (var vertex in _hull)
-                    farthest = Mathf.Max(farthest, (vertex + shift - point).sqrMagnitude);
-                return farthest;
-            }
-
-            // Whether a point is in the hull, its vertices counter-clockwise.
-            private bool Encloses(Vector2 point)
-            {
-                if (_hull.Count < 3)
-                    return false;
-                for (var i = 0; i < _hull.Count; i++)
-                    if (Turn(_hull[i], _hull[(i + 1) % _hull.Count], point) < 0)
-                        return false;
-                return true;
-            }
-
-            // The hull of the points, counter-clockwise (Andrew's monotone chain).
-            private void Rebuild()
-            {
-                _points.Sort(ByX);
-                _hull.Clear();
-                if (_points.Count == 1)
-                {
-                    _hull.Add(_points[0]);
-                    return;
-                }
-
-                for (var pass = 0; pass < 2; pass++)
-                {
-                    var start = _hull.Count;
-                    for (var i = 0; i < _points.Count; i++)
-                    {
-                        var point = _points[pass == 0 ? i : _points.Count - 1 - i];
-                        while (_hull.Count >= start + 2 && Turn(_hull[^2], _hull[^1], point) <= 0)
-                            _hull.RemoveAt(_hull.Count - 1);
-                        _hull.Add(point);
-                    }
-
-                    // Its last point starts the other chain.
-                    _hull.RemoveAt(_hull.Count - 1);
-                }
-            }
-
-            private static float Turn(Vector2 a, Vector2 b, Vector2 c) =>
-                (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-        }
     }
 }

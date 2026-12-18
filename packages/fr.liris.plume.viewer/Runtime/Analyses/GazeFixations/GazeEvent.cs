@@ -30,7 +30,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         public abstract RecordedObject<GameObject> Object { get; }
 
         /// <summary>Its object's name, as the hierarchy named it when first hit, "(sky)", "(unidentified)" or
-        /// "(world)"; null unless found by <see cref="GazeFixationDetector.DetectAsync"/>.</summary>
+        /// "(world)"; null unless found by <see cref="GazeEventReplay.DetectAsync"/>.</summary>
         public string Name { get; internal set; }
     }
 
