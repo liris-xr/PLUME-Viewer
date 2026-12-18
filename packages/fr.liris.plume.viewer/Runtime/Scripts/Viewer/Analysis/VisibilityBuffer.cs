@@ -195,8 +195,8 @@ namespace PLUME.Viewer
                 GeometryUtility.CalculateFrustumPlanes(lens * view, Frustum);
             foreach (var graphic in components.Graphics)
             {
-                if (hidden?.Invoke(graphic) == true ||
-                    !GeometryUtility.TestPlanesAABB(Frustum, ObjectIdRenderer.BoundsOf(graphic)))
+                if (hidden?.Invoke(graphic) == true || !GeometryUtility.TestPlanesAABB(Frustum,
+                        ObjectIdRenderer.BoundsOf(graphic, components.Graphics.Count)))
                     continue;
                 if (camera != null
                         ? ObjectIdRenderer.IsDrawn(graphic, camera, isActive)
