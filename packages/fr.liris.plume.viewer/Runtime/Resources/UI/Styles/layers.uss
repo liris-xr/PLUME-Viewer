@@ -1,0 +1,94 @@
+/* The Layers panel: a card per layer, as the analyses' result cards, its results the top one first. */
+.layers-panel {
+    padding: 4px;
+}
+
+.layers-panel__toolbar {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    margin-bottom: 4px;
+}
+
+.layers-panel__after-generate {
+    flex-grow: 1;
+    min-width: 160px;
+}
+
+.layers-panel__after-generate > .unity-base-field__label {
+    min-width: auto;
+    margin-right: 5px;
+}
+
+.layers-panel__empty,
+.layers-panel__hint {
+    white-space: normal;
+    color: rgb(125, 125, 125);
+    padding: 2px;
+}
+
+.layers-panel__layer {
+    background-color: var(--unity-theme-background-color-9);
+    margin: 2px 0;
+    padding: 3px;
+}
+
+.layers-panel__header,
+.layers-panel__entry {
+    flex-direction: row;
+    align-items: center;
+}
+
+.layers-panel__name {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+    margin: 0;
+}
+
+.layers-panel__name > .unity-base-field__input {
+    -unity-font-style: bold;
+}
+
+.layers-panel__entry {
+    padding-left: 4px;
+}
+
+.layers-panel__entry-name {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.layers-panel__entry-name--hidden {
+    color: rgb(125, 125, 125);
+}
+
+.layers-panel__button {
+    width: 20px;
+    height: 18px;
+    margin: 0 0 0 2px;
+    padding: 0;
+}
+
+/* The dialog after Generate: a layer per row, the new one with its name. */
+.add-to-layers__layer {
+    margin: 2px 0;
+}
+
+.add-to-layers__new {
+    flex-direction: row;
+    align-items: center;
+}
+
+.add-to-layers__name {
+    flex-grow: 1;
+    margin: 0 0 0 6px;
+}
+
+.add-to-layers__dont-ask {
+    margin-top: 10px;
+    color: rgb(170, 170, 170);
+}

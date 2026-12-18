@@ -68,8 +68,7 @@ namespace PLUME.Tests
         public void SetUp()
         {
             _render = new VisualElement();
-            _layers = new ViewportLayers(_render, Texture("render"), () => null, new VisualElement(),
-                new VisualElement());
+            _layers = new ViewportLayers(_render, Texture("render"), () => null, new VisualElement());
             _slots = new ViewportSlots(_layers.Overlay, _layers.Annotations, null);
             _camera = new GameObject("Camera").AddComponent<Camera>();
             _camera.targetTexture = Texture("camera");
@@ -126,6 +125,9 @@ namespace PLUME.Tests
         // In front of the camera, at that point of the render from its top left.
         private Vector3 PointAt(float x, float y) => _camera.ViewportToWorldPoint(new Vector3(x, 1 - y, 5));
 
+        // The slots shown, of a view of that name.
+        private (ViewportSlots, string)[] Shown(string name = null) => new[] { (_slots, name) };
+
         private List<string> Screenshot()
         {
             var canvas = new RecordingCanvas();
@@ -160,7 +162,7 @@ namespace PLUME.Tests
         public void TheScreenshotDrawsWhatTheScreenShows_InItsOrder([Values] ViewKind kind)
         {
             FillSlotsAs(kind);
-            _layers.Show(_slots, false, null);
+            _layers.Show(Shown(), false);
 
             var screenshot = Screenshot();
 
@@ -174,7 +176,7 @@ namespace PLUME.Tests
         {
             FillSlotsAs(ViewKind.Heatmap);
             _slots.Legend = new LegendSpec("Duration", null, 0, 19.2f, "s");
-            _layers.Show(_slots, false, "Position Heatmap 1");
+            _layers.Show(Shown("Position Heatmap 1"), false);
 
             var expected = new[] { "render", "heatmap", "Position Heatmap 1", "Duration", "0 s", "19.2 s",
                 "Position Heatmap 1" };
@@ -182,7 +184,7 @@ namespace PLUME.Tests
             Assert.That(Screenshot(), Is.EqualTo(expected));
 
             _slots.Legend = null;
-            _layers.Show(_slots, false, "Position Heatmap 1");
+            _layers.Show(Shown("Position Heatmap 1"), false);
             Assert.That(Screenshot(), Is.EqualTo(new[] { "render", "heatmap", "Position Heatmap 1" }));
         }
 
@@ -204,10 +206,41 @@ namespace PLUME.Tests
                 Annotations.EveryViewport -= Gaze;
             }
 
-            _layers.Show(_slots, false, null);
+            _layers.Show(Shown(), false);
 
             var expected = new[] { "render", "heatmap", "PLUME annotations image", "Marker", "Position Heatmap 1" };
             Assert.That(drawn, Is.EqualTo(1));
+            Assert.That(Screen(), Is.EqualTo(expected));
+            Assert.That(Screenshot(), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void StackedViews_AreMixedOverTheTopOneCoveringTheRender_TheirLegendsTopFirst()
+        {
+            var below = new ViewportSlots(_layers.Overlay, _layers.Annotations, null)
+                { Layer = Texture("trajectory"), Opacity = 0.5f, CoversRender = true };
+            var position = new ViewportSlots(_layers.Overlay, _layers.Annotations, null)
+            {
+                Layer = Texture("position"), CoversRender = true, HidesOutline = true,
+                Legend = new LegendSpec("Presence", null, 0, 5, "s")
+            };
+            var gaze = new ViewportSlots(_layers.Overlay, _layers.Annotations, null)
+            {
+                Layer = Texture("gaze"), Opacity = 0.5f, CoversRender = true,
+                Legend = new LegendSpec("Gaze", null, 0, 2, "s")
+            };
+
+            _layers.Show(new[] { (below, "Trajectory 1"), (position, "Position Heatmap 1"), (gaze, "Eye Gaze 1") },
+                false);
+
+            Assert.That(_layers.CameraRenders, Is.False, "under the position heatmap covering it");
+            Assert.That(_layers.CoveringLayer.name, Is.EqualTo("position"));
+            Assert.That(_layers.OutlineHidden, Is.True);
+            var expected = new[]
+            {
+                "render", "PLUME layer composite", "Eye Gaze 1", "Gaze", "0 s", "2 s", "Position Heatmap 1",
+                "Presence", "0 s", "5 s"
+            };
             Assert.That(Screen(), Is.EqualTo(expected));
             Assert.That(Screenshot(), Is.EqualTo(expected));
         }
@@ -217,7 +250,7 @@ namespace PLUME.Tests
         {
             FillSlotsAs(ViewKind.Heatmap);
             _slots.Opacity = opacity;
-            _layers.Show(_slots, false, null);
+            _layers.Show(Shown(), false);
 
             Assert.That(_layers.CameraRenders, Is.EqualTo(opacity < 1));
             Assert.That(_layers.OutlineHidden, Is.True);
@@ -226,11 +259,11 @@ namespace PLUME.Tests
         [Test]
         public void TheRenderShowsTheOutline_AndAKindShowingNoViewHidesTheRenderAndTheOutline()
         {
-            _layers.Show(_slots, false, null);
+            _layers.Show(Shown(), false);
             Assert.That(_layers.CameraRenders, Is.True);
             Assert.That(_layers.OutlineHidden, Is.False);
 
-            _layers.Show(_slots, true, null);
+            _layers.Show(Shown(), true);
             Assert.That(_layers.CameraRenders, Is.False);
             Assert.That(_layers.OutlineHidden, Is.True);
             Assert.That(Screenshot(), Is.EqualTo(new[] { "render", "fill" }));
@@ -240,7 +273,7 @@ namespace PLUME.Tests
         public void TrajectoryLabels_AreDrawnInTheScreenshot_AtTheirPoints()
         {
             FillSlotsAs(ViewKind.Trajectory);
-            _layers.Show(_slots, false, null);
+            _layers.Show(Shown(), false);
             var canvas = new RecordingCanvas();
 
             _layers.Compose(canvas);

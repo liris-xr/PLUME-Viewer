@@ -6,8 +6,9 @@ using UnityEngine;
 namespace PLUME.Viewer
 {
     /// <summary>
-    /// What a viewport can show besides its render (RGB, which is no view): a buffer, or an analysis' result. Listed by
-    /// <see cref="ViewportViews"/>, chosen in a viewport's View field.
+    /// What a viewport can show besides its render (RGB, which is no view): a buffer, chosen in a viewport's View field;
+    /// or an analysis' result, or a visualizer drawing it, stacked in an <see cref="AnalysisLayer"/> over the render.
+    /// Listed by <see cref="ViewportViews"/>.
     /// </summary>
     public interface IViewportView
     {
@@ -89,22 +90,6 @@ namespace PLUME.Viewer
             ReplayVersion = replayVersion;
             Pointer = pointer;
             Replay = replay;
-        }
-    }
-
-    /// <summary>How far the data a view shows is generated, which the viewport shows with a way to cancel it.</summary>
-    public readonly struct ViewportProgress
-    {
-        /// <summary>From 0 to 1.</summary>
-        public float Value { get; }
-
-        /// <summary>Stops generating, which removes the view.</summary>
-        public Action Cancel { get; }
-
-        public ViewportProgress(float value, Action cancel)
-        {
-            Value = value;
-            Cancel = cancel;
         }
     }
 

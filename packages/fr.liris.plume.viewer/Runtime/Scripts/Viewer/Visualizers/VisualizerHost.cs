@@ -14,9 +14,10 @@ namespace PLUME.Viewer.Visualizers
     /// The visualizers of the viewer: every public <see cref="Visualizer"/> of the assemblies loaded, the viewer's and
     /// its addons', with no list to add them to, each in a foldout of the Visualizers panel (turned on there, its
     /// options, its status) and a layer of every viewport, stacked in the panel's order. A visualizer of data (see
-    /// <see cref="Visualizer{TParameters,TData}"/>) is opened through a result instead, one per data it draws (see
-    /// <see cref="Open"/>), its foldout added last. It calls them, each call inside try/catch: a visualizer that throws
-    /// is turned off with its message, the viewer goes on.
+    /// <see cref="Visualizer{TParameters,TData}"/>) is opened with a result instead, one per data it draws (see
+    /// <see cref="Open"/>), as a view an analysis layer stacks: drawn only in the viewports showing it, running while
+    /// one does, its options in their settings. It calls them, each call inside try/catch: a visualizer that throws is
+    /// turned off with its message, the viewer goes on.
     /// </summary>
     internal sealed class VisualizerHost : IDisposable
     {
@@ -29,7 +30,6 @@ namespace PLUME.Viewer.Visualizers
         private const int LayerPass = 0;
 
         private readonly Player.Player _player;
-        private readonly VisualElement _list;
         private readonly List<Layer> _layers;
         private readonly Material _composite;
 
@@ -66,7 +66,6 @@ namespace PLUME.Viewer.Visualizers
             IEnumerable<Type> ofData = null)
         {
             _player = player;
-            _list = list;
             // Created once for their titles; those opened are created again, one per data.
             _ofData = (ofData ?? Enumerable.Empty<Type>())
                 .Select(type => (Type: type, Data: DataTypeOf(type), Title: Create(type)?.Title))
@@ -198,27 +197,29 @@ namespace PLUME.Viewer.Visualizers
             .Where(entry => entry.Data.IsInstanceOfType(data)).Select(entry => (entry.Title, entry.Type)).ToList();
 
         /// <summary>
-        /// Opens a visualizer of data drawing <paramref name="data"/>: its foldout added last to the Visualizers panel,
-        /// titled after it and <paramref name="name"/>, e.g. "Gaze path · Eye Gaze 1", turned on. Opened again, the one
-        /// open is turned on.
+        /// Opens the visualizers of data drawing a result or one of its data sets (see <see cref="VisualizersOf"/>),
+        /// each as a view an analysis layer can stack, named after the result, e.g. "Scanpath 1", followed by the
+        /// visualizer's title unless the result's name starts with it, e.g. "Participant 3 · Scanpath".
         /// </summary>
-        /// <param name="type">One of <see cref="VisualizersOf"/> the data.</param>
-        internal void Open(Type type, object data, string name)
+        /// <param name="resultName">The result's name, which the user may change.</param>
+        internal IReadOnlyList<IViewportView> Open(AnalysisResult result, Func<string> resultName)
         {
-            if (_layers.FirstOrDefault(layer => layer.Data == data && layer.Visualizer.GetType() == type) is { } open)
+            var views = new List<IViewportView>();
+            foreach (var data in new object[] { result }.Concat(result.DataSets))
             {
-                open.Enabled.value = true;
-                return;
+                foreach (var (title, type) in VisualizersOf(data))
+                {
+                    if (Create(type) is not { } visualizer)
+                        continue;
+
+                    visualizer.Bind(data);
+                    var layer = new Layer(visualizer, title) { Data = data };
+                    _layers.Add(layer);
+                    views.Add(new VisualizerView(this, layer, title, resultName));
+                }
             }
 
-            if (Create(type) is not { } visualizer)
-                return;
-
-            visualizer.Bind(data);
-            var layer = new Layer(visualizer, $"{visualizer.Title} · {name}") { Data = data };
-            layer.Enabled.value = true;
-            _layers.Add(layer);
-            _list.Add(layer.Root);
+            return views;
         }
 
         /// <summary>Closes the visualizers of data drawing <paramref name="data"/>, e.g. once its result is deleted.
@@ -299,6 +300,7 @@ namespace PLUME.Viewer.Visualizers
         }
 
         // Over each viewport: what each visualizer on draws, from the bottom layer, its image parts into its own image.
+        // Not those of data, drawn by the viewports showing them.
         private void Annotate(Annotations annotations, Camera camera)
         {
             _viewportCameras.RemoveWhere(IsDestroyed);
@@ -308,6 +310,9 @@ namespace PLUME.Viewer.Visualizers
             var drawsImage = false;
             foreach (var layer in started)
             {
+                if (layer.Data != null)
+                    continue;
+
                 Call(layer, annotations, static (on, drawn) => on.Visualizer.Draw.Annotate(drawn));
                 drawsImage |= layer.Visualizer.Draw.HasImage || layer.Visualizer.ObjectRenderers().Any();
             }
@@ -334,7 +339,7 @@ namespace PLUME.Viewer.Visualizers
             cmd.Release();
 
             var bottom = true;
-            foreach (var layer in layers.Where(layer => layer.Started))
+            foreach (var layer in layers.Where(layer => layer.Started && layer.Data == null))
             {
                 var renderers = layer.Visualizer.ObjectRenderers().ToList();
                 if (!layer.Visualizer.Draw.HasImage && renderers.Count == 0)
@@ -571,8 +576,96 @@ namespace PLUME.Viewer.Visualizers
         private static bool SameValues(object[] a, object[] b) =>
             StructuralComparisons.StructuralEqualityComparer.Equals(a, b);
 
+        /// <summary>
+        /// A visualizer of data as a view an analysis layer stacks: started while a viewport shows it, its drawing added
+        /// to the annotations of each, its options in their settings, the same in each.
+        /// </summary>
+        // shortcut: its marks only, not its image parts nor its objects (no visualizer of data has any); draw them into
+        // the viewport's image once one does.
+        internal sealed class VisualizerView : IViewportView
+        {
+            private readonly VisualizerHost _host;
+            private readonly Layer _layer;
+            private readonly Func<string> _resultName;
+            private int _shownIn;
+
+            // Asked every frame: made again once the result's name changed only.
+            private string _namedAfter;
+            private string _name;
+
+            internal VisualizerView(VisualizerHost host, Layer layer, string title, Func<string> resultName)
+            {
+                _host = host;
+                _layer = layer;
+                _resultName = resultName;
+                Title = title;
+                Id = $"visualizer/{Guid.NewGuid():N}";
+            }
+
+            /// <summary>The visualizer's, e.g. "Scanpath".</summary>
+            public string Title { get; }
+
+            public string Id { get; }
+
+            public string Name
+            {
+                get
+                {
+                    var resultName = _resultName();
+                    if (resultName != _namedAfter)
+                        (_namedAfter, _name) = (resultName, resultName.StartsWith(Title, StringComparison.Ordinal)
+                            ? resultName
+                            : $"{resultName} · {Title}");
+                    return _name;
+                }
+            }
+
+            public string Category => ViewportViews.Visualizers;
+            public string Caption => Name;
+            public IReadOnlyList<string> Warnings => Array.Empty<string>();
+
+            public IViewportViewInstance Show(ViewportSlots slots, string savedState) => new Instance(this, slots);
+
+            private sealed class Instance : IViewportViewInstance
+            {
+                private readonly VisualizerView _view;
+                private readonly ViewportSlots _slots;
+
+                public Instance(VisualizerView view, ViewportSlots slots)
+                {
+                    _view = view;
+                    _slots = slots;
+                    // Started by the host's next refresh, stopped once no viewport shows it.
+                    if (_view._shownIn++ == 0)
+                        _view._layer.Enabled.value = true;
+                    slots.Settings = view._layer.Form != null ? view._layer.Options : null;
+                }
+
+                public void Update(in ViewportFrame frame)
+                {
+                    var layer = _view._layer;
+                    _slots.Caption = _view.Caption;
+                    var status = layer.Status.text;
+                    _slots.Message = layer.Failed ? (layer.Error.text, HelpBoxMessageType.Error)
+                        : layer.Started && status.Length > 0 ? (status, HelpBoxMessageType.Info)
+                        : null;
+                    if (layer.Started)
+                        _view._host.Call(layer, _slots.Annotations,
+                            static (on, drawn) => on.Visualizer.Draw.Annotate(drawn));
+                }
+
+                public string SaveState() => null;
+
+                public void Dispose()
+                {
+                    if (--_view._shownIn == 0)
+                        _view._layer.Enabled.value = false;
+                }
+            }
+        }
+
         // A visualizer's foldout and the state of its layer.
-        private sealed class Layer
+        internal sealed class Layer
         {
             public readonly Visualizer Visualizer;
             public readonly VisualElement Root;

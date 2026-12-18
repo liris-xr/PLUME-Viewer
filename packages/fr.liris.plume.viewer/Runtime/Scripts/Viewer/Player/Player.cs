@@ -64,6 +64,12 @@ namespace PLUME.Viewer.Player
         /// <summary>The views the viewports can show, and the viewports open.</summary>
         public ViewportViews Views { get; } = new(BufferViewportView.All());
 
+        /// <summary>The analysis layers the viewports show over their render, of the results of this session.
+        /// </summary>
+        public AnalysisLayers Layers => _layers ??= new AnalysisLayers(Views);
+
+        private AnalysisLayers _layers;
+
         /// <summary>The visualizers, which the results' cards open visualizers of data with; null until the main
         /// window is set up.</summary>
         internal VisualizerHost Visualizers { get; set; }

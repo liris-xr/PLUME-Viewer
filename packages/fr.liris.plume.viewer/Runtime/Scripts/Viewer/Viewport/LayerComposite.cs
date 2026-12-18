@@ -1,15 +1,14 @@
 using System;
 using UnityEngine;
 using UnityEngine.Rendering;
-using UnityEngine.UIElements;
 
 namespace PLUME.Viewer
 {
     /// <summary>
-    /// Shows a view's layer over its viewport's render, their colors mixed as the display shows them: in sRGB, the
-    /// encoding the render is shown in, so that a layer at 50 % opacity looks half way between them. The UI blends in
-    /// linear space, where a layer looks weaker than its opacity: a layer that does not cover the render is mixed with
-    /// it once the camera rendered it (see <see cref="Mix"/>), in an opaque image the UI shows in its place.
+    /// Mixes a view's layer over what is below it, the viewport's render or the layers mixed under it, as the display
+    /// shows them: in sRGB, the encoding the render is shown in, so that a layer at 50 % opacity looks half way between
+    /// them. The UI blends in linear space, where a layer looks weaker than its opacity: the layer is mixed into an
+    /// opaque image (see <see cref="Output"/>) the UI shows in its place, or that the next layer is mixed over.
     /// </summary>
     public sealed class LayerComposite : IDisposable
     {
@@ -18,84 +17,54 @@ namespace PLUME.Viewer
         // Hidden/PLUME/ViewportComposite's pass mixing a layer over the render.
         private const int MixPass = 2;
 
-        private readonly VisualElement _image;
+        // One per composite: the texture below is set on it as the mix is recorded.
         private readonly Material _material = new(Resources.Load<Shader>("Shaders/ViewportComposite"))
             { hideFlags = HideFlags.HideAndDontSave };
 
         private RenderTexture _layer;
-        private RenderTexture _mixed;
 
-        // The image's background: the layer, or the image mixed with the render.
-        private RenderTexture _shown;
-
-        // The camera whose render the layer is mixed with, null while the layer covers it.
-        private Camera _camera;
-
-        /// <param name="image">Shows the layer, stretched over the render.</param>
-        public LayerComposite(VisualElement image)
-        {
-            _image = image;
-        }
-
-        /// <summary>
-        /// Shows <paramref name="layer"/>, whose alpha is its opacity: as it is when it covers the render, which the
-        /// camera then skips; else mixed with what <paramref name="camera"/> renders, by <see cref="Mix"/>. Called
-        /// every frame.
+        /// <summary>The layer mixed over what is below it, of the layer's size; null before <see cref="Prepare"/>.
         /// </summary>
-        public void Show(RenderTexture layer, Camera camera, bool coversRender)
+        public RenderTexture Output { get; private set; }
+
+        /// <summary>Sets the layer to mix, whose alpha is its opacity, and the image it is mixed into, of its size.
+        /// Called every frame.</summary>
+        public void Prepare(RenderTexture layer)
         {
             _layer = layer;
-            _camera = coversRender ? null : camera;
-            var shown = layer == null || coversRender ? layer : Mixed(layer.width, layer.height, layer.filterMode);
-            if (shown == _shown)
-                return;
+            if (Output == null || Output.width != layer.width || Output.height != layer.height)
+            {
+                Release();
+                Output = new RenderTexture(layer.width, layer.height, 0, RenderTextureFormat.ARGB32)
+                    { name = "PLUME layer composite", hideFlags = HideFlags.HideAndDontSave };
+            }
 
-            _shown = shown;
-            _image.style.backgroundImage = shown != null ? Background.FromRenderTexture(shown) : null;
+            // Filtered as the layer is when scaled.
+            Output.filterMode = layer.filterMode;
         }
 
-        /// <summary>Whether the layer is mixed with what <paramref name="camera"/> renders.</summary>
-        public bool Mixes(Camera camera) =>
-            camera == _camera && _layer != null && _mixed != null && camera.targetTexture != null;
-
-        /// <summary>Mixes the layer over the render <paramref name="camera"/> just made, into the image shown; nothing
-        /// for another camera.</summary>
-        public void Mix(CommandBuffer cmd, Camera camera)
+        /// <summary>Mixes the layer over <paramref name="below"/>, e.g. the render the viewport's camera just made,
+        /// into <see cref="Output"/>.</summary>
+        public void Mix(CommandBuffer cmd, Texture below)
         {
-            if (!Mixes(camera))
-                return;
-
-            _material.SetTexture(RenderProperty, camera.targetTexture);
-            cmd.Blit(_layer, _mixed, _material, MixPass);
+            _material.SetTexture(RenderProperty, below);
+            cmd.Blit(_layer, Output, _material, MixPass);
         }
 
         public void Dispose()
         {
             CoreUtils.Destroy(_material);
-            if (_mixed == null)
-                return;
-
-            _mixed.Release();
-            CoreUtils.Destroy(_mixed);
+            Release();
         }
 
-        // The image shown, of that size, filtered as the layer is when scaled.
-        private RenderTexture Mixed(int width, int height, FilterMode filter)
+        private void Release()
         {
-            if (_mixed == null || _mixed.width != width || _mixed.height != height)
-            {
-                if (_mixed != null)
-                {
-                    _mixed.Release();
-                    CoreUtils.Destroy(_mixed);
-                }
+            if (Output == null)
+                return;
 
-                _mixed = new RenderTexture(width, height, 0, RenderTextureFormat.ARGB32)
-                    { name = "PLUME layer composite", hideFlags = HideFlags.HideAndDontSave };
-            }
-
-            _mixed.filterMode = filter;
-            return _mixed;
+            Output.Release();
+            CoreUtils.Destroy(Output);
+            Output = null;
         }
     }
 }

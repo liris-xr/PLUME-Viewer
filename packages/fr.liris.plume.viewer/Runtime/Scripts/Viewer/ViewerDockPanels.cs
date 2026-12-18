@@ -7,13 +7,14 @@ using PLUME.Viewer.Inspector;
 namespace PLUME.Viewer
 {
     /// <summary>
-    /// The panels of the main window. The hierarchy, analyses, visualizers, markers and timeline exist once, their
-    /// contents moved between the dock area and a hidden store; inspectors and previews are created on demand. Each
-    /// analysis is a kind of its own, named by its title, between the previews and the visualizers.
+    /// The panels of the main window. The hierarchy, analysis layers, analyses, visualizers, markers and timeline exist
+    /// once, their contents moved between the dock area and a hidden store; inspectors and previews are created on
+    /// demand. Each analysis is a kind of its own, named by its title, between the previews and the visualizers.
     /// </summary>
     internal sealed class ViewerDockPanels : IDockPanelFactory, IDisposable
     {
         public const string Hierarchy = "Hierarchy";
+        public const string Layers = "Layers";
         public const string Inspector = "Inspector";
         public const string Preview = "Preview";
         public const string Visualizers = "Visualizers";
@@ -34,21 +35,21 @@ namespace PLUME.Viewer
         private readonly MainWindowUI _ui;
         private readonly Player.Player _player;
         private readonly AnalysisPanels _analyses;
+        private readonly LayersPanel _layers;
         private readonly Dictionary<DockPanel, Viewport> _previews = new();
         private DockPanel _hierarchy;
-
-        // The view the preview being opened shows.
-        private IViewportView _openedView;
 
         public ViewerDockPanels(MainWindowUI ui, Player.Player player, AnalysisPanels analyses)
         {
             _ui = ui;
             _player = player;
             _analyses = analyses;
+            _layers = new LayersPanel(player.Layers, player.Views);
 
             Kinds = new[]
             {
                 new DockPanelKind { Name = Hierarchy, Icon = IconsPath + "hierarchy" },
+                new DockPanelKind { Name = Layers, Icon = IconsPath + "analysis", Scrollable = true },
                 new DockPanelKind { Name = Inspector, Icon = IconsPath + "inspector", Multiple = true },
                 // Named "Preview" in saved layouts.
                 new DockPanelKind { Name = Preview, Title = "Viewport", Icon = IconsPath + "preview", Multiple = true }
@@ -60,32 +61,17 @@ namespace PLUME.Viewer
             }).ToList();
 
             ViewerSelection.revealRequested += OnRevealRequested;
-            player.Views.openNewViewport = OpenPreview;
         }
 
         // The previews' overlays render in hooks of their own: torn down with the viewer, e.g. on exiting play mode.
         public void Dispose()
         {
             ViewerSelection.revealRequested -= OnRevealRequested;
-            _player.Views.openNewViewport = null;
+            _layers.Dispose();
 
             foreach (var preview in _previews.Values)
                 preview.Dispose();
             _previews.Clear();
-        }
-
-        // Beside the other previews, showing the view.
-        private void OpenPreview(IViewportView view)
-        {
-            _openedView = view;
-            try
-            {
-                _ui.Dock.Open(Preview, Preview);
-            }
-            finally
-            {
-                _openedView = null;
-            }
         }
 
         // Brings the hierarchy forward, wherever it is docked, to show a revealed object.
@@ -96,8 +82,9 @@ namespace PLUME.Viewer
         }
 
         /// <summary>
-        /// The preview in the middle, the hierarchy on the left, the inspector and visualizers on the right, the timeline
-        /// with the playback controls and the markers at the bottom. No analysis: each is opened from Window > Analysis.
+        /// The preview in the middle, the hierarchy on the left above the analysis layers, the inspector and visualizers
+        /// on the right, the timeline with the playback controls and the markers at the bottom. No analysis: each is
+        /// opened from Window > Analysis.
         /// </summary>
         public static DockNode DefaultLayout(IDockPanelFactory factory)
         {
@@ -108,7 +95,8 @@ namespace PLUME.Viewer
                     { Active = 0 };
             }
 
-            var top = new DockSplit(false, 0, 280, Tabs(Hierarchy),
+            var left = new DockSplit(true, 1, 240, Tabs(Hierarchy), Tabs(Layers));
+            var top = new DockSplit(false, 0, 280, left,
                 new DockSplit(false, 1, 400, Tabs(Preview), Tabs(Inspector, Visualizers)));
             return new DockSplit(true, 1, 260, top, Tabs(Timeline, Markers));
         }
@@ -118,6 +106,7 @@ namespace PLUME.Viewer
             var panel = kind switch
             {
                 Hierarchy => _hierarchy = new DockPanel(kind, _ui.HierarchyContainer),
+                Layers => new DockPanel(kind, _layers.Root),
                 Visualizers => new DockPanel(kind, _ui.VisualizersContainer),
                 Markers => new DockPanel(kind, _ui.MarkersContainer),
                 Timeline => new DockPanel(kind, _ui.TimelineContainer),
@@ -181,10 +170,6 @@ namespace PLUME.Viewer
                 { Title = shown.Title, Tooltip = shown.TitleTooltip, SaveState = shown.SaveState };
             shown.TitleChanged += () => (panel.Title, panel.Tooltip) = (shown.Title, shown.TitleTooltip);
             _previews.Add(panel, preview);
-
-            if (_openedView != null)
-                shown.Show(_openedView);
-
             return panel;
         }
     }

@@ -44,10 +44,6 @@ namespace PLUME.Viewer
         internal IReadOnlyList<DataSet> ShownDataSets =>
             DataSets.Where(dataSet => DataSet.IsShown(dataSet.GetType())).ToList();
 
-        /// <summary>Whether a result of this type has a data set the viewports show.</summary>
-        internal static bool HasShownDataSets(Type resultType) =>
-            DataSetFields(resultType).Any(field => DataSet.IsShown(field.FieldType));
-
         private static IEnumerable<FieldInfo> DataSetFields(Type resultType) => resultType
             .GetFields(BindingFlags.Public | BindingFlags.Instance)
             .Where(field => typeof(DataSet).IsAssignableFrom(field.FieldType));
