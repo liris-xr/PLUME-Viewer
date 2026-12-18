@@ -26,7 +26,7 @@ namespace PLUME.Viewer
     /// Where a <see cref="SpatialValues"/> keeps its values on the receivers' meshes, e.g.
     /// <c>new TriangleGridSampler { Density = 1000 }</c>: its public fields are its parameters. The instance given is a
     /// template, cloned for each receiver's mesh the first time values reach it; the sets made with the same instance
-    /// share each receiver's samples, and only sets of the same sampler combine (see
+    /// (or Poisson disk samplers of the same spacing) share each receiver's samples, and only they combine (see
     /// <see cref="SpatialValues.Add(SpatialValues)"/>). A clone holds one receiver's samples and the kernel adding to
     /// them, bakes values at them for display (see <see cref="Bake"/>) and exports them. It holds no values: each set
     /// keeps its own, one per sample (see <see cref="MeshHeatmapValues"/>). Its kernels find the samples with
@@ -58,8 +58,9 @@ namespace PLUME.Viewer
         /// <summary>The triangles of the rest pose, every triangle submesh's in one list, read raw.</summary>
         private protected GraphicsBuffer IndexBuffer;
 
-        // Where a vertex holds its normal in VertexBuffer, -1 when not as three floats.
-        private int _vertexNormalOffset;
+        /// <summary>Where a vertex holds its normal in <see cref="VertexBuffer"/>, -1 when not as three floats.
+        /// </summary>
+        private protected int VertexNormalOffset;
 
         // For each submesh of the sampled mesh, the index of its first triangle in IndexBuffer, or -1 when it is not
         // made of triangles and was not sampled.
@@ -72,10 +73,10 @@ namespace PLUME.Viewer
         // Readable copy the buffers belong to: it must outlive them.
         private Mesh _readableMesh;
 
-        // On a template, its clones by receiver key (see SampleFor); on a clone, its template and key, and how many
-        // sets use its samples, freed after the last.
+        // On a template, its clones by receiver key (see SampleFor); on a clone, where it is kept and its key, and how
+        // many sets use its samples, freed after the last.
         private Dictionary<int, SurfaceSampler> _clones = new();
-        private SurfaceSampler _template;
+        private Dictionary<int, SurfaceSampler> _samplings;
         private int _key;
         private int _users = 1;
 
@@ -110,23 +111,35 @@ namespace PLUME.Viewer
         }
 
         /// <summary>
+        /// On a template, the samples of each receiver it shares, by receiver key (see <see cref="SampleFor"/>): its
+        /// own, or those of every template of the same parameters while a set uses them. Only the sets sharing them
+        /// combine (see <see cref="SharesSamples"/>).
+        /// </summary>
+        private protected virtual Dictionary<int, SurfaceSampler> Samplings => _clones;
+
+        /// <summary>Whether the sets of this template and of <paramref name="other"/> keep their values at the same
+        /// samples, and so combine point by point.</summary>
+        internal bool SharesSamples(SurfaceSampler other) => Samplings == other.Samplings;
+
+        /// <summary>
         /// The samples of a receiver's mesh, by the key of the receiver and its mesh: those an earlier set of this
-        /// template made, else a new clone sampling it; the set disposes them once done.
+        /// template, or of one sharing its samples, made, else a new clone sampling it; the set disposes them once done.
         /// </summary>
         /// <param name="worldScale">The lossy scale of the receiver in the world, e.g. where a density is kept.</param>
         /// <exception cref="MeshSamplingException">The mesh cannot be sampled. Nothing is left allocated.</exception>
         internal SurfaceSampler SampleFor(int key, Mesh mesh, Vector3 worldScale)
         {
-            if (_clones.TryGetValue(key, out var clone))
+            var samplings = Samplings;
+            if (samplings.TryGetValue(key, out var clone))
             {
                 clone._users++;
                 return clone;
             }
 
             clone = Instantiate(mesh, worldScale);
-            clone._template = this;
+            clone._samplings = samplings;
             clone._key = key;
-            _clones.Add(key, clone);
+            samplings.Add(key, clone);
             return clone;
         }
 
@@ -166,10 +179,10 @@ namespace PLUME.Viewer
             IndexBuffer = indexBuffer;
             _subMeshFirstTriangle = subMeshFirstTriangle;
             VertexPositionOffset = readableMesh.GetVertexAttributeOffset(VertexAttribute.Position);
-            _vertexNormalOffset = readableMesh.HasVertexAttribute(VertexAttribute.Normal) &&
-                                  readableMesh.GetVertexAttributeStream(VertexAttribute.Normal) == 0 &&
-                                  readableMesh.GetVertexAttributeFormat(VertexAttribute.Normal) ==
-                                  VertexAttributeFormat.Float32
+            VertexNormalOffset = readableMesh.HasVertexAttribute(VertexAttribute.Normal) &&
+                                 readableMesh.GetVertexAttributeStream(VertexAttribute.Normal) == 0 &&
+                                 readableMesh.GetVertexAttributeFormat(VertexAttribute.Normal) ==
+                                 VertexAttributeFormat.Float32
                 ? readableMesh.GetVertexAttributeOffset(VertexAttribute.Normal)
                 : -1;
             SampleCount = sampleCount;
@@ -264,7 +277,7 @@ namespace PLUME.Viewer
             shader.SetBuffer(kernel, VertexBufferProperty, VertexBuffer);
             shader.SetInt(VertexBufferStrideProperty, VertexBuffer.stride);
             shader.SetInt(PositionOffsetProperty, VertexPositionOffset);
-            shader.SetInt(NormalOffsetProperty, _vertexNormalOffset);
+            shader.SetInt(NormalOffsetProperty, VertexNormalOffset);
             shader.SetBuffer(kernel, IndexBufferProperty, IndexBuffer);
             shader.SetInt(IndexBufferStrideProperty, IndexBuffer.stride);
             BindBakeSource(shader, kernel, values);
@@ -451,7 +464,7 @@ namespace PLUME.Viewer
             if (--_users > 0 || _clones != null)
                 return;
 
-            _template?._clones.Remove(_key);
+            _samplings?.Remove(_key);
             Free();
         }
 

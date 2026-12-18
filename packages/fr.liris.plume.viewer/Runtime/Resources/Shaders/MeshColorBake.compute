@@ -152,7 +152,7 @@ float3 triangle_normal(const uint3 corners, const float3 w)
 #define SOURCE_GRID 0
 #define SOURCE_POINTS 1
 
-// As PoissonDiskSampler.CellHash (Teschner et al. 2003).
+// As bake_hash in PoissonDiskSampler.compute (Teschner et al. 2003).
 uint cell_hash(const int3 cell)
 {
     return ((uint)cell.x * 73856093u ^ (uint)cell.y * 19349663u ^ (uint)cell.z * 83492791u) % points_table_size;
@@ -178,8 +178,8 @@ float gather(const float3 p, const float3 n)
         const uint h = cell_hash(neighbour);
         for (uint i = points_cell_start_buffer[h]; i < points_cell_start_buffer[h + 1]; ++i)
         {
-            // A hash entry may hold other cells, each read with its own: by multiplying, as PoissonDiskSampler.CellOf
-            // does, for the same cell.
+            // A hash entry may hold other cells, each read with its own: by multiplying, as bake_hash in
+            // PoissonDiskSampler.compute does, for the same cell.
             if (any((int3)floor(points_position_buffer[i] * points_inverse_radius) != neighbour))
                 continue;
             const float3 d = points_position_buffer[i] - p;

@@ -54,7 +54,8 @@ namespace PLUME.Viewer
         /// projections.
         /// </summary>
         /// <param name="sampler">Where the values are kept, e.g. <c>new TriangleGridSampler { Density = 1000 }</c>;
-        /// the sets made with the same surface sampler instance share their samples, and only they combine.</param>
+        /// the sets made with the same surface sampler instance, or with Poisson disk samplers of the same spacing, share
+        /// their samples, and only they combine.</param>
         /// <param name="receivers">What a projection or a region adds to; null for values an analysis adds to an
         /// object at a time.</param>
         /// <exception cref="AddonException">This GPU cannot add values at the sampler's points.</exception>
