@@ -52,15 +52,20 @@ namespace PLUME.Tests
             (new GazeSample(time, new Pose(eye, Quaternion.LookRotation(direction))), null);
 
         // Fed where the objects are, and where the points of their surfaces are, unless locateAt is null; the head
-        // still unless headAt tells.
+        // still unless headAt tells; the noise of the gaze measured on its samples first, as DetectAsync does.
         private static (IReadOnlyList<GazeFixation> Fixations, IReadOnlyList<SmoothPursuit> Pursuits) DetectAll(
             IEnumerable<(GazeSample Sample, PickHit? Hit)> samples,
             Func<double, RecordedObject<GameObject>, Pose?> poseAt,
             Func<double, SurfacePoint, (Vector3 Position, Vector3 Normal)?> locateAt = null,
             Func<double, Quaternion> headAt = null)
         {
-            var detector = new GazeFixationDetector();
-            foreach (var (sample, hit) in samples)
+            var all = samples.ToList();
+            Quaternion HeadAt(double time) => headAt?.Invoke(time) ?? Quaternion.identity;
+            var detector = new GazeFixationDetector(null, GazeFixationDetector.MeasureNoise(all
+                .Where(entry => !entry.Sample.Repeats).Select(entry => (entry.Sample.Time,
+                    Quaternion.Inverse(HeadAt(entry.Sample.Time)) * entry.Sample.Pose.forward,
+                    entry.Sample.Pose.forward)).ToList()));
+            foreach (var (sample, hit) in all)
                 detector.Add(sample, headAt?.Invoke(sample.Time) ?? Quaternion.identity, hit,
                     obj => poseAt(sample.Time, obj), locateAt == null ? null : point => locateAt(sample.Time, point));
             return (detector.Finish(), detector.Pursuits);

@@ -192,6 +192,192 @@ namespace PLUME.Tests
             Assert.That(fixation.WorldCentroid, Is.EqualTo(spot));
         }
 
+        // Gaussian noise of eye trackers that filter their gaze, as most do: each axis a first-order autoregressive
+        // process, of a standard deviation in degrees, correlated over a time in seconds; at the rate, 2 s per seed.
+        private static List<Vector2> Coloured(int count, double sigma, double correlation, int seed)
+        {
+            var random = new Random(seed);
+            double Gaussian() => Math.Sqrt(-2 * Math.Log(1 - random.NextDouble())) *
+                                 Math.Cos(2 * Math.PI * random.NextDouble());
+            var keep = Math.Exp(-1 / Rate / correlation);
+            var noise = new Vector2((float)(sigma * Gaussian()), (float)(sigma * Gaussian()));
+            var samples = new List<Vector2>();
+            for (var i = 0; i < count; i++)
+            {
+                noise = noise * (float)keep + new Vector2((float)Gaussian(), (float)Gaussian()) *
+                    (float)(sigma * Math.Sqrt(1 - keep * keep));
+                samples.Add(noise);
+            }
+
+            return samples;
+        }
+
+        // The driver of the reference take's: 0.25° of noise in all (0.18° along each axis), correlated over 130 ms, a
+        // ratio of RMS sample-to-sample to standard deviation of 0.4, as filtered VR eye trackers have.
+        private static List<Vector2> TrackerNoise(int count, int seed = 1) => Coloured(count, 0.18, 0.13, seed);
+
+        // The noise measured on the samples first, as DetectAsync does, the head still.
+        private static (IReadOnlyList<GazeFixation> Fixations, IReadOnlyList<SmoothPursuit> Pursuits, GazeNoise Noise)
+            DetectMeasured(IReadOnlyList<(GazeSample Sample, PickHit? Hit, RecordedObject<GameObject> Unit)> samples,
+                FixationParameters parameters = null)
+        {
+            var noise = GazeFixationDetector.MeasureNoise(samples
+                .Select(entry => (entry.Sample.Time, entry.Sample.Pose.forward, entry.Sample.Pose.forward)).ToList(),
+                parameters);
+            var detector = new GazeFixationDetector(parameters, noise);
+            foreach (var (sample, hit, unit) in samples)
+                detector.Add(sample, Quaternion.identity, hit, _ => null, null, unit);
+            return (detector.Finish(), detector.Pursuits, noise);
+        }
+
+        // Spots looked at in turn on the wall, each for a duration from its yaw and pitch, moving at a speed in degrees
+        // per second along the yaw, as in a smooth pursuit, unless 0, with a main-sequence saccade between them (21 ms
+        // + 2.2 ms per degree, a smoothstep's profile) and the tracker's noise; a glissade after each saccade when
+        // told, overshooting by 5% of its amplitude, settling over 40 ms; each spot's time added to holds unless null.
+        private static List<(GazeSample, PickHit?, RecordedObject<GameObject>)> Scanpath(
+            IReadOnlyList<(double Duration, float Yaw, float Pitch, float Speed)> spots, bool glissades = false,
+            List<(double Start, double End)> holds = null)
+        {
+            var plan = new List<(double Time, Vector2 Gaze)>();
+            var time = 0.0;
+            var from = Vector2.zero;
+            foreach (var (duration, yaw, pitch, speed) in spots)
+            {
+                var spot = new Vector2(yaw, pitch);
+                if (plan.Count > 0)
+                {
+                    var saccade = 0.021 + 0.0022 * (spot - from).magnitude;
+                    for (var start = time; time < start + saccade; time += 1 / Rate)
+                        plan.Add((time,
+                            Vector2.Lerp(from, spot, Mathf.SmoothStep(0, 1, (float)((time - start) / saccade)))));
+                    for (var start = time; glissades && time < start + 0.04; time += 1 / Rate)
+                    {
+                        var settling = (float)((time - start) / 0.04);
+                        plan.Add((time,
+                            spot + (spot - from) * (0.05f * Mathf.Cos(settling * Mathf.PI) * (1 - settling))));
+                    }
+                }
+
+                var held = time;
+                for (var start = time; time < start + duration; time += 1 / Rate)
+                    plan.Add((time, spot + new Vector2((float)(speed * (time - start)), 0)));
+                holds?.Add((held, time));
+                from = plan[^1].Gaze;
+            }
+
+            var noise = TrackerNoise(plan.Count);
+            return plan.Select((entry, i) =>
+                AtTheWall(entry.Time, entry.Gaze.x + noise[i].x, entry.Gaze.y + noise[i].y)).ToList();
+        }
+
+        [Test]
+        public void ColouredNoiseOnAStillGaze_IsNoSmoothPursuit_AsMeasured()
+        {
+            // 10 s on one spot: a line fitted to coloured noise over 100–300 ms slopes beyond 3 standard errors of
+            // white noise about half the time.
+            var samples = TrackerNoise((int)(10 * Rate)).Select((noise, i) => AtTheWall(i / Rate, noise.x, noise.y))
+                .ToList();
+
+            var (fixations, pursuits, noise) = DetectMeasured(samples);
+
+            Assert.That(noise.Precision, Is.EqualTo(0.25f).Within(0.05f), "its standard deviation");
+            Assert.That(noise.SampleToSample, Is.LessThan(0.5f * noise.Precision), "coloured");
+            Assert.That(pursuits, Is.Empty);
+            Assert.That(fixations.Sum(fixation => fixation.Duration), Is.GreaterThan(9.8));
+        }
+
+        [TestCase(5)]
+        [TestCase(10)]
+        [TestCase(20)]
+        public void ASmoothPursuit_InColouredNoise_IsFound(float speed)
+        {
+            // 4 s ahead, a 10° saccade, a pursuit for 1 s, a 10° saccade, 4 s still: the noise measured on all of it.
+            var samples = Scanpath(new[] { (4.0, 0f, 0f, 0f), (1.0, -10f, 0f, speed), (4.0, speed, 0f, 0f) });
+
+            var (fixations, pursuits, _) = DetectMeasured(samples);
+
+            Assert.That(fixations, Has.Count.EqualTo(2));
+            Assert.That(pursuits, Has.Count.EqualTo(1));
+            Assert.That(pursuits[0].MeanVelocity, Is.EqualTo(speed).Within(speed * 0.2));
+            Assert.That(pursuits[0].Duration, Is.GreaterThan(0.6));
+        }
+
+        [Test]
+        public void SaccadesOf1Point5To2Point5Degrees_EndTheirFixations_NoSmoothPursuit()
+        {
+            // 12 spots 1.5, 2 or 2.5° apart, 300 ms each, as a reader's steps or refixations: their saccades slower
+            // than 70°/s, faster than the recording's noise lets a saccade be.
+            var yaw = 0f;
+            var spots = Enumerable.Range(0, 12).Select(i =>
+                (0.3, yaw += new[] { 1.5f, 2, 2.5f }[i % 3] * (i % 2 == 0 ? 1 : -1), 0f, 0f)).ToList();
+
+            var holds = new List<(double, double)>();
+            var (fixations, pursuits, noise) = DetectMeasured(Scanpath(spots, holds: holds));
+
+            Assert.That(noise.SaccadeVelocity, Is.LessThan(45), "the threshold, adapted");
+            Assert.That(pursuits, Is.Empty);
+            EachOnOneSpot(fixations, holds);
+        }
+
+        // Each fixation on a single spot, each spot with a fixation: none across a saccade.
+        private static void EachOnOneSpot(IReadOnlyList<GazeFixation> fixations, List<(double Start, double End)> holds)
+        {
+            static double Overlap(GazeFixation fixation, (double Start, double End) hold) =>
+                Math.Min(fixation.End, hold.End) - Math.Max(fixation.Start, hold.Start);
+            foreach (var fixation in fixations)
+                Assert.That(holds.Count(hold => Overlap(fixation, hold) > 0.03), Is.EqualTo(1),
+                    $"the fixation at {fixation.Start:0.000} s");
+            foreach (var hold in holds)
+                Assert.That(fixations.Any(fixation => Overlap(fixation, hold) > 0.03),
+                    $"the spot at {hold.Start:0.000} s");
+        }
+
+        [Test]
+        public void SaccadesLandingsAndGlissades_AreNoSmoothPursuit()
+        {
+            // 30 fixations of 150–400 ms, saccades of 3 to 12° between them, each overshooting then settling.
+            var random = new Random(4);
+            var at = Vector2.zero;
+            var spots = new List<(double, float, float, float)>();
+            for (var i = 0; i < 30; i++)
+            {
+                var direction = (float)(random.NextDouble() * 2 * Math.PI);
+                var step = new Vector2(Mathf.Cos(direction), Mathf.Sin(direction)) *
+                           (float)(3 + random.NextDouble() * 9);
+                at = (at + step).magnitude < 15 ? at + step : at - step;
+                spots.Add((0.15 + random.NextDouble() * 0.25, at.x, at.y, 0));
+            }
+
+            var holds = new List<(double, double)>();
+            var (fixations, pursuits, _) = DetectMeasured(Scanpath(spots, true, holds));
+
+            Assert.That(pursuits, Is.Empty);
+            EachOnOneSpot(fixations, holds);
+        }
+
+        [Test]
+        public void TheSaccadeThresholds_AdaptToTheNoise_ClampedBetween30And70()
+        {
+            var clean = TrackerNoise((int)(10 * Rate)).Select((noise, i) => AtTheWall(i / Rate, noise.x, noise.y));
+            // Noisier, 0.64° in all, and less filtered, correlated over 50 ms: its speed's noise over 70°/s.
+            var noisy = Coloured((int)(10 * Rate), 0.45, 0.05, 2)
+                .Select((noise, i) => AtTheWall(i / Rate, noise.x, noise.y)).ToList();
+
+            var cleanNoise = GazeFixationDetector.MeasureNoise(clean
+                .Select(entry => (entry.Item1.Time, entry.Item1.Pose.forward, entry.Item1.Pose.forward)).ToList());
+            var (fixations, _, noisyNoise) = DetectMeasured(noisy);
+
+            Assert.That(cleanNoise.SaccadeVelocity, Is.EqualTo(GazeNoise.MinSaccadeVelocity));
+            Assert.That(cleanNoise.SaccadeOnsetVelocity, Is.InRange(15, 30));
+            Assert.That(noisyNoise.SaccadeVelocity, Is.EqualTo(70));
+            // Its dispersion limit 3 times its precision: its fixations held within it, which 1° would split.
+            Assert.That(noisyNoise.Precision, Is.EqualTo(0.64f).Within(0.1f));
+            Assert.That(noisyNoise.DispersionLimit(1), Is.EqualTo(3 * noisyNoise.Precision));
+            Assert.That(fixations.Select(fixation => fixation.Dispersion),
+                Has.All.LessThanOrEqualTo(noisyNoise.DispersionLimit(1)));
+            Assert.That(fixations.Count * 5, Is.LessThan(Detect(noisy, Nothing).Fixations.Count), "split at 1°");
+        }
+
         private static readonly RecordedObject<GameObject> Controller = new(Guid.NewGuid());
         private static readonly RecordedObject<GameObject>[] Parts =
             { new(Guid.NewGuid()), new(Guid.NewGuid()), new(Guid.NewGuid()) };

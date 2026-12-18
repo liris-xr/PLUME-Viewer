@@ -576,6 +576,7 @@ namespace PLUME.Tests
                 "Pursuit min velocity (°/s): 2",
                 "Pursuit max velocity (°/s): 30",
                 "Pursuit noise guard (σ): 3",
+                "Object tolerance (°): 1",
                 "Density (samples/m²): 1000"
             }));
 

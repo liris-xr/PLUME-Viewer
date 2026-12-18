@@ -9,14 +9,17 @@ namespace PLUME.Viewer.Analyses.GazeFixations
 {
     /// <summary>
     /// The rules a <see cref="GazeFixationDetector"/> tells saccades, fixations and smooth pursuits apart by, a group
-    /// of parameters of every analysis of fixations: a saccade above 70°/s, a fixation within 1° for at least 100 ms,
-    /// a smooth pursuit moving steadily over what it looks at at 2 to 30°/s for at least 100 ms.
+    /// of parameters of every analysis of fixations: a saccade above 30 to 70°/s as the recording's noise allows, a
+    /// fixation within 1° for at least 100 ms, more for a noisy recording, a smooth pursuit moving steadily over what
+    /// it looks at at 2 to 30°/s for at least 100 ms, beyond the noise.
     /// </summary>
     public class FixationParameters : AnalysisParameters
     {
+        /// <summary>At least: a noisy recording's is wider (see <see cref="GazeNoise.DispersionLimit"/>).</summary>
         [Unit("°")]
         [Tooltip("The largest angle between a gaze sample and the mean gaze of its fixation, from the eye, relative " +
-                 "to what it looks at.")]
+                 "to what it looks at; wider for a noisy recording, 3 times its precision, for its noise not to " +
+                 "split fixations.")]
         public float Dispersion = 1;
 
         [Unit("s")]
@@ -41,9 +44,11 @@ namespace PLUME.Viewer.Analyses.GazeFixations
                  "dispersion, for the eye tracker's noise not to split a fixation.")]
         public float MergeAngle = 1;
 
-        /// <summary>The I-VDT's saccade threshold (Komogortsev and Karpov 2013).</summary>
+        /// <summary>The I-VDT's saccade threshold (Komogortsev and Karpov 2013), the highest the recording's own goes
+        /// (see <see cref="GazeNoise.SaccadeVelocity"/>).</summary>
         [Unit("°/s")]
-        [Tooltip("An eye turning faster in the head is in a saccade: neither a fixation nor a smooth pursuit.")]
+        [Tooltip("An eye turning faster in the head is in a saccade: neither a fixation nor a smooth pursuit. The " +
+                 "threshold adapts to the recording's noise, from 30°/s up to this.")]
         public float SaccadeVelocity = 70;
 
         /// <summary>Wide enough for the samples on either side at the 90–120 Hz of VR eye trackers, short enough not to
@@ -68,12 +73,128 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         [Tooltip("A faster gaze over what it looks at is no smooth pursuit.")]
         public float PursuitMaxVelocity = 30;
 
-        /// <summary>The t-test of a line's slope against the scatter around it: 3, for the noise around a spot to pass
-        /// for motion about once in a hundred tries.</summary>
+        /// <summary>The t-test of a line's slope against the noise: 3, for the noise around a spot to pass for motion
+        /// about once in a hundred tries.</summary>
         [Unit("σ")]
         [Tooltip("A smooth pursuit's speed is at least this many times its uncertainty, from the scatter of the gaze " +
-                 "around its steady motion: the eye tracker's noise around a spot is no motion.")]
+                 "around its steady motion and the eye tracker's noise drifting over its duration: the noise around " +
+                 "a spot is no motion.")]
         public float PursuitNoiseGuard = 3;
+
+        /// <summary>About the accuracy of VR eye trackers, the margin around areas of interest that Orquin et al.
+        /// (2016) recommend.</summary>
+        [Unit("°")]
+        [Tooltip("A gaze this close to the edge of an object in front of what it hits looks at that object: a small " +
+                 "or thin one is not lost to what is behind it for the eye tracker's inaccuracy.")]
+        public float ObjectTolerance = 1;
+    }
+
+    /// <summary>
+    /// How noisy a recording's gaze is, measured on all its samples before its fixations are told (see
+    /// <see cref="GazeFixationDetector.DetectAsync"/>): the saccade thresholds its noise allows, its precision, and how
+    /// its noise drifts over time.
+    /// <para>
+    /// The thresholds are Nyström and Holmqvist's (2010), data-driven: the peak threshold the median plus 6 standard
+    /// deviations of the speeds under it, iterated from <see cref="FixationParameters.SaccadeVelocity"/> until it
+    /// settles, between 30°/s and it, the onset threshold the median plus 3, at least half the peak's; robust
+    /// estimators (the median absolute deviation), for VR's few samples per saccade not to inflate them. The speed is
+    /// the eye's in the head less its median over 200 ms around (see <see cref="GazeFixationDetector"/>): the slow
+    /// motion of the eye counter-rotating as the head turns cancelled, which would raise them.
+    /// </para>
+    /// <para>
+    /// The noise is measured where the gaze is slow, below the onset threshold both in the head and in the world, by
+    /// its variogram up to 200 ms, from the median of the squared second differences of samples a lag apart, which a
+    /// steady motion, e.g. a smooth pursuit, leaves out: its precision is the RMS sample-to-sample angle and the
+    /// standard deviation (Holmqvist et al. 2012), the latter from the variogram's sill, and its autocovariance
+    /// follows. Eye trackers filter their gaze, so its noise is coloured, correlated over tens of milliseconds
+    /// (Niehorster et al. 2021): a line fitted to noise alone slopes far more than for white noise, which a smooth
+    /// pursuit's test must allow for.
+    /// </para>
+    /// </summary>
+    public sealed class GazeNoise
+    {
+        /// <summary>A fixation's dispersion limit is at least this many times the precision: a sample of Gaussian noise
+        /// strays past it about once in ten thousand.</summary>
+        public const float DispersionPerPrecision = 3;
+
+        /// <summary>The lowest saccade threshold, in degrees per second, that of Tobii's I-VT filter (Olsen 2012): the
+        /// eye's velocity at 90–200 Hz, over a 30 ms window, is no finer.</summary>
+        public const float MinSaccadeVelocity = 30;
+
+        // The autocovariance of the noise along each axis across the gaze, in squared degrees, every lag step from 0,
+        // 0 past its last: null when not measured.
+        private readonly double[] _autocovariance;
+        private readonly double _lagStep;
+
+        internal GazeNoise(float saccadeVelocity, float saccadeOnsetVelocity, float precision, float sampleToSample,
+            double lagStep = 0, double[] autocovariance = null)
+        {
+            SaccadeVelocity = saccadeVelocity;
+            SaccadeOnsetVelocity = saccadeOnsetVelocity;
+            Precision = precision;
+            SampleToSample = sampleToSample;
+            _lagStep = lagStep;
+            _autocovariance = autocovariance;
+        }
+
+        /// <summary>The peak threshold, in degrees per second: a saccade's samples, faster than the onset threshold,
+        /// reach it.</summary>
+        public float SaccadeVelocity { get; }
+
+        /// <summary>Where a saccade starts and ends, in degrees per second.</summary>
+        public float SaccadeOnsetVelocity { get; }
+
+        /// <summary>The standard deviation of the gaze around where it holds, in degrees: the RMS angle between a
+        /// sample and the samples' mean.</summary>
+        public float Precision { get; }
+
+        /// <summary>The RMS angle between samples in a row, in degrees.</summary>
+        public float SampleToSample { get; }
+
+        /// <summary>The dispersion fixations are held within: at least that asked, and
+        /// <see cref="DispersionPerPrecision"/> times the precision, for the noise not to split them.</summary>
+        public float DispersionLimit(float dispersion) => Mathf.Max(dispersion, DispersionPerPrecision * Precision);
+
+        /// <summary>Why the fixations were held within more than the dispersion asked, null when they were not.
+        /// </summary>
+        public string Warning(float dispersion) => DispersionLimit(dispersion) > dispersion
+            ? $"The gaze is noisy, its precision {Precision:0.00}°: fixations are held within " +
+              $"{DispersionLimit(dispersion):0.0#}°, not {dispersion:0.0#}°."
+            : null;
+
+        /// <summary>
+        /// The variance of the slope of the least-squares line fitted to the noise alone, along each axis, for that
+        /// many samples evenly over a duration in seconds: in squared degrees per second, 0 unless measured.
+        /// </summary>
+        internal double SlopeVariance(int count, double duration)
+        {
+            if (_autocovariance == null || count < 3 || duration <= 0)
+                return 0;
+
+            var step = duration / (count - 1);
+            // Samples farther apart are uncorrelated.
+            var reach = (int)(_lagStep * (_autocovariance.Length - 1) / step);
+            double spread = 0, sum = 0;
+            for (var i = 0; i < count; i++)
+            {
+                var ti = i * step - duration / 2;
+                spread += ti * ti;
+                for (var j = Math.Max(0, i - reach); j <= Math.Min(count - 1, i + reach); j++)
+                    sum += ti * (j * step - duration / 2) * Autocovariance(Math.Abs(i - j) * step);
+            }
+
+            return Math.Max(sum, 0) / (spread * spread);
+        }
+
+        // Interpolated between the lags measured.
+        private double Autocovariance(double lag)
+        {
+            var at = lag / _lagStep;
+            var below = (int)at;
+            if (below >= _autocovariance.Length - 1)
+                return 0;
+            return _autocovariance[below] + (_autocovariance[below + 1] - _autocovariance[below]) * (at - below);
+        }
     }
 
     /// <summary>What a gaze fixation is anchored to.</summary>
@@ -254,8 +375,14 @@ namespace PLUME.Viewer.Analyses.GazeFixations
     /// <para>
     /// Saccades, by the velocity of the eye in the head, whatever the world does: the slope of the line fitted to the
     /// gaze's direction in the head over <see cref="FixationParameters.VelocityWindow"/> around each sample, at least
-    /// its neighbours, not across a gap (a Savitzky-Golay differentiator, on uneven sample times), above
-    /// <see cref="FixationParameters.SaccadeVelocity"/>.
+    /// its neighbours, not across a gap (a Savitzky-Golay differentiator, on uneven sample times), less its median over
+    /// 200 ms around, which a saccade, 80 ms at most, leaves out: what is slower than a saccade, the eye
+    /// counter-rotating as the head turns (VOR) or following a target, is cancelled. A saccade is a run of samples in a row faster than
+    /// the recording's onset threshold, at least two, for a lone noisy sample not to read as one, one of them faster
+    /// than its peak threshold (Nyström and Holmqvist 2010, see <see cref="GazeNoise"/>); without the noise measured,
+    /// both are <see cref="FixationParameters.SaccadeVelocity"/>. The samples of the 40 ms after a saccade, its
+    /// glissade as the eye settles, outside a fixation, are the saccade's, not a smooth pursuit's: a fixation is held
+    /// within its dispersion from its first sample, so it cannot take them in.
     /// </para>
     /// <para>
     /// Fixations, by an object-anchored dispersion threshold (I-DT, Salvucci and Goldberg 2000), its dispersion the
@@ -263,8 +390,9 @@ namespace PLUME.Viewer.Analyses.GazeFixations
     /// on gaze directions (Llanes-Jurado et al. 2020). Each hit is kept in the frame of the object hit, from the point
     /// of its surface the window first hit on it (see <see cref="PickHit.SurfacePoint"/>), along the object's axes;
     /// each sample's gaze is taken as angles across it from where the window's first spot on that object is then, seen
-    /// from its eye, and a window of samples grows while all of them, the new one with them, stay within
-    /// <see cref="FixationParameters.Dispersion"/> of their mean: the dispersion tested is the one reported, exactly,
+    /// from its eye, and a window of samples grows while all of them, the new one with them, stay within the
+    /// dispersion limit of their mean, <see cref="FixationParameters.Dispersion"/> or wider for a noisy recording (see
+    /// <see cref="GazeNoise.DispersionLimit"/>): the dispersion tested is the one reported, exactly,
     /// kept in constant time by the convex hull of those angles, whose vertex farthest from the mean is the farthest
     /// sample. Head motion, eye counter-rotation (VOR), the motion of the object looked at and the deformation of its
     /// surface, e.g. a skinned hand bending, cancel out: following a spot of a moving object is one fixation, one in
@@ -290,14 +418,17 @@ namespace PLUME.Viewer.Analyses.GazeFixations
     /// Smooth pursuits, from the rest: the samples in a row neither in a fixation nor in a saccade, without a gap, for
     /// at least <see cref="FixationParameters.PursuitMinDuration"/> and farther than the eye tracker's accuracy, 1°,
     /// whose gaze moves over what it looks at at
-    /// <see cref="FixationParameters.PursuitMinVelocity"/> to <see cref="FixationParameters.PursuitMaxVelocity"/>.
+    /// <see cref="FixationParameters.PursuitMinVelocity"/> to <see cref="FixationParameters.PursuitMaxVelocity"/>, and in
+    /// the world too: a gaze still in the world, what it hits moving under it, is a fixation in the world.
     /// That motion is the angle, from the eye, between each sample's gaze and where the last sample on the same thing
     /// landed, re-placed as that thing is now, across the gaze: following a spot of a moving object is no motion.
     /// Its speed is that of the least-squares lines through it, every 200 ms (about straight on a curved path), which
-    /// must be <see cref="FixationParameters.PursuitNoiseGuard"/> times their standard error at least, from the scatter
-    /// around them: the noise around a spot is no pursuit. A window within the dispersion for long enough whose gaze
-    /// moves so by a single line, in the world for a fixation in the world, is a slow pursuit, not a fixation, unless
-    /// its samples and those around make none.
+    /// must be <see cref="FixationParameters.PursuitNoiseGuard"/> times their standard error at least: from the scatter
+    /// around them, or from the recording's noise as it drifts over their duration, whichever is larger (see
+    /// <see cref="GazeNoise"/>), the effective number of samples of coloured noise being far fewer than its samples:
+    /// the noise around a spot is no pursuit. A window within the dispersion for long enough whose gaze moves so by a
+    /// single line, as far as a pursuit, in the world for a fixation in the world, is a slow pursuit, not
+    /// a fixation, unless its samples and those around make none; the glissade of the saccade before left out.
     /// </para>
     /// Each sample is read once, in constant time: the samples are kept from the first not classified yet, a
     /// fixation's length behind at most, and the head's rotation, as the frame has it, places the gaze in the head.
@@ -312,6 +443,14 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         // out, short enough for a curved path to be about straight.
         private const double SteadyTime = 0.2;
 
+        // The eye's velocity is less its median over this long on either side, in seconds: a saccade, 80 ms at most,
+        // is less than half of it.
+        private const double MedianTime = 0.1;
+
+        // A glissade, the eye settling after a saccade, lasts this long at most, in seconds (Nyström and Holmqvist
+        // 2010).
+        private const double GlissadeTime = 0.04;
+
         private readonly List<Landing> _held = new();
         private readonly List<GazeFixation> _fixations = new();
         private readonly List<SmoothPursuit> _pursuits = new();
@@ -319,7 +458,12 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         // are those before _deferredEnd, and no saccade splits them.
         private readonly List<GazeFixation> _deferred = new();
         private int _deferredEnd;
-        private readonly Pursuit _pursuit = new();
+        private readonly Pursuit _pursuit;
+        private readonly GazeNoise _noise;
+        // The last sample classified in a saccade's time.
+        private double _saccadeEnd = double.NegativeInfinity;
+        // Reused to sort velocities, for their median.
+        private float[] _sorted = Array.Empty<float>();
         // The last sample on each of the things hit lately, the most recent at _latest.
         private readonly LastLanding[] _lastOn = new LastLanding[4];
         private int _latest = -1;
@@ -340,16 +484,23 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         private double _lastTime = double.NegativeInfinity;
 
         /// <param name="parameters">Its rules, the defaults when null.</param>
-        public GazeFixationDetector(FixationParameters parameters = null)
+        /// <param name="noise">The noise of the gaze to be added (see <see cref="MeasureNoise"/>), which its saccade
+        /// thresholds, dispersion limit and smooth pursuits' test adapt to; when null, the saccade threshold is
+        /// <see cref="FixationParameters.SaccadeVelocity"/>, the dispersion limit
+        /// <see cref="FixationParameters.Dispersion"/>, and a pursuit's test takes the noise as white.</param>
+        public GazeFixationDetector(FixationParameters parameters = null, GazeNoise noise = null)
         {
             parameters ??= new FixationParameters();
-            Dispersion = parameters.Dispersion;
+            _noise = noise;
+            _pursuit = new Pursuit(noise);
+            Dispersion = noise?.DispersionLimit(parameters.Dispersion) ?? parameters.Dispersion;
             MinDuration = parameters.MinDuration;
             MaxGap = parameters.MaxGap;
             MaxOutliers = parameters.MaxOutliers;
             MergeGap = parameters.MergeGap;
             MergeAngle = parameters.MergeAngle;
-            SaccadeVelocity = parameters.SaccadeVelocity;
+            SaccadeVelocity = noise?.SaccadeVelocity ?? parameters.SaccadeVelocity;
+            SaccadeOnsetVelocity = noise?.SaccadeOnsetVelocity ?? parameters.SaccadeVelocity;
             // A hair wider, for samples at exactly half the window on a rounded clock.
             HalfWindow = parameters.VelocityWindow / 2 + 1e-6;
             PursuitMinDuration = parameters.PursuitMinDuration;
@@ -366,6 +517,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         private double MergeGap { get; }
         private float MergeAngle { get; }
         private float SaccadeVelocity { get; }
+        private float SaccadeOnsetVelocity { get; }
         private double HalfWindow { get; }
         private double PursuitMinDuration { get; }
         private double PursuitMinVelocity { get; }
@@ -379,8 +531,10 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         /// <summary>
         /// The gaze fixations and smooth pursuits of a time range of a record, replaying it twice: each gaze sample, at
         /// the eye tracker's rate, picks what its centre hits (see <see cref="GazeSource.Pick"/>), the first surface
-        /// drawn along it, through the objects ignored. Each in time order, named after its object as the hierarchy
-        /// named it when first hit.
+        /// drawn along it, through the objects ignored, or an object in front of it within
+        /// <see cref="FixationParameters.ObjectTolerance"/> (see <see cref="Frame.PickAsync"/>). Each in time order,
+        /// named after its object as the hierarchy named it when first hit; with the noise of the gaze, measured on all
+        /// its samples first (see <see cref="MeasureNoise"/>), which the detection adapts to.
         /// <para>
         /// The parts of an object count as one for the object a fixation is on: the nearest of the object hit and its
         /// ancestors with a rigidbody, which moves as one body, e.g. an interactable and its visuals; else, in the XR
@@ -389,10 +543,12 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         /// between them nor lost to the background around them.
         /// </para>
         /// </summary>
-        public static async Task<(IReadOnlyList<GazeFixation> Fixations, IReadOnlyList<SmoothPursuit> Pursuits)>
+        public static async Task<(IReadOnlyList<GazeFixation> Fixations, IReadOnlyList<SmoothPursuit> Pursuits,
+                GazeNoise Noise)>
             DetectAsync(Record record, TimeRange range, GazeSource gaze, RecordedObject<GameObject>[] ignored,
                 FixationParameters parameters)
         {
+            parameters ??= new FixationParameters();
             // The first replay draws what each sample hits, read back once at its end: a GPU round trip per sample
             // would cost more than all the rest. The second feeds them to the detector, with the frames' poses.
             var picked = new List<(int Frame, IReadOnlyList<GazeSample> Samples, Quaternion Head,
@@ -409,7 +565,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
                     for (var i = 0; i < hits.Length; i++)
                         hits[i] = samples[i].Repeats
                             ? Task.FromResult<PickHit?>(null)
-                            : gaze.PickAsync(frame, samples[i].Pose);
+                            : gaze.PickAsync(frame, samples[i].Pose, parameters.ObjectTolerance);
                     picked.Add((index, samples, frame.Find(gaze.Camera).transform.rotation, hits));
                 }
 
@@ -418,7 +574,10 @@ namespace PLUME.Viewer.Analyses.GazeFixations
 
             AsyncGPUReadback.WaitAllRequests();
 
-            var detector = new GazeFixationDetector(parameters);
+            var noise = MeasureNoise(picked.SelectMany(entry => entry.Samples.Where(sample => !sample.Repeats)
+                .Select(sample => (sample.Time, Quaternion.Inverse(entry.Head) * sample.Pose.forward,
+                    sample.Pose.forward))).ToList(), parameters);
+            var detector = new GazeFixationDetector(parameters, noise);
             var names = new Dictionary<RecordedObject<GameObject>, string>();
             // shortcut: an object's unit is taken where it first is, an object reparented later, e.g. by a grab that
             // parents, keeps it; look it up per frame if a record needs it.
@@ -462,8 +621,126 @@ namespace PLUME.Viewer.Analyses.GazeFixations
                 fixation.Name = NameOf(fixation.Target, fixation.Object);
             foreach (var pursuit in detector.Pursuits)
                 pursuit.Name = NameOf(pursuit.Target, pursuit.Object);
-            return (fixations, detector.Pursuits);
+            return (fixations, detector.Pursuits, noise);
         }
+
+        /// <summary>The noise of gaze samples (see <see cref="GazeNoise"/>), in time order without repeats.</summary>
+        /// <param name="samples">Each sample's time in seconds, the direction of its gaze in the head, and in the
+        /// world.</param>
+        /// <param name="parameters">The rules of the detection, the defaults when null.</param>
+        internal static GazeNoise MeasureNoise(IReadOnlyList<(double Time, Vector3 EyeInHead, Vector3 Gaze)> samples,
+            FixationParameters parameters = null)
+        {
+            parameters ??= new FixationParameters();
+            var count = samples.Count;
+            var halfWindow = parameters.VelocityWindow / 2 + 1e-6;
+            var inHead = new Moment[count];
+            // The gaze in the world, in place of the eye in the head, for its velocity there.
+            var inWorld = new Moment[count];
+            for (var i = 0; i < count; i++)
+            {
+                inHead[i] = new Moment { Time = samples[i].Time, EyeInHead = samples[i].EyeInHead };
+                inWorld[i] = new Moment { Time = samples[i].Time, EyeInHead = samples[i].Gaze };
+            }
+
+            var sorted = Array.Empty<float>();
+            var speeds = new float[count];
+            for (var i = 0; i < count; i++)
+                speeds[i] = Speed(inHead, 0, count, i, halfWindow, parameters.MaxGap, ref sorted);
+
+            // Nyström and Holmqvist's iteration, by the median and the median absolute deviation.
+            var ascending = (float[])speeds.Clone();
+            Array.Sort(ascending);
+            var deviations = new float[count];
+            double peak = parameters.SaccadeVelocity, median = 0, sigma = 0;
+            for (var iteration = 0; iteration < 100; iteration++)
+            {
+                var under = 0;
+                while (under < count && ascending[under] < peak)
+                    under++;
+                if (under == 0)
+                    break;
+                median = Median(ascending, 0, under);
+                for (var i = 0; i < under; i++)
+                    deviations[i] = Mathf.Abs(ascending[i] - (float)median);
+                Array.Sort(deviations, 0, under);
+                // The standard deviation of normal data.
+                sigma = 1.4826 * Median(deviations, 0, under);
+                var next = median + 6 * sigma;
+                var settled = Math.Abs(next - peak) < 1;
+                peak = next;
+                if (settled)
+                    break;
+            }
+
+            var saccadeVelocity = Mathf.Min(parameters.SaccadeVelocity,
+                Mathf.Max(GazeNoise.MinSaccadeVelocity, (float)peak));
+            var onset = Mathf.Clamp((float)(median + 3 * sigma), saccadeVelocity / 2, saccadeVelocity);
+
+            // The runs of still samples, -1 for none, each from its first.
+            var runOf = new int[count];
+            for (var i = 0; i < count; i++)
+            {
+                var still = speeds[i] <= onset && Velocity(inWorld, 0, count, i, halfWindow, parameters.MaxGap)
+                    .magnitude <= onset;
+                runOf[i] = !still ? -1
+                    : i > 0 && runOf[i - 1] >= 0 && samples[i].Time - samples[i - 1].Time <= parameters.MaxGap
+                        ? runOf[i - 1]
+                        : i;
+            }
+
+            // The semivariogram along each axis, by lags of the median step between samples, up to a smooth pursuit's
+            // span, from second differences, which steady motion under the onset threshold, e.g. a pursuit or the
+            // parallax of a walking eye, does not change: their 2D squares, Rayleigh distributed if Gaussian, have a
+            // mean of their median over ln 2, 4 (4 γ(k) - γ(2k)) for the semivariogram γ.
+            var steps = new List<double>();
+            for (var i = 1; i < count; i++)
+                if (samples[i].Time - samples[i - 1].Time <= parameters.MaxGap)
+                    steps.Add(samples[i].Time - samples[i - 1].Time);
+            if (steps.Count == 0)
+                return new GazeNoise(saccadeVelocity, onset, 0, 0);
+            steps.Sort();
+            var lagStep = steps[steps.Count / 2];
+            var lags = Math.Max(1, (int)Math.Round(SteadyTime / lagStep));
+            var second = new List<double> { 0 };
+            var squares = new float[count];
+            for (var lag = 1; lag <= lags; lag++)
+            {
+                var triples = 0;
+                for (var i = 0; i + 2 * lag < count; i++)
+                    if (runOf[i] >= 0 && runOf[i + 2 * lag] == runOf[i])
+                        squares[triples++] = (samples[i].Gaze - 2 * samples[i + lag].Gaze + samples[i + 2 * lag].Gaze)
+                            .sqrMagnitude * Mathf.Rad2Deg * Mathf.Rad2Deg;
+                // Too few to tell.
+                if (triples < 10)
+                    break;
+                Array.Sort(squares, 0, triples);
+                second.Add(Median(squares, 0, triples) / Math.Log(2) / 4);
+            }
+
+            lags = second.Count - 1;
+            if (lags == 0)
+                return new GazeNoise(saccadeVelocity, onset, 0, 0);
+            // shortcut: the noise is taken as uncorrelated past the longest lag measured, a pursuit's span, its sill
+            // reached there; measure longer lags if a tracker's noise drifts much more slowly.
+            var semivariogram = new double[lags + 1];
+            var sill = Math.Max(second[lags] / 3, 0);
+            for (var lag = lags; lag >= 1; lag--)
+                semivariogram[lag] = Math.Max((second[lag] + (2 * lag >= lags ? sill : semivariogram[2 * lag])) / 4, 0);
+            var autocovariance = semivariogram.Select(gamma => Math.Max(sill - gamma, 0)).ToArray();
+            autocovariance[0] = sill;
+            return new GazeNoise(saccadeVelocity, onset, (float)Math.Sqrt(2 * sill),
+                (float)(2 * Math.Sqrt(semivariogram[1])), lagStep, autocovariance);
+        }
+
+        // In degrees, exact for small angles, which Vector3.Angle's arc cosine rounds to hundredths of a degree.
+        private static float Angle(Vector3 from, Vector3 to) =>
+            Mathf.Atan2(Vector3.Cross(from, to).magnitude, Vector3.Dot(from, to)) * Mathf.Rad2Deg;
+
+        // The median of a sorted segment.
+        private static double Median(float[] sorted, int start, int length) => length % 2 == 1
+            ? sorted[start + length / 2]
+            : (sorted[start + length / 2 - 1] + sorted[start + length / 2]) / 2.0;
 
         // The unit of an object hit (see DetectAsync); the object itself when that unit is not recorded.
         private static RecordedObject<GameObject> UnitOf(Frame frame, RecordedObject<GameObject> obj,
@@ -566,7 +843,11 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             var end = _next;
             while (end < _count && _moments[end].Time <= fixation.End)
                 end++;
-            if (IsMoving(_next, end, fixation.Target == FixationTarget.World))
+            // The glissade of the saccade before, which its window may start in, is no motion of the gaze.
+            var settled = _next;
+            while (settled < end && _moments[settled].Time - _saccadeEnd <= GlissadeTime)
+                settled++;
+            if (IsMoving(settled, end, fixation.Target == FixationTarget.World))
             {
                 _deferred.Add(fixation);
                 _deferredEnd = end;
@@ -576,25 +857,28 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             EndPursuit();
             _fixations.Add(fixation);
             _next = end;
-            // The velocity filter reaches back half its window from the next sample, at least to the one before.
+            // The velocity filter reaches back half its window, then its median as long again, from the next sample, at
+            // least to the one before.
             var time = _next < _count ? _moments[_next].Time : _lastTime;
             var first = Math.Max(_first, _next - 1);
-            while (first > _first && time - _moments[first - 1].Time <= HalfWindow)
+            while (first > _first && time - _moments[first - 1].Time <= HalfWindow + MedianTime)
                 first--;
             _first = first;
         }
 
-        // The samples before a time, outside any fixation: in a smooth pursuit unless in a saccade.
+        // The samples before a time, outside any fixation: in a smooth pursuit unless in a saccade or its glissade.
         private void ClassifyBefore(double time)
         {
             for (; _next < _count && _moments[_next].Time < time; _next++)
             {
                 ref var moment = ref _moments[_next];
                 var saccade = _next >= _deferredEnd && IsSaccade(_next);
+                if (saccade)
+                    _saccadeEnd = moment.Time;
                 if (saccade || _pursuit.IsOpen && moment.Time - _pursuit.End > MaxGap)
                     EndPursuit();
-                if (!saccade)
-                    _pursuit.Add(moment.Time, moment.Path, moment.Point);
+                if (!saccade && (_next < _deferredEnd || moment.Time - _saccadeEnd > GlissadeTime))
+                    _pursuit.Add(moment.Time, moment.Path, moment.WorldPath, moment.Point);
             }
         }
 
@@ -602,7 +886,8 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         {
             if (!_pursuit.IsOpen)
                 return;
-            if (IsPursuit(_pursuit.Fit, true))
+            // A gaze still in the world, what it hits moving under it, is a fixation in the world, as its window's.
+            if (IsPursuit(_pursuit.Fit, true) && IsPursuit(_pursuit.WorldFit, false))
                 _pursuits.Add(_pursuit.ToPursuit());
             else
                 _fixations.AddRange(_deferred);
@@ -615,64 +900,119 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         // microsaccade, barely tilts over a long fixation.
         private bool IsMoving(int from, int to, bool inWorld)
         {
-            var fit = new MotionFit(double.PositiveInfinity);
+            var fit = new MotionFit(double.PositiveInfinity, _noise);
             for (var i = from; i < to; i++)
                 fit.Add(_moments[i].Time, inWorld ? _moments[i].WorldPath : _moments[i].Path);
             return IsPursuit(fit, false);
         }
 
-        // Whether a motion is as fast as a smooth pursuit's, beyond the noise; if whole, not too fast, long enough, and
-        // longer than the eye tracker's accuracy, under which it is no more than a fixation's drift.
+        // Whether a motion is as fast as a smooth pursuit's, beyond the noise, and longer than the eye tracker's
+        // accuracy, under which it is no more than a fixation's drift; if whole, not too fast, and long enough: a
+        // window of a fast pursuit may last no longer than the dispersion lets it.
         private bool IsPursuit(MotionFit fit, bool whole)
         {
             var (speed, error) = fit.Result();
             return speed >= PursuitMinVelocity && speed >= PursuitNoiseGuard * error &&
-                   (!whole || speed <= PursuitMaxVelocity && fit.Duration >= PursuitMinDuration &&
-                       speed * fit.Duration >= PathSpacing);
+                   speed * fit.Duration >= PathSpacing &&
+                   (!whole || speed <= PursuitMaxVelocity && fit.Duration >= PursuitMinDuration);
         }
 
-        // Whether a sample is in a saccade: it and a neighbour, without a gap, faster than the threshold, for the
-        // noise of a lone sample not to read as one; a saccade of 20 ms or more spans two samples.
+        // Whether a sample is in a saccade: in a run of samples in a row, without a gap, faster than the onset
+        // threshold, at least two, for the noise of a lone sample not to read as one, one of them faster than the
+        // peak threshold; a saccade of 20 ms or more spans two samples.
         private bool IsSaccade(int index)
         {
-            if (EyeSpeed(index) <= SaccadeVelocity)
+            var speed = Speed(index);
+            if (speed <= SaccadeOnsetVelocity)
                 return false;
-            bool Fast(int neighbour) => Math.Abs(_moments[neighbour].Time - _moments[index].Time) <= MaxGap &&
-                                        EyeSpeed(neighbour) > SaccadeVelocity;
-            return index > _first && Fast(index - 1) || index < _count - 1 && Fast(index + 1);
+            var peak = speed > SaccadeVelocity;
+            var run = 1;
+            for (var i = index - 1;
+                 i >= _first && _moments[i + 1].Time - _moments[i].Time <= MaxGap &&
+                 (speed = Speed(i)) > SaccadeOnsetVelocity;
+                 i--, run++)
+                peak |= speed > SaccadeVelocity;
+            for (var i = index + 1;
+                 i < _count && _moments[i].Time - _moments[i - 1].Time <= MaxGap &&
+                 (speed = Speed(i)) > SaccadeOnsetVelocity;
+                 i++, run++)
+                peak |= speed > SaccadeVelocity;
+            return run >= 2 && peak;
         }
 
-        // The eye's angular speed in the head at a sample, in degrees per second: the slope of the least-squares line
-        // through the gaze's directions in the head within half the velocity window on either side, at least its
-        // neighbours, not across a gap (a Savitzky-Golay differentiator, on uneven times).
-        private float EyeSpeed(int index)
+        private float Speed(int index) => Speed(_moments, _first, _count, index, HalfWindow, MaxGap, ref _sorted);
+
+        // The eye's speed in the head at a sample less its median velocity within MedianTime on either side, not
+        // across a gap, in degrees per second.
+        private static float Speed(Moment[] moments, int first, int count, int index, double halfWindow, double maxGap,
+            ref float[] sorted)
         {
-            var time = _moments[index].Time;
+            var time = moments[index].Time;
             var from = index;
-            while (from > _first && _moments[from].Time - _moments[from - 1].Time <= MaxGap &&
-                   (from == index || time - _moments[from - 1].Time <= HalfWindow))
+            while (from > first && moments[from].Time - moments[from - 1].Time <= maxGap &&
+                   time - moments[from - 1].Time <= MedianTime)
                 from--;
             var to = index;
-            while (to < _count - 1 && _moments[to + 1].Time - _moments[to].Time <= MaxGap &&
-                   (to == index || _moments[to + 1].Time - time <= HalfWindow))
+            while (to < count - 1 && moments[to + 1].Time - moments[to].Time <= maxGap &&
+                   moments[to + 1].Time - time <= MedianTime)
+                to++;
+
+            var length = to - from + 1;
+            if (sorted.Length < 3 * length)
+                sorted = new float[3 * length];
+            var velocity = Vector3.zero;
+            for (var i = from; i <= to; i++)
+            {
+                var v = Velocity(moments, first, count, i, halfWindow, maxGap);
+                if (i == index)
+                    velocity = v;
+                sorted[i - from] = v.x;
+                sorted[length + i - from] = v.y;
+                sorted[2 * length + i - from] = v.z;
+            }
+
+            var median = Vector3.zero;
+            for (var axis = 0; axis < 3; axis++)
+            {
+                Array.Sort(sorted, axis * length, length);
+                median[axis] = (float)Median(sorted, axis * length, length);
+            }
+
+            return (velocity - median).magnitude;
+        }
+
+        // The velocity of the eye in the head at a sample, in degrees per second: the slope of the least-squares line
+        // through the gaze's directions in the head within half the velocity window on either side, at least its
+        // neighbours, not across a gap (a Savitzky-Golay differentiator, on uneven times).
+        private static Vector3 Velocity(Moment[] moments, int first, int count, int index, double halfWindow,
+            double maxGap)
+        {
+            var time = moments[index].Time;
+            var from = index;
+            while (from > first && moments[from].Time - moments[from - 1].Time <= maxGap &&
+                   (from == index || time - moments[from - 1].Time <= halfWindow))
+                from--;
+            var to = index;
+            while (to < count - 1 && moments[to + 1].Time - moments[to].Time <= maxGap &&
+                   (to == index || moments[to + 1].Time - time <= halfWindow))
                 to++;
             if (from == to)
-                return 0;
+                return Vector3.zero;
 
             double meanTime = 0;
             for (var i = from; i <= to; i++)
-                meanTime += _moments[i].Time - time;
+                meanTime += moments[i].Time - time;
             meanTime /= to - from + 1;
             double spread = 0;
             var slope = Vector3.zero;
             for (var i = from; i <= to; i++)
             {
-                var dt = _moments[i].Time - time - meanTime;
+                var dt = moments[i].Time - time - meanTime;
                 spread += dt * dt;
-                slope += (float)dt * _moments[i].EyeInHead;
+                slope += (float)dt * moments[i].EyeInHead;
             }
 
-            return spread > 0 ? (float)(slope.magnitude / spread) * Mathf.Rad2Deg : 0;
+            return spread > 0 ? slope * (float)(Mathf.Rad2Deg / spread) : Vector3.zero;
         }
 
         // Keeps a sample, for its velocity, its motion over what it looks at, and where it lands.
@@ -936,6 +1276,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         private sealed class Pursuit
         {
             private readonly Dictionary<(FixationTarget, RecordedObject<GameObject>), int> _hits = new();
+            private readonly GazeNoise _noise;
             private readonly List<PursuitPoint> _path = new();
             private Vector2 _lastKept;
             private PursuitPoint _last;
@@ -943,19 +1284,26 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             private double _start;
 
             public MotionFit Fit;
+            // Of the gaze in the world.
+            public MotionFit WorldFit;
+
+            public Pursuit(GazeNoise noise) => _noise = noise;
+
             public bool IsOpen => _path.Count > 0;
             public double End { get; private set; }
 
-            public void Add(double time, Vector2 path, PursuitPoint point)
+            public void Add(double time, Vector2 path, Vector2 worldPath, PursuitPoint point)
             {
                 if (!IsOpen)
                 {
                     _start = time;
-                    Fit = new MotionFit(SteadyTime);
+                    Fit = new MotionFit(SteadyTime, _noise);
+                    WorldFit = new MotionFit(SteadyTime, _noise);
                 }
 
                 End = time;
                 Fit.Add(time, path);
+                WorldFit.Add(time, worldPath);
                 var key = (point.Target, point.Object);
                 _hits[key] = _hits.TryGetValue(key, out var count) ? count + 1 : 1;
                 _last = point;
@@ -988,10 +1336,11 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         }
 
         // Steady motion fitted to a path over time, span by span: the mean speed of their least-squares lines, and its
-        // standard error from the scatter around them.
+        // standard error from the scatter around them or the noise of the gaze, whichever is larger.
         private struct MotionFit
         {
             private readonly double _span;
+            private readonly GazeNoise _noise;
             private double _originTime;
             private Vector2 _originPath;
             private Line _previous;
@@ -1000,10 +1349,11 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             private double _errors;
             private int _samples;
 
-            public MotionFit(double span)
+            public MotionFit(double span, GazeNoise noise)
             {
                 this = default;
                 _span = span;
+                _noise = noise;
             }
 
             public double Duration { get; private set; }
@@ -1044,7 +1394,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
 
             private void Commit(Line line)
             {
-                if (line.Fit() is not { } fitted)
+                if (line.Fit(_noise) is not { } fitted)
                     return;
                 _speeds += fitted.Speed * line.Count;
                 _errors += fitted.Error * fitted.Error * line.Count;
@@ -1099,8 +1449,9 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             }
 
             // Its speed, less what the noise adds to it on average, and the standard error of each of its velocity's
-            // components from the scatter around it; null under 3 points.
-            public (double Speed, double Error)? Fit()
+            // components, from the scatter around it, or that of the noise's own slope over as many points as long, if
+            // measured and larger: coloured noise scatters little around a line it tilts; null under 3 points.
+            public (double Speed, double Error)? Fit(GazeNoise noise)
             {
                 if (Count < 3)
                     return null;
@@ -1110,7 +1461,8 @@ namespace PLUME.Viewer.Analyses.GazeFixations
                 var vx = (_tx - _t * _x / Count) / spread;
                 var vy = (_ty - _t * _y / Count) / spread;
                 var scatter = _xx - _x * _x / Count + _yy - _y * _y / Count - (vx * vx + vy * vy) * spread;
-                var variance = Math.Max(scatter, 0) / (2 * (Count - 2)) / spread;
+                var variance = Math.Max(Math.Max(scatter, 0) / (2 * (Count - 2)) / spread,
+                    noise?.SlopeVariance(Count, Last - First) ?? 0);
                 // Each noisy component adds its variance to the squared speed's expectation.
                 return (Math.Sqrt(Math.Max(vx * vx + vy * vy - 2 * variance, 0)), Math.Sqrt(variance));
             }

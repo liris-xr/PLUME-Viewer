@@ -35,12 +35,21 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         /// <summary>The smooth pursuits found, in time order.</summary>
         public readonly IReadOnlyList<SmoothPursuit> Pursuits;
 
+        /// <summary>The noise of the gaze, which the detection adapted to; null when not measured.</summary>
+        public readonly GazeNoise Noise;
+
+        /// <summary>The dispersion the fixations were held within, in degrees (see
+        /// <see cref="GazeNoise.DispersionLimit"/>).</summary>
+        public readonly float DispersionLimit;
+
         public ScanpathResult(ValueTable events, IReadOnlyList<GazeFixation> found,
-            IReadOnlyList<SmoothPursuit> pursuits = null)
+            IReadOnlyList<SmoothPursuit> pursuits = null, GazeNoise noise = null, float dispersionLimit = 0)
         {
             Events = events;
             Found = found;
             Pursuits = pursuits ?? Array.Empty<SmoothPursuit>();
+            Noise = noise;
+            DispersionLimit = dispersionLimit;
             InOrder = ScanpathAnalysis.InOrder(Found, Pursuits);
         }
 
@@ -61,9 +70,14 @@ namespace PLUME.Viewer.Analyses.GazeFixations
 
         public override async Task<ScanpathResult> Generate(ScanpathParameters parameters)
         {
-            var (fixations, pursuits) = await GazeFixationDetector.DetectAsync(Record, parameters.Range,
+            var (fixations, pursuits, noise) = await GazeFixationDetector.DetectAsync(Record, parameters.Range,
                 parameters.Gaze, parameters.Ignored, parameters.Fixations);
-            return new ScanpathResult(TableOf(fixations, pursuits), fixations, pursuits);
+            var dispersion = parameters.Fixations.Dispersion;
+            var result = new ScanpathResult(TableOf(fixations, pursuits), fixations, pursuits, noise,
+                noise.DispersionLimit(dispersion));
+            if (noise.Warning(dispersion) is { } warning)
+                result.Warn(warning);
+            return result;
         }
 
         protected override string EmptyWarning(ScanpathParameters parameters) =>
@@ -75,6 +89,10 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             card.AddRow("Mean duration",
                 result.Found.Count > 0 ? $"{result.Found.Average(fixation => fixation.Duration):0.###} s" : "");
             card.AddRow("Smooth pursuits", $"{result.Pursuits.Count}");
+            if (result.Noise is not { } noise)
+                return;
+            card.AddRow("Gaze precision", $"{noise.Precision:0.00}°, dispersion limit {result.DispersionLimit:0.0#}°");
+            card.AddRow("Saccade threshold", $"{noise.SaccadeVelocity:0}°/s");
         }
 
         /// <summary>The fixations and smooth pursuits, one of each pair null, by their start.</summary>
