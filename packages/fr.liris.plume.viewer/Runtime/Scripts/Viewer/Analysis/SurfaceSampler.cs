@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 using UnityEngine.Rendering;
-using Object = UnityEngine.Object;
 
 namespace PLUME.Viewer
 {
@@ -473,7 +472,7 @@ namespace PLUME.Viewer
                 foreach (var copy in copies)
                 {
                     if (copy != null)
-                        Object.Destroy(copy);
+                        CoreUtils.Destroy(copy);
                 }
 
                 throw;
@@ -583,7 +582,7 @@ namespace PLUME.Viewer
             IndexBuffer?.Dispose();
 
             if (_readableMesh != null)
-                Object.Destroy(_readableMesh);
+                CoreUtils.Destroy(_readableMesh);
         }
     }
 }

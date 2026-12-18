@@ -3,7 +3,6 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.Text.RegularExpressions;
 using System.Threading;
 using Google.Protobuf;
 using Google.Protobuf.Reflection;
@@ -27,12 +26,6 @@ namespace PLUME.Tests
 {
     public class ReplayTests
     {
-        /// <summary>
-        /// Logged by the modules that destroy what they created at the end of the frame, which edit mode does not
-        /// allow: the tests destroy it themselves.
-        /// </summary>
-        internal static readonly Regex EditModeDestroy = new("Destroy may not be called from edit mode");
-
         private static readonly TypeRegistry Registry = TypeRegistry.FromMessages(Frame.Descriptor,
             RecordMetadata.Descriptor, GraphicsSettings.Descriptor, GameObjectDeclaration.Descriptor,
             ComponentDeclaration.Descriptor, GameObjectUpdate.Descriptor, GameObjectDestroy.Descriptor,

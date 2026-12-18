@@ -86,8 +86,6 @@ namespace PLUME.Tests
             }
             finally
             {
-                // Resets the module, which destroys the mesh.
-                LogAssert.Expect(LogType.Error, ReplayTests.EditModeDestroy);
                 replay.Dispose();
                 Object.DestroyImmediate(mesh);
                 Object.DestroyImmediate(host);

@@ -110,9 +110,6 @@ namespace PLUME.Tests
             finally
             {
                 drawing.Dispose();
-                // The values' readable copy of the mesh is destroyed at the end of the frame, which edit mode does not
-                // allow.
-                LogAssert.Expect(LogType.Error, ReplayTests.EditModeDestroy);
                 result.Dispose();
             }
         }

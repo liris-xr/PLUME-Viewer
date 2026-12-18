@@ -75,11 +75,6 @@ namespace PLUME.Tests
         {
             if (_result != null)
             {
-                // The values' readable copies of the mesh are destroyed at the end of the frame, which edit mode does
-                // not allow.
-                var meshes = (_result.PointingDuration.Store as SampleValues)?.MeshValues.Count ?? 0;
-                for (var i = 0; i < meshes; i++)
-                    LogAssert.Expect(LogType.Error, ReplayTests.EditModeDestroy);
                 _result.Release();
             }
 

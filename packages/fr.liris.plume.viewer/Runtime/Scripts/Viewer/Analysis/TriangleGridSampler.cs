@@ -2,7 +2,6 @@ using System;
 using System.Runtime.InteropServices;
 using UnityEngine;
 using UnityEngine.Rendering;
-using Object = UnityEngine.Object;
 
 namespace PLUME.Viewer
 {
@@ -124,7 +123,7 @@ namespace PLUME.Viewer
                 indexBuffer?.Release();
                 vertexBuffer?.Release();
                 if (readableMeshCopy != null)
-                    Object.Destroy(readableMeshCopy);
+                    CoreUtils.Destroy(readableMeshCopy);
 
                 if (e is MeshSamplingException)
                     throw;
