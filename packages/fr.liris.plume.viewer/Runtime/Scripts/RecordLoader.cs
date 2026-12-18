@@ -73,6 +73,26 @@ namespace PLUME
         }
 
         /// <summary>
+        /// Gives a sample referring to its action's description (records since descriptions) the action's name and
+        /// type, as the samples of older records hold them, and its binding paths to the first sample of each
+        /// description only: the readers of the bindings read one sample per action and set of bindings.
+        /// </summary>
+        internal static void Describe(InputAction sample,
+            Dictionary<uint, (InputActionDescription Description, bool Referred)> descriptions)
+        {
+            if (sample.Action == 0 || !descriptions.TryGetValue(sample.Action, out var entry))
+                return;
+
+            sample.Name = entry.Description.Name;
+            sample.Type = entry.Description.Type;
+            if (entry.Referred)
+                return;
+
+            sample.BindingPaths.Add(entry.Description.BindingPaths);
+            descriptions[sample.Action] = (entry.Description, true);
+        }
+
+        /// <summary>
         /// Reads the record on the calling thread: its samples, and its frames without their data, which the record
         /// decodes on demand. A truncated record is read up to where it is cut off.
         /// </summary>
@@ -83,6 +103,8 @@ namespace PLUME
             var segment = decoder.AddSegment(0);
             var stream = _compressed ? LZ4Stream.Decode(_file, leaveOpen: true) : _file;
             var reader = new SampleReader(stream, _sampleTypeRegistry);
+            // Each one declared once, the latest by id; whether a sample referring to it was loaded yet.
+            var actionDescriptions = new Dictionary<uint, (InputActionDescription Description, bool Referred)>();
 
             while (true)
             {
@@ -139,7 +161,11 @@ namespace PLUME
                         case Marker marker:
                             record.AddMarkerSample(new RawSample<Marker>(timestamp, marker));
                             break;
+                        case InputActionDescription description:
+                            actionDescriptions[description.Id] = (description, false);
+                            break;
                         case InputAction inputAction:
+                            Describe(inputAction, actionDescriptions);
                             record.AddInputActionSample(new RawSample<InputAction>(timestamp, inputAction));
                             break;
                         case StreamSample streamSample:
