@@ -529,8 +529,7 @@ namespace PLUME.Sample.Unity {
   }
 
   /// <summary>
-  /// Line positions, recorded by polling and decoupled from LineRendererUpdate so the recorder can serialize them
-  /// without managed allocation (e.g. an XR interactor ray rewritten every frame). Supersedes LineRendererUpdate.positions.
+  /// Line positions, recorded apart from LineRendererUpdate. Supersedes LineRendererUpdate.positions.
   /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class LineRendererPositionsUpdate : pb::IMessage<LineRendererPositionsUpdate>
