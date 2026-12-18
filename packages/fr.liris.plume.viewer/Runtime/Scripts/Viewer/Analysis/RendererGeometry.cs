@@ -12,8 +12,11 @@ namespace PLUME.Viewer
     /// so only a renderer whose vertices stay the same from one frame to the next can be a receiver (see
     /// <see cref="Unsupported"/>).
     /// </summary>
-    internal sealed class RendererGeometry : IDisposable
+    internal readonly struct RendererGeometry : IDisposable
     {
+        /// <summary>Whether Unity had the geometry: not for the default value.</summary>
+        public bool IsValid => Vertices != null;
+
         /// <summary>The vertices, which compute shaders can read raw, as many as the mesh's.</summary>
         public readonly GraphicsBuffer Vertices;
 
@@ -88,8 +91,8 @@ namespace PLUME.Viewer
 
         /// <summary>
         /// The geometry of a renderer that can be a receiver, as Unity last drew it, to dispose: a skinned one in the
-        /// pose its last draw skinned (see <see cref="Prepare"/>). Null when Unity has none, e.g. a skinned renderer
-        /// not drawn yet.
+        /// pose its last draw skinned (see <see cref="Prepare"/>). Not <see cref="IsValid"/> when Unity has none, e.g.
+        /// a skinned renderer not drawn yet. A value, not an object: made for every receiver of every frame.
         /// </summary>
         /// <param name="copies">Where the vertices of a mesh that is not readable are copied, once.</param>
         public static RendererGeometry Of(Renderer r, Copies copies)
@@ -100,7 +103,7 @@ namespace PLUME.Viewer
             {
                 // The skinned attributes of the mesh's stream, its position among them.
                 var pose = skinned.GetVertexBuffer();
-                return pose == null ? null : new RendererGeometry(pose, mesh, SkinnedSpace(skinned, mesh));
+                return pose == null ? default : new RendererGeometry(pose, mesh, SkinnedSpace(skinned, mesh));
             }
 
             var stream = mesh.GetVertexAttributeStream(VertexAttribute.Position);
@@ -150,7 +153,7 @@ namespace PLUME.Viewer
         public void Dispose()
         {
             if (_owned)
-                Vertices.Release();
+                Vertices?.Release();
         }
 
         /// <summary>The vertices of meshes that are not readable, each copied once (see <see cref="RawVertices"/>),

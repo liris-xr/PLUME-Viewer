@@ -116,7 +116,7 @@ namespace PLUME.Viewer
 
                 // Null for a skinned renderer Unity has never skinned.
                 using var geometry = RendererGeometry.Of(r, copies);
-                if (geometry != null)
+                if (geometry.IsValid)
                 {
                     // shortcut: ignores the submeshes' base vertex, 0 as Unity's mesh importers make them.
                     using var indices = RawIndices(mesh);

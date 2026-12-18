@@ -128,7 +128,7 @@ namespace PLUME.Viewer
         {
             if (projection == null)
                 throw new ArgumentNullException(nameof(projection));
-            AddThrough(frame, projection, null, CompileAmount(amount));
+            AddThrough(frame, projection, null, amount);
         }
 
         /// <summary>Adds <paramref name="amount"/> to every sample of the receivers in <paramref name="region"/>, in
@@ -150,7 +150,7 @@ namespace PLUME.Viewer
         {
             if (region == null)
                 throw new ArgumentNullException(nameof(region));
-            AddThrough(frame, null, region, CompileAmount(amount));
+            AddThrough(frame, null, region, amount);
         }
 
         /// <summary>Adds <paramref name="other"/>'s values point by point; a receiver either lacks reads as 0.
@@ -338,39 +338,35 @@ namespace PLUME.Viewer
         internal override ValueTable TableOf(Func<Guid, string> nameOf) =>
             Store.TableOf(nameOf, $"{ValueName} ({Unit})");
 
-        // Adds through a projection or a region in a frame an analysis replays.
-        private void AddThrough(Frame frame, Projection projection, Region region, SymbolicFormula amount)
-        {
-            using (amount)
-            {
-                CheckOpen();
-                if (_receivers == null)
-                    throw new InvalidOperationException("Only values made for receivers are added to through a " +
-                                                        "projection or a region.");
-                if (frame == null)
-                    throw new ArgumentNullException(nameof(frame));
-                frame.CheckValid();
-                var generation = frame.Generation ?? throw new InvalidOperationException(
-                    "Add values in a frame an analysis replays: one of the loop over Record.ReplayFramesAsync.");
-                generation.Projection.Add(frame, this, _receivers, projection, region, amount);
-            }
-        }
-
-        // Compiles an amount, its errors worded for the Add calls.
-        private static SymbolicFormula CompileAmount<TSample>(Func<TSample, SymbolicFloat> amount)
-            where TSample : SymbolicInputs, new()
+        // Adds through a projection or a region in a frame an analysis replays, the amount recorded into the formula
+        // the generation keeps for its program: recorded every frame, only its constants change.
+        private void AddThrough<TSample>(Frame frame, Projection projection, Region region,
+            Func<TSample, SymbolicFloat> amount) where TSample : SymbolicInputs, new()
         {
             if (amount == null)
                 throw new ArgumentNullException(nameof(amount));
+            CheckOpen();
+            if (_receivers == null)
+                throw new InvalidOperationException("Only values made for receivers are added to through a " +
+                                                    "projection or a region.");
+            if (frame == null)
+                throw new ArgumentNullException(nameof(frame));
+            frame.CheckValid();
+            var generation = frame.Generation ?? throw new InvalidOperationException(
+                "Add values in a frame an analysis replays: one of the loop over Record.ReplayFramesAsync.");
 
+            SymbolicFormula compiled;
             try
             {
-                return SymbolicFormula.Compile(amount);
+                compiled = generation.Projection.Amounts.Compile(amount);
             }
             catch (ArgumentException e)
             {
+                // Its errors worded for the Add calls.
                 throw new ArgumentException(AmountError(e.Message), e);
             }
+
+            generation.Projection.Add(frame, this, _receivers, projection, region, compiled);
         }
 
         /// <summary>A formula error of Symbolic Formulas, as an Add call's amount: "The amount formula is too long: 70

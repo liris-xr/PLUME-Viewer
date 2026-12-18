@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using Liris.SymbolicFormulas;
 using PLUME.Viewer.Pickers;
 using PLUME.Viewer.Player;
@@ -69,8 +68,29 @@ namespace PLUME.Viewer
         private readonly List<(ObjectValues Values, Guid Object)> _pendingWeights = new();
         private uint[] _zeros = Array.Empty<uint>();
 
-        // The GPU buffers of the amount formulas, by program: recorded every frame, only their constants change.
+        // The amount formulas and their GPU buffers, by program: recorded every frame, only their constants change.
         private readonly SymbolicFormulaCache _amounts = new();
+
+        // What the kernels are bound to for the add in progress (see BindAdd), and the frame whose hidden objects the
+        // projection skips: fields read by delegates made once, as a closure per add allocates.
+        private readonly Action<ComputeShader, int, Renderer> _bindAdd;
+        private readonly Predicate<Component> _hiddenInFrame;
+        private Frame _frame;
+        private SymbolicFormula _amount;
+        private int _shape;
+        private Matrix4x4 _view;
+        private Matrix4x4 _lens;
+        private Matrix4x4 _regionMatrix;
+
+        internal HeatmapProjection()
+        {
+            _bindAdd = BindAdd;
+            _hiddenInFrame = component => _frame.IsHidden(component);
+        }
+
+        /// <summary>The amount formulas of the generation, kept by program (see
+        /// <see cref="SymbolicFormulaCache.Compile{TInputs}"/>).</summary>
+        internal SymbolicFormulaCache Amounts => _amounts;
 
         // The vertices of the receivers' meshes that are not readable, copied once per generation.
         private readonly RendererGeometry.Copies _copies = new();
@@ -84,9 +104,10 @@ namespace PLUME.Viewer
             Projection projection, Region region, SymbolicFormula amount)
         {
             _receiverObjects.Clear();
-            foreach (var receiver in receivers)
+            // By index: an interface's enumerator is a new object.
+            for (var i = 0; i < receivers.Count; i++)
             {
-                if (frame.Find(receiver) is { } r && !_receiverObjects.Contains(r.gameObject))
+                if (frame.Find(receivers[i]) is { } r && !_receiverObjects.Contains(r.gameObject))
                     _receiverObjects.Add(r.gameObject);
             }
 
@@ -101,48 +122,52 @@ namespace PLUME.Viewer
             var ctx = frame.Context;
             ListRenderers(ctx, _receiverObjects);
 
-            Matrix4x4 view, lens, regionMatrix;
+            _frame = frame;
+            _amount = amount;
             if (projection != null)
             {
-                lens = projection.Lens;
-                DrawSeen(frame, projection.Pose, lens);
-                view = _seen.View;
-                regionMatrix = Matrix4x4.identity;
+                _lens = projection.Lens;
+                DrawSeen(projection.Pose, _lens);
+                _view = _seen.View;
+                _regionMatrix = Matrix4x4.identity;
+                _shape = 0;
             }
             else
             {
-                (view, lens) = (Matrix4x4.identity, Matrix4x4.Ortho(-1, 1, -1, 1, 0, 1));
-                regionMatrix = region.LocalToWorld.inverse;
+                (_view, _lens) = (Matrix4x4.identity, Matrix4x4.Ortho(-1, 1, -1, 1, 0, 1));
+                _regionMatrix = region.LocalToWorld.inverse;
+                _shape = (int)region.Kind;
                 ListInside(frame, region);
             }
 
-            var shape = projection != null ? 0 : (int)region.Kind;
-
-            void Bind(ComputeShader shader, int kernel, Renderer r)
-            {
-                shader.SetInt(ShapeProperty, shape);
-                shader.SetTexture(kernel, VisibilityBufferProperty, _seen.Image);
-                shader.SetMatrix(ProjectionMatrixProperty, lens);
-                shader.SetMatrix(ViewMatrixProperty, view);
-                shader.SetMatrix(RegionMatrixProperty, regionMatrix);
-                shader.SetMatrix(RendererToWorldProperty, r.localToWorldMatrix);
-                shader.SetMatrix(WorldToRendererProperty, r.worldToLocalMatrix);
-                shader.SetInt(ObjectIdProperty, _seen.IdOf(r));
-                _amounts.Bind(amount, shader, kernel, AmountName);
-            }
-
             if (values.Store is ObjectValues objects)
-                AddStrongestWeights(ctx, values, objects, Bind);
+                AddStrongestWeights(ctx, values, objects, _bindAdd);
             else
-                AddAtSamples(ctx, values, (SampleValues)values.Store, Bind);
+                AddAtSamples(ctx, values, (SampleValues)values.Store, _bindAdd);
             values.NotifyValuesAdded();
+            _frame = null;
+            _amount = null;
+        }
+
+        // Binds the add in progress to a receiver's kernel.
+        private void BindAdd(ComputeShader shader, int kernel, Renderer r)
+        {
+            shader.SetInt(ShapeProperty, _shape);
+            shader.SetTexture(kernel, VisibilityBufferProperty, _seen.Image);
+            shader.SetMatrix(ProjectionMatrixProperty, _lens);
+            shader.SetMatrix(ViewMatrixProperty, _view);
+            shader.SetMatrix(RegionMatrixProperty, _regionMatrix);
+            shader.SetMatrix(RendererToWorldProperty, r.localToWorldMatrix);
+            shader.SetMatrix(WorldToRendererProperty, r.worldToLocalMatrix);
+            shader.SetInt(ObjectIdProperty, _seen.IdOf(r));
+            _amounts.Bind(_amount, shader, kernel, AmountName);
         }
 
         // Draws what the projection sees of the scene, without the objects hidden in the frame so far; lists the
         // receivers seen in _renderers.
-        private void DrawSeen(Frame frame, Pose pose, Matrix4x4 lens)
+        private void DrawSeen(Pose pose, Matrix4x4 lens)
         {
-            _seen.Draw(frame.Context, ~0, pose, lens, hidden: frame.IsHidden);
+            _seen.Draw(_frame.Context, ~0, pose, lens, hidden: _hiddenInFrame);
             _renderers.Clear();
             foreach (var r in _receiverRenderers)
             {
@@ -174,7 +199,12 @@ namespace PLUME.Viewer
             }
 
             _drawn.Clear();
-            _drawn.AddRange(_renderers.Where(r => r is SkinnedMeshRenderer));
+            foreach (var r in _renderers)
+            {
+                if (r is SkinnedMeshRenderer)
+                    _drawn.Add(r);
+            }
+
             if (_drawn.Count > 0)
                 ObjectIdRenderer.Draw(_seen.Image, Matrix4x4.identity, Matrix4x4.Ortho(-1, 1, -1, 1, 0, 1), _drawn,
                     _ => Vector4.zero, ObjectIdRenderer.IdMaterial, 0);
@@ -193,7 +223,7 @@ namespace PLUME.Viewer
 
                 // As the draw above left them: a skinned receiver in the pose of the frame.
                 using var geometry = Geometry(r, meshValues.Sampler.VertexCount);
-                if (geometry == null)
+                if (!geometry.IsValid)
                     continue;
 
                 var (shader, kernel) = meshValues.Sampler.ProjectionKernel;
@@ -235,6 +265,9 @@ namespace PLUME.Viewer
             {
                 var r = _renderers[i];
                 _pendingWeights.Add((objects, ctx.GetRecordIdentifier(r.gameObject.GetInstanceID())));
+                // Told once; its reason is a new string.
+                if (_receiversWithoutValues.Contains(r.gameObject.GetInstanceID()))
+                    continue;
                 if (RendererGeometry.Unsupported(r) is { } reason)
                 {
                     WarnWithoutValues(values, r.gameObject, reason);
@@ -242,7 +275,7 @@ namespace PLUME.Viewer
                 }
 
                 using var geometry = RendererGeometry.Of(r, _copies);
-                if (geometry == null)
+                if (!geometry.IsValid)
                     continue;
 
                 bind(shader, kernel, r);
@@ -275,20 +308,20 @@ namespace PLUME.Viewer
             _pendingWeights.Clear();
         }
 
-        // The geometry of a receiver as Unity last drew it, or null, then skipped for the rest of the generation, once
+        // The geometry of a receiver as Unity last drew it, or none, then skipped for the rest of the generation, once
         // its vertices no longer match its values'.
         private RendererGeometry Geometry(Renderer r, int vertexCount)
         {
             var geometry = RendererGeometry.Of(r, _copies);
-            if (geometry != null && geometry.Vertices.count == vertexCount)
+            if (geometry.IsValid && geometry.Vertices.count == vertexCount)
                 return geometry;
 
-            geometry?.Dispose();
+            geometry.Dispose();
             // Skipped so the other receivers still get their heatmap.
             _mismatchedReceivers.Add(r.gameObject.GetInstanceID());
             Debug.LogWarning($"{LogTag} Receiver '{r.gameObject.name}' was skipped for the rest of the generation: " +
                              "its vertices no longer match the mesh of its heatmap.");
-            return null;
+            return default;
         }
 
         private void ListRenderers(PlayerContext ctx, List<GameObject> receivers)
@@ -334,6 +367,9 @@ namespace PLUME.Viewer
                 return found;
 
             var go = r.gameObject;
+            // Told once; its reason is a new string.
+            if (_receiversWithoutValues.Contains(go.GetInstanceID()))
+                return null;
             if (RendererGeometry.Unsupported(r) is { } reason)
             {
                 WarnWithoutValues(values, go, reason);
