@@ -439,11 +439,21 @@ namespace PLUME.Viewer
             public Held HeldAt(ulong time) =>
                 new(RecordInputActions.HeldAt(_positions, time), RecordInputActions.HeldAt(_rotations, time));
 
-            /// <summary>The times either part of the gaze is sampled in [from, to), in order: the eye tracker's rate.
-            /// </summary>
+            /// <summary>The times either part of the gaze is sampled in [from, to), in order, but those reporting again
+            /// the gaze held, e.g. the input system's update before rendering repeating that of the frame: the eye
+            /// tracker's rate.</summary>
             public List<ulong> SampleTimesIn(ulong from, ulong to) =>
                 TimesIn(_positions, from, to).Concat(TimesIn(_rotations, from, to)).Distinct().OrderBy(time => time)
-                    .ToList();
+                    .Where(time => !Repeats(time)).ToList();
+
+            // Whether the gaze sampled at a time is the one held just before.
+            private bool Repeats(ulong time)
+            {
+                var (before, after) = (HeldAt(time), HeldAt(time + 1));
+                return before.Position != null && before.Rotation != null && after.Position != null &&
+                       after.Rotation != null && before.Position.Payload.Vector3.Equals(after.Position.Payload.Vector3) &&
+                       before.Rotation.Payload.Quaternion.Equals(after.Rotation.Payload.Quaternion);
+            }
 
             /// <summary>The moment of the gaze held at a frame of the record, by its timestamp, judged once.</summary>
             public SampleMoment MomentAtFrame(ulong frameTime)
