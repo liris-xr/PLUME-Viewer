@@ -178,6 +178,8 @@ namespace PLUME.Viewer
                 body.Add(Row("Name", metadata.Name));
                 body.Add(Row("Recorder", $"{recorder?.Name} {recorder?.Major}.{recorder?.Minor}.{recorder?.Patch}"));
                 body.Add(Row("File", _player.RecordPath));
+                foreach (var (label, value) in SessionContext.Setup(metadata, _player.Record.OtherSamples))
+                    body.Add(Row(label, value));
             }
 
             ShowDialog("About PLUME", body);
