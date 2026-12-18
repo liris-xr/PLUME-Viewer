@@ -193,7 +193,7 @@ namespace PLUME.Tests
         [Test]
         public void AScanpath_IsIndependentOfTheViewer() =>
             AssertIndependentOfTheViewer(() => new ScanpathAnalysis(), () => new ScanpathParameters { Gaze = Gaze() },
-                result => result.Fixations.ToCsv());
+                result => result.Events.ToCsv());
 
         [Test]
         public void TheControllerPointingSample_IsIndependentOfTheViewer([Values] PointingMode mode) =>

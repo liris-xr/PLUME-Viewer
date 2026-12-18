@@ -159,18 +159,32 @@ chosen by the user, or the head pose needing the user's OK then accepted; and wh
 tracking space. The user's choice is the source's (`GazeChoices`): it follows the source into every panel reading it. A
 sample unusable at its moment, e.g. while tracking is lost or right after a recenter, is left out; the frame holds.
 
+**Saccade**:
+Gaze samples in a row whose eye turns in the head faster than 70°/s (I-VDT, Komogortsev and Karpov 2013), its velocity
+the slope of the line fitted to the gaze's direction in the head over 30 ms around each sample (a Savitzky-Golay filter),
+two samples at least: neither a **Gaze fixation** nor a **Smooth pursuit**, whatever the world does.
+
 **Gaze fixation** (`GazeFixation`):
 Gaze samples in a row that stay on one spot of what they hit, the spot kept from the first **Surface point** hit, in the
 frame of its object (surface-anchored I-DT), or where the object is when the point cannot be located: within 1° of the
-gaze from the eye, lasting at least 100 ms. Following a spot of a moving or deforming object, or holding a spot while
-the head turns, is one gaze fixation. Found by one detector (`GazeFixationDetector`) by the rules of one group of
-parameters (`FixationParameters`, an **Optional parameter group** of the Eye Gaze heatmap), each kept on its object's
-surface: the Eye Gaze heatmap with Fixations counts each fixation's time at its spot, and the fixations per object; the
-**Scanpath** lists them in order.
+gaze from the eye, lasting at least 100 ms, not moving over what it looks at as a **Smooth pursuit**. Following a spot of
+a moving or deforming object, or holding a spot while the head turns, is one gaze fixation. A **Saccade** leaves the
+spot, so the dispersion bounds it, to the sample. Found, with smooth pursuits and saccades, by one detector
+(`GazeFixationDetector`, I-VDT) by the rules of one group of parameters (`FixationParameters`, an **Optional parameter
+group** of the Eye Gaze heatmap), each kept on its object's surface: the Eye Gaze heatmap with Fixations counts each
+fixation's time at its spot, and the fixations per object; the **Scanpath** lists them in order.
+
+**Smooth pursuit** (`SmoothPursuit`):
+Gaze samples in a row, neither in a **Gaze fixation** nor in a **Saccade**, lasting at least 100 ms, whose gaze moves
+over what it looks at steadily at 2 to 30°/s, its speed at least 3 times its uncertainty from the eye tracker's noise:
+the eye following something moving over a surface, not a spot of a moving object, which is a fixation. Its motion is
+measured from the eye against where the gaze landed, re-placed as what it landed on is now. Its path is the points it
+landed on, kept on their surfaces like a fixation's spot.
 
 **Scanpath** (`ScanpathAnalysis`, `Scanpath`):
-The **Gaze fixations** of a time range in the order they came, with the saccade to each: an analysis whose **Result** is
-their table, drawn by the Scanpath visualizer as discs and saccades where the surfaces are at the replayed time.
+The **Gaze fixations** and **Smooth pursuits** of a time range in the order they came, with the saccade to each: an
+analysis whose **Result** is their table, drawn by the Scanpath visualizer as discs, pursuit paths and saccades where
+the surfaces are at the replayed time.
 
 ## Viewports
 

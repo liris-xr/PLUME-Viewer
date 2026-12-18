@@ -11,8 +11,8 @@ using Random = System.Random;
 
 namespace PLUME.Tests
 {
-    // The object-anchored fixations of synthetic gaze at 120 Hz, whose ground truth is known: what each sample looks at,
-    // where the objects are.
+    // The fixations and smooth pursuits of synthetic gaze, at 120 Hz unless told, whose ground truth is known: what
+    // each sample looks at, where the objects are.
     public class GazeFixationsTests
     {
         private const double Rate = 120;
@@ -32,10 +32,10 @@ namespace PLUME.Tests
         private static Vector3 Place(Pose pose, Vector3 local) => pose.position + pose.rotation * local;
 
         // The sample times in [from, to), at the eye tracker's rate.
-        private static IEnumerable<double> Times(double from, double to)
+        private static IEnumerable<double> Times(double from, double to, double rate = Rate)
         {
-            for (var i = 0; from + i / Rate < to - 1e-9; i++)
-                yield return from + i / Rate;
+            for (var i = 0; from + i / rate < to - 1e-9; i++)
+                yield return from + i / rate;
         }
 
         // The gaze from the eye at that time, looking at a point of an object, hit there, on that point of its surface.
@@ -48,17 +48,25 @@ namespace PLUME.Tests
         private static (GazeSample, PickHit?) LookingAtTheSky(double time, Vector3 eye, Vector3 direction) =>
             (new GazeSample(time, new Pose(eye, Quaternion.LookRotation(direction))), null);
 
-        // Fed where the objects are, and where the points of their surfaces are, unless locateAt is null.
-        private static IReadOnlyList<GazeFixation> Detect(IEnumerable<(GazeSample Sample, PickHit? Hit)> samples,
+        // Fed where the objects are, and where the points of their surfaces are, unless locateAt is null; the head
+        // still unless headAt tells.
+        private static (IReadOnlyList<GazeFixation> Fixations, IReadOnlyList<SmoothPursuit> Pursuits) DetectAll(
+            IEnumerable<(GazeSample Sample, PickHit? Hit)> samples,
             Func<double, RecordedObject<GameObject>, Pose?> poseAt,
-            Func<double, SurfacePoint, (Vector3 Position, Vector3 Normal)?> locateAt = null)
+            Func<double, SurfacePoint, (Vector3 Position, Vector3 Normal)?> locateAt = null,
+            Func<double, Quaternion> headAt = null)
         {
             var detector = new GazeFixationDetector();
             foreach (var (sample, hit) in samples)
-                detector.Add(sample, hit, obj => poseAt(sample.Time, obj),
-                    locateAt == null ? null : point => locateAt(sample.Time, point));
-            return detector.Finish();
+                detector.Add(sample, headAt?.Invoke(sample.Time) ?? Quaternion.identity, hit,
+                    obj => poseAt(sample.Time, obj), locateAt == null ? null : point => locateAt(sample.Time, point));
+            return (detector.Finish(), detector.Pursuits);
         }
+
+        private static IReadOnlyList<GazeFixation> Detect(IEnumerable<(GazeSample Sample, PickHit? Hit)> samples,
+            Func<double, RecordedObject<GameObject>, Pose?> poseAt,
+            Func<double, SurfacePoint, (Vector3 Position, Vector3 Normal)?> locateAt = null,
+            Func<double, Quaternion> headAt = null) => DetectAll(samples, poseAt, locateAt, headAt).Fixations;
 
         private static readonly SurfacePoint SurfaceOfA =
             new(new RecordedObject<Renderer>(Guid.NewGuid()), new MeshSample(3, new Vector3(0.2f, 0.3f, 0.5f)));
@@ -81,8 +89,9 @@ namespace PLUME.Tests
             Assert.That(fixations[0].SurfaceOffset.magnitude, Is.LessThan(0.001f));
             Assert.That(fixations[0].Dispersion, Is.LessThan(0.05f));
             Assert.That(Vector3.Distance(fixations[0].WorldCentroid!.Value, SurfaceAt(0.5)), Is.LessThan(0.002f));
-            // Placed where the object is, as when its surface cannot be located, the spot leaves the gaze.
-            Assert.That(Detect(samples, Static), Has.Count.GreaterThan(1));
+            // Placed where the object is, as when its surface cannot be located, the spot leaves the gaze: it moves
+            // over the object.
+            Assert.That(Detect(samples, Static), Has.None.Matches<GazeFixation>(fixation => fixation.Duration > 0.5));
         }
 
         [Test]
@@ -159,16 +168,17 @@ namespace PLUME.Tests
         }
 
         [Test]
-        public void FollowingASpotOfAMovingObject_IsOneFixation()
+        public void FollowingASpotOfAMovingObject_IsOneFixation_NoPursuit()
         {
             // Cube A moves at 1 m/s and spins at 90°/s, 2 m from the eye: about 30°/s, a saccade to I-VT in the world.
             Pose? Moving(double time, RecordedObject<GameObject> obj) => obj == CubeA
                 ? new Pose(PoseA.position + Vector3.right * (float)(time - 0.5), Quaternion.Euler(0, 90 * (float)time, 0))
                 : null;
 
-            var fixations = Detect(
+            var (fixations, pursuits) = DetectAll(
                 Times(0, 1).Select(t => Looking(t, Eye, CubeA, Place(Moving(t, CubeA)!.Value, SpotA))), Moving);
 
+            Assert.That(pursuits, Is.Empty);
             Assert.That(fixations, Has.Count.EqualTo(1));
             Assert.That(fixations[0].Object, Is.EqualTo(CubeA));
             Assert.That(fixations[0].Duration, Is.EqualTo(1).Within(1 / Rate + 1e-9));
@@ -179,11 +189,12 @@ namespace PLUME.Tests
         public void AHeadTurningWhileTheEyesHoldASpot_IsOneFixation()
         {
             // The head yaws at 60°/s and moves at 0.5 m/s, the eyes counter-rotating on the spot (VOR).
+            Quaternion HeadAt(double t) => Quaternion.Euler(0, 60 * (float)t - 30, 0);
             var spot = Place(PoseA, SpotA);
             var samples = Times(0, 1).Select(t =>
             {
                 var eye = Eye + Vector3.right * 0.5f * (float)t;
-                var head = Quaternion.Euler(0, 60 * (float)t - 30, 0);
+                var head = HeadAt(t);
                 var gaze = Quaternion.LookRotation(spot - eye);
                 // The eye's rotation in the head, as the tracker reports it, placed back in the world.
                 var inHead = Quaternion.Inverse(head) * gaze;
@@ -191,10 +202,11 @@ namespace PLUME.Tests
                     (PickHit?)new PickHit(CubeA, null, spot, eye - spot, Vector3.Distance(eye, spot)));
             });
 
-            var fixations = Detect(samples, Static);
+            var (fixations, pursuits) = DetectAll(samples, Static, headAt: HeadAt);
 
             Assert.That(fixations, Has.Count.EqualTo(1));
             Assert.That(fixations[0].Duration, Is.EqualTo(1).Within(1 / Rate + 1e-9));
+            Assert.That(pursuits, Is.Empty);
         }
 
         [TestCase(0.05, 1)]
@@ -303,13 +315,13 @@ namespace PLUME.Tests
             return Enumerable.Range(0, vertices.Count / 4).Select(q => (vertices[4 * q], vertices[4 * q + 2])).ToList();
         }
 
-        // What the scanpath of these fixations adds to a viewport at that time, the replay holding cube A; moved there
-        // first, if given.
+        // What the scanpath of these fixations and pursuits adds to a viewport at that time, the replay holding cube A;
+        // moved there first, if given.
         private static Annotations ScanpathAt(IReadOnlyList<GazeFixation> fixations, double time,
-            Pose? cubeA = null)
+            Pose? cubeA = null, IReadOnlyList<SmoothPursuit> pursuits = null)
         {
             var scanpath = new Scanpath();
-            scanpath.Bind(new ScanpathResult(null, fixations));
+            scanpath.Bind(new ScanpathResult(null, fixations, pursuits));
             var record = new Record(null);
             record.Ids.Declare(new GameObjectDeclaration
                 { Id = 1, Guid = CubeA.ToString(), TransformGuid = Guid.NewGuid().ToString() });
@@ -407,7 +419,9 @@ namespace PLUME.Tests
             var table = ScanpathAnalysis.TableOf(new[] { At(0, a), At(0.3, b), At(0.6, b, true) });
 
             Assert.That(table.Rows.Select(row => row[0]), Is.EqualTo(new object[] { 1, 2, 3 }));
-            Assert.That(table.Rows.Select(row => row[3]), Is.EqualTo(new object[] { null, null, null }),
+            Assert.That(table.Rows.Select(row => row[1]),
+                Is.EqualTo(new object[] { "Fixation", "Fixation", "Fixation" }));
+            Assert.That(table.Rows.Select(row => row[4]), Is.EqualTo(new object[] { null, null, null }),
                 "Named by the detection only.");
             var amplitude = table.Columns.ToList().IndexOf("Saccade amplitude (°)");
             Assert.That(table.Rows[0][amplitude], Is.Null);
@@ -455,6 +469,273 @@ namespace PLUME.Tests
                 Vector3.back, Vector3.forward * 4, Vector3.zero, 4, 0.5f, 24);
 
             Assert.That(Scanpath.RadiusOf(fixation), Is.EqualTo(4 * Mathf.Tan(degrees * Mathf.Deg2Rad)).Within(1e-5f));
+        }
+
+        // A gaze direction turned by Gaussian noise of a standard deviation in degrees about two axes.
+        private static Vector3 Noisy(Random random, Vector3 direction, double sigma)
+        {
+            double Gaussian() => Math.Sqrt(-2 * Math.Log(1 - random.NextDouble())) *
+                                 Math.Cos(2 * Math.PI * random.NextDouble());
+            return Quaternion.Euler((float)(Gaussian() * sigma), (float)(Gaussian() * sigma), 0) * direction;
+        }
+
+        // The gaze from the eye at that time along a noisy direction towards a spot of an object, hit where it passes
+        // at the spot's distance.
+        private static (GazeSample, PickHit?) LookingAround(double time, RecordedObject<GameObject> obj, Vector3 spot,
+            Random random, double sigma)
+        {
+            var direction = Noisy(random, spot - Eye, sigma);
+            var point = Eye + direction.normalized * Vector3.Distance(Eye, spot);
+            return (new GazeSample(time, new Pose(Eye, Quaternion.LookRotation(direction))),
+                new PickHit(obj, null, point, -direction, Vector3.Distance(Eye, point)));
+        }
+
+        // The gaze from the eye along a noisy direction, hitting static geometry the record does not identify, a wall
+        // facing the eye 2 m away.
+        private static (GazeSample, PickHit?) LookingAtTheWall(double time, Vector3 direction, Random random,
+            double sigma)
+        {
+            var noisy = Noisy(random, direction, sigma).normalized;
+            var distance = 2 / noisy.z;
+            return (new GazeSample(time, new Pose(Eye, Quaternion.LookRotation(noisy))),
+                new PickHit(default, null, Eye + noisy * distance, Vector3.back, distance));
+        }
+
+        // A saccade's samples from one spot to another in [start, end), through the sky, its first already a sample's
+        // step from the spot.
+        private static IEnumerable<(GazeSample, PickHit?)> Saccade(Vector3 from, Vector3 to, double start, double end,
+            double rate) => Times(start, end, rate).Select(t => LookingAtTheSky(t, Eye,
+            Vector3.Slerp(from - Eye, to - Eye, (float)((t - start + 1 / rate) / (end - start + 1 / rate)))));
+
+        [TestCase(90)]
+        [TestCase(120)]
+        [TestCase(200)]
+        public void FixationsBetweenSaccades_AreFound_ToTheSample(double rate)
+        {
+            // 0.2° of noise: 400 ms on A, a 10° saccade in 40 ms, 300 ms on B, a 5° one in 30 ms, 350 ms on A again.
+            var random = new Random(3);
+            var a = Place(PoseA, SpotA);
+            var b = Eye + Quaternion.Euler(0, -10, 0) * (a - Eye);
+            var c = Eye + Quaternion.Euler(-5, 0, 0) * (b - Eye);
+            var spans = new[] { (0.0, 0.4, CubeA, a), (0.44, 0.74, CubeB, b), (0.77, 1.12, CubeA, c) };
+            var samples = new List<(GazeSample, PickHit?)>();
+            for (var i = 0; i < spans.Length; i++)
+            {
+                var (start, end, obj, spot) = spans[i];
+                if (i > 0)
+                    samples.AddRange(Saccade(spans[i - 1].Item4, spot, spans[i - 1].Item2, start, rate));
+                samples.AddRange(Times(start, end, rate).Select(t => LookingAround(t, obj, spot, random, 0.2)));
+            }
+
+            var (fixations, pursuits) = DetectAll(samples, Static);
+
+            Assert.That(pursuits, Is.Empty);
+            Assert.That(fixations.Select(fixation => fixation.Object), Is.EqualTo(new[] { CubeA, CubeB, CubeA }));
+            for (var i = 0; i < spans.Length; i++)
+            {
+                var times = Times(spans[i].Item1, spans[i].Item2, rate).ToList();
+                Assert.That(fixations[i].Start, Is.EqualTo(times[0]).Within(1 / rate + 1e-9), $"start of {i}");
+                Assert.That(fixations[i].End, Is.EqualTo(times[^1]).Within(1 / rate + 1e-9), $"end of {i}");
+            }
+        }
+
+        [Test]
+        public void OnAStaticScene_TheFixations_AreThoseOfTheDispersionThresholdAlone()
+        {
+            // Those found by the object-anchored I-DT detector before saccades and pursuits were told apart: start,
+            // end, object.
+            var expected = new[]
+            {
+                (0, 0.44166666666666721, CubeA), (0.49166666666666736, 0.70833333333333326, CubeA),
+                (0.77499999999999969, 0.89999999999999925, CubeB), (0.98333333333333228, 1.1999999999999982, CubeA),
+                (1.2416666666666647, 1.4833333333333305, CubeA), (1.6916666666666631, 1.9249999999999956, CubeA),
+                (1.9666666666666621, 2.2416666666666614, CubeA), (2.6333333333333266, 3.1333333333333249, CubeA),
+                (3.1666666666666581, 3.4749999999999903, CubeA), (3.5333333333333234, 3.8833333333333222, CubeB),
+                (3.9499999999999886, 4.29166666666667, CubeA), (4.3000000000000034, 4.6250000000000195, CubeA),
+                (4.6333333333333533, 5.1000000000000432, CubeB), (5.1500000000000457, 5.4500000000000606, CubeA)
+            };
+
+            var (fixations, pursuits) = DetectAll(StaticScene(), Static);
+
+            Assert.That(pursuits, Is.Empty);
+            Assert.That(fixations.Select(fixation => fixation.Object),
+                Is.EqualTo(expected.Select(entry => entry.Item3)));
+            for (var i = 0; i < expected.Length; i++)
+            {
+                Assert.That(fixations[i].Start, Is.EqualTo(expected[i].Item1).Within(1 / Rate + 1e-9), $"start of {i}");
+                Assert.That(fixations[i].End, Is.EqualTo(expected[i].Item2).Within(1 / Rate + 1e-9), $"end of {i}");
+            }
+        }
+
+        // 16 fixations of 80 to 600 ms on spots of A and B, 0.2° of noise, main-sequence saccades through the sky
+        // between them, a 150 ms blink in the 9th, at 120 Hz.
+        private static List<(GazeSample Sample, PickHit? Hit)> StaticScene()
+        {
+            var random = new Random(7);
+            var samples = new List<(GazeSample, PickHit?)>();
+            var time = 0.0;
+            const double step = 1 / Rate;
+            Vector3? last = null;
+            for (var f = 0; f < 16; f++)
+            {
+                var obj = f % 3 == 2 ? CubeB : CubeA;
+                var spot = Place(obj == CubeA ? PoseA : PoseB, new Vector3((float)(random.NextDouble() - 0.5) * 0.5f,
+                    (float)(random.NextDouble() - 0.5) * 0.5f, -0.25f));
+                if (last is { } from)
+                {
+                    var amplitude = Vector3.Angle(from - Eye, spot - Eye);
+                    var duration = 0.021 + 0.0022 * amplitude;
+                    for (var end = time + duration; time < end; time += step)
+                        samples.Add((new GazeSample(time, new Pose(Eye, Quaternion.LookRotation(
+                            Vector3.Slerp(from - Eye, spot - Eye, (float)(1 - (end - time) / duration))))), null));
+                }
+
+                var fixation = f == 5 ? 0.08 : 0.12 + random.NextDouble() * 0.48;
+                for (var end = time + fixation; time < end; time += step)
+                {
+                    if (f == 8 && time > end - fixation / 2 - 0.075 && time < end - fixation / 2 + 0.075)
+                        continue;
+                    var direction = Noisy(random, spot - Eye, 0.2);
+                    var point = Eye + direction.normalized * Vector3.Distance(Eye, spot);
+                    samples.Add((new GazeSample(time, new Pose(Eye, Quaternion.LookRotation(direction))),
+                        new PickHit(obj, null, point, -direction, Vector3.Distance(Eye, point))));
+                }
+
+                last = spot;
+            }
+
+            return samples;
+        }
+
+        // The gaze following a target sliding over the wall at a speed, in degrees per second, from 30° left of ahead,
+        // from a time for a duration, with 0.2° of noise unless told.
+        private static IEnumerable<(GazeSample, PickHit?)> Pursuing(double speed, double start, double duration,
+            double rate, Random random, double sigma = 0.2) => Times(start, start + duration, rate).Select(t =>
+            LookingAtTheWall(t, Quaternion.Euler(0, (float)(-30 + speed * (t - start)), 0) * Vector3.forward, random,
+                sigma));
+
+        [TestCase(90, 10)]
+        [TestCase(120, 15)]
+        [TestCase(200, 25)]
+        [TestCase(120, 25)]
+        public void FollowingATargetMovingOverStaticGeometry_IsOneSmoothPursuit(double rate, double speed)
+        {
+            // Slow enough, the gaze stays within the dispersion for longer than a fixation: still no fixation.
+            var (fixations, pursuits) = DetectAll(Pursuing(speed, 0, 1, rate, new Random(5)), Static);
+
+            Assert.That(fixations, Is.Empty);
+            Assert.That(pursuits, Has.Count.EqualTo(1));
+            var pursuit = pursuits[0];
+            Assert.That(pursuit.Target, Is.EqualTo(FixationTarget.Unidentified));
+            Assert.That(pursuit.Start, Is.EqualTo(0).Within(0.05));
+            Assert.That(pursuit.End, Is.EqualTo(1).Within(0.05));
+            Assert.That(pursuit.MeanVelocity, Is.EqualTo(speed).Within(speed * 0.1));
+            Assert.That(pursuit.AngularLength, Is.EqualTo(speed * pursuit.Duration).Within(speed * 0.1));
+            // Its path over the wall, from its first sample to its last, its points at least 1° apart.
+            Assert.That(pursuit.Path[0].Time, Is.EqualTo(pursuit.Start));
+            Assert.That(pursuit.Path[^1].Time, Is.EqualTo(pursuit.End));
+            Assert.That(pursuit.Path.Count, Is.InRange(speed * 0.5, speed * 1.5 + 2));
+            Assert.That(pursuit.Path.All(point => Mathf.Abs(point.PlaceIn(null)!.Value.z - 2) < 1e-3f));
+        }
+
+        [TestCase(90)]
+        [TestCase(120)]
+        [TestCase(200)]
+        public void ANoisyStaticFixation_IsOneFixation_NoPursuit(double rate)
+        {
+            // 0.3° of noise, about the precision of VR eye trackers, for 2 s.
+            var random = new Random(11);
+            var spot = Place(PoseA, SpotA);
+
+            var (fixations, pursuits) =
+                DetectAll(Times(0, 2, rate).Select(t => LookingAround(t, CubeA, spot, random, 0.3)), Static);
+
+            Assert.That(pursuits, Is.Empty);
+            Assert.That(fixations, Has.Count.EqualTo(1));
+            Assert.That(fixations[0].Duration, Is.EqualTo(2).Within(2 / rate + 1e-9));
+        }
+
+        [Test]
+        public void AFixationDriftingSlowly_TooNoisyForAPursuit_StaysAFixation()
+        {
+            // 2.5°/s over the wall for 1.6 s with 0.35° of noise: each of the fixations moving as a whole, but not
+            // beyond the noise over a pursuit's 200 ms lines.
+            var random = new Random(23);
+
+            var (fixations, pursuits) = DetectAll(Pursuing(2.5, 0, 1.6, Rate, random, 0.35), Static);
+
+            Assert.That(pursuits, Is.Empty);
+            Assert.That(fixations.Sum(fixation => fixation.Duration), Is.GreaterThan(1.4));
+        }
+
+        [Test]
+        public void AFixation_ThenAPursuit_ThenAFixation_AreTold_TheSaccadesBetweenThemLeftOut()
+        {
+            var random = new Random(13);
+            // 300 ms ahead-left on the wall, a 10° saccade, a 15°/s pursuit for 600 ms, a 10° saccade, 300 ms still.
+            var left = Quaternion.Euler(0, -40, 0) * Vector3.forward;
+            var start = Quaternion.Euler(0, -30, 0) * Vector3.forward;
+            var end = Quaternion.Euler(0, -21, 0) * Vector3.forward;
+            var right = Quaternion.Euler(0, -11, 0) * Vector3.forward;
+            var samples = Times(0, 0.3).Select(t => LookingAtTheWall(t, left, random, 0.2))
+                .Concat(Saccade(Eye + left, Eye + start, 0.3, 0.34, Rate))
+                .Concat(Pursuing(15, 0.34, 0.6, Rate, random))
+                .Concat(Saccade(Eye + end, Eye + right, 0.94, 0.98, Rate))
+                .Concat(Times(0.98, 1.28).Select(t => LookingAtTheWall(t, right, random, 0.2)));
+
+            var (fixations, pursuits) = DetectAll(samples, Static);
+
+            Assert.That(fixations, Has.Count.EqualTo(2));
+            Assert.That(pursuits, Has.Count.EqualTo(1));
+            Assert.That(fixations[0].End, Is.LessThan(pursuits[0].Start));
+            Assert.That(pursuits[0].Start, Is.EqualTo(0.34).Within(0.05));
+            Assert.That(pursuits[0].End, Is.EqualTo(0.94).Within(0.05));
+            Assert.That(pursuits[0].End, Is.LessThan(fixations[1].Start));
+            Assert.That(pursuits[0].MeanVelocity, Is.EqualTo(15).Within(1.5));
+
+            // In the scanpath's table, in time order, the saccades between them.
+            var table = ScanpathAnalysis.TableOf(fixations, pursuits);
+            Assert.That(table.Rows.Select(row => row[1]),
+                Is.EqualTo(new[] { "Fixation", "Smooth pursuit", "Fixation" }));
+            var amplitude = table.Columns.ToList().IndexOf("Saccade amplitude (°)");
+            Assert.That((float)table.Rows[1][amplitude], Is.EqualTo(10).Within(1));
+            Assert.That((float)table.Rows[2][amplitude], Is.EqualTo(10).Within(1));
+            Assert.That((float)table.Rows[1][table.Columns.ToList().IndexOf("Mean velocity (°/s)")],
+                Is.EqualTo(15).Within(1.5));
+        }
+
+        [TestCase(0.05, 1)]
+        [TestCase(0.15, 2)]
+        public void AGapInAPursuit_IsBridged_UpTo75Ms(double gap, int expected)
+        {
+            var random = new Random(17);
+            var samples = Pursuing(15, 0, 1, Rate, random).Where(entry =>
+                entry.Item1.Time < 0.5 || entry.Item1.Time >= 0.5 + gap);
+
+            Assert.That(DetectAll(samples, Static).Pursuits, Has.Count.EqualTo(expected));
+        }
+
+        [Test]
+        public void TheScanpath_DrawsAPursuitAsALineAlongItsPath_ThenTheSaccadeToTheNextFixation()
+        {
+            var random = new Random(19);
+            var right = Quaternion.Euler(0, -11, 0) * Vector3.forward;
+            var (fixations, pursuits) = DetectAll(Pursuing(15, 0, 0.6, Rate, random)
+                .Concat(Saccade(Eye + Quaternion.Euler(0, -21, 0) * Vector3.forward, Eye + right, 0.6, 0.64, Rate))
+                .Concat(Times(0.64, 0.94).Select(t => LookingAtTheWall(t, right, random, 0.2))), Static);
+            Assert.That((fixations.Count, pursuits.Count), Is.EqualTo((1, 1)));
+
+            using var annotations = ScanpathAt(fixations, 2, pursuits: pursuits);
+
+            var path = pursuits[0].Path.Select(point => point.PlaceIn(null)!.Value).ToList();
+            var segments = Segments(annotations);
+            // Its path, then the saccade from its end to the fixation's spot.
+            Assert.That(segments.Take(path.Count - 1),
+                Is.EqualTo(path.Zip(path.Skip(1), (from, to) => (from, to))));
+            Assert.That(segments[path.Count - 1].From, Is.EqualTo(path[^1]));
+            Assert.That(Vector3.Distance(segments[path.Count - 1].To, fixations[0].WorldCentroid!.Value),
+                Is.LessThan(1e-4f));
+            Assert.That(annotations.Labels.Select(label => label.Text), Is.EqualTo(new[] { "1", "2" }));
         }
     }
 }

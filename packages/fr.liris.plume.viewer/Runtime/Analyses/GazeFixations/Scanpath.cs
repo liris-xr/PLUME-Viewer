@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -19,27 +20,37 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         public TimeRange Range;
     }
 
-    /// <summary>The gaze fixations of a time range in the order they came, drawn by the <see cref="Scanpath"/>.
-    /// </summary>
+    /// <summary>The gaze fixations and smooth pursuits of a time range in the order they came, drawn by the
+    /// <see cref="Scanpath"/>.</summary>
     public class ScanpathResult : AnalysisResult
     {
-        /// <summary>One row per fixation, in time order: its time, object, spot on it, the saccade to it and its
-        /// dispersion.</summary>
-        public readonly ValueTable Fixations;
+        /// <summary>One row per fixation or smooth pursuit, in time order: its kind, time, object and the saccade to
+        /// it; a fixation's spot on it and dispersion, a pursuit's angular length and mean velocity.</summary>
+        public readonly ValueTable Events;
 
         /// <summary>The fixations found, in time order.</summary>
         public readonly IReadOnlyList<GazeFixation> Found;
 
-        public ScanpathResult(ValueTable fixations, IReadOnlyList<GazeFixation> found)
+        /// <summary>The smooth pursuits found, in time order.</summary>
+        public readonly IReadOnlyList<SmoothPursuit> Pursuits;
+
+        public ScanpathResult(ValueTable events, IReadOnlyList<GazeFixation> found,
+            IReadOnlyList<SmoothPursuit> pursuits = null)
         {
-            Fixations = fixations;
+            Events = events;
             Found = found;
+            Pursuits = pursuits ?? Array.Empty<SmoothPursuit>();
+            InOrder = ScanpathAnalysis.InOrder(Found, Pursuits);
         }
+
+        /// <summary>The fixations and smooth pursuits, one of each pair null, in time order.</summary>
+        internal IReadOnlyList<(GazeFixation Fixation, SmoothPursuit Pursuit)> InOrder { get; }
     }
 
     /// <summary>
-    /// The scanpath: the gaze fixations in the order they came, anchored to the objects looked at (see
-    /// <see cref="GazeFixationDetector.DetectAsync"/>), as a table, drawn by the <see cref="Scanpath"/> visualizer.
+    /// The scanpath: the gaze fixations and smooth pursuits in the order they came, anchored to the objects looked at
+    /// (see <see cref="GazeFixationDetector.DetectAsync"/>), as a table, drawn by the <see cref="Scanpath"/>
+    /// visualizer.
     /// </summary>
     public class ScanpathAnalysis : Analysis<ScanpathParameters, ScanpathResult>
     {
@@ -49,50 +60,78 @@ namespace PLUME.Viewer.Analyses.GazeFixations
 
         public override async Task<ScanpathResult> Generate(ScanpathParameters parameters)
         {
-            var fixations = await GazeFixationDetector.DetectAsync(Record, parameters.Range, parameters.Gaze,
-                parameters.Ignored, parameters.Fixations);
-            return new ScanpathResult(TableOf(fixations), fixations);
+            var (fixations, pursuits) = await GazeFixationDetector.DetectAsync(Record, parameters.Range,
+                parameters.Gaze, parameters.Ignored, parameters.Fixations);
+            return new ScanpathResult(TableOf(fixations, pursuits), fixations, pursuits);
         }
 
         protected override string EmptyWarning(ScanpathParameters parameters) =>
-            "No gaze fixation in this time range.";
+            "No gaze fixation nor smooth pursuit in this time range.";
 
         protected override void Describe(ScanpathResult result, ResultCard card)
         {
             card.AddRow("Fixations", $"{result.Found.Count}");
             card.AddRow("Mean duration",
                 result.Found.Count > 0 ? $"{result.Found.Average(fixation => fixation.Duration):0.###} s" : "");
+            card.AddRow("Smooth pursuits", $"{result.Pursuits.Count}");
         }
 
-        /// <summary>One row per fixation: its number, time, object, spot in the object's frame and in the world, and
-        /// the saccade to it from the one before, its amplitude the angle between their gazes.</summary>
-        internal static ValueTable TableOf(IReadOnlyList<GazeFixation> fixations) => new(new[]
-        {
-            "#", "Start (s)", "Duration (s)", "Object", "Object id", "Local X (m)", "Local Y (m)", "Local Z (m)",
-            "World X (m)", "World Y (m)", "World Z (m)", "Saccade amplitude (°)", "Dispersion (°)"
-        }, fixations.Select((fixation, index) =>
-        {
-            var world = fixation.WorldCentroid;
-            var local = world.HasValue ? fixation.LocalCentroid : (Vector3?)null;
-            float? amplitude = index == 0
-                ? null
-                : Vector3.Angle(GazeOf(fixations[index - 1]), GazeOf(fixation));
-            return (IReadOnlyList<object>)new object[]
-            {
-                index + 1, fixation.Start, fixation.Duration, fixation.Name, ObjectFixations.IdOf(fixation),
-                local?.x, local?.y, local?.z, world?.x, world?.y, world?.z, amplitude, fixation.Dispersion
-            };
-        }).ToList());
+        /// <summary>The fixations and smooth pursuits, one of each pair null, by their start.</summary>
+        internal static List<(GazeFixation Fixation, SmoothPursuit Pursuit)> InOrder(
+            IReadOnlyList<GazeFixation> fixations, IReadOnlyList<SmoothPursuit> pursuits) =>
+            fixations.Select(fixation => (Fixation: fixation, Pursuit: (SmoothPursuit)null))
+                .Concat(pursuits.Select(pursuit => (Fixation: (GazeFixation)null, Pursuit: pursuit)))
+                .OrderBy(entry => entry.Fixation?.Start ?? entry.Pursuit.Start).ToList();
 
-        // From its eye to its spot; for the sky, its direction.
-        private static Vector3 GazeOf(GazeFixation fixation) =>
-            fixation.WorldCentroid is { } spot ? spot - fixation.Eye : fixation.LocalCentroid;
+        /// <summary>One row per fixation or smooth pursuit, numbered in time order: its kind, time, object, and the
+        /// saccade to it from the one before, its amplitude the angle between their gazes; a fixation's spot in the
+        /// object's frame and in the world, and its dispersion; a pursuit's angular length and mean velocity.</summary>
+        internal static ValueTable TableOf(IReadOnlyList<GazeFixation> fixations,
+            IReadOnlyList<SmoothPursuit> pursuits = null)
+        {
+            var events = InOrder(fixations, pursuits ?? Array.Empty<SmoothPursuit>());
+            return new ValueTable(new[]
+            {
+                "#", "Kind", "Start (s)", "Duration (s)", "Object", "Object id", "Local X (m)", "Local Y (m)",
+                "Local Z (m)", "World X (m)", "World Y (m)", "World Z (m)", "Saccade amplitude (°)", "Dispersion (°)",
+                "Angular length (°)", "Mean velocity (°/s)"
+            }, events.Select((entry, index) =>
+            {
+                float? amplitude = index == 0
+                    ? null
+                    : Vector3.Angle(GazeOf(events[index - 1], false), GazeOf(entry, true));
+                if (entry.Pursuit is { } pursuit)
+                    return (IReadOnlyList<object>)new object[]
+                    {
+                        index + 1, "Smooth pursuit", pursuit.Start, pursuit.Duration, pursuit.Name,
+                        pursuit.Target == FixationTarget.Object ? pursuit.Object.ToString() : null, null, null, null,
+                        null, null, null, amplitude, null, pursuit.AngularLength, pursuit.MeanVelocity
+                    };
+
+                var fixation = entry.Fixation;
+                var world = fixation.WorldCentroid;
+                var local = world.HasValue ? fixation.LocalCentroid : (Vector3?)null;
+                return new object[]
+                {
+                    index + 1, "Fixation", fixation.Start, fixation.Duration, fixation.Name,
+                    ObjectFixations.IdOf(fixation), local?.x, local?.y, local?.z, world?.x, world?.y, world?.z,
+                    amplitude, fixation.Dispersion, null, null
+                };
+            }).ToList());
+        }
+
+        // A fixation's gaze, from its eye to its spot, for the sky its direction; a pursuit's at its start or its end.
+        private static Vector3 GazeOf((GazeFixation Fixation, SmoothPursuit Pursuit) entry, bool start) =>
+            entry.Pursuit is { } pursuit ? pursuit.Path[start ? 0 : pursuit.Path.Count - 1].Gaze
+            : entry.Fixation.WorldCentroid is { } spot ? spot - entry.Fixation.Eye
+            : entry.Fixation.LocalCentroid;
     }
 
     public class ScanpathVisualizerParameters : AnalysisParameters
     {
         [Unit("s")]
-        [Tooltip("How long a fixation stays drawn after it ends, fading out: the scanpath of the last seconds only.")]
+        [Tooltip("How long a fixation or smooth pursuit stays drawn after it ends, fading out: the scanpath of the " +
+                 "last seconds only.")]
         public float Fade = 5;
 
         [Tooltip("On each object fixated, its fixation count, total fixation time and time to first fixation.")]
@@ -103,14 +142,16 @@ namespace PLUME.Viewer.Analyses.GazeFixations
     }
 
     /// <summary>
-    /// The order of the gaze fixations, revealed with the replay, as 2D gaze plots draw them: each fixation started by
-    /// the replayed time, and ended less than <see cref="ScanpathVisualizerParameters.Fade"/> before it, as a softly filled disc
-    /// with a thin outline lying on its surface, its area as its duration within bounds, numbered while not faded, on
-    /// its object's surface as it is now; the saccades between them as thin lines from spot to spot, under the discs,
-    /// following the objects too, fading from the earlier to the later; the older fading out smoothly, in one hue, the
-    /// last one in an accent. Fixations on the same spot overlap, each drawn. Over whatever the viewport shows, the
-    /// render or a heatmap, dimmed behind the render's geometry. A fixation on the sky is a disc 1 m from the eye with
-    /// a dash along its gaze, without saccades to it: its spot is at infinity.
+    /// The order of the gaze fixations and smooth pursuits, revealed with the replay, as 2D gaze plots draw them: each
+    /// started by the replayed time, and ended less than <see cref="ScanpathVisualizerParameters.Fade"/> before it,
+    /// numbered while not faded. A fixation as a softly filled disc with a thin outline lying on its surface, its area
+    /// as its duration within bounds, on its object's surface as it is now; a smooth pursuit as a thick line along the
+    /// path of the gaze over the surfaces it moved on, as they are now; the saccades between them as thin lines from
+    /// spot to spot, under the discs, following the objects too, fading from the earlier to the later; the older fading
+    /// out smoothly, in one hue, the last one in an accent. Fixations on the same spot overlap, each drawn. Over
+    /// whatever the viewport shows, the render or a heatmap, dimmed behind the render's geometry. A fixation on the sky
+    /// is a disc 1 m from the eye with a dash along its gaze, a pursuit over the sky a line 1 m from the eye, without
+    /// saccades to or from them: their spots are at infinity.
     /// </summary>
     public class Scanpath : Visualizer<ScanpathVisualizerParameters, ScanpathResult>
     {
@@ -130,6 +171,8 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         // Fainter, a fixation is drawn without its number: labels cannot fade, and would clutter.
         private const float LabelledOpacity = 0.2f;
         private const float SaccadeWidth = 1.75f;
+        // Twice a saccade's: the gaze dwelt along it.
+        private const float PursuitWidth = 3.5f;
         private const float HeadRayWidth = 1;
 
         // Discs float this far over their surface, in metres, not to sink into it.
@@ -145,18 +188,25 @@ namespace PLUME.Viewer.Analyses.GazeFixations
 
         protected override void OnReplayUpdate(Frame frame)
         {
-            var revealed = Data.Found.Select((fixation, index) => (fixation, index))
-                .TakeWhile(entry => entry.fixation.Start <= frame.Time)
-                .Where(entry => frame.Time - entry.fixation.End <= Parameters.Fade).ToList();
+            var revealed = Data.InOrder.Select((entry, index) => (entry, index))
+                .TakeWhile(entry => (entry.entry.Fixation?.Start ?? entry.entry.Pursuit.Start) <= frame.Time)
+                .Where(entry => frame.Time - (entry.entry.Fixation?.End ?? entry.entry.Pursuit.End) <= Parameters.Fade)
+                .ToList();
             (Vector3 Spot, Color Color)? previous = null;
             for (var i = 0; i < revealed.Count; i++)
             {
-                var (fixation, index) = revealed[i];
+                var ((fixation, pursuit), index) = revealed[i];
                 var isLast = i == revealed.Count - 1;
                 var color = isLast ? Last : Past;
                 // Eased: the older fade out slowly at first, then quickly.
-                var age = Mathf.Clamp01((float)(frame.Time - fixation.End) / Parameters.Fade);
+                var age = Mathf.Clamp01((float)(frame.Time - (fixation?.End ?? pursuit.End)) / Parameters.Fade);
                 color.a = isLast ? 1 : 1 - Mathf.SmoothStep(0, 1, age);
+                if (pursuit != null)
+                {
+                    previous = DrawPursuit(frame, pursuit, index, color, previous);
+                    continue;
+                }
+
                 if (fixation.PlaceIn(frame) is not { } placed)
                 {
                     previous = null;
@@ -191,6 +241,29 @@ namespace PLUME.Viewer.Analyses.GazeFixations
                     Draw.Label(pose.position, $"{frame.Find(on.First.Object)?.name}: {on.Count} fixations, " +
                                               $"{on.Total:0.##} s, first at {on.TimeToFirst:0.##} s");
             }
+        }
+
+        // A smooth pursuit's path where its surfaces are, numbered at its start, after the saccade to it from the one
+        // before; the end of its path, where the next saccade starts, unless over the sky or its object is gone.
+        private (Vector3 Spot, Color Color)? DrawPursuit(Frame frame, SmoothPursuit pursuit, int index, Color color,
+            (Vector3 Spot, Color Color)? previous)
+        {
+            var points = new Vector3[pursuit.Path.Count];
+            for (var p = 0; p < points.Length; p++)
+            {
+                if (pursuit.Path[p].PlaceIn(frame) is not { } point)
+                    return null;
+                points[p] = point;
+            }
+
+            var sky = pursuit.Target == FixationTarget.Sky;
+            if (previous is { } from && !sky)
+                Draw.ScreenLine(new[] { from.Spot, points[0] }, new[] { from.Color, color }, SaccadeWidth,
+                    Outline * Mathf.Max(from.Color.a, color.a));
+            Draw.ScreenLine(points, color, PursuitWidth, Outline * color.a);
+            if (color.a >= LabelledOpacity)
+                Draw.Label(points[0], $"{index + 1}");
+            return sky ? null : (points[^1], color);
         }
 
         /// <summary>The radius of a fixation's disc, in metres: an angle from the eye that fixated it, at its distance

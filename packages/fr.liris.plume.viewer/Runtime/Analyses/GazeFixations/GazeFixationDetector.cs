@@ -7,9 +7,9 @@ using UnityEngine;
 namespace PLUME.Viewer.Analyses.GazeFixations
 {
     /// <summary>
-    /// The rules a <see cref="GazeFixationDetector"/> finds gaze fixations by, a group of parameters of every analysis
-    /// of fixations: within 1° for at least 100 ms, windows closed by a gap or stray samples, those on the same spot
-    /// merged.
+    /// The rules a <see cref="GazeFixationDetector"/> tells saccades, fixations and smooth pursuits apart by, a group
+    /// of parameters of every analysis of fixations: a saccade above 70°/s, a fixation within 1° for at least 100 ms,
+    /// a smooth pursuit moving steadily over what it looks at at 2 to 30°/s for at least 100 ms.
     /// </summary>
     public class FixationParameters : AnalysisParameters
     {
@@ -38,6 +38,40 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         [Tooltip("Two fixations closer in time than the merge gap, on spots closer than this, merge: as wide as the " +
                  "dispersion, for the eye tracker's noise not to split a fixation.")]
         public float MergeAngle = 1;
+
+        /// <summary>The I-VDT's saccade threshold (Komogortsev and Karpov 2013).</summary>
+        [Unit("°/s")]
+        [Tooltip("An eye turning faster in the head is in a saccade: neither a fixation nor a smooth pursuit.")]
+        public float SaccadeVelocity = 70;
+
+        /// <summary>Wide enough for the samples on either side at the 90–120 Hz of VR eye trackers, short enough not to
+        /// blur a saccade of 20 ms or more into its neighbours.</summary>
+        [Unit("s")]
+        [Tooltip("The eye's velocity at a sample is the slope of the line fitted to its gaze over this time around " +
+                 "it (a Savitzky-Golay filter), at least its neighbours: longer is smoother, shorter blurs saccades " +
+                 "less.")]
+        public float VelocityWindow = 0.03f;
+
+        [Unit("s")]
+        [Tooltip("Shorter smooth pursuits are dropped.")]
+        public float PursuitMinDuration = 0.1f;
+
+        /// <summary>Above the drift of a fixation, well under 1°/s.</summary>
+        [Unit("°/s")]
+        [Tooltip("A slower gaze over what it looks at is no smooth pursuit, e.g. a fixation drifting.")]
+        public float PursuitMinVelocity = 2;
+
+        /// <summary>About the fastest the eye follows a target accurately; faster, it catches up by saccades.</summary>
+        [Unit("°/s")]
+        [Tooltip("A faster gaze over what it looks at is no smooth pursuit.")]
+        public float PursuitMaxVelocity = 30;
+
+        /// <summary>The t-test of a line's slope against the scatter around it: 3, for the noise around a spot to pass
+        /// for motion about once in a hundred tries.</summary>
+        [Unit("σ")]
+        [Tooltip("A smooth pursuit's speed is at least this many times its uncertainty, from the scatter of the gaze " +
+                 "around its steady motion: the eye tracker's noise around a spot is no motion.")]
+        public float PursuitNoiseGuard = 3;
     }
 
     /// <summary>What a gaze fixation is anchored to.</summary>
@@ -205,26 +239,74 @@ namespace PLUME.Viewer.Analyses.GazeFixations
     }
 
     /// <summary>
-    /// Finds gaze fixations by object-anchored dispersion threshold (I-DT, Salvucci and Goldberg 2000), fed the gaze
-    /// samples in time order with what each hits. Each hit is kept in the frame of the object hit, from the point of
-    /// its surface the window first hit on it (see <see cref="PickHit.SurfacePoint"/>), along the object's axes; a
-    /// window of samples grows while the angle between the gaze and the window's spot, re-placed from where that
-    /// surface point is now, stays within <see cref="FixationParameters.Dispersion"/> from the current eye. Head motion, eye
-    /// counter-rotation (VOR), the motion of the object looked at and the deformation of its surface, e.g. a skinned
-    /// hand bending, cancel out: following a spot of a moving object is one fixation. Where the surface point cannot be
-    /// located, e.g. once the record changed its mesh, the spot is placed where the object is. The window ends after more
-    /// than <see cref="FixationParameters.MaxOutliers"/> samples in a row outside it, a gap over
-    /// <see cref="FixationParameters.MaxGap"/>, or once its object is gone. Consecutive windows on the same spot are
-    /// merged (Tobii's merge step), then those shorter than <see cref="FixationParameters.MinDuration"/> dropped; a fixation so merged is then merged with the one before when their spots,
-    /// each of all its windows, are close enough: its first window alone, e.g. the end of a corrective saccade, may not
-    /// be. A fixation goes to the object most of its samples hit, so samples flipping to the background at an edge
-    /// stay in it. What a sample hits is the first surface drawn along its gaze: an object passing in front of the spot
-    /// is hit instead, counted as an edge sample while the spot stays the same.
+    /// Tells the gaze's saccades, fixations and smooth pursuits apart by velocity and dispersion (I-VDT, Komogortsev
+    /// and Karpov 2013), fed the gaze samples in time order with what each hits, in one pass.
+    /// <para>
+    /// Saccades, by the velocity of the eye in the head, whatever the world does: the slope of the line fitted to the
+    /// gaze's direction in the head over <see cref="FixationParameters.VelocityWindow"/> around each sample, at least
+    /// its neighbours, not across a gap (a Savitzky-Golay differentiator, on uneven sample times), above
+    /// <see cref="FixationParameters.SaccadeVelocity"/>.
+    /// </para>
+    /// <para>
+    /// Fixations, by an object-anchored dispersion threshold (I-DT, Salvucci and Goldberg 2000). Each hit is kept in
+    /// the frame of the object hit, from the point of its surface the window first hit on it (see
+    /// <see cref="PickHit.SurfacePoint"/>), along the object's axes; a window of samples grows while the angle between
+    /// the gaze and the window's spot, re-placed from where that surface point is now, stays within
+    /// <see cref="FixationParameters.Dispersion"/> from the current eye. Head motion, eye counter-rotation (VOR), the
+    /// motion of the object looked at and the deformation of its surface, e.g. a skinned hand bending, cancel out:
+    /// following a spot of a moving object is one fixation. Where the surface point cannot be located, e.g. once the
+    /// record changed its mesh, the spot is placed where the object is. The window ends after more than
+    /// <see cref="FixationParameters.MaxOutliers"/> samples in a row outside it, a gap over
+    /// <see cref="FixationParameters.MaxGap"/>, or once its object is gone: a saccade leaves it, so the dispersion,
+    /// exact to the sample, bounds fixations, where the centred velocity also flags the samples on either side of a
+    /// saccade. Consecutive windows on the same spot are merged (Tobii's merge step), as the noise of the eye tracker
+    /// splits them, then those shorter than <see cref="FixationParameters.MinDuration"/> dropped; a fixation so merged
+    /// is then merged with the one before when their spots, each of all its windows, are close enough: its first window
+    /// alone, e.g. the end of a corrective saccade, may not be. A fixation goes to the object most of its samples hit,
+    /// so samples flipping to the background at an edge stay in it. What a sample hits is the first surface drawn along
+    /// its gaze: an object passing in front of the spot is hit instead, counted as an edge sample while the spot stays
+    /// the same.
+    /// </para>
+    /// <para>
+    /// Smooth pursuits, from the rest: the samples in a row neither in a fixation nor in a saccade, without a gap, for
+    /// at least <see cref="FixationParameters.PursuitMinDuration"/>, whose gaze moves over what it looks at at
+    /// <see cref="FixationParameters.PursuitMinVelocity"/> to <see cref="FixationParameters.PursuitMaxVelocity"/>.
+    /// That motion is the angle, from the eye, between each sample's gaze and where the last sample on the same thing
+    /// landed, re-placed as that thing is now, across the gaze: following a spot of a moving object is no motion.
+    /// Its speed is that of the least-squares lines through it, every 200 ms (about straight on a curved path), which
+    /// must be <see cref="FixationParameters.PursuitNoiseGuard"/> times their standard error at least, from the scatter
+    /// around them: the noise around a spot is no pursuit. A window within the dispersion for long enough whose gaze
+    /// moves so by a single line is a slow pursuit, not a fixation, unless its samples and those around make none.
+    /// </para>
+    /// Each sample is read once, in constant time: the samples are kept from the first not classified yet, a
+    /// fixation's length behind at most, and the head's rotation, as the frame has it, places the gaze in the head.
     /// </summary>
     public sealed class GazeFixationDetector
     {
+        // A smooth pursuit's path keeps a sample this far, in degrees, from the one kept before: about the eye
+        // tracker's accuracy, for its noise not to zigzag the path.
+        private const float PathSpacing = 1;
+
+        // A smooth pursuit's motion is fitted by lines over this time, in seconds: long enough for the noise to average
+        // out, short enough for a curved path to be about straight.
+        private const double SteadyTime = 0.2;
+
         private readonly List<Landing> _held = new();
         private readonly List<GazeFixation> _fixations = new();
+        private readonly List<SmoothPursuit> _pursuits = new();
+        // Fixations whose gaze moves as in a smooth pursuit, kept if the samples around them make none; their samples
+        // are those before _deferredEnd, and no saccade splits them.
+        private readonly List<GazeFixation> _deferred = new();
+        private int _deferredEnd;
+        private readonly Pursuit _pursuit = new();
+        // The last sample on each of the things hit lately, the most recent at _latest.
+        private readonly LastLanding[] _lastOn = new LastLanding[4];
+        private int _latest = -1;
+        // The samples from _first to _count, those from _next on not classified yet.
+        private Moment[] _moments = new Moment[256];
+        private int _first;
+        private int _next;
+        private int _count;
         private Window _window;
         // The last windows merged, kept until a window that cannot merge with them, at least as long as the shortest
         // fixation, replaces them.
@@ -243,6 +325,13 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             MaxOutliers = parameters.MaxOutliers;
             MergeGap = parameters.MergeGap;
             MergeAngle = parameters.MergeAngle;
+            SaccadeVelocity = parameters.SaccadeVelocity;
+            // A hair wider, for samples at exactly half the window on a rounded clock.
+            HalfWindow = parameters.VelocityWindow / 2 + 1e-6;
+            PursuitMinDuration = parameters.PursuitMinDuration;
+            PursuitMinVelocity = parameters.PursuitMinVelocity;
+            PursuitMaxVelocity = parameters.PursuitMaxVelocity;
+            PursuitNoiseGuard = parameters.PursuitNoiseGuard;
         }
 
         // Its rules (see FixationParameters), fixed once it is made.
@@ -252,65 +341,95 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         private int MaxOutliers { get; }
         private double MergeGap { get; }
         private float MergeAngle { get; }
+        private float SaccadeVelocity { get; }
+        private double HalfWindow { get; }
+        private double PursuitMinDuration { get; }
+        private double PursuitMinVelocity { get; }
+        private double PursuitMaxVelocity { get; }
+        private double PursuitNoiseGuard { get; }
+
+        /// <summary>The smooth pursuits found, in time order, once the last sample is added (see
+        /// <see cref="Finish"/>).</summary>
+        public IReadOnlyList<SmoothPursuit> Pursuits => _pursuits;
 
         /// <summary>
-        /// The gaze fixations of a time range of a record, replaying it: each gaze sample, at the eye tracker's rate,
-        /// picks what its centre hits (see <see cref="GazeSource.Pick"/>), the first surface drawn along it, through
-        /// the objects ignored. In time order, each named after its object as the hierarchy named it when first hit.
+        /// The gaze fixations and smooth pursuits of a time range of a record, replaying it: each gaze sample, at the
+        /// eye tracker's rate, picks what its centre hits (see <see cref="GazeSource.Pick"/>), the first surface drawn
+        /// along it, through the objects ignored. Each in time order, named after its object as the hierarchy named it
+        /// when first hit.
         /// </summary>
-        public static async Task<IReadOnlyList<GazeFixation>> DetectAsync(Record record, TimeRange range,
-            GazeSource gaze, RecordedObject<GameObject>[] ignored, FixationParameters parameters)
+        public static async Task<(IReadOnlyList<GazeFixation> Fixations, IReadOnlyList<SmoothPursuit> Pursuits)>
+            DetectAsync(Record record, TimeRange range, GazeSource gaze, RecordedObject<GameObject>[] ignored,
+                FixationParameters parameters)
         {
             var detector = new GazeFixationDetector(parameters);
             var names = new Dictionary<RecordedObject<GameObject>, string>();
             await foreach (var frame in record.ReplayFramesAsync(range))
             {
                 frame.Hide(ignored);
-                foreach (var sample in gaze.SamplesIn(frame))
+                var samples = gaze.SamplesIn(frame);
+                if (samples.Count == 0)
+                    continue;
+
+                // Made once a frame, not per sample.
+                Func<RecordedObject<GameObject>, Pose?> poseOf = frame.PoseOf;
+                Func<SurfacePoint, (Vector3 Position, Vector3 Normal)?> locate = frame.Locate;
+                var head = frame.Find(gaze.Camera).transform.rotation;
+                foreach (var sample in samples)
                 {
                     var hit = gaze.Pick(frame, sample.Pose);
                     if (hit is { Object: { IsEmpty: false } obj } && !names.ContainsKey(obj))
                         names[obj] = frame.Find(obj)?.name;
-                    detector.Add(sample, hit, recorded => frame.PoseOf(recorded), frame.Locate);
+                    detector.Add(sample, head, hit, poseOf, locate);
                 }
             }
 
             var fixations = detector.Finish();
+            string NameOf(FixationTarget target, RecordedObject<GameObject> obj) => target switch
+            {
+                FixationTarget.Sky => "(sky)",
+                FixationTarget.Unidentified => "(unidentified)",
+                _ => names.TryGetValue(obj, out var name) && name != null ? name : obj.ToString()
+            };
             foreach (var fixation in fixations)
-                fixation.Name = fixation.Target switch
-                {
-                    FixationTarget.Sky => "(sky)",
-                    FixationTarget.Unidentified => "(unidentified)",
-                    _ => names.TryGetValue(fixation.Object, out var name) && name != null
-                        ? name
-                        : fixation.Object.ToString()
-                };
-            return fixations;
+                fixation.Name = NameOf(fixation.Target, fixation.Object);
+            foreach (var pursuit in detector.Pursuits)
+                pursuit.Name = NameOf(pursuit.Target, pursuit.Object);
+            return (fixations, detector.Pursuits);
         }
 
         /// <summary>Adds the next gaze sample.</summary>
+        /// <param name="head">The head's rotation in the world at the sample's time, e.g. its XR camera's: the gaze's
+        /// velocity is that of the eye in it.</param>
         /// <param name="hit">What its gaze hits (see <see cref="GazeSource.Pick"/>), null for nothing.</param>
         /// <param name="poseOf">The world pose of a recorded object at the sample's time, null while it is gone, e.g.
         /// <c>frame.PoseOf</c>.</param>
         /// <param name="locate">Where a point of a surface is at the sample's time, null when it cannot be located, e.g.
         /// <c>frame.Locate</c>; none when null, the spots then placed where their objects are.</param>
-        public void Add(GazeSample sample, PickHit? hit, Func<RecordedObject<GameObject>, Pose?> poseOf,
+        public void Add(GazeSample sample, Quaternion head, PickHit? hit,
+            Func<RecordedObject<GameObject>, Pose?> poseOf,
             Func<SurfacePoint, (Vector3 Position, Vector3 Normal)?> locate = null)
         {
             if (_window != null && sample.Time - _lastTime > MaxGap)
                 Close();
             _lastTime = sample.Time;
-            Step(Land(sample, hit, poseOf), poseOf, locate);
+            var landing = Land(sample, hit, poseOf);
+            // Kept first: a window it closes classifies the samples before, which it is a neighbour of.
+            Keep(landing, head, poseOf, locate);
+            Step(landing, poseOf, locate);
         }
 
-        /// <summary>The fixations found, in time order, once the last sample is added.</summary>
+        /// <summary>The fixations found, in time order, once the last sample is added; the smooth pursuits found then
+        /// in <see cref="Pursuits"/>.</summary>
         public IReadOnlyList<GazeFixation> Finish()
         {
             Close();
             Flush();
             if (_previous != null)
-                _fixations.Add(_previous.ToFixation());
+                Emit(_previous);
             _previous = null;
+            ClassifyBefore(double.PositiveInfinity);
+            EndPursuit();
             return _fixations;
         }
 
@@ -330,8 +449,190 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             }
 
             if (_previous != null)
-                _fixations.Add(_previous.ToFixation());
+                Emit(_previous);
             _previous = complete;
+        }
+
+        // A fixation, complete: the samples before it classified, then it kept unless its gaze moves over what it looks
+        // at as in a smooth pursuit, its samples then classified as the others.
+        private void Emit(Window window)
+        {
+            var fixation = window.ToFixation();
+            ClassifyBefore(fixation.Start);
+            var end = _next;
+            while (end < _count && _moments[end].Time <= fixation.End)
+                end++;
+            if (IsMoving(_next, end))
+            {
+                _deferred.Add(fixation);
+                _deferredEnd = end;
+                return;
+            }
+
+            EndPursuit();
+            _fixations.Add(fixation);
+            _next = end;
+            // The velocity filter reaches back half its window from the next sample, at least to the one before.
+            var time = _next < _count ? _moments[_next].Time : _lastTime;
+            var first = Math.Max(_first, _next - 1);
+            while (first > _first && time - _moments[first - 1].Time <= HalfWindow)
+                first--;
+            _first = first;
+        }
+
+        // The samples before a time, outside any fixation: in a smooth pursuit unless in a saccade.
+        private void ClassifyBefore(double time)
+        {
+            for (; _next < _count && _moments[_next].Time < time; _next++)
+            {
+                ref var moment = ref _moments[_next];
+                var saccade = _next >= _deferredEnd && IsSaccade(_next);
+                if (saccade || _pursuit.IsOpen && moment.Time - _pursuit.End > MaxGap)
+                    EndPursuit();
+                if (!saccade)
+                    _pursuit.Add(moment.Time, moment.Path, moment.Point);
+            }
+        }
+
+        private void EndPursuit()
+        {
+            if (!_pursuit.IsOpen)
+                return;
+            if (IsPursuit(_pursuit.Fit, true))
+                _pursuits.Add(_pursuit.ToPursuit());
+            else
+                _fixations.AddRange(_deferred);
+            _deferred.Clear();
+            _pursuit.Clear();
+        }
+
+        // Whether the gaze of the samples from one index to another, within the dispersion, moves over what it looks
+        // at as in a slow smooth pursuit: by a single line, which a small step within, e.g. a microsaccade, barely
+        // tilts over a long fixation.
+        private bool IsMoving(int from, int to)
+        {
+            var fit = new MotionFit(double.PositiveInfinity);
+            for (var i = from; i < to; i++)
+                fit.Add(_moments[i].Time, _moments[i].Path);
+            return IsPursuit(fit, false);
+        }
+
+        // Whether a motion is as fast as a smooth pursuit's, beyond the noise; if whole, not too fast, long enough.
+        private bool IsPursuit(MotionFit fit, bool whole)
+        {
+            var (speed, error) = fit.Result();
+            return speed >= PursuitMinVelocity && speed >= PursuitNoiseGuard * error &&
+                   (!whole || speed <= PursuitMaxVelocity && fit.Duration >= PursuitMinDuration);
+        }
+
+        // Whether a sample is in a saccade: it and a neighbour, without a gap, faster than the threshold, for the
+        // noise of a lone sample not to read as one; a saccade of 20 ms or more spans two samples.
+        private bool IsSaccade(int index)
+        {
+            if (EyeSpeed(index) <= SaccadeVelocity)
+                return false;
+            bool Fast(int neighbour) => Math.Abs(_moments[neighbour].Time - _moments[index].Time) <= MaxGap &&
+                                        EyeSpeed(neighbour) > SaccadeVelocity;
+            return index > _first && Fast(index - 1) || index < _count - 1 && Fast(index + 1);
+        }
+
+        // The eye's angular speed in the head at a sample, in degrees per second: the slope of the least-squares line
+        // through the gaze's directions in the head within half the velocity window on either side, at least its
+        // neighbours, not across a gap (a Savitzky-Golay differentiator, on uneven times).
+        private float EyeSpeed(int index)
+        {
+            var time = _moments[index].Time;
+            var from = index;
+            while (from > _first && _moments[from].Time - _moments[from - 1].Time <= MaxGap &&
+                   (from == index || time - _moments[from - 1].Time <= HalfWindow))
+                from--;
+            var to = index;
+            while (to < _count - 1 && _moments[to + 1].Time - _moments[to].Time <= MaxGap &&
+                   (to == index || _moments[to + 1].Time - time <= HalfWindow))
+                to++;
+            if (from == to)
+                return 0;
+
+            double meanTime = 0;
+            for (var i = from; i <= to; i++)
+                meanTime += _moments[i].Time - time;
+            meanTime /= to - from + 1;
+            double spread = 0;
+            var slope = Vector3.zero;
+            for (var i = from; i <= to; i++)
+            {
+                var dt = _moments[i].Time - time - meanTime;
+                spread += dt * dt;
+                slope += (float)dt * _moments[i].EyeInHead;
+            }
+
+            return spread > 0 ? (float)(slope.magnitude / spread) * Mathf.Rad2Deg : 0;
+        }
+
+        // Keeps a sample, for its velocity, its motion over what it looks at, and where it lands.
+        private void Keep(in Landing landing, Quaternion head, Func<RecordedObject<GameObject>, Pose?> poseOf,
+            Func<SurfacePoint, (Vector3 Position, Vector3 Normal)?> locate)
+        {
+            if (_count == _moments.Length)
+            {
+                // Those before the first kept are no longer read.
+                Array.Copy(_moments, _first, _moments, 0, _count - _first);
+                (_count, _next, _first) = (_count - _first, _next - _first, 0);
+                if (_count > _moments.Length / 2)
+                    Array.Resize(ref _moments, _moments.Length * 2);
+            }
+
+            var sample = landing.Sample;
+            _moments[_count++] = new Moment
+            {
+                Time = sample.Time, EyeInHead = Quaternion.Inverse(head) * sample.Pose.forward,
+                Path = PathOf(landing, head, poseOf, locate),
+                Point = new PursuitPoint(sample.Time, landing.Own.Target, landing.Own.Object, landing.Local,
+                    landing.Surface, sample.Pose.position, sample.Pose.forward)
+            };
+        }
+
+        // Where the gaze is over what it looks at, in degrees across the gaze, upright in the head: from the last
+        // sample on the same thing, else the one before, by the angle between its gaze and where that sample landed,
+        // re-placed now.
+        private Vector2 PathOf(in Landing landing, Quaternion head, Func<RecordedObject<GameObject>, Pose?> poseOf,
+            Func<SurfacePoint, (Vector3 Position, Vector3 Normal)?> locate)
+        {
+            var time = landing.Sample.Time;
+            var own = -1;
+            var oldest = 0;
+            for (var i = 0; i < _lastOn.Length; i++)
+            {
+                if (_lastOn[i].Used && _lastOn[i].Anchor == landing.Own)
+                    own = i;
+                if (!_lastOn[i].Used || _lastOn[oldest].Used && _lastOn[i].Time < _lastOn[oldest].Time)
+                    oldest = i;
+            }
+
+            var reference = own >= 0 && time - _lastOn[own].Time <= MaxGap ? own
+                : _latest >= 0 && time - _lastOn[_latest].Time <= MaxGap ? _latest : -1;
+            var path = reference >= 0 ? _lastOn[reference].Path : Vector2.zero;
+            if (reference >= 0 && _lastOn[reference].PlaceNow(poseOf, locate) is { } spot)
+            {
+                var eye = landing.Sample.Pose;
+                var toSpot = _lastOn[reference].Anchor.Target == FixationTarget.Sky
+                    ? spot
+                    : (spot - eye.position).normalized;
+                // Across the gaze, along the head's horizontal and its up: in degrees for small angles.
+                var right = Vector3.Cross(head * Vector3.up, eye.forward).normalized;
+                var up = Vector3.Cross(eye.forward, right);
+                var offset = (eye.forward - toSpot) * Mathf.Rad2Deg;
+                path += new Vector2(Vector3.Dot(offset, right), Vector3.Dot(offset, up));
+            }
+
+            var slot = own >= 0 ? own : oldest;
+            _lastOn[slot] = new LastLanding
+            {
+                Used = true, Anchor = landing.Own, Local = landing.Local, Surface = landing.Surface, Time = time,
+                Path = path
+            };
+            _latest = slot;
+            return path;
         }
 
         // The angle from the eye between its gaze and the centroid of an anchor posed there.
@@ -449,6 +750,221 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             return Vector3.Angle(direction, otherDirection) <= MergeAngle;
         }
 
+        // A sample kept: its time, its gaze's direction in the head, its motion over what it looks at, where it lands.
+        private struct Moment
+        {
+            public double Time;
+            public Vector3 EyeInHead;
+            public Vector2 Path;
+            public PursuitPoint Point;
+        }
+
+        // The last sample on a thing hit, to measure the gaze's motion over it from.
+        private struct LastLanding
+        {
+            public bool Used;
+            public Anchor Anchor;
+            public Vector3 Local;
+            public SurfacePoint? Surface;
+            public double Time;
+            public Vector2 Path;
+
+            // Where it landed, as its thing is now: for the sky, the direction it looked along; null while its object
+            // is gone.
+            public Vector3? PlaceNow(Func<RecordedObject<GameObject>, Pose?> poseOf,
+                Func<SurfacePoint, (Vector3 Position, Vector3 Normal)?> locate)
+            {
+                if (Anchor.Target != FixationTarget.Object)
+                    return Local;
+                if (Surface is { } surface && locate?.Invoke(surface) is { } located)
+                    return located.Position;
+                return poseOf(Anchor.Object) is { } pose ? Place(pose, Local) : null;
+            }
+        }
+
+        // The samples in a row of a smooth pursuit to be: their motion, the things they hit, their path.
+        private sealed class Pursuit
+        {
+            private readonly Dictionary<(FixationTarget, RecordedObject<GameObject>), int> _hits = new();
+            private readonly List<PursuitPoint> _path = new();
+            private Vector2 _lastKept;
+            private PursuitPoint _last;
+            private bool _lastIsKept;
+            private double _start;
+
+            public MotionFit Fit;
+            public bool IsOpen => _path.Count > 0;
+            public double End { get; private set; }
+
+            public void Add(double time, Vector2 path, PursuitPoint point)
+            {
+                if (!IsOpen)
+                {
+                    _start = time;
+                    Fit = new MotionFit(SteadyTime);
+                }
+
+                End = time;
+                Fit.Add(time, path);
+                var key = (point.Target, point.Object);
+                _hits[key] = _hits.TryGetValue(key, out var count) ? count + 1 : 1;
+                _last = point;
+                _lastIsKept = !IsOpen || (path - _lastKept).magnitude >= PathSpacing;
+                if (!_lastIsKept)
+                    return;
+                _path.Add(point);
+                _lastKept = path;
+            }
+
+            // Its path ends at its last sample.
+            public SmoothPursuit ToPursuit()
+            {
+                if (!_lastIsKept)
+                    _path.Add(_last);
+                var most = 0;
+                (FixationTarget Target, RecordedObject<GameObject> Object) majority = default;
+                foreach (var (key, count) in _hits)
+                    if (count > most)
+                        (most, majority) = (count, key);
+                return new SmoothPursuit(_start, End, majority.Target, majority.Object, _path.ToArray(),
+                    (float)Fit.Result().Speed);
+            }
+
+            public void Clear()
+            {
+                _hits.Clear();
+                _path.Clear();
+            }
+        }
+
+        // Steady motion fitted to a path over time, span by span: the mean speed of their least-squares lines, and its
+        // standard error from the scatter around them.
+        private struct MotionFit
+        {
+            private readonly double _span;
+            private double _originTime;
+            private Vector2 _originPath;
+            private Line _previous;
+            private Line _current;
+            private double _speeds;
+            private double _errors;
+            private int _samples;
+
+            public MotionFit(double span)
+            {
+                this = default;
+                _span = span;
+            }
+
+            public double Duration { get; private set; }
+
+            public void Add(double time, Vector2 path)
+            {
+                if (_previous.Count + _current.Count == 0)
+                    (_originTime, _originPath) = (time, path);
+                var t = time - _originTime;
+                Duration = t;
+                // The one before is kept open, for a short last one to join it.
+                if (_current.Count > 0 && t - _current.First >= _span)
+                {
+                    Commit(_previous);
+                    (_previous, _current) = (_current, default);
+                }
+
+                _current.Add(t, path - _originPath);
+            }
+
+            // In the path's units per second, weighed by their samples.
+            public (double Speed, double Error) Result()
+            {
+                var fit = this;
+                var current = _current;
+                if (current.Count < 3 || current.Last - current.First < _span / 2)
+                {
+                    fit._previous.Add(current);
+                    current = default;
+                }
+
+                fit.Commit(fit._previous);
+                fit.Commit(current);
+                return fit._samples == 0
+                    ? (0, double.PositiveInfinity)
+                    : (fit._speeds / fit._samples, Math.Sqrt(fit._errors / fit._samples));
+            }
+
+            private void Commit(Line line)
+            {
+                if (line.Fit() is not { } fitted)
+                    return;
+                _speeds += fitted.Speed * line.Count;
+                _errors += fitted.Error * fitted.Error * line.Count;
+                _samples += line.Count;
+            }
+        }
+
+        // Sums for the least-squares line through points over time.
+        private struct Line
+        {
+            public int Count;
+            public double First;
+            public double Last;
+            private double _t, _tt, _x, _y, _tx, _ty, _xx, _yy;
+
+            public void Add(double t, Vector2 p)
+            {
+                if (Count == 0)
+                    First = t;
+                Last = t;
+                Count++;
+                _t += t;
+                _tt += t * t;
+                _x += p.x;
+                _y += p.y;
+                _tx += t * p.x;
+                _ty += t * p.y;
+                _xx += p.x * p.x;
+                _yy += p.y * p.y;
+            }
+
+            public void Add(Line other)
+            {
+                if (other.Count == 0)
+                    return;
+                if (Count == 0)
+                {
+                    this = other;
+                    return;
+                }
+
+                Last = other.Last;
+                Count += other.Count;
+                _t += other._t;
+                _tt += other._tt;
+                _x += other._x;
+                _y += other._y;
+                _tx += other._tx;
+                _ty += other._ty;
+                _xx += other._xx;
+                _yy += other._yy;
+            }
+
+            // Its speed, less what the noise adds to it on average, and the standard error of each of its velocity's
+            // components from the scatter around it; null under 3 points.
+            public (double Speed, double Error)? Fit()
+            {
+                if (Count < 3)
+                    return null;
+                var spread = _tt - _t * _t / Count;
+                if (spread <= 0)
+                    return null;
+                var vx = (_tx - _t * _x / Count) / spread;
+                var vy = (_ty - _t * _y / Count) / spread;
+                var scatter = _xx - _x * _x / Count + _yy - _y * _y / Count - (vx * vx + vy * vy) * spread;
+                var variance = Math.Max(scatter, 0) / (2 * (Count - 2)) / spread;
+                // Each noisy component adds its variance to the squared speed's expectation.
+                return (Math.Sqrt(Math.Max(vx * vx + vy * vy - 2 * variance, 0)), Math.Sqrt(variance));
+            }
+        }
         // What a sample's gaze lands on: an object, unidentified geometry or the sky.
         private readonly struct Anchor : IEquatable<Anchor>
         {
@@ -534,7 +1050,17 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             public double Duration => End - Start;
 
             // The anchor most samples hit, the first hit on a tie.
-            public Anchor Majority => _landings.Aggregate((best, next) => next.Count > best.Count ? next : best).Anchor;
+            public Anchor Majority
+            {
+                get
+                {
+                    var best = _landings[0];
+                    for (var i = 1; i < _landings.Count; i++)
+                        if (_landings[i].Count > best.Count)
+                            best = _landings[i];
+                    return best.Anchor;
+                }
+            }
 
             public Vector3 Centroid(Anchor anchor)
             {
@@ -567,9 +1093,18 @@ namespace PLUME.Viewer.Analyses.GazeFixations
 
             public void Add(Landing landing)
             {
+                if (EntryOf(landing.Own) is { } counted)
+                {
+                    Samples.Add(landing);
+                    counted.Count++;
+                    counted.Sum += landing.Local;
+                    counted.Normals += landing.Normal;
+                    return;
+                }
+
                 // The first on an object's surface is its reference.
                 (SurfacePoint, Vector3)? reference = null;
-                if (EntryOf(landing.Own) == null && landing.Surface is { } surface)
+                if (landing.Surface is { } surface)
                 {
                     reference = (surface, landing.Local);
                     landing = landing.Reframed(new Pose(Place(landing.OwnPose, landing.Local),
@@ -577,7 +1112,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
                 }
 
                 Samples.Add(landing);
-                Count(new Entry
+                _landings.Add(new Entry
                 {
                     Anchor = landing.Own, Count = 1, Sum = landing.Local, Normals = landing.Normal,
                     Reference = reference
@@ -624,7 +1159,13 @@ namespace PLUME.Viewer.Analyses.GazeFixations
                     dispersion, Samples.Count, reference?.Point, reference != null ? centroid : Vector3.zero);
             }
 
-            private Entry EntryOf(Anchor anchor) => _landings.Find(entry => entry.Anchor == anchor);
+            private Entry EntryOf(Anchor anchor)
+            {
+                foreach (var entry in _landings)
+                    if (entry.Anchor == anchor)
+                        return entry;
+                return null;
+            }
 
             private (SurfacePoint Point, Vector3 Local)? ReferenceOf(Anchor anchor) => EntryOf(anchor)?.Reference;
 

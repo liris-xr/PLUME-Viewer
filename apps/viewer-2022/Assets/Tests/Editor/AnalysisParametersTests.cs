@@ -570,6 +570,12 @@ namespace PLUME.Tests
                 "Max outliers: 1",
                 "Merge gap (s): 0.075",
                 "Merge angle (°): 1",
+                "Saccade velocity (°/s): 70",
+                "Velocity window (s): 0.03",
+                "Pursuit min duration (s): 0.1",
+                "Pursuit min velocity (°/s): 2",
+                "Pursuit max velocity (°/s): 30",
+                "Pursuit noise guard (σ): 3",
                 "Density (samples/m²): 1000"
             }));
 

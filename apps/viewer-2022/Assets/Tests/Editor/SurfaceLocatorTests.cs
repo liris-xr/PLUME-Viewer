@@ -71,7 +71,7 @@ namespace PLUME.Tests
                 var eye = origin + 2 * Vector3.up;
                 for (var i = 0; i < 30; i++)
                     detector.Add(new GazeSample(i / 120.0, new Pose(eye, Quaternion.LookRotation(flat.Position - eye))),
-                        new PickHit(new RecordedObject<GameObject>(Hand), skinned, flat.Position, Vector3.up, 2, point),
+                        Quaternion.identity, new PickHit(new RecordedObject<GameObject>(Hand), skinned, flat.Position, Vector3.up, 2, point),
                         _ => new Pose(origin, Quaternion.identity), _ => (flat.Position, flat.Normal));
                 fixation = detector.Finish().Single();
                 // The tip raised by 0.5 m, and vertex 2 with it.
