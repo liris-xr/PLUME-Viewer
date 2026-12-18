@@ -1,5 +1,5 @@
 // Where the samples of a receiver's mesh are: shared by the samplers' kernels (TriangleGridSampler.compute, with
-// AddValues.cginc for what is added to them) and the display of the triangle grid (MeshHeatmapSamples.shader).
+// AddValues.cginc for what is added to them) and the bake of their values for display (MeshColorBake.compute).
 #ifndef PLUME_SURFACE_SAMPLES_CG_INCLUDED
 #define PLUME_SURFACE_SAMPLES_CG_INCLUDED
 

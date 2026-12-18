@@ -12,7 +12,7 @@ namespace PLUME.Viewer
     /// Blue noise over a receiver's mesh: points no closer than <see cref="Spacing"/> to one another in the world,
     /// about as many per square metre everywhere whatever the triangles, each a triangle and barycentric weights so
     /// that they follow the mesh as it moves or deforms. Always the same points for the same mesh. Its values are
-    /// shown blended between the nearest points.
+    /// shown blended between the nearest points facing the same way (see <see cref="MeshColorLayout"/>).
     /// </summary>
     public sealed class PoissonDiskSampler : SurfaceSampler
     {
@@ -33,18 +33,23 @@ namespace PLUME.Viewer
         // The same points for the same mesh.
         private const int Seed = 0;
 
+        // The display's texels per spacing: the blend, twice the spacing wide, then spans 4 texels.
+        private const float TexelsPerSpacing = 2;
+
+        // The largest patch, in texels along a side: a triangle longer than 2048 half spacings is shown coarser.
+        private const int MaxPatchResolution = 2048;
+
         private protected override string ShaderPath => Kernels;
 
         private static readonly int PointsBufferProperty = Shader.PropertyToID("points_buffer");
         private static readonly int PointsPositionProperty = Shader.PropertyToID("points_position_buffer");
+        private static readonly int PointsNormalProperty = Shader.PropertyToID("points_normal_buffer");
         private static readonly int PointsCellStartProperty = Shader.PropertyToID("points_cell_start_buffer");
-        private static readonly int PointsCellSizeProperty = Shader.PropertyToID("points_cell_size");
+        private static readonly int PointsRadiusProperty = Shader.PropertyToID("points_radius");
+        private static readonly int PointsInverseRadiusProperty = Shader.PropertyToID("points_inverse_radius");
         private static readonly int PointsTableSizeProperty = Shader.PropertyToID("points_table_size");
         private static readonly int PointsScaleProperty = Shader.PropertyToID("points_scale");
         private static readonly int SamplesValueProperty = Shader.PropertyToID("samples_value_buffer");
-        private static readonly int VertexBufferProperty = Shader.PropertyToID("vertex_buffer");
-        private static readonly int VertexBufferStrideProperty = Shader.PropertyToID("vertex_buffer_stride");
-        private static readonly int PositionOffsetProperty = Shader.PropertyToID("vertex_buffer_position_offset");
 
         /// <summary>A sample: a triangle of the mesh and the barycentric weights of its second and third corners.
         /// </summary>
@@ -55,11 +60,11 @@ namespace PLUME.Viewer
             public Vector2 Weights;
         }
 
-        // A clone's samples, see Initialize: for the projection, and for the display, their positions in the rest
-        // pose scaled to the world and where each cell of a spatial hash starts in them.
-        private GraphicsBuffer _indexBuffer;
+        // A clone's samples, see Initialize: for the projection, and for the display, their positions and normals in
+        // the rest pose scaled to the world and where each cell of a spatial hash starts in them.
         private GraphicsBuffer _points;
         private GraphicsBuffer _positions;
+        private GraphicsBuffer _normals;
         private GraphicsBuffer _cellStarts;
         private Vector3 _scale;
         private Point[] _cpuPoints;
@@ -79,6 +84,7 @@ namespace PLUME.Viewer
             GraphicsBuffer indexBuffer = null;
             GraphicsBuffer points = null;
             GraphicsBuffer positions = null;
+            GraphicsBuffer normals = null;
             GraphicsBuffer cellStarts = null;
 
             try
@@ -86,7 +92,7 @@ namespace PLUME.Viewer
                 if (!(Spacing > 0))
                     throw new MeshSamplingException($"Mesh '{mesh.name}' cannot be sampled {Spacing} m apart.");
 
-                readableMeshCopy = MakeReadableMeshCopy(mesh, out _);
+                readableMeshCopy = MakeReadableMeshCopy(mesh, out var subMeshFirstTriangle);
                 readableMeshCopy.indexBufferTarget |= GraphicsBuffer.Target.Raw;
                 readableMeshCopy.vertexBufferTarget |= GraphicsBuffer.Target.Raw;
                 var vertices = readableMeshCopy.vertices;
@@ -105,13 +111,16 @@ namespace PLUME.Viewer
                 points.SetData(sorted);
                 positions = new GraphicsBuffer(GraphicsBuffer.Target.Structured, sorted.Length, 12);
                 positions.SetData(sortedPositions);
+                normals = new GraphicsBuffer(GraphicsBuffer.Target.Structured, sorted.Length, 12);
+                normals.SetData(Normals(sorted, readableMeshCopy.normals, scaled, triangles, worldScale));
                 cellStarts = new GraphicsBuffer(GraphicsBuffer.Target.Structured, starts.Length, sizeof(uint));
                 cellStarts.SetData(starts);
 
-                SetSamples(Resources.Load<ComputeShader>(Kernels), readableMeshCopy, vertexBuffer, sorted.Length);
-                _indexBuffer = indexBuffer;
+                SetSamples(Resources.Load<ComputeShader>(Kernels), readableMeshCopy, vertexBuffer, indexBuffer,
+                    subMeshFirstTriangle, sorted.Length);
                 _points = points;
                 _positions = positions;
+                _normals = normals;
                 _cellStarts = cellStarts;
                 _scale = worldScale;
                 _cpuPoints = sorted;
@@ -119,6 +128,7 @@ namespace PLUME.Viewer
             catch (Exception e)
             {
                 cellStarts?.Release();
+                normals?.Release();
                 positions?.Release();
                 points?.Release();
                 indexBuffer?.Release();
@@ -137,7 +147,8 @@ namespace PLUME.Viewer
         /// Poisson disk samples over triangles, no two closer than <paramref name="spacing"/>: dart throwing, uniform
         /// candidates over the surface in a random order, each kept unless a kept one is closer, found with a 3D
         /// spatial hash (cf. Corsini, Cignoni and Scopigno 2012, "Efficient and Flexible Sampling with Blue Noise
-        /// Properties of Triangular Meshes"). Deterministic: the same inputs give the same samples.
+        /// Properties of Triangular Meshes"). Kept ones facing the other way, e.g. on the other side of a thin wall,
+        /// are not in the way: each side is covered on its own. Deterministic: the same inputs give the same samples.
         /// </summary>
         /// <param name="vertices">The vertices, in metres in the world.</param>
         /// <exception cref="MeshSamplingException">The surface holds more samples than a GPU buffer.</exception>
@@ -147,9 +158,15 @@ namespace PLUME.Viewer
 
             // Candidates drawn by area: a triangle by its share of the cumulative area, then a point uniform in it.
             var cumulativeArea = new double[triangleCount];
+            var normals = new Vector3[triangleCount];
             var area = 0.0;
             for (var t = 0; t < triangleCount; t++)
+            {
                 cumulativeArea[t] = area += TriangleArea(vertices, triangles, t);
+                var v0 = vertices[triangles[3 * t]];
+                normals[t] = Vector3.Cross(vertices[triangles[3 * t + 1]] - v0, vertices[triangles[3 * t + 2]] - v0)
+                    .normalized;
+            }
 
             // At most about 1.15 / r² samples per m², as a hexagonal packing, in values of 4 bytes.
             var maxSamples = Math.Min(SystemInfo.maxGraphicsBufferSize / sizeof(float), int.MaxValue);
@@ -185,13 +202,18 @@ namespace PLUME.Viewer
                         triangle = Math.Min(triangle < 0 ? ~triangle : triangle, triangleCount - 1);
                         points[i] = RandomPoint(random, triangle);
                         positions[i] = PositionOf(points[i], vertices, triangles);
-                        free[i] = !grid.IsNear(positions[i]);
+                        free[i] = !grid.IsNear(positions[i], normals[triangle]);
                     }
                 });
 
                 for (var i = 0; i < batchChunks * ChunkSize; i++)
-                    if (free[i] && !grid.IsNear(positions[i]))
-                        grid.Add(points[i], positions[i]);
+                {
+                    if (!free[i])
+                        continue;
+                    var normal = normals[points[i].Triangle];
+                    if (!grid.IsNear(positions[i], normal))
+                        grid.Add(points[i], positions[i], normal);
+                }
             }
 
             return grid.Points.ToArray();
@@ -206,6 +228,7 @@ namespace PLUME.Viewer
 
             internal readonly List<Point> Points = new();
             private readonly List<Vector3> _positions = new();
+            private readonly List<Vector3> _normals = new();
             private readonly List<int> _next = new();
             private readonly float _spacing;
             private long[] _keys = NewKeys(1 << 12);
@@ -214,9 +237,9 @@ namespace PLUME.Viewer
 
             internal SpatialHash(float spacing) => _spacing = spacing;
 
-            /// <summary>Whether a sample kept is closer than the spacing. Safe from several threads between adds.
-            /// </summary>
-            internal bool IsNear(Vector3 position)
+            /// <summary>Whether a sample kept is closer than the spacing, but one facing the other way (normals more
+            /// than a right angle apart). Safe from several threads between adds.</summary>
+            internal bool IsNear(Vector3 position, Vector3 normal)
             {
                 var cellSize = 2 * _spacing;
                 var (x, sx) = Cell(position.x / cellSize);
@@ -224,17 +247,17 @@ namespace PLUME.Viewer
                 var (z, sz) = Cell(position.z / cellSize);
 
                 // Its own cell first, where a closer sample most often is.
-                if (IsNear(Key(x, y, z), position))
+                if (IsNear(Key(x, y, z), position, normal))
                     return true;
                 for (var dx = 0; dx <= 1; dx++)
                 for (var dy = 0; dy <= 1; dy++)
                 for (var dz = 0; dz <= 1; dz++)
-                    if ((dx | dy | dz) != 0 && IsNear(Key(x + dx * sx, y + dy * sy, z + dz * sz), position))
+                    if ((dx | dy | dz) != 0 && IsNear(Key(x + dx * sx, y + dy * sy, z + dz * sz), position, normal))
                         return true;
                 return false;
             }
 
-            internal void Add(Point point, Vector3 position)
+            internal void Add(Point point, Vector3 position, Vector3 normal)
             {
                 if (2 * (_cells + 1) > _keys.Length)
                     Grow();
@@ -251,18 +274,20 @@ namespace PLUME.Viewer
 
                 Points.Add(point);
                 _positions.Add(position);
+                _normals.Add(normal);
                 _next.Add(_heads[slot]);
                 _heads[slot] = Points.Count - 1;
             }
 
-            private bool IsNear(long key, Vector3 position)
+            private bool IsNear(long key, Vector3 position, Vector3 normal)
             {
                 var slot = Slot(_keys, key);
                 if (_keys[slot] == Empty)
                     return false;
                 var spacingSquared = _spacing * _spacing;
                 for (var sample = _heads[slot]; sample >= 0; sample = _next[sample])
-                    if ((_positions[sample] - position).sqrMagnitude < spacingSquared)
+                    if ((_positions[sample] - position).sqrMagnitude < spacingSquared &&
+                        Vector3.Dot(_normals[sample], normal) >= 0)
                         return true;
                 return false;
             }
@@ -314,8 +339,8 @@ namespace PLUME.Viewer
         }
 
         /// <summary>
-        /// The samples ordered by the cell of a spatial hash their position falls in, as the display finds them
-        /// (<c>MeshHeatmapPoints.shader</c>): their positions, and where each of the hash's entries starts in them,
+        /// The samples ordered by the cell of a spatial hash their position falls in, as the display's bake finds them
+        /// (<c>MeshColorBake.compute</c>): their positions, and where each of the hash's entries starts in them,
         /// one more for the end.
         /// </summary>
         internal static (Point[] Points, Vector3[] Positions, uint[] CellStarts) HashGrid(Point[] points,
@@ -344,13 +369,17 @@ namespace PLUME.Viewer
             return (sorted, positions, starts);
         }
 
-        // As cell_hash in MeshHeatmapPoints.shader (Teschner et al. 2003).
+        // As cell_hash in MeshColorBake.compute (Teschner et al. 2003).
         private static uint CellHash((int X, int Y, int Z) cell, uint tableSize) =>
             unchecked((uint)cell.X * 73856093u ^ (uint)cell.Y * 19349663u ^ (uint)cell.Z * 83492791u) % tableSize;
 
-        private static (int, int, int) CellOf(Vector3 position, float cellSize) =>
-            (Mathf.FloorToInt(position.x / cellSize), Mathf.FloorToInt(position.y / cellSize),
-                Mathf.FloorToInt(position.z / cellSize));
+        // By multiplying, as the bake does on the GPU, where a division is approximate: the same cell for a point.
+        private static (int, int, int) CellOf(Vector3 position, float cellSize)
+        {
+            var inverse = 1 / cellSize;
+            return (Mathf.FloorToInt(position.x * inverse), Mathf.FloorToInt(position.y * inverse),
+                Mathf.FloorToInt(position.z * inverse));
+        }
 
         // Uniform over the triangle.
         private static Point RandomPoint(System.Random random, int triangle)
@@ -359,6 +388,35 @@ namespace PLUME.Viewer
             var u = random.NextDouble();
             return new Point
                 { Triangle = (uint)triangle, Weights = new Vector2((float)(root * (1 - u)), (float)(root * u)) };
+        }
+
+        /// <summary>
+        /// The normal of each point as the projection takes it, its mesh's normals interpolated, else its triangle's,
+        /// in the rest pose scaled to the world: the display's bake blends only points facing the same way, e.g. not
+        /// those on the other side of a thin wall.
+        /// </summary>
+        /// <param name="normals">The rest pose's, possibly none.</param>
+        /// <param name="scaled">The rest pose scaled to the world.</param>
+        internal static Vector3[] Normals(Point[] points, Vector3[] normals, Vector3[] scaled, int[] triangles,
+            Vector3 worldScale)
+        {
+            var inverseScale = new Vector3(1 / worldScale.x, 1 / worldScale.y, 1 / worldScale.z);
+            var result = new Vector3[points.Length];
+            for (var i = 0; i < points.Length; i++)
+            {
+                var t = (int)points[i].Triangle * 3;
+                var w = points[i].Weights;
+                var normal = normals.Length == 0
+                    ? Vector3.zero
+                    : Vector3.Scale(normals[triangles[t]] * (1 - w.x - w.y) + normals[triangles[t + 1]] * w.x +
+                                    normals[triangles[t + 2]] * w.y, inverseScale);
+                if (normal.sqrMagnitude == 0)
+                    normal = Vector3.Cross(scaled[triangles[t + 1]] - scaled[triangles[t]],
+                        scaled[triangles[t + 2]] - scaled[triangles[t]]);
+                result[i] = normal.normalized;
+            }
+
+            return result;
         }
 
         internal static Vector3 PositionOf(Point point, Vector3[] vertices, int[] triangles)
@@ -381,33 +439,52 @@ namespace PLUME.Viewer
             var (shader, kernel) = ProjectionKernel;
             BindVertices(geometry);
             shader.SetInt("n_samples", SampleCount);
-            shader.SetBuffer(kernel, "index_buffer", _indexBuffer);
-            shader.SetInt("index_buffer_stride", _indexBuffer.stride);
+            shader.SetBuffer(kernel, "index_buffer", IndexBuffer);
+            shader.SetInt("index_buffer_stride", IndexBuffer.stride);
             shader.SetBuffer(kernel, PointsBufferProperty, _points);
             shader.SetBuffer(kernel, SamplesValueProperty, values);
             shader.GetKernelThreadGroupSizes(kernel, out var threadGroupSizeX, out _, out _);
             shader.SplitDispatch(kernel, Mathf.CeilToInt(SampleCount / (float)threadGroupSizeX), 1);
         }
 
-        // Every submesh finds the samples around its fragments in the same hash, by the rest pose of its vertices.
-        internal override void SetValues(Material material, int subMesh, GraphicsBuffer values)
+        // Texels about half a spacing apart along each triangle's longest side; at the vertices when the triangles are
+        // so fine that there would be more of them than of texels over the surface.
+        private protected override int[] PatchResolutions(Vector3[] vertices, int[] triangles)
         {
-            material.shader = Resources.Load<Shader>("Shaders/MeshHeatmapPoints");
-            material.SetBuffer(VertexBufferProperty, VertexBuffer);
-            material.SetInteger(VertexBufferStrideProperty, VertexBuffer.stride);
-            material.SetInteger(PositionOffsetProperty, VertexPositionOffset);
-            material.SetVector(PointsScaleProperty, _scale);
-            material.SetBuffer(PointsPositionProperty, _positions);
-            material.SetBuffer(PointsCellStartProperty, _cellStarts);
-            material.SetFloat(PointsCellSizeProperty, 2 * Spacing);
-            material.SetInteger(PointsTableSizeProperty, _cellStarts.count - 1);
-            material.SetBuffer(SamplesValueProperty, values);
+            var texel = Spacing / TexelsPerSpacing;
+            var resolutions = new int[triangles.Length / 3];
+            var area = 0.0;
+            for (var t = 0; t < resolutions.Length; t++)
+            {
+                var a = Vector3.Scale(vertices[triangles[3 * t]], _scale);
+                var b = Vector3.Scale(vertices[triangles[3 * t + 1]], _scale);
+                var c = Vector3.Scale(vertices[triangles[3 * t + 2]], _scale);
+                area += Vector3.Cross(b - a, c - a).magnitude / 2;
+                var longest = Mathf.Max((b - a).magnitude, Mathf.Max((c - b).magnitude, (a - c).magnitude));
+                resolutions[t] = Mathf.Clamp(Mathf.CeilToInt(longest / texel), 1, MaxPatchResolution);
+            }
+
+            return area / (texel * texel) < resolutions.Length ? null : resolutions;
+        }
+
+        private protected override string BakeKernel => "bake_points";
+
+        private protected override void BindBakeSource(ComputeShader shader, int kernel, GraphicsBuffer values)
+        {
+            shader.SetVector(PointsScaleProperty, _scale);
+            shader.SetBuffer(kernel, PointsPositionProperty, _positions);
+            shader.SetBuffer(kernel, PointsNormalProperty, _normals);
+            shader.SetBuffer(kernel, PointsCellStartProperty, _cellStarts);
+            shader.SetFloat(PointsRadiusProperty, 2 * Spacing);
+            shader.SetFloat(PointsInverseRadiusProperty, 1 / (2 * Spacing));
+            shader.SetInt(PointsTableSizeProperty, _cellStarts.count - 1);
+            shader.SetBuffer(kernel, SamplesValueProperty, values);
         }
 
         internal override Vector3[] ReadPositions()
         {
             var vertices = ReadVertexPositions();
-            var indices = ReadIndices(_indexBuffer);
+            var indices = ReadIndices(IndexBuffer);
             var triangles = Array.ConvertAll(indices, index => (int)index);
             return Array.ConvertAll(_cpuPoints, point => PositionOf(point, vertices, triangles));
         }
@@ -416,8 +493,8 @@ namespace PLUME.Viewer
         {
             _points?.Dispose();
             _positions?.Dispose();
+            _normals?.Dispose();
             _cellStarts?.Dispose();
-            _indexBuffer?.Dispose();
             base.Free();
         }
     }

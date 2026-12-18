@@ -122,7 +122,7 @@ triangle is gone.
 
 **Sampler** (`SurfaceSampler`, `ObjectSampler`):
 Where a heatmap keeps its values on the mesh of one receiver, and what is done to values there: adding through a
-**Projection** or a **Region**, drawing and exporting them. A grid over each triangle for a density (`TriangleGridSampler`), blue noise
+**Projection** or a **Region**, baking them for display and exporting them. A grid over each triangle for a density (`TriangleGridSampler`), blue noise
 no closer than a spacing in metres, the same points for the same mesh (`PoissonDiskSampler`), or the mesh's vertices
 (`VertexSampler`). It holds no values: each **Result** keeps its own, one per sample. On whole objects, one
 value per object (`ObjectSampler`), added to one object at a time, e.g. one more interaction: it needs no mesh and keeps
@@ -178,8 +178,17 @@ A pane of the main window showing the **Replay**, with a camera of its own.
 What a **Viewport** shows instead of its plain render: a buffer, or a **Result**.
 
 **Heatmap drawing** (`HeatmapDrawing`):
-How a heatmap **View** draws **Spatial values** on the objects of the **Replay** its **Viewport** shows:
-a whole object in the value of the nearest object up from it, a receiver's submeshes with materials of their own.
+How heatmap **Views** draw **Spatial values** on the objects of the **Replay** their **Viewport** shows:
+a whole object in the value of the nearest object up from it, a receiver's submeshes with materials of their own
+reading its **Mesh color texture**. One per set shown, shared by its views and released with the last.
+
+**Mesh color texture** (`MeshColorLayout`):
+A receiver's values baked for display, whatever its **Sampler**: a patch of texels per triangle and per level in one
+texture (Yuksel's Mesh Color Textures), found from the triangle drawn and the point's place in it, never from the mesh's
+UVs, so that the display is a filtered texture read, smooth and without seams. The grid is copied, Poisson points
+blended with those nearby facing the same way. Baked when shown, again when the values change; exports and statistics
+read the values, never the texture. Values at the vertices, and points on a mesh with more triangles than texels, are
+drawn at the vertices instead.
 
 **Layer stack** (`ViewportLayers`):
 The one order a **Viewport** draws over its render, on screen and in screenshots: the **View**'s layer,

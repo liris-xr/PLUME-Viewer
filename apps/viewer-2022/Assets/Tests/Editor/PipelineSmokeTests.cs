@@ -421,14 +421,17 @@ namespace PLUME.Tests
             new SurfaceLocatorTests().ASkinnedSurfacePoint_IsLocatedInThePoseOfEachFrame();
         }
 
-        // Drawn as a heatmap view records it; its redraw culls the main replay's objects, which needs a player.
+        // Drawn as a heatmap view records it, the values baked in a texture (a Mesh Color Texture), whatever their
+        // sampler; its redraw culls the main replay's objects, which needs a player.
         [Test]
-        public void HeatmapDisplay_DrawsTheValuesOfAReceiver()
+        public void HeatmapDisplay_DrawsTheValuesOfAReceiver(
+            [Values(typeof(VertexSampler), typeof(TriangleGridSampler), typeof(PoissonDiskSampler))] Type samplerType)
         {
             CreateScene();
             var replay = PlayerContext.CreatePlayerContext(new Record(null), null, false);
-            var values = new SpatialValues(new VertexSampler()) { Name = "Wear", Unit = "mm" };
-            var drawing = new HeatmapDrawing(values);
+            var sampler = (SurfaceSampler)Activator.CreateInstance(samplerType);
+            var values = new SpatialValues(sampler) { Name = "Wear", Unit = "mm" };
+            var drawing = HeatmapDrawing.Of(values);
             var objectValues = Created(new Material(HeatmapViewInstance.Shader));
             var cmd = new CommandBuffer();
             try
@@ -436,7 +439,16 @@ namespace PLUME.Tests
                 replay.TryAddIdentifierCorrespondence(Guid.NewGuid(), _plane.gameObject.GetInstanceID());
                 replay.TryAddIdentifierCorrespondence(Guid.NewGuid(),
                     _plane.GetComponent<MeshFilter>().sharedMesh.GetInstanceID());
-                values.SetVertexValues(replay, _plane, new[] { 1f, 1, 1, 1 });
+                replay.TryAddIdentifierCorrespondence(Guid.NewGuid(), _skinned.gameObject.GetInstanceID());
+                replay.TryAddIdentifierCorrespondence(Guid.NewGuid(), _skinned.sharedMesh.GetInstanceID());
+                // The top of the range everywhere, on the plane and on the skinned one, drawn in its pose.
+                foreach (var receiver in new Renderer[] { _plane, _skinned })
+                {
+                    var meshValues = values.Store.ValuesOf(replay, receiver, sampler);
+                    meshValues.ValuesBuffer.SetData(Enumerable.Repeat(1f, meshValues.ValuesBuffer.count).ToArray());
+                }
+
+                values.NotifyValuesAdded();
 
                 // The colors, looking down; the receiver in them; the no surface style around it.
                 cmd.SetGlobalVector("_PlumeEye", Vector3.up);
@@ -444,7 +456,7 @@ namespace PLUME.Tests
                 cmd.SetGlobalFloat("_PlumeHeatmapOpacity", 1);
                 cmd.SetGlobalTexture("_PlumeHeatmapColormap", ColormapField.Texture(Colormap.Turbo));
                 ObjectIdRenderer.Record(cmd, _target, _camera.worldToCameraMatrix, _camera.projectionMatrix,
-                    new Component[] { _plane }, _ => Vector4.zero, objectValues, 0,
+                    new Component[] { _plane, _skinned }, _ => Vector4.zero, objectValues, 0,
                     materialOf: (component, subMesh) => drawing.MaterialOf(replay, component, subMesh));
                 cmd.DrawProcedural(Matrix4x4.identity, objectValues, 1, MeshTopology.Triangles, 3);
                 Graphics.ExecuteCommandBuffer(cmd);
@@ -452,14 +464,18 @@ namespace PLUME.Tests
 
                 var heat = PixelAt(new Vector3(1.5f, 0, 0));
                 Assert.That(heat.a, Is.EqualTo(255), $"opaque heat: {heat}");
+                // Turbo's top, dark red.
+                Assert.That(heat.r > heat.g && heat.r > heat.b, Is.True, $"the top of the color map: {heat}");
                 Assert.That(heat, Is.Not.EqualTo(PixelAt(Vector3.zero)), "the no surface style around it");
+                Assert.That(PixelAt(new Vector3(-1.5f, 0, 0)), Is.EqualTo(heat), "the skinned plane, scaled by 2");
             }
             finally
             {
                 cmd.Release();
                 drawing.Dispose();
-                // The values' readable copy of the mesh is destroyed at the end of the frame, which edit mode does not
-                // allow.
+                // The values' readable copies of the meshes are destroyed at the end of the frame, which edit mode does
+                // not allow.
+                LogAssert.Expect(LogType.Error, ReplayTests.EditModeDestroy);
                 LogAssert.Expect(LogType.Error, ReplayTests.EditModeDestroy);
                 values.Dispose();
                 PlayerContext.Destroy(replay);

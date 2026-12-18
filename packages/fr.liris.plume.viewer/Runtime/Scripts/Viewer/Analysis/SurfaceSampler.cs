@@ -28,8 +28,8 @@ namespace PLUME.Viewer
     /// template, cloned for each receiver's mesh the first time values reach it; the sets made with the same instance
     /// share each receiver's samples, and only sets of the same sampler combine (see
     /// <see cref="SpatialValues.Add(SpatialValues)"/>). A clone holds one receiver's samples and the kernel adding to
-    /// them, and shows and exports values at them. It holds no values: each set keeps its own, one per sample (see
-    /// <see cref="MeshHeatmapValues"/>). Its kernels and the display find the samples with
+    /// them, bakes values at them for display (see <see cref="Bake"/>) and exports them. It holds no values: each set
+    /// keeps its own, one per sample (see <see cref="MeshHeatmapValues"/>). Its kernels find the samples with
     /// <c>SurfaceSamples.cginc</c>.
     /// </summary>
     public abstract class SurfaceSampler : Sampler, IDisposable
@@ -43,11 +43,31 @@ namespace PLUME.Viewer
         private static readonly int NormalOffsetProperty = Shader.PropertyToID("vertex_buffer_normal_offset");
         private static readonly int ModelMatrixProperty = Shader.PropertyToID("model_mtx");
         private static readonly int ModelInverseProperty = Shader.PropertyToID("model_inverse_mtx");
+        private static readonly int IndexBufferProperty = Shader.PropertyToID("index_buffer");
+        private static readonly int IndexBufferStrideProperty = Shader.PropertyToID("index_buffer_stride");
+        private static readonly int VertexValuesProperty = Shader.PropertyToID("vertex_values");
+        private static readonly int VertexCountProperty = Shader.PropertyToID("n_vertices");
+        private static readonly int VertexValueBufferProperty = Shader.PropertyToID("vertex_value_buffer");
+        private static readonly int TriangleOffsetProperty = Shader.PropertyToID("triangle_offset");
 
         /// <summary>The rest pose of the mesh, where the samples are made and exported from.</summary>
         private protected GraphicsBuffer VertexBuffer;
 
         private protected int VertexPositionOffset;
+
+        /// <summary>The triangles of the rest pose, every triangle submesh's in one list, read raw.</summary>
+        private protected GraphicsBuffer IndexBuffer;
+
+        // Where a vertex holds its normal in VertexBuffer, -1 when not as three floats.
+        private int _vertexNormalOffset;
+
+        // For each submesh of the sampled mesh, the index of its first triangle in IndexBuffer, or -1 when it is not
+        // made of triangles and was not sampled.
+        private int[] _subMeshFirstTriangle;
+
+        // How values at the samples are shown, made the first time they are (see Layout).
+        private MeshColorLayout _layout;
+        private bool _hasLayout;
 
         // Readable copy the buffers belong to: it must outlive them.
         private Mesh _readableMesh;
@@ -134,13 +154,24 @@ namespace PLUME.Viewer
         private protected abstract void Initialize(Mesh mesh, Vector3 worldScale);
 
         /// <param name="shader">The sampler's kernels, among which "project" adds a projection or a region.</param>
+        /// <param name="readableMesh">The copy of <see cref="MakeReadableMeshCopy"/>, which the sampler then owns.
+        /// </param>
+        /// <param name="indexBuffer">Its index buffer, read raw.</param>
         private protected void SetSamples(ComputeShader shader, Mesh readableMesh, GraphicsBuffer vertexBuffer,
-            int sampleCount)
+            GraphicsBuffer indexBuffer, int[] subMeshFirstTriangle, int sampleCount)
         {
             ProjectionKernel = (shader, shader.FindKernel(ProjectionKernelName));
             _readableMesh = readableMesh;
             VertexBuffer = vertexBuffer;
+            IndexBuffer = indexBuffer;
+            _subMeshFirstTriangle = subMeshFirstTriangle;
             VertexPositionOffset = readableMesh.GetVertexAttributeOffset(VertexAttribute.Position);
+            _vertexNormalOffset = readableMesh.HasVertexAttribute(VertexAttribute.Normal) &&
+                                  readableMesh.GetVertexAttributeStream(VertexAttribute.Normal) == 0 &&
+                                  readableMesh.GetVertexAttributeFormat(VertexAttribute.Normal) ==
+                                  VertexAttributeFormat.Float32
+                ? readableMesh.GetVertexAttributeOffset(VertexAttribute.Normal)
+                : -1;
             SampleCount = sampleCount;
         }
 
@@ -160,10 +191,109 @@ namespace PLUME.Viewer
         internal abstract void Project(GraphicsBuffer values, RendererGeometry geometry);
 
         /// <summary>
-        /// Gives <paramref name="material"/>, of <c>Hidden/PLUME/MeshHeatmap</c>, the shader and values of a submesh,
-        /// unless the submesh has none.
+        /// How values at the samples are shown: their patches in a texture (see <see cref="MeshColorLayout"/>), or null
+        /// to show them at the vertices: samples at the vertices, or a mesh whose triangles are finer than its samples.
+        /// Made the first time values are baked, from the rest pose.
         /// </summary>
-        internal abstract void SetValues(Material material, int subMesh, GraphicsBuffer values);
+        /// <exception cref="MeshSamplingException">The patches do not fit in a texture.</exception>
+        internal MeshColorLayout Layout
+        {
+            get
+            {
+                if (_hasLayout)
+                    return _layout;
+
+                var vertices = _readableMesh.vertices;
+                var triangles = _readableMesh.triangles;
+                var resolutions = PatchResolutions(vertices, triangles);
+                _layout = resolutions == null
+                    ? null
+                    : new MeshColorLayout(vertices, triangles, resolutions, _readableMesh.name);
+                _hasLayout = true;
+                return _layout;
+            }
+        }
+
+        /// <summary>
+        /// The finest resolution of each triangle's patch (see <c>MeshColors.cginc</c>), at least 1; null to show the
+        /// values at the vertices.
+        /// </summary>
+        /// <param name="vertices">The rest pose.</param>
+        private protected abstract int[] PatchResolutions(Vector3[] vertices, int[] triangles);
+
+        /// <summary>The kernel of <c>MeshColorBake.compute</c> baking the finest level of the patches.</summary>
+        private protected abstract string BakeKernel { get; }
+
+        /// <summary>The kernel of <c>MeshColorBake.compute</c> baking the values at the vertices, without patches.
+        /// </summary>
+        private protected virtual string VertexBakeKernel => "gather_vertices";
+
+        /// <summary>Binds what <see cref="BakeKernel"/>, or <see cref="VertexBakeKernel"/> at the vertices, reads of
+        /// the samples and their values.</summary>
+        private protected abstract void BindBakeSource(ComputeShader shader, int kernel, GraphicsBuffer values);
+
+        /// <summary>
+        /// Bakes <paramref name="values"/> into <paramref name="baked"/> for display, making its texture or vertex
+        /// values the first time: on the GPU, without waiting. They are the display's only: exports and statistics
+        /// read the values.
+        /// </summary>
+        /// <exception cref="MeshSamplingException">The patches do not fit in a texture.</exception>
+        internal void Bake(GraphicsBuffer values, BakedValues baked)
+        {
+            var layout = Layout;
+            var shader = MeshColorLayout.BakeShader;
+            var kernel = shader.FindKernel(layout == null ? VertexBakeKernel : BakeKernel);
+            shader.SetBuffer(kernel, VertexBufferProperty, VertexBuffer);
+            shader.SetInt(VertexBufferStrideProperty, VertexBuffer.stride);
+            shader.SetInt(PositionOffsetProperty, VertexPositionOffset);
+            shader.SetInt(NormalOffsetProperty, _vertexNormalOffset);
+            shader.SetBuffer(kernel, IndexBufferProperty, IndexBuffer);
+            shader.SetInt(IndexBufferStrideProperty, IndexBuffer.stride);
+            BindBakeSource(shader, kernel, values);
+
+            if (layout != null)
+            {
+                if (baked.Texture == null)
+                    baked.Texture = layout.NewTexture();
+                layout.Bake(kernel, baked.Texture);
+                return;
+            }
+
+            baked.VertexValues ??= new GraphicsBuffer(GraphicsBuffer.Target.Structured, VertexCount, sizeof(float));
+            shader.SetBuffer(kernel, VertexValuesProperty, baked.VertexValues);
+            shader.SetInt(VertexCountProperty, VertexCount);
+            shader.SplitDispatch(kernel, (VertexCount + 63) / 64, 1);
+        }
+
+        /// <summary>
+        /// Gives <paramref name="material"/>, of <c>Hidden/PLUME/MeshHeatmap</c>, what draws the values of a submesh
+        /// baked in <paramref name="baked"/>; false when the submesh has none, not being made of triangles.
+        /// </summary>
+        internal bool SetDisplay(Material material, int subMesh, BakedValues baked)
+        {
+            // Materials beyond the submesh count draw the last submesh again, as Unity does.
+            var firstTriangle = _subMeshFirstTriangle.Length > 0
+                ? _subMeshFirstTriangle[Mathf.Min(subMesh, _subMeshFirstTriangle.Length - 1)]
+                : 0;
+            if (firstTriangle < 0)
+                return false;
+
+            if (baked.VertexValues != null)
+            {
+                material.SetBuffer(VertexValueBufferProperty, baked.VertexValues);
+                material.EnableKeyword("_VERTICES");
+                return true;
+            }
+
+            // SV_PrimitiveID restarts at 0 for every submesh drawn.
+            material.SetInteger(TriangleOffsetProperty, firstTriangle);
+            material.SetBuffer(VertexBufferProperty, VertexBuffer);
+            material.SetInteger(VertexBufferStrideProperty, VertexBuffer.stride);
+            material.SetInteger(PositionOffsetProperty, VertexPositionOffset);
+            Layout.Bind(material, baked.Texture);
+            material.EnableKeyword("_MESH_COLORS");
+            return true;
+        }
 
         /// <summary>The position of each sample in the mesh's space, in the order of its values, for exports.</summary>
         internal abstract Vector3[] ReadPositions();
@@ -322,7 +452,9 @@ namespace PLUME.Viewer
 
         private protected virtual void Free()
         {
+            _layout?.Dispose();
             VertexBuffer?.Dispose();
+            IndexBuffer?.Dispose();
 
             if (_readableMesh != null)
                 Object.Destroy(_readableMesh);

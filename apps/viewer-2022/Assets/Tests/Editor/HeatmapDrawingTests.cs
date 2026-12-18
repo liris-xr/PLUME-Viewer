@@ -58,7 +58,7 @@ namespace PLUME.Tests
             var floor = Replayed("Floor", Guid.NewGuid());
 
             var result = new SpatialValues(new ObjectSampler()) { Name = "Dwell", Unit = "s" };
-            using var drawing = new HeatmapDrawing(result);
+            using var drawing = HeatmapDrawing.Of(result);
             result.Add(Building, 5);
             var version = drawing.Version;
             result.Add(Handle, 2);
@@ -93,7 +93,7 @@ namespace PLUME.Tests
 
             var wall = Wall("Wall", Guid.NewGuid());
             var result = new SpatialValues(new VertexSampler()) { Name = "Wear", Unit = "mm" };
-            var drawing = new HeatmapDrawing(result);
+            var drawing = HeatmapDrawing.Of(result);
             try
             {
                 Assert.That(drawing.Version, Is.Zero);

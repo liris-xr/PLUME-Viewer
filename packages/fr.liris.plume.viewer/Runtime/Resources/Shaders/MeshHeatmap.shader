@@ -1,12 +1,12 @@
-// A heatmap as a viewport's redraw draws it (HeatmapViewInstance), with explicit matrices: an object with values at its
-// mesh's vertices (_VERTICES), or with one value for the whole object, that of the draw (pass 0); and the no surface
-// style where nothing was drawn (pass 1). Values at points over the triangles are drawn by
-// Hidden/PLUME/MeshHeatmapSamples, which needs a geometry shader.
+// A heatmap as a viewport's redraw draws it (HeatmapViewInstance), with explicit matrices: an object with values baked
+// for display (pass 0), in a Mesh Color Texture (_MESH_COLORS, see MeshColors.cginc) or at its mesh's vertices
+// (_VERTICES), or with one value for the whole object, that of the draw; and the no surface style where nothing was
+// drawn (pass 1).
 Shader "Hidden/PLUME/MeshHeatmap"
 {
     SubShader
     {
-        // 0: the values at the vertices, or none.
+        // 0: the values baked, at the vertices, or none.
         Pass
         {
             // The drawn material's, set by ObjectIdRenderer.Record: faces the render culls are not seen.
@@ -18,11 +18,49 @@ Shader "Hidden/PLUME/MeshHeatmap"
             #pragma target 4.5
             #pragma vertex vert
             #pragma fragment frag
-            #pragma multi_compile_local __ _VERTICES
+            #pragma multi_compile_local __ _VERTICES _MESH_COLORS
 
             #include "../../Shaders/MeshHeatmap.cginc"
 
-            #if defined(_VERTICES)
+            #if defined(_MESH_COLORS)
+            #include "../../Shaders/MeshData.cginc"
+            #include "../../Shaders/MeshColors.cginc"
+
+            // SV_PrimitiveID restarts at 0 for every submesh drawn: the index of the drawn submesh's first triangle.
+            uint triangle_offset;
+            StructuredBuffer<mesh_color_triangle> mesh_color_triangles;
+            StructuredBuffer<mesh_color_patch> mesh_color_patches;
+            Texture2D<float> mesh_color_texture;
+            SamplerState mesh_color_linear_clamp_sampler;
+            // (1 / width, 1 / height, width, height)
+            float4 mesh_color_texture_size;
+
+            float mesh_color_sample(const uint patch_index, const float2 w)
+            {
+                const mesh_color_patch patch = mesh_color_patches[patch_index];
+                const float2 texel = mesh_color_texel(patch, w * mesh_color_resolution(patch));
+                return mesh_color_texture.SampleLevel(mesh_color_linear_clamp_sampler,
+                    (texel + 0.5) * mesh_color_texture_size.xy, 0);
+            }
+
+            // The value at a point of the drawn triangle, in its rest pose: its weights there whatever the pose drawn,
+            // as the interpolation of the rest pose is linear; between the two levels whose texels are nearest a pixel
+            // apart, as trilinear filtering would. Measured in the rest pose rather than in lattice steps, which are
+            // closer across a thin triangle than along it.
+            float mesh_color_value(const float3 rest, const uint primitive)
+            {
+                const mesh_color_triangle t = mesh_color_triangles[triangle_offset + primitive];
+                const float2 w = float2(dot(t.d0, rest - t.origin), dot(t.d1, rest - t.origin));
+                // Pixels of a 2x2 quad are of the same triangle: the derivatives are its own.
+                const float pixel = max(length(ddx(rest)), length(ddy(rest)));
+                const float lod = clamp(log2(pixel / t.texel_size), 0, t.levels - 1);
+                const uint level = (uint)lod;
+                const float2 inside = mesh_color_clamp(w);
+                const float value = mesh_color_sample(t.first_patch + level, inside);
+                const float blend = lod - level;
+                return blend > 0 ? lerp(value, mesh_color_sample(t.first_patch + level + 1, inside), blend) : value;
+            }
+            #elif defined(_VERTICES)
             // Float values stored as uint bits; read with asfloat()
             StructuredBuffer<uint> vertex_value_buffer;
             #else
@@ -36,6 +74,9 @@ Shader "Hidden/PLUME/MeshHeatmap"
                 float3 pos_world : TEXCOORD0;
                 float3 normal_world : TEXCOORD1;
                 float value : TEXCOORD2;
+                #if defined(_MESH_COLORS)
+                float3 rest_pos : TEXCOORD3;
+                #endif
             };
 
             v2f vert(appdata v)
@@ -45,7 +86,10 @@ Shader "Hidden/PLUME/MeshHeatmap"
                 o.vertex = t.clip;
                 o.pos_world = t.pos_world;
                 o.normal_world = t.normal_world;
-                #if defined(_VERTICES)
+                #if defined(_MESH_COLORS)
+                o.value = 0;
+                o.rest_pos = load_vertex_position(v.vertex_id);
+                #elif defined(_VERTICES)
                 o.value = asfloat(vertex_value_buffer[v.vertex_id]);
                 #else
                 o.value = _PlumeObjectId.x;
@@ -53,10 +97,17 @@ Shader "Hidden/PLUME/MeshHeatmap"
                 return o;
             }
 
+            #if defined(_MESH_COLORS)
+            float4 frag(v2f i, uint primitive : SV_PrimitiveID) : SV_Target
+            {
+                return shade(value_to_color(mesh_color_value(i.rest_pos, primitive)), i.normal_world, i.pos_world);
+            }
+            #else
             float4 frag(v2f i) : SV_Target
             {
                 return shade(value_to_color(i.value), i.normal_world, i.pos_world);
             }
+            #endif
             ENDCG
         }
 
