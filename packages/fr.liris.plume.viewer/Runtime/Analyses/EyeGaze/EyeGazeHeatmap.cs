@@ -67,8 +67,9 @@ namespace PLUME.Viewer.Analyses.EyeGaze
         private async Task<EyeGazeHeatmapResult> FixationTime(EyeGazeHeatmapParameters parameters,
             FixationParameters fixationParameters, SpatialValues heat)
         {
-            var (fixations, _, noise) = await GazeFixationDetector.DetectAsync(Record, parameters.Range,
-                parameters.Gaze, parameters.Ignored, fixationParameters);
+            var detected = await GazeFixationDetector.DetectAsync(Record, parameters.Range, parameters.Gaze,
+                parameters.Ignored, fixationParameters);
+            var fixations = detected.Fixations;
             var onObjects = fixations.Where(fixation => fixation.Target == FixationTarget.Object).ToList();
             if (heat.Sampler is ObjectSampler)
             {
@@ -97,7 +98,7 @@ namespace PLUME.Viewer.Analyses.EyeGaze
             }
 
             var result = new EyeGazeHeatmapResult(heat, ObjectFixations.Table(fixations, parameters.Range.Start));
-            if (noise.Warning(fixationParameters.Dispersion) is { } warning)
+            if (detected.Warning is { } warning)
                 result.Warn(warning);
             return result;
         }

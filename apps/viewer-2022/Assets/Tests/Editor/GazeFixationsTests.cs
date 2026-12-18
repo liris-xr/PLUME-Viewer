@@ -68,7 +68,8 @@ namespace PLUME.Tests
             foreach (var (sample, hit) in all)
                 detector.Add(sample, headAt?.Invoke(sample.Time) ?? Quaternion.identity, hit,
                     obj => poseAt(sample.Time, obj), locateAt == null ? null : point => locateAt(sample.Time, point));
-            return (detector.Finish(), detector.Pursuits);
+            var detected = detector.Finish();
+            return (detected.Fixations, detected.Pursuits);
         }
 
         private static IReadOnlyList<GazeFixation> Detect(IEnumerable<(GazeSample Sample, PickHit? Hit)> samples,
@@ -346,7 +347,8 @@ namespace PLUME.Tests
             ScanpathTrail trail = ScanpathTrail.Recent, bool fade = true)
         {
             var scanpath = new Scanpath();
-            scanpath.Bind(new ScanpathResult(null, fixations, pursuits));
+            scanpath.Bind(new ScanpathResult(null,
+                new GazeEvents(fixations, pursuits ?? Array.Empty<SmoothPursuit>())));
             scanpath.Parameters.GroupFixations = grouped;
             scanpath.Parameters.Trail = trail;
             scanpath.Parameters.Fade = fade;
@@ -538,9 +540,6 @@ namespace PLUME.Tests
             start + duration, new AnchoredSpot(FixationTarget.Object, CubeA, spot, Vector3.back), Place(PoseA, spot),
             Eye, 2, 0.5f, 24);
 
-        private static IReadOnlyList<(GazeFixation, SmoothPursuit)> Events(params GazeFixation[] fixations) =>
-            ScanpathAnalysis.InOrder(fixations, Array.Empty<SmoothPursuit>());
-
         [Test]
         public void FixationsGroup_WithinTheRadiusOfTheirGroupsFirst_OnTheSameObject_InOrderOrNot()
         {
@@ -558,8 +557,8 @@ namespace PLUME.Tests
                 At(2.1, Vector3.forward, true), At(2.4, Vector3.forward, true)
             };
 
-            Assert.That(Scanpath.GroupsOf(Events(fixations), 1), Is.EqualTo(new[] { 0, 0, 2, 0, 4, 4, 6, 7, 8 }));
-            Assert.That(Scanpath.GroupsOf(Events(fixations), 0.5f), Is.EqualTo(new[] { 0, 1, 2, 3, 4, 4, 6, 7, 8 }));
+            Assert.That(Scanpath.GroupsOf(fixations, 1), Is.EqualTo(new[] { 0, 0, 2, 0, 4, 4, 6, 7, 8 }));
+            Assert.That(Scanpath.GroupsOf(fixations, 0.5f), Is.EqualTo(new[] { 0, 1, 2, 3, 4, 4, 6, 7, 8 }));
         }
 
         [TestCase(new[] { 5 }, "5")]
@@ -641,7 +640,7 @@ namespace PLUME.Tests
                 ? OnA(i * 0.02, new Vector3(i / 10 * 0.1f, 0.005f * (i % 5), -0.25f), 0.015)
                 : At(i * 0.02, new Vector3(i / 10 * 0.1f, 1, 2))).ToArray();
             var scanpath = new Scanpath();
-            scanpath.Bind(new ScanpathResult(null, fixations));
+            scanpath.Bind(new ScanpathResult(null, new GazeEvents(fixations, Array.Empty<SmoothPursuit>())));
             scanpath.Parameters.TrailLength = 10;
             var record = new Record(null);
             record.Ids.Declare(new GameObjectDeclaration
@@ -911,7 +910,7 @@ namespace PLUME.Tests
             Assert.That(pursuits[0].MeanVelocity, Is.EqualTo(15).Within(1.5));
 
             // In the scanpath's table, in time order, the saccades between them.
-            var table = ScanpathAnalysis.TableOf(fixations, pursuits);
+            var table = ScanpathAnalysis.TableOf(new GazeEvents(fixations, pursuits).InOrder);
             Assert.That(table.Rows.Select(row => row[1]),
                 Is.EqualTo(new[] { "Fixation", "Smooth pursuit", "Fixation" }));
             var amplitude = table.Columns.ToList().IndexOf("Saccade amplitude (°)");

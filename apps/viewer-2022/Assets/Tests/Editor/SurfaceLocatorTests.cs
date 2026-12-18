@@ -73,7 +73,7 @@ namespace PLUME.Tests
                     detector.Add(new GazeSample(i / 120.0, new Pose(eye, Quaternion.LookRotation(flat.Position - eye))),
                         Quaternion.identity, new PickHit(new RecordedObject<GameObject>(Hand), skinned, flat.Position, Vector3.up, 2, point),
                         _ => new Pose(origin, Quaternion.identity), _ => (flat.Position, flat.Normal));
-                fixation = detector.Finish().Single();
+                fixation = detector.Finish().Fixations.Single();
                 // The tip raised by 0.5 m, and vertex 2 with it.
                 var bent = LocatedWithTipAt(new Vector3(0, 0.5f, 0));
 

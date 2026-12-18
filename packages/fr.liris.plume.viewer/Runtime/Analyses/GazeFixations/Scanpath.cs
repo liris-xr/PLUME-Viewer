@@ -29,32 +29,14 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         /// it; a fixation's spot on it and dispersion, a pursuit's angular length and mean velocity.</summary>
         public readonly ValueTable Events;
 
-        /// <summary>The fixations found, in time order.</summary>
-        public readonly IReadOnlyList<GazeFixation> Found;
+        /// <summary>The fixations and smooth pursuits found, with the noise of the gaze.</summary>
+        public readonly GazeEvents Detected;
 
-        /// <summary>The smooth pursuits found, in time order.</summary>
-        public readonly IReadOnlyList<SmoothPursuit> Pursuits;
-
-        /// <summary>The noise of the gaze, which the detection adapted to; null when not measured.</summary>
-        public readonly GazeNoise Noise;
-
-        /// <summary>The dispersion the fixations were held within, in degrees (see
-        /// <see cref="GazeNoise.DispersionLimit"/>).</summary>
-        public readonly float DispersionLimit;
-
-        public ScanpathResult(ValueTable events, IReadOnlyList<GazeFixation> found,
-            IReadOnlyList<SmoothPursuit> pursuits = null, GazeNoise noise = null, float dispersionLimit = 0)
+        public ScanpathResult(ValueTable events, GazeEvents detected)
         {
             Events = events;
-            Found = found;
-            Pursuits = pursuits ?? Array.Empty<SmoothPursuit>();
-            Noise = noise;
-            DispersionLimit = dispersionLimit;
-            InOrder = ScanpathAnalysis.InOrder(Found, Pursuits);
+            Detected = detected;
         }
-
-        /// <summary>The fixations and smooth pursuits, one of each pair null, in time order.</summary>
-        internal IReadOnlyList<(GazeFixation Fixation, SmoothPursuit Pursuit)> InOrder { get; }
     }
 
     /// <summary>
@@ -70,12 +52,10 @@ namespace PLUME.Viewer.Analyses.GazeFixations
 
         public override async Task<ScanpathResult> Generate(ScanpathParameters parameters)
         {
-            var (fixations, pursuits, noise) = await GazeFixationDetector.DetectAsync(Record, parameters.Range,
-                parameters.Gaze, parameters.Ignored, parameters.Fixations);
-            var dispersion = parameters.Fixations.Dispersion;
-            var result = new ScanpathResult(TableOf(fixations, pursuits), fixations, pursuits, noise,
-                noise.DispersionLimit(dispersion));
-            if (noise.Warning(dispersion) is { } warning)
+            var detected = await GazeFixationDetector.DetectAsync(Record, parameters.Range, parameters.Gaze,
+                parameters.Ignored, parameters.Fixations);
+            var result = new ScanpathResult(TableOf(detected.InOrder), detected);
+            if (detected.Warning is { } warning)
                 result.Warn(warning);
             return result;
         }
@@ -85,41 +65,35 @@ namespace PLUME.Viewer.Analyses.GazeFixations
 
         protected override void Describe(ScanpathResult result, ResultCard card)
         {
-            card.AddRow("Fixations", $"{result.Found.Count}");
-            card.AddRow("Mean duration",
-                result.Found.Count > 0 ? $"{result.Found.Average(fixation => fixation.Duration):0.###} s" : "");
-            card.AddRow("Smooth pursuits", $"{result.Pursuits.Count}");
-            if (result.Noise is not { } noise)
+            var detected = result.Detected;
+            card.AddRow("Fixations", $"{detected.Fixations.Count}");
+            card.AddRow("Mean duration", detected.Fixations.Count > 0
+                ? $"{detected.Fixations.Average(fixation => fixation.Duration):0.###} s"
+                : "");
+            card.AddRow("Smooth pursuits", $"{detected.Pursuits.Count}");
+            if (detected.Noise is not { } noise)
                 return;
-            card.AddRow("Gaze precision", $"{noise.Precision:0.00}°, dispersion limit {result.DispersionLimit:0.0#}°");
+            card.AddRow("Gaze precision",
+                $"{noise.Precision:0.00}°, dispersion limit {detected.DispersionLimit:0.0#}°");
             card.AddRow("Saccade threshold", $"{noise.SaccadeVelocity:0}°/s");
         }
-
-        /// <summary>The fixations and smooth pursuits, one of each pair null, by their start.</summary>
-        internal static List<(GazeFixation Fixation, SmoothPursuit Pursuit)> InOrder(
-            IReadOnlyList<GazeFixation> fixations, IReadOnlyList<SmoothPursuit> pursuits) =>
-            fixations.Select(fixation => (Fixation: fixation, Pursuit: (SmoothPursuit)null))
-                .Concat(pursuits.Select(pursuit => (Fixation: (GazeFixation)null, Pursuit: pursuit)))
-                .OrderBy(entry => entry.Fixation?.Start ?? entry.Pursuit.Start).ToList();
 
         /// <summary>One row per fixation or smooth pursuit, numbered in time order: its kind, time, object, and the
         /// saccade to it from the one before, its amplitude the angle between their gazes; a fixation's spot in the
         /// object's frame and in the world, and its dispersion; a pursuit's angular length and mean velocity.</summary>
-        internal static ValueTable TableOf(IReadOnlyList<GazeFixation> fixations,
-            IReadOnlyList<SmoothPursuit> pursuits = null)
+        internal static ValueTable TableOf(IReadOnlyList<GazeEvent> events)
         {
-            var events = InOrder(fixations, pursuits ?? Array.Empty<SmoothPursuit>());
             return new ValueTable(new[]
             {
                 "#", "Kind", "Start (s)", "Duration (s)", "Object", "Object id", "Local X (m)", "Local Y (m)",
                 "Local Z (m)", "World X (m)", "World Y (m)", "World Z (m)", "Saccade amplitude (°)", "Dispersion (°)",
                 "Angular length (°)", "Mean velocity (°/s)"
-            }, events.Select((entry, index) =>
+            }, events.Select((gazeEvent, index) =>
             {
                 float? amplitude = index == 0
                     ? null
-                    : Vector3.Angle(GazeOf(events[index - 1], false), GazeOf(entry, true));
-                if (entry.Pursuit is { } pursuit)
+                    : Vector3.Angle(GazeOf(events[index - 1], false), GazeOf(gazeEvent, true));
+                if (gazeEvent is SmoothPursuit pursuit)
                     return (IReadOnlyList<object>)new object[]
                     {
                         index + 1, "Smooth pursuit", pursuit.Start, pursuit.Duration, pursuit.Name,
@@ -127,7 +101,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
                         null, null, null, amplitude, null, pursuit.AngularLength, pursuit.MeanVelocity
                     };
 
-                var fixation = entry.Fixation;
+                var fixation = (GazeFixation)gazeEvent;
                 var world = fixation.WorldCentroid;
                 var local = world.HasValue ? fixation.Spot.Local : (Vector3?)null;
                 return new object[]
@@ -140,10 +114,10 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         }
 
         // A fixation's gaze, from its eye to its spot, for the sky its direction; a pursuit's at its start or its end.
-        private static Vector3 GazeOf((GazeFixation Fixation, SmoothPursuit Pursuit) entry, bool start) =>
-            entry.Pursuit is { } pursuit ? pursuit.Path[start ? 0 : pursuit.Path.Count - 1].Gaze
-            : entry.Fixation.WorldCentroid is { } spot ? spot - entry.Fixation.Eye
-            : entry.Fixation.Spot.Local;
+        private static Vector3 GazeOf(GazeEvent gazeEvent, bool start) =>
+            gazeEvent is SmoothPursuit pursuit ? pursuit.Path[start ? 0 : pursuit.Path.Count - 1].Gaze
+            : gazeEvent is GazeFixation { WorldCentroid: { } spot } fixation ? spot - fixation.Eye
+            : ((GazeFixation)gazeEvent).Spot.Local;
     }
 
     /// <summary>Which fixations and smooth pursuits a scanpath draws, as gaze replays offer.</summary>
@@ -282,19 +256,18 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             Regroup();
             _update++;
             _shown.Clear();
-            var inOrder = Data.InOrder;
+            var inOrder = Data.Detected.InOrder;
             var trail = Parameters.Trail;
             for (var i = 0; i < inOrder.Count; i++)
             {
-                var (fixation, pursuit) = inOrder[i];
-                if (trail != ScanpathTrail.Whole && (fixation?.Start ?? pursuit.Start) > frame.Time)
+                var gazeEvent = inOrder[i];
+                if (trail != ScanpathTrail.Whole && gazeEvent.Start > frame.Time)
                     break;
-                if (trail == ScanpathTrail.Recent &&
-                    frame.Time - (fixation?.End ?? pursuit.End) > Parameters.TrailLength)
+                if (trail == ScanpathTrail.Recent && frame.Time - gazeEvent.End > Parameters.TrailLength)
                     continue;
 
                 _shown.Add(i);
-                if (fixation != null)
+                if (gazeEvent is GazeFixation fixation)
                     AddTo(ref _groups[_groupOf[i]], i, fixation, frame);
             }
 
@@ -305,17 +278,15 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             for (var s = 0; s < _shown.Count; s++)
             {
                 var index = _shown[s];
-                var (fixation, pursuit) = inOrder[index];
+                var gazeEvent = inOrder[index];
                 var isLast = s == _shown.Count - 1;
                 var color = isLast ? Last : Past;
                 // Eased: the older fade out slowly at first, then quickly.
-                var age = fadeOver > 0
-                    ? Mathf.Clamp01((float)((frame.Time - (fixation?.End ?? pursuit.End)) / fadeOver))
-                    : 0;
+                var age = fadeOver > 0 ? Mathf.Clamp01((float)((frame.Time - gazeEvent.End) / fadeOver)) : 0;
                 color.a = isLast ? 1 : 1 - Mathf.SmoothStep(0, 1, age);
-                if (pursuit != null)
+                if (gazeEvent is not GazeFixation fixation)
                 {
-                    previous = DrawPursuit(frame, pursuit, index, color, previous);
+                    previous = DrawPursuit(frame, (SmoothPursuit)gazeEvent, index, color, previous);
                     continue;
                 }
 
@@ -364,7 +335,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
 
             if (!Parameters.ObjectSummaries)
                 return;
-            foreach (var on in ObjectFixations.Of(Data.Found, Data.TimeRange.Start)
+            foreach (var on in ObjectFixations.Of(Data.Detected.Fixations, Data.TimeRange.Start)
                          .Where(on => on.First.Target == FixationTarget.Object))
             {
                 if (frame.PoseOf(on.First.Object) is { } pose)
@@ -380,7 +351,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             if (_groupOf != null && radius.Equals(_groupedBy))
                 return;
 
-            var inOrder = Data.InOrder;
+            var inOrder = Data.Detected.InOrder;
             _groupedBy = radius;
             _groupOf = radius > 0 ? GroupsOf(inOrder, radius) : Enumerable.Range(0, inOrder.Count).ToArray();
             // Each fixation's next of its group, -1 for the last.
@@ -434,7 +405,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             var total = 0d;
             for (var i = group.First; i >= 0 && i <= group.Last; i = _nextInGroup[i])
             {
-                var fixation = Data.InOrder[i].Fixation;
+                var fixation = (GazeFixation)Data.Detected.InOrder[i];
                 _labelNumbers.Add(i + 1);
                 total += fixation.Duration;
                 details.Append($"\n#{i + 1} at {fixation.Start:0.00} s for {fixation.Duration:0.00} s");
@@ -500,8 +471,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         /// the group whose first is nearest, or starts its own: groups do not chain along a path. Each smooth pursuit
         /// and fixation on the sky is alone.
         /// </summary>
-        internal static int[] GroupsOf(IReadOnlyList<(GazeFixation Fixation, SmoothPursuit Pursuit)> events,
-            float radius)
+        internal static int[] GroupsOf(IReadOnlyList<GazeEvent> events, float radius)
         {
             var groupOf = new int[events.Count];
             var firsts = new List<int>();
@@ -509,14 +479,14 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             for (var i = 0; i < events.Count; i++)
             {
                 groupOf[i] = i;
-                if (events[i].Fixation is not { } fixation || fixation.Target == FixationTarget.Sky)
+                if (events[i] is not GazeFixation fixation || fixation.Target == FixationTarget.Sky)
                     continue;
 
                 // In radii: within it at 1 or less.
                 var nearest = 1f;
                 foreach (var first in firsts)
                 {
-                    var seed = events[first].Fixation;
+                    var seed = (GazeFixation)events[first];
                     if (seed.Target != fixation.Target || seed.Object != fixation.Object)
                         continue;
 

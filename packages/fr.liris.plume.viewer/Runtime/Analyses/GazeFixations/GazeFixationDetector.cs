@@ -155,13 +155,6 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         /// <see cref="DispersionPerPrecision"/> times the precision, for the noise not to split them.</summary>
         public float DispersionLimit(float dispersion) => Mathf.Max(dispersion, DispersionPerPrecision * Precision);
 
-        /// <summary>Why the fixations were held within more than the dispersion asked, null when they were not.
-        /// </summary>
-        public string Warning(float dispersion) => DispersionLimit(dispersion) > dispersion
-            ? $"The gaze is noisy, its precision {Precision:0.00}°: fixations are held within " +
-              $"{DispersionLimit(dispersion):0.0#}°, not {dispersion:0.0#}°."
-            : null;
-
         /// <summary>
         /// The variance of the slope of the least-squares line fitted to the noise alone, along each axis, for that
         /// many samples evenly over a duration in seconds: in squared degrees per second, 0 unless measured.
@@ -217,13 +210,11 @@ namespace PLUME.Viewer.Analyses.GazeFixations
 
     /// <summary>Gaze samples in a row that stay on one spot of what they look at (see
     /// <see cref="GazeFixationDetector"/>).</summary>
-    public sealed class GazeFixation
+    public sealed class GazeFixation : GazeEvent
     {
         internal GazeFixation(double start, double end, AnchoredSpot spot, Vector3? worldCentroid, Vector3 eye,
-            float distance, float dispersion, int sampleCount)
+            float distance, float dispersion, int sampleCount) : base(start, end)
         {
-            Start = start;
-            End = end;
             Spot = spot;
             WorldCentroid = worldCentroid;
             Eye = eye;
@@ -232,23 +223,14 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             SampleCount = sampleCount;
         }
 
-        /// <summary>Its first sample's time, in seconds from the record's start.</summary>
-        public double Start { get; }
-
-        /// <summary>Its last sample's time, in seconds from the record's start.</summary>
-        public double End { get; }
-
-        /// <summary>In seconds.</summary>
-        public double Duration => End - Start;
-
         /// <summary>What most of its samples hit, the parts of an object counted as one (see
         /// <see cref="GazeFixationDetector.Add"/>); a spot in the world when the gaze held still there, not on it.
         /// </summary>
-        public FixationTarget Target => Spot.Target;
+        public override FixationTarget Target => Spot.Target;
 
         /// <summary>The part of that object most of its samples hit; empty unless <see cref="Target"/> is an object.
         /// </summary>
-        public RecordedObject<GameObject> Object => Spot.Object;
+        public override RecordedObject<GameObject> Object => Spot.Object;
 
         /// <summary>The spot looked at, the mean of where its samples landed, kept on the point of its object's surface
         /// its first sample on it hit: its <see cref="AnchoredSpot.Local"/> in metres in the object's frame (in the
@@ -275,10 +257,6 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         public float Radius => Distance * Mathf.Tan(Mathf.Max(Dispersion, 0.5f) * Mathf.Deg2Rad);
 
         public int SampleCount { get; }
-
-        /// <summary>Its object's name, as the hierarchy named it when first hit, "(sky)" or "(unidentified)"; null
-        /// unless found by <see cref="GazeFixationDetector.DetectAsync"/>.</summary>
-        public string Name { get; internal set; }
     }
 
     /// <summary>The gaze fixations on one object, or on the sky or unidentified geometry.</summary>
@@ -436,6 +414,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         private int _deferredEnd;
         private readonly Pursuit _pursuit;
         private readonly GazeNoise _noise;
+        private readonly float _dispersionAsked;
         // The last sample classified in a saccade's time.
         private double _saccadeEnd = double.NegativeInfinity;
         // Reused to sort velocities, for their median.
@@ -468,6 +447,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         {
             parameters ??= new FixationParameters();
             _noise = noise;
+            _dispersionAsked = parameters.Dispersion;
             _pursuit = new Pursuit(noise);
             Dispersion = noise?.DispersionLimit(parameters.Dispersion) ?? parameters.Dispersion;
             MinDuration = parameters.MinDuration;
@@ -500,10 +480,6 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         private double PursuitMaxVelocity { get; }
         private double PursuitNoiseGuard { get; }
 
-        /// <summary>The smooth pursuits found, in time order, once the last sample is added (see
-        /// <see cref="Finish"/>).</summary>
-        public IReadOnlyList<SmoothPursuit> Pursuits => _pursuits;
-
         /// <summary>
         /// The gaze fixations and smooth pursuits of a time range of a record, replaying it twice: each gaze sample, at
         /// the eye tracker's rate, picks what its centre hits (see <see cref="GazeSource.Pick"/>), the first surface
@@ -519,9 +495,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         /// between them nor lost to the background around them.
         /// </para>
         /// </summary>
-        public static async Task<(IReadOnlyList<GazeFixation> Fixations, IReadOnlyList<SmoothPursuit> Pursuits,
-                GazeNoise Noise)>
-            DetectAsync(Record record, TimeRange range, GazeSource gaze, RecordedObject<GameObject>[] ignored,
+        public static async Task<GazeEvents> DetectAsync(Record record, TimeRange range, GazeSource gaze, RecordedObject<GameObject>[] ignored,
                 FixationParameters parameters)
         {
             parameters ??= new FixationParameters();
@@ -585,19 +559,18 @@ namespace PLUME.Viewer.Analyses.GazeFixations
                 }
             }
 
-            var fixations = detector.Finish();
-            string NameOf(FixationTarget target, RecordedObject<GameObject> obj) => target switch
-            {
-                FixationTarget.Sky => "(sky)",
-                FixationTarget.Unidentified => "(unidentified)",
-                FixationTarget.World => "(world)",
-                _ => names.TryGetValue(obj, out var name) && name != null ? name : obj.ToString()
-            };
-            foreach (var fixation in fixations)
-                fixation.Name = NameOf(fixation.Target, fixation.Object);
-            foreach (var pursuit in detector.Pursuits)
-                pursuit.Name = NameOf(pursuit.Target, pursuit.Object);
-            return (fixations, detector.Pursuits, noise);
+            var detected = detector.Finish();
+            foreach (var gazeEvent in detected.InOrder)
+                gazeEvent.Name = gazeEvent.Target switch
+                {
+                    FixationTarget.Sky => "(sky)",
+                    FixationTarget.Unidentified => "(unidentified)",
+                    FixationTarget.World => "(world)",
+                    _ => names.TryGetValue(gazeEvent.Object, out var name) && name != null
+                        ? name
+                        : gazeEvent.Object.ToString()
+                };
+            return detected;
         }
 
         /// <summary>The noise of gaze samples (see <see cref="GazeNoise"/>), in time order without repeats.</summary>
@@ -776,9 +749,9 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             Step(landing, poseOf, locate);
         }
 
-        /// <summary>The fixations found, in time order, once the last sample is added; the smooth pursuits found then
-        /// in <see cref="Pursuits"/>.</summary>
-        public IReadOnlyList<GazeFixation> Finish()
+        /// <summary>The fixations and smooth pursuits found, once the last sample is added, with the noise it adapted
+        /// to.</summary>
+        public GazeEvents Finish()
         {
             Close();
             Flush();
@@ -787,7 +760,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             _previous = null;
             ClassifyBefore(double.PositiveInfinity);
             EndPursuit();
-            return _fixations;
+            return new GazeEvents(_fixations, _pursuits, _noise, _dispersionAsked);
         }
 
         // Keeps the pending fixation, complete, if it lasts long enough: merged with the one before when they look at

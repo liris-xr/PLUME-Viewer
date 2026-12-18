@@ -181,6 +181,11 @@ the eye following something moving over a surface, not a spot of a moving object
 measured from the eye against where the gaze landed, re-placed as what it landed on is now. Its path is the points it
 landed on, kept on their surfaces like a fixation's spot.
 
+**Gaze event** (`GazeEvent`, `GazeEvents`):
+A **Gaze fixation** or a **Smooth pursuit**: a start, an end, what most of its samples hit and its name. The detector
+finds the gaze events of a time range as one list in the order they came, with the noise of the gaze it adapted to, the
+dispersion it held fixations within, and the warning when that is wider than asked.
+
 **Anchored spot** (`AnchoredSpot`):
 Where the gaze landed, kept on what it landed on, placed in any **Frame** by one rule: on its object's **Surface point**
 as the surface moves and deforms, else where the object is, nowhere while the object is gone; static in the world on

@@ -40,7 +40,8 @@ namespace PLUME.Tests
             var detector = new GazeFixationDetector(parameters);
             foreach (var (sample, hit, unit) in samples)
                 detector.Add(sample, Quaternion.identity, hit, obj => poseAt(sample.Time, obj), null, unit);
-            return (detector.Finish(), detector.Pursuits);
+            var detected = detector.Finish();
+            return (detected.Fixations, detected.Pursuits);
         }
 
         private static Pose? Nothing(double time, RecordedObject<GameObject> obj) => null;
@@ -227,7 +228,8 @@ namespace PLUME.Tests
             var detector = new GazeFixationDetector(parameters, noise);
             foreach (var (sample, hit, unit) in samples)
                 detector.Add(sample, Quaternion.identity, hit, _ => null, null, unit);
-            return (detector.Finish(), detector.Pursuits, noise);
+            var detected = detector.Finish();
+            return (detected.Fixations, detected.Pursuits, noise);
         }
 
         // Spots looked at in turn on the wall, each for a duration from its yaw and pitch, moving at a speed in degrees

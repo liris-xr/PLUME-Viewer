@@ -31,34 +31,23 @@ namespace PLUME.Viewer.Analyses.GazeFixations
     /// <summary>Gaze samples in a row that move steadily in the world as the eye follows a target, neither a fixation
     /// nor a saccade (see <see cref="GazeFixationDetector"/>): a spot of an object that moves, the gaze held on it, or
     /// something moving over what the gaze looks at.</summary>
-    public sealed class SmoothPursuit
+    public sealed class SmoothPursuit : GazeEvent
     {
         internal SmoothPursuit(double start, double end, FixationTarget target, RecordedObject<GameObject> obj,
-            IReadOnlyList<PursuitPoint> path, float meanVelocity)
+            IReadOnlyList<PursuitPoint> path, float meanVelocity) : base(start, end)
         {
-            Start = start;
-            End = end;
             Target = target;
             Object = obj;
             Path = path;
             MeanVelocity = meanVelocity;
         }
 
-        /// <summary>Its first sample's time, in seconds from the record's start.</summary>
-        public double Start { get; }
-
-        /// <summary>Its last sample's time, in seconds from the record's start.</summary>
-        public double End { get; }
-
-        /// <summary>In seconds.</summary>
-        public double Duration => End - Start;
-
         /// <summary>What most of its samples hit.</summary>
-        public FixationTarget Target { get; }
+        public override FixationTarget Target { get; }
 
         /// <summary>The object most of its samples hit, followed or moved over by the gaze; empty unless
         /// <see cref="Target"/> is an object.</summary>
-        public RecordedObject<GameObject> Object { get; }
+        public override RecordedObject<GameObject> Object { get; }
 
         /// <summary>Where the gaze went, from its first sample to its last, its points at least 1° apart.</summary>
         public IReadOnlyList<PursuitPoint> Path { get; }
@@ -69,9 +58,5 @@ namespace PLUME.Viewer.Analyses.GazeFixations
 
         /// <summary>How far the gaze went, in degrees, from the eye.</summary>
         public float AngularLength => MeanVelocity * (float)Duration;
-
-        /// <summary>Its object's name, as the hierarchy named it when first hit, "(sky)" or "(unidentified)"; null
-        /// unless found by <see cref="GazeFixationDetector.DetectAsync"/>.</summary>
-        public string Name { get; internal set; }
     }
 }
