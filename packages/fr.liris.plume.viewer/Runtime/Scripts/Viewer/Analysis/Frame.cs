@@ -17,8 +17,12 @@ namespace PLUME.Viewer
         // The record identifiers found as objects so far, of which the viewer tells the missing ones; null for none.
         private readonly HashSet<Guid> _found;
 
-        // The GameObjects hidden in this frame so far, by instance id; made at the first Hide.
+        // The GameObjects hidden in this frame so far, by instance id: the generation's, cleared for each frame, else
+        // made at the first Hide.
         private HashSet<int> _hidden;
+
+        // The children of an object hidden, listed into the same list each time.
+        private static readonly List<Transform> Children = new();
 
         private bool _passed;
 
@@ -28,9 +32,13 @@ namespace PLUME.Viewer
         /// <param name="isExact">False while its GPU-dependent queries return the latest result available.</param>
         /// <param name="found">Told the record identifiers of the objects found; null not to tell.</param>
         /// <param name="generation">The generation replaying it, null for a visualizer's frame.</param>
+        /// <param name="hidden">Where to list the objects hidden, cleared, reused from frame to frame; null to make
+        /// one at the first <see cref="Hide{T}(RecordedObject{T})"/>.</param>
         internal Frame(PlayerContext context, ulong timestamp, ulong held, bool isExact, HashSet<Guid> found = null,
-            RecordQueries generation = null)
+            RecordQueries generation = null, HashSet<int> hidden = null)
         {
+            hidden?.Clear();
+            _hidden = hidden;
             Context = context;
             Generation = generation;
             Timestamp = timestamp;
@@ -132,7 +140,8 @@ namespace PLUME.Viewer
                 return;
 
             _hidden ??= new HashSet<int>();
-            foreach (var t in go.GetComponentsInChildren<Transform>(true))
+            go.GetComponentsInChildren(true, Children);
+            foreach (var t in Children)
                 _hidden.Add(t.gameObject.GetInstanceID());
         }
 

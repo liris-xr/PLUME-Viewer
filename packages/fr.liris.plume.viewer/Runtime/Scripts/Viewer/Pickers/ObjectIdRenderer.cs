@@ -53,8 +53,10 @@ namespace PLUME.Viewer.Pickers
         private static readonly List<Mask> Masks = new();
         private static readonly List<Canvas> Canvases = new();
 
-        // The graphics of each canvas in hierarchy order, read once per draw, for the graphics without a depth.
-        private static readonly Dictionary<Canvas, Graphic[]> CanvasGraphics = new();
+        // The graphics of each canvas in hierarchy order, for the graphics without a depth: read again once per draw
+        // into the same list, kept from draw to draw.
+        private static readonly Dictionary<Canvas, List<Graphic>> CanvasGraphics = new();
+        private static readonly HashSet<Canvas> CanvasesRead = new();
 
         static ObjectIdRenderer()
         {
@@ -251,7 +253,14 @@ namespace PLUME.Viewer.Pickers
         private static Canvas RootCanvas(Graphic graphic)
         {
             graphic.GetComponentsInParent(true, Canvases);
-            return Canvases.LastOrDefault(parent => parent.enabled);
+            // A loop: LastOrDefault enumerates through a new object.
+            for (var i = Canvases.Count - 1; i >= 0; i--)
+            {
+                if (Canvases[i].enabled)
+                    return Canvases[i];
+            }
+
+            return null;
         }
 
         // The order its canvas draws the graphic in: its depth, unknown (-1) while it is deactivated, e.g. with the main
@@ -266,8 +275,10 @@ namespace PLUME.Viewer.Pickers
                 return 0;
 
             if (!CanvasGraphics.TryGetValue(canvas, out var graphics))
-                CanvasGraphics[canvas] = graphics = canvas.GetComponentsInChildren<Graphic>(true);
-            return Array.IndexOf(graphics, graphic);
+                CanvasGraphics[canvas] = graphics = new List<Graphic>();
+            if (CanvasesRead.Add(canvas))
+                canvas.GetComponentsInChildren(true, graphics);
+            return graphics.IndexOf(graphic);
         }
 
         /// <summary>Whether a camera of that culling mask draws the renderer, as Unity decides: an object it does not
@@ -453,7 +464,10 @@ namespace PLUME.Viewer.Pickers
             cmd.ClearRenderTarget(true, true, Color.clear);
             cmd.SetGlobalMatrix(ViewProjectionProperty, GL.GetGPUProjectionMatrix(projection, true) * view);
             var quads = 0;
-            CanvasGraphics.Clear();
+            CanvasesRead.Clear();
+            // shortcut: forgets the canvases' lists past this many, e.g. those of destroyed canvases.
+            if (CanvasGraphics.Count > 256)
+                CanvasGraphics.Clear();
 
             for (var i = 0; i < drawn.Count; i++)
             {

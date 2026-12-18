@@ -30,6 +30,9 @@ namespace PLUME.Viewer
         // The record identifiers found as objects in the frames held so far.
         private readonly HashSet<Guid> _found = new();
 
+        // The objects each frame hides, the same set cleared for each.
+        private readonly HashSet<int> _hidden = new();
+
         private Replay _replay;
 
         private HeatmapProjection _projection;
@@ -100,7 +103,7 @@ namespace PLUME.Viewer
                     continue;
 
                 HasReplayed = true;
-                var frame = new Frame(_replay.Context, timestamps[i], weights[i], true, _found, this);
+                var frame = new Frame(_replay.Context, timestamps[i], weights[i], true, _found, this, _hidden);
                 try
                 {
                     yield return frame;
