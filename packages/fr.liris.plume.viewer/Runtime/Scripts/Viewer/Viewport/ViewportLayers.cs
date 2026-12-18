@@ -124,33 +124,20 @@ namespace PLUME.Viewer
             }
         }
 
-        private static bool Covers(ViewportSlots slots) =>
-            slots.Layer != null && slots.CoversRender && slots.Opacity >= 1;
-
         /// <summary>
         /// Shows what the views' slots hold, or the cover of a kind of views showing none. Called once the views
         /// changed, and every frame once they were updated.
         /// </summary>
-        /// <param name="shown">The views' slots, the bottom one first, each with its view's name, above its legend.
-        /// </param>
+        /// <param name="shown">The views' slots drawn, the bottom one first, each with its view's name, above its
+        /// legend: from the one hiding the render, if any, as <see cref="ViewportLayerStack.Drawn"/>.</param>
         public void Show(IReadOnlyList<(ViewportSlots Slots, string Name)> shown, bool noView)
         {
             _shown = shown;
             _noView = noView;
             _frameCamera = _camera();
 
-            // Under the top layer covering the render, nothing is seen.
-            var bottom = 0;
-            _base = null;
-            for (var i = shown.Count - 1; i >= 0; i--)
-            {
-                if (!Covers(shown[i].Slots))
-                    continue;
-
-                _base = shown[i].Slots.Layer;
-                bottom = i + 1;
-                break;
-            }
+            _base = shown.Count > 0 && shown[0].Slots.HidesRender ? shown[0].Slots.Layer : null;
+            var bottom = _base != null ? 1 : 0;
 
             _mixed = 0;
             for (var i = bottom; i < shown.Count; i++)

@@ -74,9 +74,6 @@ namespace PLUME.Viewer
         private readonly HelpBox _message = new() { pickingMode = PickingMode.Ignore };
         private (string Text, string Tooltip, HelpBoxMessageType Type)? _shownMessage;
 
-        private readonly ViewportViewHost _host;
-        private readonly ViewportLayerStack _stack;
-
         // The pointer over the render, in its viewport coordinates, null when not over it.
         private Vector2? _pointer;
 
@@ -198,9 +195,8 @@ namespace PLUME.Viewer
             OnSelectionChanged(ViewerSelection.GameObject);
             RefreshCameraControls();
 
-            _host = new ViewportViewHost(_views, Layers.Overlay, Layers.Annotations, stateChanged);
-            _stack = new ViewportLayerStack(_views, Layers.Overlay, Layers.Annotations, stateChanged);
-            ViewModel = new ViewportViewModel(_views, _analysisLayers, _host, _stack, state);
+            ViewModel = new ViewportViewModel(_views, _analysisLayers,
+                new ViewportLayerStack(_views, Layers.Overlay, Layers.Annotations, stateChanged), state);
             _aspectField.index = Mathf.Clamp(ViewModel.Aspect, 0, AspectPresets.Length);
             ViewModel.Aspect = _aspectField.index;
             _aspectField.RegisterValueChangedCallback(_ => ViewModel.Aspect = _aspectField.index);
@@ -350,14 +346,15 @@ namespace PLUME.Viewer
         }
 
         // Why the data of the view can't be exported now, null when it can: the view's, or the render's.
-        private string RawUnavailability => _host.HasRawExport ? _host.RawUnavailability : null;
+        private string RawUnavailability =>
+            ViewModel.BufferHost is { HasRawExport: true } buffer ? buffer.RawUnavailability : null;
 
         // The view's data, or the render's linear colors for a view without.
         private void ReadRaw(Action<RawView> read, Action<string> failed)
         {
             var camera = Rig.Current.GetCamera();
-            if (_host.HasRawExport)
-                _host.ReadRaw(read, failed);
+            if (ViewModel.BufferHost is { HasRawExport: true } buffer)
+                buffer.ReadRaw(read, failed);
             else
                 RawView.Read(camera.targetTexture, BufferView.Rgb, camera, null, read, failed);
         }
@@ -375,7 +372,7 @@ namespace PLUME.Viewer
 
             var shown = ViewModel.Shown.Select(view => view.View).ToList();
             var name = ViewModel.ShowsLayer ? ViewModel.Layer.Name
-                : _host.View?.Name ?? ViewportViewModel.KindNames[(int)ViewKind.Rgb];
+                : ViewModel.View?.Name ?? ViewportViewModel.KindNames[(int)ViewKind.Rgb];
             ViewportScreenshot.Take(Layers, Root.panel.visualTree, _player.RecordPath,
                 _player.GetCurrentPlayTimeInNanoseconds(), name,
                 shown.SelectMany(view => view.Warnings).ToArray(), RawUnavailability, ReadRaw);
@@ -399,7 +396,7 @@ namespace PLUME.Viewer
             {
                 var buffers = ViewModel.ViewsOf(ViewKind.Buffers);
                 _bufferField.choices = buffers.Select(view => view.Name).ToList();
-                _bufferField.SetValueWithoutNotify(_host.View?.Name ?? "None");
+                _bufferField.SetValueWithoutNotify(ViewModel.View?.Name ?? "None");
                 _bufferField.SetEnabled(buffers.Count > 0);
             }
             else

@@ -91,7 +91,6 @@ namespace PLUME.Tests
             var overlay = new VisualElement();
             var annotations = new Annotations();
             var viewport = new ViewportViewModel(_views, _layers,
-                new ViewportViewHost(_views, overlay, annotations, null),
                 new ViewportLayerStack(_views, overlay, annotations, null), state);
             _viewports.Add(viewport);
             return viewport;

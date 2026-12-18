@@ -65,6 +65,9 @@ namespace PLUME.Viewer
         /// skip: not one transparent in places, nor one drawn from the camera's buffers.</summary>
         public bool CoversRender { get; set; }
 
+        /// <summary>Whether its <see cref="Layer"/> hides the render: it covers it, at full opacity.</summary>
+        public bool HidesRender => Layer != null && CoversRender && Opacity >= 1;
+
         /// <summary>Whether the selection's outline is hidden, which would hide the view's colors.</summary>
         public bool HidesOutline { get; set; }
 

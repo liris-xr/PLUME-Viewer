@@ -34,15 +34,19 @@ namespace PLUME.Viewer
 
         private readonly ViewportViews _views;
         private readonly AnalysisLayers _layers;
-        private readonly ViewportViewHost _host;
         private readonly ViewportLayerStack _stack;
 
-        // What the buffer view shown draws, as the stack's: reused from frame to frame.
-        private readonly List<(ViewportSlots Slots, string Name)> _bufferDrawn = new() { default };
+        // The buffer chosen, kept once removed to say why; null for none.
+        private IViewportView _buffer;
 
-        // The view each kind last showed, and the display settings each view last had, kept while another is shown.
+        // The views the stack is told to show, reused.
+        private readonly List<IViewportView> _chosen = new();
+
+        // Why the buffer was closed as it threw, said over the render until another view is chosen.
+        private string _failure;
+
+        // The view each kind last showed.
         private readonly Dictionary<ViewKind, IViewportView> _lastShown = new();
-        private readonly Dictionary<string, string> _viewStates = new();
 
         // The title and tooltip last told.
         private (string Title, string Tooltip) _tab;
@@ -58,17 +62,14 @@ namespace PLUME.Viewer
 
         private int _aspect = DefaultAspect;
 
-        /// <param name="host">Shows its buffer views, disposed with it.</param>
-        /// <param name="stack">Shows the analysis layer chosen, disposed with it.</param>
+        /// <param name="stack">Shows the buffer chosen, or the analysis layer chosen, disposed with it.</param>
         /// <param name="state">The <see cref="SaveState"/> of a saved layout, or null.</param>
-        public ViewportViewModel(ViewportViews views, AnalysisLayers layers, ViewportViewHost host,
-            ViewportLayerStack stack, string state)
+        public ViewportViewModel(ViewportViews views, AnalysisLayers layers, ViewportLayerStack stack, string state)
         {
             _views = views;
             _layers = layers;
-            _host = host;
             _stack = stack;
-            _host.Closed += OnViewClosed;
+            _stack.Closed += OnViewClosed;
             Restore(ParseState(state));
             _views.Add(this);
             _tab = (Title, TitleTooltip);
@@ -105,7 +106,11 @@ namespace PLUME.Viewer
         public string Name => _views.Viewports.Count > 1 ? $"Viewport {IndexOf(_views.Viewports, this) + 1}" : "Viewport";
 
         /// <summary>The buffer shown, null for the render or none.</summary>
-        public IViewportView View => _host.View;
+        public IViewportView View => BufferHost?.View;
+
+        /// <summary>The host of the buffer chosen, e.g. for its data, even once closed; null over the render.
+        /// </summary>
+        public ViewportViewHost BufferHost => Kind != ViewKind.Rgb ? _stack.Top : null;
 
         /// <summary>The analysis layer chosen over the render, null for none; kept while a buffer is shown, drawn only
         /// over the render.</summary>
@@ -118,25 +123,13 @@ namespace PLUME.Viewer
         /// nothing.</summary>
         public bool ShowsNoView => Kind != ViewKind.Rgb && View == null;
 
-        /// <summary>What it draws over the render this frame, the bottom one first, with its view's name: the buffer's,
-        /// else the layer's entries drawn.</summary>
-        public IReadOnlyList<(ViewportSlots Slots, string Name)> Drawn
-        {
-            get
-            {
-                if (ShowsLayer)
-                    return _stack.Drawn;
-
-                _bufferDrawn[0] = (_host.Slots, _host.View?.Name);
-                return _bufferDrawn;
-            }
-        }
+        /// <summary>What it draws over the render this frame, the bottom one first, with its view's name: the buffer,
+        /// or the layer's entries drawn.</summary>
+        public IReadOnlyList<(ViewportSlots Slots, string Name)> Drawn => _stack.Drawn;
 
         /// <summary>The views shown, the bottom one first, with their slots: the buffer, or the layer's entries.
         /// </summary>
-        public IEnumerable<(IViewportView View, ViewportSlots Slots)> Shown => ShowsLayer
-            ? _stack.Shown
-            : _host.View != null ? new[] { (_host.View, _host.Slots) } : Array.Empty<(IViewportView, ViewportSlots)>();
+        public IEnumerable<(IViewportView View, ViewportSlots Slots)> Shown => _stack.Shown;
 
         /// <summary>The title of its tab, short: its name, followed by the buffer or the layer it shows, e.g.
         /// "Viewport 2 · Depth".</summary>
@@ -159,9 +152,9 @@ namespace PLUME.Viewer
             get
             {
                 var layer = ShowsLayer ? Layer : null;
-                var inputs = (layer != null ? _stack.Failure : _host.Failure, ShowsNoView, _host.WasRemoved,
-                    _host.RemovalReason, layer, layer != null && !HasVisibleEntry(layer),
-                    layer != null ? LayerMessage() : _host.Slots.Message);
+                var buffer = BufferHost;
+                var inputs = (_stack.Failure ?? _failure, ShowsNoView, buffer?.WasRemoved ?? false,
+                    buffer?.RemovalReason, layer, layer != null && _stack.Top == null, TopMessage());
                 if (_messageWorkedOut && inputs == _messageInputs)
                     return _message;
 
@@ -192,20 +185,8 @@ namespace PLUME.Viewer
                 shown.Type);
         }
 
-        private static bool HasVisibleEntry(AnalysisLayer layer)
-        {
-            var entries = layer.Entries;
-            for (var i = 0; i < entries.Count; i++)
-            {
-                if (entries[i].Visible)
-                    return true;
-            }
-
-            return false;
-        }
-
-        // The message of the top entry drawn saying one.
-        private (string, HelpBoxMessageType)? LayerMessage()
+        // The message of the top view drawn saying one.
+        private (string, HelpBoxMessageType)? TopMessage()
         {
             var drawn = _stack.Drawn;
             for (var i = drawn.Count - 1; i >= 0; i--)
@@ -242,7 +223,8 @@ namespace PLUME.Viewer
                 return;
 
             Layer = layer;
-            _stack.Show(ShowsLayer ? Layer : null);
+            _failure = null;
+            ShowChosen();
             RefreshTitle();
             _views.NotifyChanged();
         }
@@ -253,26 +235,20 @@ namespace PLUME.Viewer
         {
             return JsonUtility.ToJson(new State
             {
-                aspect = Aspect, viewKind = Kind.ToString(), viewId = View?.Id, viewState = _host.SaveState()
+                aspect = Aspect, viewKind = Kind.ToString(), viewId = View?.Id,
+                viewState = BufferHost?.SaveState()
             });
         }
 
         /// <summary>Updates the views shown for the frame about to render, see <see cref="ViewportViewHost.Update"/>:
-        /// the buffer's, or the layer's entries.</summary>
-        public void Update(in ViewportFrame frame)
-        {
-            if (ShowsLayer)
-                _stack.Update(frame);
-            else
-                _host.Update(frame);
-        }
+        /// the buffer, or the layer's entries.</summary>
+        public void Update(in ViewportFrame frame) => _stack.Update(frame);
 
         public void Dispose()
         {
-            _host.Closed -= OnViewClosed;
+            _stack.Closed -= OnViewClosed;
             _views.Changed -= OnViewsChanged;
             _layers.Changed -= OnLayersChanged;
-            _host.Dispose();
             _stack.Dispose();
             _views.Remove(this);
         }
@@ -283,28 +259,49 @@ namespace PLUME.Viewer
         private void Show(ViewKind kind, IViewportView view)
         {
             Kind = kind;
-            if (view == null || view != _host.View)
-            {
-                if (_host.View != null)
-                    _viewStates[_host.View.Id] = _host.SaveState();
-                _host.Show(view, view != null && _viewStates.TryGetValue(view.Id, out var state) ? state : null);
-            }
-
+            _buffer = kind != ViewKind.Rgb ? view : null;
+            _failure = null;
             if (view != null)
                 _lastShown[kind] = view;
 
-            // The layer over the render only.
-            _stack.Show(ShowsLayer ? Layer : null);
+            ShowChosen();
             ViewChanged();
         }
 
-        // A view that threw is replaced by the render; one removed by its kind's empty state.
+        // The buffer chosen alone, else the visible entries of the layer over the render.
+        private void ShowChosen()
+        {
+            _chosen.Clear();
+            if (Kind != ViewKind.Rgb)
+            {
+                if (_buffer != null)
+                    _chosen.Add(_buffer);
+            }
+            else if (Layer != null)
+            {
+                foreach (var entry in Layer.Entries)
+                {
+                    if (entry.Visible)
+                        _chosen.Add(entry.View);
+                }
+            }
+
+            _stack.Show(_chosen);
+        }
+
+        // A buffer that threw is replaced by the render, with why; one removed by its kind's empty state. The message
+        // says why an entry of the layer closed.
         private void OnViewClosed()
         {
-            if (_host.Failure != null)
+            if (Kind == ViewKind.Rgb)
+                return;
+
+            if (_stack.Failure is { } failure)
             {
                 Kind = ViewKind.Rgb;
-                _stack.Show(Layer);
+                _buffer = null;
+                ShowChosen();
+                _failure = failure;
             }
 
             ViewChanged();
@@ -313,24 +310,13 @@ namespace PLUME.Viewer
         // Its layer drawn again as it changed, or none once removed.
         private void OnLayersChanged()
         {
-            if (Layer != null && !Contains(_layers.All, Layer))
+            if (Layer != null && !_layers.All.Contains(Layer))
                 Layer = null;
 
-            _stack.Show(ShowsLayer ? Layer : null);
+            ShowChosen();
             // Its name, which the message may say, may have changed.
             _messageWorkedOut = false;
             RefreshTitle();
-        }
-
-        private static bool Contains(IReadOnlyList<AnalysisLayer> layers, AnalysisLayer layer)
-        {
-            for (var i = 0; i < layers.Count; i++)
-            {
-                if (layers[i] == layer)
-                    return true;
-            }
-
-            return false;
         }
 
         private void ViewChanged()
@@ -365,8 +351,8 @@ namespace PLUME.Viewer
         }
 
         // Of the buffers, the only kind with views to choose.
-        private string EmptyViewText() => _host.WasRemoved
-            ? $"{_host.RemovalReason ?? "Buffer deleted."} Choose another in Buffer."
+        private string EmptyViewText() => BufferHost is { WasRemoved: true } buffer
+            ? $"{buffer.RemovalReason ?? "Buffer deleted."} Choose another in Buffer."
             : "No buffer shown. Choose one in Buffer.";
 
         // The view saved, its kind's field showing nothing when it no longer exists, e.g. a result of an earlier
@@ -380,13 +366,16 @@ namespace PLUME.Viewer
             if (saved.ViewId == null)
                 return;
 
-            _viewStates[saved.ViewId] = saved.ViewState;
+            _stack.KeepState(saved.ViewId, saved.ViewState);
             var view = _views.Find(saved.ViewId);
             if (view != null)
                 _lastShown[KindOf(view)] = view;
 
-            if (Kind != ViewKind.Rgb)
-                _host.Restore(saved.ViewId, saved.ViewState);
+            if (Kind == ViewKind.Rgb)
+                return;
+
+            _buffer = view;
+            ShowChosen();
         }
 
         [Serializable]
