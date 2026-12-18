@@ -47,10 +47,10 @@
     text-overflow: ellipsis;
 }
 
-/* Its fitted width, not all the room it is measured in: growing, a field measured within a row at most as wide as
-   it (as when its text or state changes) takes that whole row as its size, and starves the others. */
+/* As wide as its text: Unity's inputs grow from a zero basis to fill their field, which in a row takes the whole
+   row once re-measured (as when its text or state changes) and starves the others. */
 #preview-toolbar .unity-base-field__input {
-    flex-grow: 0;
+    flex: 0 1 auto;
 }
 
 #preview-toolbar .unity-base-field__label {
