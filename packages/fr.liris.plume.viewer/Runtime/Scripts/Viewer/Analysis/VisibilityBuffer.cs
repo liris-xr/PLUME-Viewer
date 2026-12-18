@@ -222,6 +222,12 @@ namespace PLUME.Viewer
         /// <summary>The renderers of <paramref name="replay"/>, listed again only when its components change.</summary>
         internal static IReadOnlyList<Renderer> RenderersOf(PlayerContext replay) => ComponentsOf(replay).Renderers;
 
+        /// <summary>The terrains of <paramref name="replay"/>, as <see cref="RenderersOf"/>.</summary>
+        internal static IReadOnlyList<Terrain> TerrainsOf(PlayerContext replay) => ComponentsOf(replay).Terrains;
+
+        /// <summary>The UI graphics of <paramref name="replay"/>, as <see cref="RenderersOf"/>.</summary>
+        internal static IReadOnlyList<Graphic> GraphicsOf(PlayerContext replay) => ComponentsOf(replay).Graphics;
+
         /// <summary>
         /// Whether a component is on one of the objects, or their children, e.g. those a gaze passes through, as a
         /// frame hides them (see <see cref="Frame.Hide{T}(RecordedObject{T})"/>); null for none.

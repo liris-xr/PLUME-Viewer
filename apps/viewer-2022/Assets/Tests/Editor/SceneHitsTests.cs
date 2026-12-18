@@ -394,6 +394,109 @@ namespace PLUME.Tests
         }
 
         [Test]
+        public void AnObjectTheUserHidAlone_LeavesItsChildrenInTheViewports()
+        {
+            var shown = new List<PickHit?>();
+            var hiddenByParent = true;
+
+            // Down on the child's plane, moved 5 m away from its parent, then on the parent's.
+            var queries = Queries(10, 15);
+            RecordQueriesTests.Run(queries, queries.HeldFrames(frame =>
+            {
+                var child = frame.ObjectOf(RecordQueriesTests.ChildObject);
+                child.transform.position = new Vector3(5, 0, 0);
+                HiddenObjects.SetHidden(frame.Context, RecordQueriesTests.Parent, true, withChildren: false);
+                hiddenByParent = HiddenObjects.IsHiddenByParent(frame.Context, child);
+                foreach (var x in new[] { 5.25f, 0.25f })
+                    _hits.Draw(frame.Context, ~0, new Pose(new Vector3(x, 1, 0.1f), Down), Lens, shown.Add,
+                        HiddenObjects.Of(frame.Context));
+            }));
+            AsyncGPUReadback.WaitAllRequests();
+
+            Assert.That(hiddenByParent, Is.False);
+            Assert.That(shown.Count, Is.EqualTo(2));
+            Assert.That(shown[0]?.Renderer.name, Is.EqualTo("Child"), "its child still shown");
+            Assert.That(shown[1], Is.Null, "the parent left out");
+        }
+
+        // Terrains and UI graphics are drawn by neither renderers nor the same pass: left out all the same.
+        [Test]
+        public void AnObjectTheUserHid_LeavesItsTerrainAndUIOutOfTheViewports_NotOutOfTheAnalyses()
+        {
+            // A panel 0.5 m above the parent's plane, on a canvas nested in a world space one, and a terrain 0.5 m
+            // below, 100 m wide, on objects of their own.
+            var terrainObject = Guid.NewGuid();
+            foreach (var (id, guid) in new[] { (4u, Panel), (7u, terrainObject) })
+            {
+                var transform = Guid.NewGuid().ToString();
+                _record.Ids.Declare(new GameObjectDeclaration
+                    { Id = id, Guid = guid.ToString(), TransformGuid = transform });
+                _record.Ids.Declare(new ComponentDeclaration
+                    { Id = id, Guid = transform, GameObject = new GameObjectIdentifier { Id = id } });
+            }
+
+            foreach (var (id, gameObject) in new[] { (13u, 4u), (14u, 4u), (17u, 7u) })
+                _record.Ids.Declare(new ComponentDeclaration
+                {
+                    Id = id, Guid = Guid.NewGuid().ToString(), GameObject = new GameObjectIdentifier { Id = gameObject }
+                });
+            var canvases = _modules.AddComponent<CanvasPlayerModule>();
+            var terrainData = new TerrainData { heightmapResolution = 33, size = new Vector3(100, 1, 100) };
+            var rootCanvas = new GameObject("Root canvas", typeof(RectTransform), typeof(Canvas));
+            rootCanvas.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
+            var hidden = new List<Component>();
+            var shown = new List<PickHit?>();
+            var analysed = new List<PickHit?>();
+
+            try
+            {
+                var queries = Queries(10, 15);
+                RecordQueriesTests.Run(queries, queries.HeldFrames(frame =>
+                {
+                    var panel = frame.Context.GetOrCreateRectTransformByIdentifier(new ComponentIdentifier { Id = 4 });
+                    canvases.PlaySample(frame.Context, new RawSample<CanvasUpdate>(0, new CanvasUpdate
+                    {
+                        Component = new ComponentIdentifier { Id = 13 }, RenderMode = RecordedRenderMode.WorldSpace
+                    }));
+                    frame.Context.GetOrCreateComponentByIdentifier<Image>(new ComponentIdentifier { Id = 14 });
+                    panel.SetParent(rootCanvas.transform, false);
+                    panel.sizeDelta = Vector2.one;
+                    panel.SetPositionAndRotation(new Vector3(0, 0.5f, 0), Down);
+                    var terrain = frame.Context.GetOrCreateComponentByIdentifier<Terrain>(
+                        new ComponentIdentifier { Id = 17 });
+                    terrain.terrainData = terrainData;
+                    terrain.transform.position = new Vector3(-50, -0.5f, -50);
+
+                    HiddenObjects.SetHidden(frame.Context, Panel, true);
+                    HiddenObjects.SetHidden(frame.Context, terrainObject, true);
+                    hidden.AddRange(HiddenObjects.GraphicsOf(frame.Context));
+                    hidden.AddRange(HiddenObjects.TerrainsOf(frame.Context));
+                    // On the panel over the parent's plane, then on the terrain alone.
+                    foreach (var origin in new[] { new Vector3(0.25f, 1, 0.1f), new Vector3(5, 1, 5) })
+                    {
+                        _hits.Draw(frame.Context, ~0, new Pose(origin, Down), Lens, shown.Add,
+                            HiddenObjects.Of(frame.Context));
+                        analysed.Add(frame.Pick(new Ray(origin, Vector3.down)));
+                    }
+                }));
+                AsyncGPUReadback.WaitAllRequests();
+            }
+            finally
+            {
+                Object.DestroyImmediate(terrainData);
+                Object.DestroyImmediate(rootCanvas);
+            }
+
+            Assert.That(hidden.Select(component => component.GetType()),
+                Is.EquivalentTo(new[] { typeof(Image), typeof(Terrain) }), "what the viewports' renders leave out");
+            Assert.That(shown.Count, Is.EqualTo(2));
+            Assert.That(shown[0]?.Renderer.name, Is.EqualTo("Parent"), "through the panel");
+            Assert.That(shown[1], Is.Null, "through the terrain");
+            Assert.That(analysed.Select(hit => hit?.Object.Guid),
+                Is.EqualTo(new Guid?[] { Panel, terrainObject }), "both still seen by the analyses");
+        }
+
+        [Test]
         public void TheVisualizersStatus_NamesTheObjectTheGazeHits()
         {
             var table = new PickHit(RecordQueriesTests.ParentObject, null, Vector3.zero, Vector3.up, 1.5f);
