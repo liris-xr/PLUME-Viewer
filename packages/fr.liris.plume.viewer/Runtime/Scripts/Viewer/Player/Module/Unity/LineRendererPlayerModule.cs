@@ -1,4 +1,4 @@
-using System.Linq;
+using System;
 using PLUME.Sample.Unity;
 using UnityEngine;
 
@@ -6,6 +6,16 @@ namespace PLUME.Viewer.Player.Module.Unity
 {
     public class LineRendererPlayerModule : PlayerModule
     {
+        // The positions of the sample played, grown as needed: SetPositions only reads the line's position count.
+        private Vector3[] _positions = Array.Empty<Vector3>();
+
+        private Vector3[] PositionsBuffer(int count)
+        {
+            if (_positions.Length < count)
+                _positions = new Vector3[Mathf.NextPowerOfTwo(count)];
+            return _positions;
+        }
+
         public override void PlaySample(PlayerContext ctx, RawSample rawSample)
         {
             switch (rawSample.Payload)
@@ -28,11 +38,12 @@ namespace PLUME.Viewer.Player.Module.Unity
 
                     // Packed x, y, z triplets.
                     var coordinates = positionsUpdate.Positions;
-                    var positions = new Vector3[coordinates.Count / 3];
-                    for (var i = 0; i < positions.Length; i++)
+                    var count = coordinates.Count / 3;
+                    var positions = PositionsBuffer(count);
+                    for (var i = 0; i < count; i++)
                         positions[i] = new Vector3(coordinates[3 * i], coordinates[3 * i + 1], coordinates[3 * i + 2]);
 
-                    lineRenderer.positionCount = positions.Length;
+                    lineRenderer.positionCount = count;
                     lineRenderer.SetPositions(positions);
                     break;
                 }
@@ -83,8 +94,11 @@ namespace PLUME.Viewer.Player.Module.Unity
                     
                     if (lineRendererUpdate.Positions != null)
                     {
-                        var positions = lineRendererUpdate.Positions.Positions_.Select(p => p.ToEngineType()).ToArray();
-                        lineRenderer.positionCount = positions.Length;
+                        var recorded = lineRendererUpdate.Positions.Positions_;
+                        var positions = PositionsBuffer(recorded.Count);
+                        for (var i = 0; i < recorded.Count; i++)
+                            positions[i] = recorded[i].ToEngineType();
+                        lineRenderer.positionCount = recorded.Count;
                         lineRenderer.SetPositions(positions);
                     }
                     
