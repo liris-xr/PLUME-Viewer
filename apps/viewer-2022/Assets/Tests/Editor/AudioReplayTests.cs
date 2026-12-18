@@ -12,7 +12,9 @@ using PLUME.Viewer.Player;
 using PLUME.Viewer.Player.Module.Unity;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.TestTools.Constraints;
 using Frame = PLUME.Sample.Unity.Frame;
+using Is = UnityEngine.TestTools.Constraints.Is;
 using Object = UnityEngine.Object;
 using static PLUME.Tests.ReplayTests;
 
@@ -170,13 +172,14 @@ namespace PLUME.Tests
             _audio.Sync(start + 0.01);
 
             const int frames = 100;
-            var allocated = GC.GetAllocatedBytesForCurrentThread();
             var watch = Stopwatch.StartNew();
-            for (var frame = 0; frame < frames; frame++)
-                _audio.Sync(start + 0.02 + frame * 0.011);
+            Assert.That(() =>
+            {
+                for (var frame = 0; frame < frames; frame++)
+                    _audio.Sync(start + 0.02 + frame * 0.011);
+            }, Is.Not.AllocatingGCMemory());
             watch.Stop();
 
-            Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - allocated);
             TestContext.Out.WriteLine($"Sync of {SourceCount} sources: {watch.Elapsed.TotalMilliseconds / frames:F3} ms");
         }
     }
