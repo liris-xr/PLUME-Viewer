@@ -199,7 +199,8 @@ namespace PLUME.Viewer
 
         private static Label Text(string text, string className)
         {
-            var label = new Label(text);
+            // As written: a path's backslashes are no escapes, e.g. "\r" in "\rework" a carriage return.
+            var label = new Label(text) { parseEscapeSequences = false, enableRichText = false };
             label.AddToClassList(className);
             return label;
         }
