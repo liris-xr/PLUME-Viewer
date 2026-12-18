@@ -124,16 +124,11 @@ namespace PLUME.Tests
                     seen = MaterialOf(frame.Context).color;
                     Assert.That(MaterialOf(_main.Context).color, Is.EqualTo(Color.green), "during the generation");
                 }));
-                // The analysis' instance, destroyed with its replay: at the end of the frame, which edit mode does not
-                // allow.
-                LogAssert.Expect(LogType.Error, ReplayTests.EditModeDestroy);
             }
 
             Assert.That(seen, Is.EqualTo(Color.red), "the analysis sees its own time");
             Assert.That(MaterialOf(_main.Context).color, Is.EqualTo(Color.green), "after the generation");
             Assert.That(_bundle.color, Is.EqualTo(Color.white), "the bundle's never written");
-            // The main replay's, destroyed with it.
-            LogAssert.Expect(LogType.Error, ReplayTests.EditModeDestroy);
             _main.Dispose();
             _main = null;
         }
@@ -145,7 +140,6 @@ namespace PLUME.Tests
             var instance = MaterialOf(_main.Context);
             Assert.That(instance, Is.Not.SameAs(_bundle));
 
-            LogAssert.Expect(LogType.Error, ReplayTests.EditModeDestroy);
             ReplayTests.Seek(_main, 5);
 
             Assert.That(MaterialOf(_main.Context), Is.SameAs(_bundle));

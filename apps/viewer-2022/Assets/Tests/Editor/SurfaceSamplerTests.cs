@@ -27,13 +27,7 @@ namespace PLUME.Tests
         [TearDown]
         public void TearDown()
         {
-            // The sampler's readable copy of the mesh is destroyed at the end of the frame, which edit mode does not
-            // allow.
-            if (_sampler != null)
-            {
-                LogAssert.Expect(LogType.Error, ReplayTests.EditModeDestroy);
-                _sampler.Dispose();
-            }
+            _sampler?.Dispose();
 
             Object.DestroyImmediate(_mesh);
         }
@@ -63,8 +57,6 @@ namespace PLUME.Tests
         [Test]
         public void ATriangleGridOfMoreSamplesThanABufferHolds_CannotBeSampled()
         {
-            // The readable copy of the mesh, destroyed once sampling fails: see TearDown.
-            LogAssert.Expect(LogType.Error, ReplayTests.EditModeDestroy);
 
             var e =Assert.Throws<MeshSamplingException>(() => TriangleGridSampler.Sample(_mesh, 1e10f, Vector3.one));
 

@@ -26,12 +26,8 @@ namespace PLUME.Tests
             foreach (var disposed in _disposed)
                 disposed.Dispose();
             _disposed.Clear();
-            // A sampler's readable copy of the mesh is destroyed at the end of the frame, which edit mode does not allow.
             foreach (var sampler in _samplers)
-            {
-                LogAssert.Expect(LogType.Error, ReplayTests.EditModeDestroy);
                 sampler.Dispose();
-            }
 
             _samplers.Clear();
             foreach (var created in _created)
@@ -413,7 +409,6 @@ namespace PLUME.Tests
             }
             finally
             {
-                LogAssert.Expect(LogType.Error, ReplayTests.EditModeDestroy);
                 result.Dispose();
                 PlayerContext.Destroy(replay);
             }

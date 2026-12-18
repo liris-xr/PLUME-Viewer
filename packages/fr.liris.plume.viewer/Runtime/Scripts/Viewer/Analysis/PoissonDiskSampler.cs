@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 using UnityEngine;
-using Object = UnityEngine.Object;
+using UnityEngine.Rendering;
 
 namespace PLUME.Viewer
 {
@@ -373,7 +373,7 @@ namespace PLUME.Viewer
                 foreach (var copy in copies)
                 {
                     if (copy != null)
-                        Object.Destroy(copy);
+                        CoreUtils.Destroy(copy);
                 }
 
                 if (e is MeshSamplingException)

@@ -75,8 +75,6 @@ namespace PLUME.Tests
                 ReplayTests.Seek(replay, 0);
                 first = ctx.GetOrDefaultAssetByIdentifier<Mesh>(MeshId);
 
-                // From the keyframe at 30, which resets the module: it destroys the first mesh.
-                LogAssert.Expect(LogType.Error, ReplayTests.EditModeDestroy);
                 ReplayTests.Seek(replay, 30);
                 second = ctx.GetOrDefaultAssetByIdentifier<Mesh>(MeshId);
 
@@ -87,8 +85,6 @@ namespace PLUME.Tests
             }
             finally
             {
-                // Resets the module again, which destroys the second mesh.
-                LogAssert.Expect(LogType.Error, ReplayTests.EditModeDestroy);
                 replay.Dispose();
                 Object.DestroyImmediate(first);
                 Object.DestroyImmediate(second);

@@ -97,12 +97,8 @@ namespace PLUME.Tests
         [TearDown]
         public void TearDown()
         {
-            // The values' readable copies of the mesh are destroyed at the end of the frame, which edit mode does not
-            // allow: once per copy, which the results of a Poisson disk sampling share.
-            LogAssert.ignoreFailingMessages = true;
             foreach (var result in _results)
                 result.Release();
-            LogAssert.ignoreFailingMessages = false;
             _results.Clear();
             Object.DestroyImmediate(_modules);
             Object.DestroyImmediate(_plane);

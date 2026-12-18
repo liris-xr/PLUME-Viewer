@@ -35,13 +35,7 @@ namespace PLUME.Tests
         [TearDown]
         public void TearDown()
         {
-            // The sampler's readable copy of the mesh is destroyed at the end of the frame, which edit mode does not
-            // allow.
-            if (_sampler != null)
-            {
-                LogAssert.Expect(LogType.Error, ReplayTests.EditModeDestroy);
-                _sampler.Dispose();
-            }
+            _sampler?.Dispose();
 
             Object.DestroyImmediate(_mesh);
         }
@@ -182,7 +176,6 @@ namespace PLUME.Tests
             {
                 var samplers = template.SampleAll(new[] { (1, _mesh, Vector3.one), (2, other, Vector3.one) });
                 _sampler = samplers[0];
-                LogAssert.Expect(LogType.Error, ReplayTests.EditModeDestroy);
                 using var _ = samplers[1];
 
                 foreach (var sampler in samplers)
@@ -236,18 +229,14 @@ namespace PLUME.Tests
                 var c = ValuesOf(other);
                 Assert.That(c.Sampler, Is.Not.SameAs(a.Sampler), "another spacing, other samples");
                 Assert.Throws<ArgumentException>(() => first.Apply(other, (x, y) => x - y));
-                LogAssert.Expect(LogType.Error, ReplayTests.EditModeDestroy);
                 other.Dispose();
 
                 first.Dispose();
                 LogAssert.NoUnexpectedReceived();
-                // Freed with the last: its readable copy of the mesh destroyed.
-                LogAssert.Expect(LogType.Error, ReplayTests.EditModeDestroy);
                 second.Dispose();
 
                 var again = Sampled(new PoissonDiskSampler { Spacing = Spacing });
                 Assert.That(ValuesOf(again).Sampler, Is.Not.SameAs(a.Sampler), "sampled anew");
-                LogAssert.Expect(LogType.Error, ReplayTests.EditModeDestroy);
                 again.Dispose();
 
                 SpatialValues Sampled(PoissonDiskSampler sampler) => new(sampler);

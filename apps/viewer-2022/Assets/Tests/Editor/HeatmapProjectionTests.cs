@@ -173,10 +173,6 @@ namespace PLUME.Tests
         {
             if (_result != null)
             {
-                // The values' readable copies of the mesh are destroyed at the end of the frame, which edit mode does
-                // not allow.
-                for (var i = 0; i < ((SampleValues)_result.Store).MeshValues.Count; i++)
-                    LogAssert.Expect(LogType.Error, ReplayTests.EditModeDestroy);
                 _result.Dispose();
             }
 
@@ -260,7 +256,6 @@ namespace PLUME.Tests
             AddFirstFrame(result, 1);
             var points = ((SampleValues)result.Store).MeshValues.Values.Single().ReadPoints();
 
-            LogAssert.Expect(LogType.Error, ReplayTests.EditModeDestroy);
             result.Dispose();
             _result = null;
             return points;

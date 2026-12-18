@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using PLUME.Sample.Unity;
 using UnityEngine;
+using UnityEngine.Rendering;
 using UnityEngine.UI;
 
 namespace PLUME.Viewer.Player.Module.Unity
@@ -47,7 +48,7 @@ namespace PLUME.Viewer.Player.Module.Unity
                     ctx.RemoveRuntimeAsset(materialDestroy.Material);
 
                     if (material != null && _created.Remove(material))
-                        Destroy(material);
+                        CoreUtils.Destroy(material);
                     break;
                 }
                 case MaterialUpdate materialUpdate:
@@ -91,11 +92,11 @@ namespace PLUME.Viewer.Player.Module.Unity
                 Replace(_instancesContext, instance, bundle);
                 _instancesContext.RemoveRuntimeAsset(id);
                 _instancesContext.TryAddAssetIdentifierCorrespondence(id, bundle);
-                Destroy(instance);
+                CoreUtils.Destroy(instance);
             }
 
             foreach (var material in _created)
-                Destroy(material);
+                CoreUtils.Destroy(material);
 
             _instances.Clear();
             _instancesContext = null;
