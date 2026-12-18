@@ -219,18 +219,12 @@ namespace PLUME.Viewer.Analyses.GazeFixations
     /// <see cref="GazeFixationDetector"/>).</summary>
     public sealed class GazeFixation
     {
-        internal GazeFixation(double start, double end, FixationTarget target, RecordedObject<GameObject> obj,
-            Vector3 localCentroid, Vector3 localNormal, Vector3? worldCentroid, Vector3 eye, float distance,
-            float dispersion, int sampleCount, SurfacePoint? surface = null, Vector3 surfaceOffset = default)
+        internal GazeFixation(double start, double end, AnchoredSpot spot, Vector3? worldCentroid, Vector3 eye,
+            float distance, float dispersion, int sampleCount)
         {
-            Surface = surface;
-            SurfaceOffset = surfaceOffset;
             Start = start;
             End = end;
-            Target = target;
-            Object = obj;
-            LocalCentroid = localCentroid;
-            LocalNormal = localNormal;
+            Spot = spot;
             WorldCentroid = worldCentroid;
             Eye = eye;
             Distance = distance;
@@ -250,19 +244,17 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         /// <summary>What most of its samples hit, the parts of an object counted as one (see
         /// <see cref="GazeFixationDetector.Add"/>); a spot in the world when the gaze held still there, not on it.
         /// </summary>
-        public FixationTarget Target { get; }
+        public FixationTarget Target => Spot.Target;
 
         /// <summary>The part of that object most of its samples hit; empty unless <see cref="Target"/> is an object.
         /// </summary>
-        public RecordedObject<GameObject> Object { get; }
+        public RecordedObject<GameObject> Object => Spot.Object;
 
-        /// <summary>The spot looked at, in metres in the object's frame (in the world for unidentified geometry or a
-        /// spot in the world); for the sky, the mean gaze direction.</summary>
-        public Vector3 LocalCentroid { get; }
-
-        /// <summary>The mean normal of the surface at the spot, towards the eye, in the frame of
-        /// <see cref="LocalCentroid"/>; for the sky, towards the eye.</summary>
-        public Vector3 LocalNormal { get; }
+        /// <summary>The spot looked at, the mean of where its samples landed, kept on the point of its object's surface
+        /// its first sample on it hit: its <see cref="AnchoredSpot.Local"/> in metres in the object's frame (in the
+        /// world for unidentified geometry or a spot in the world), for the sky the mean gaze direction; its
+        /// <see cref="AnchoredSpot.Normal"/> the mean normal there.</summary>
+        public AnchoredSpot Spot { get; }
 
         /// <summary>The spot looked at in the world, its mean over the fixation as the object moved; null for the
         /// sky.</summary>
@@ -287,36 +279,6 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         /// <summary>Its object's name, as the hierarchy named it when first hit, "(sky)" or "(unidentified)"; null
         /// unless found by <see cref="GazeFixationDetector.DetectAsync"/>.</summary>
         public string Name { get; internal set; }
-
-        /// <summary>The point of its object's surface its spot follows as the surface deforms, e.g. on a skinned hand;
-        /// null when its samples hit no mesh renderer of the object.</summary>
-        public SurfacePoint? Surface { get; }
-
-        /// <summary>From <see cref="Surface"/> to the spot, in metres along the object's axes.</summary>
-        public Vector3 SurfaceOffset { get; }
-
-        /// <summary>
-        /// Where its spot is in a frame, and the normal of its surface there: on its object's surface as the frame has
-        /// it, or where the object is when the surface cannot be located there (see <see cref="Frame.Locate"/>); null
-        /// while its object is gone.
-        /// </summary>
-        public (Vector3 Spot, Vector3 Normal)? PlaceIn(Frame frame)
-        {
-            switch (Target)
-            {
-                case FixationTarget.Sky:
-                    return (Eye + LocalCentroid, LocalNormal);
-                case FixationTarget.Unidentified:
-                case FixationTarget.World:
-                    return (LocalCentroid, LocalNormal);
-            }
-
-            if (frame.PoseOf(Object) is not { } pose)
-                return null;
-            if (Surface is { } surface && frame.Locate(surface) is { } located)
-                return (located.Position + pose.rotation * SurfaceOffset, located.Normal);
-            return (pose.position + pose.rotation * LocalCentroid, pose.rotation * LocalNormal);
-        }
     }
 
     /// <summary>The gaze fixations on one object, or on the sky or unidentified geometry.</summary>
@@ -481,9 +443,9 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         // The last sample on each of the things hit lately, the most recent at _latest.
         private readonly LastLanding[] _lastOn = new LastLanding[4];
         private int _latest = -1;
-        // Where the last sample landed in the world, a direction for the sky, and the gaze's path in the world then.
-        private (double Time, Vector3 Spot, bool Sky, Vector2 Path) _lastInWorld = (double.NegativeInfinity, default,
-            true, default);
+        // Where the last sample landed in the world, and the gaze's path in the world then.
+        private (double Time, AnchoredSpot Spot, Vector2 Path) _lastInWorld = (double.NegativeInfinity, default,
+            default);
         // The samples from _first to _count, those from _next on not classified yet.
         private Moment[] _moments = new Moment[256];
         private int _first;
@@ -1029,7 +991,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
                     continue;
                 kept = path[i];
                 var (time, eye, spot) = track[i];
-                points.Add(new PursuitPoint(time, FixationTarget.World, default, spot, null, eye.position,
+                points.Add(new PursuitPoint(time, new AnchoredSpot(FixationTarget.World, default, spot), eye.position,
                     eye.forward));
             }
 
@@ -1164,8 +1126,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             {
                 Time = sample.Time, EyeInHead = Quaternion.Inverse(head) * sample.Pose.forward,
                 Path = PathOf(landing, head, poseOf, locate), WorldPath = WorldPathOf(landing, head),
-                Point = new PursuitPoint(sample.Time, landing.Own.Target, landing.Own.Object, landing.Local,
-                    landing.Surface, sample.Pose.position, sample.Pose.forward)
+                Point = new PursuitPoint(sample.Time, landing.Spot, sample.Pose.position, sample.Pose.forward)
             };
         }
 
@@ -1189,19 +1150,14 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             var reference = own >= 0 && time - _lastOn[own].Time <= MaxGap ? own
                 : _latest >= 0 && time - _lastOn[_latest].Time <= MaxGap ? _latest : -1;
             var path = reference >= 0 ? _lastOn[reference].Path : Vector2.zero;
-            if (reference >= 0 && _lastOn[reference].PlaceNow(poseOf, locate) is { } spot)
-            {
-                var eye = landing.Sample.Pose;
-                path += Step(eye, head, _lastOn[reference].Anchor.Target == FixationTarget.Sky
-                    ? spot
-                    : (spot - eye.position).normalized);
-            }
+            var eye = landing.Sample.Pose;
+            if (reference >= 0 && _lastOn[reference].Spot.From(eye.position, poseOf, locate) is { } toSpot)
+                path += Step(eye, head, toSpot);
 
             var slot = own >= 0 ? own : oldest;
             _lastOn[slot] = new LastLanding
             {
-                Used = true, Anchor = landing.Own, Local = landing.Local, Surface = landing.Surface, Time = time,
-                Path = path
+                Used = true, Anchor = landing.Own, Spot = landing.Spot, Time = time, Path = path
             };
             _latest = slot;
             return path;
@@ -1215,9 +1171,8 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             var last = _lastInWorld;
             var path = last.Path;
             if (landing.Sample.Time - last.Time <= MaxGap)
-                path += Step(eye, head, last.Sky ? last.Spot : (last.Spot - eye.position).normalized);
-            var sky = landing.Own.Target == FixationTarget.Sky;
-            _lastInWorld = (landing.Sample.Time, sky ? eye.forward : Place(landing.OwnPose, landing.Local), sky, path);
+                path += Step(eye, head, last.Spot.From(eye.position));
+            _lastInWorld = (landing.Sample.Time, landing.InWorld, path);
             return path;
         }
 
@@ -1248,7 +1203,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
 
         // From an eye towards a point of an anchor's frame posed so; for the sky, the point is a direction.
         private static Vector3 Towards(Anchor anchor, Vector3 point, Pose eye, Pose pose) =>
-            anchor.Target == FixationTarget.Sky ? point : (Place(pose, point) - eye.position).normalized;
+            new AnchoredSpot(anchor.Target, anchor.Object, point).From(eye.position, pose);
 
         private static Vector3 Place(Pose pose, Vector3 local) => pose.position + pose.rotation * local;
 
@@ -1256,7 +1211,8 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         // the object places it when it is not, along the object's axes.
         private static Pose SurfacePose((SurfacePoint Point, Vector3 Local) reference, Pose objectPose,
             Func<SurfacePoint, (Vector3 Position, Vector3 Normal)?> locate) =>
-            new(locate?.Invoke(reference.Point)?.Position ?? Place(objectPose, reference.Local), objectPose.rotation);
+            new(new AnchoredSpot(FixationTarget.Object, default, reference.Local, surface: reference.Point)
+                .PlaceOn(objectPose, locate?.Invoke(reference.Point)).Position, objectPose.rotation);
 
         private static Landing Land(GazeSample sample, PickHit? hit, Func<RecordedObject<GameObject>, Pose?> poseOf,
             RecordedObject<GameObject> unit)
@@ -1385,22 +1341,9 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         {
             public bool Used;
             public Anchor Anchor;
-            public Vector3 Local;
-            public SurfacePoint? Surface;
+            public AnchoredSpot Spot;
             public double Time;
             public Vector2 Path;
-
-            // Where it landed, as its thing is now: for the sky, the direction it looked along; null while its object
-            // is gone.
-            public Vector3? PlaceNow(Func<RecordedObject<GameObject>, Pose?> poseOf,
-                Func<SurfacePoint, (Vector3 Position, Vector3 Normal)?> locate)
-            {
-                if (Anchor.Target != FixationTarget.Object)
-                    return Local;
-                if (Surface is { } surface && locate?.Invoke(surface) is { } located)
-                    return located.Position;
-                return poseOf(Anchor.Object) is { } pose ? Place(pose, Local) : null;
-            }
         }
 
         // The samples in a row of a smooth pursuit to be: their motion, the things they hit, their path.
@@ -1435,7 +1378,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
                 End = time;
                 Fit.Add(time, path);
                 WorldFit.Add(time, worldPath);
-                var key = (point.Target, point.Object);
+                var key = (point.Spot.Target, point.Spot.Object);
                 _hits[key] = _hits.TryGetValue(key, out var count) ? count + 1 : 1;
                 _last = point;
                 _lastIsKept = !IsOpen || (path - _lastKept).magnitude >= PathSpacing;
@@ -1658,6 +1601,14 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             public Anchor? MeasuredAgainst { get; }
             public Pose AnchorPose { get; }
 
+            // Where it landed, on what it hit, as it hit it: before a window frames it.
+            public AnchoredSpot Spot => new(Own.Target, Own.Object, Local, Normal, Surface);
+
+            // Where it landed in the world: for the sky, its direction.
+            public AnchoredSpot InWorld => Own.Target == FixationTarget.Sky
+                ? new AnchoredSpot(FixationTarget.Sky, default, Sample.Pose.forward)
+                : new AnchoredSpot(FixationTarget.World, default, Place(OwnPose, Local));
+
             public Landing Against(Anchor anchor, Pose pose) =>
                 new(Sample, Own, Local, Normal, OwnPose, Surface, anchor, pose);
 
@@ -1689,17 +1640,15 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         private sealed class Window
         {
             private readonly List<Entry> _landings = new();
-            // Where the first sample landed in the world, a direction for the sky, and the gaze from there.
-            private readonly Vector3 _worldSpot;
-            private readonly bool _worldSky;
+            // Where the first sample landed in the world, and the gaze from there.
+            private readonly AnchoredSpot _worldSpot;
             private readonly Spread _world = new();
             // The last sample repeating the gaze of one before.
             private double _heldUntil = double.NegativeInfinity;
 
             public Window(Landing first)
             {
-                _worldSky = first.Own.Target == FixationTarget.Sky;
-                _worldSpot = _worldSky ? first.Local : Place(first.OwnPose, first.Local);
+                _worldSpot = first.InWorld;
                 Add(first);
                 Landed.Add(first);
             }
@@ -1892,10 +1841,11 @@ namespace PLUME.Viewer.Analyses.GazeFixations
                     : posed.Average(sample => Vector3.Distance(sample.Eye.position, Place(sample.Pose, centroid)));
                 var normal = entry.Normals.normalized;
                 var reference = ReferenceOf(anchor);
-                return new GazeFixation(Math.Max(from, Start), Math.Min(to, End), anchor.Target, anchor.Object,
-                    sky ? centroid.normalized : centroid + ReferenceLocal(anchor), normal, world, eye, distance,
-                    whole ? entry.Spread.Dispersion : DispersionOf(samples, entry), samples.Count, reference?.Point,
-                    reference != null ? centroid : Vector3.zero);
+                return new GazeFixation(Math.Max(from, Start), Math.Min(to, End),
+                    new AnchoredSpot(anchor.Target, anchor.Object,
+                        sky ? centroid.normalized : centroid + ReferenceLocal(anchor), normal, reference?.Point,
+                        reference != null ? centroid : Vector3.zero), world, eye, distance,
+                    whole ? entry.Spread.Dispersion : DispersionOf(samples, entry), samples.Count);
             }
 
             // The largest angle between the gaze of samples posed on an entry's anchor and their mean, in degrees.
@@ -1926,8 +1876,8 @@ namespace PLUME.Viewer.Analyses.GazeFixations
                 var normal = hits.Aggregate(Vector3.zero, (sum, hit) => sum + hit.OwnPose.rotation * hit.Normal)
                     .normalized;
                 var distance = Samples.Average(sample => Vector3.Distance(sample.Sample.Pose.position, spot));
-                return new GazeFixation(Start, End, FixationTarget.World, default, spot, normal, spot, eye, distance,
-                    _world.Dispersion, Samples.Count);
+                return new GazeFixation(Start, End, new AnchoredSpot(FixationTarget.World, default, spot, normal), spot,
+                    eye, distance, _world.Dispersion, Samples.Count);
             }
 
             // Where a sample's gaze is from the spot of an entry's anchor, posed as the sample has it.
@@ -1937,7 +1887,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
                 return Across(eye.forward, Towards(entry.Anchor, entry.Spot, eye, landing.PoseFor(entry.Anchor).Value));
             }
 
-            private Vector3 TowardsWorld(Pose eye) => _worldSky ? _worldSpot : (_worldSpot - eye.position).normalized;
+            private Vector3 TowardsWorld(Pose eye) => _worldSpot.From(eye.position);
 
             // How far the spot of one of its entries is from the earlier window's spot on the same anchor, across the
             // gaze, seen from its first sample posed on it: what a gaze is from its spot, plus that, is from the

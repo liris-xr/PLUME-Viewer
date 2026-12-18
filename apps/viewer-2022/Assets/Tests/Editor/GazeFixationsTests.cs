@@ -96,8 +96,8 @@ namespace PLUME.Tests
             Assert.That(pursuits[0].Object, Is.EqualTo(CubeA));
             Assert.That(pursuits[0].Duration, Is.EqualTo(1).Within(1 / Rate + 1e-9));
             // Along the point of the surface, in the world.
-            Assert.That(Vector3.Distance(pursuits[0].Path[0].PlaceIn(null)!.Value, SurfaceAt(0)), Is.LessThan(0.002f));
-            Assert.That(Vector3.Distance(pursuits[0].Path[^1].PlaceIn(null)!.Value, SurfaceAt(pursuits[0].End)),
+            Assert.That(Vector3.Distance(Placed(pursuits[0].Path[0]), SurfaceAt(0)), Is.LessThan(0.002f));
+            Assert.That(Vector3.Distance(Placed(pursuits[0].Path[^1]), SurfaceAt(pursuits[0].End)),
                 Is.LessThan(0.002f));
             // Placed where the object is, as when its surface cannot be located, the spot leaves the gaze: it moves
             // over the object.
@@ -133,15 +133,15 @@ namespace PLUME.Tests
                 Assert.That(pursuits[0].Object, Is.EqualTo(CubeA));
                 Assert.That(pursuits[0].Start, Is.EqualTo(expectedPursuits[0].Start));
                 Assert.That(pursuits[0].End, Is.EqualTo(expectedPursuits[0].End));
-                Assert.That(Vector3.Distance(pursuits[0].Path[^1].PlaceIn(null)!.Value,
-                    expectedPursuits[0].Path[^1].PlaceIn(null)!.Value), Is.LessThan(1e-4f));
+                Assert.That(Vector3.Distance(Placed(pursuits[0].Path[^1]),
+                    Placed(expectedPursuits[0].Path[^1])), Is.LessThan(1e-4f));
                 Assert.That(located, Has.Count.EqualTo(1));
                 for (var i = 0; i < 1; i++)
                 {
                     Assert.That(located[i].Object, Is.EqualTo(expected[i].Object));
                     Assert.That(located[i].Start, Is.EqualTo(expected[i].Start));
                     Assert.That(located[i].End, Is.EqualTo(expected[i].End));
-                    Assert.That(Vector3.Distance(located[i].LocalCentroid, expected[i].LocalCentroid),
+                    Assert.That(Vector3.Distance(located[i].Spot.Local, expected[i].Spot.Local),
                         Is.LessThan(1e-4f));
                     Assert.That(Vector3.Distance(located[i].WorldCentroid!.Value, expected[i].WorldCentroid!.Value),
                         Is.LessThan(1e-4f));
@@ -149,7 +149,7 @@ namespace PLUME.Tests
                 }
             }
 
-            Assert.That(Vector3.Distance(expectedPursuits[0].Path[0].PlaceIn(null)!.Value,
+            Assert.That(Vector3.Distance(Placed(expectedPursuits[0].Path[0]),
                 Place(Moving(0, CubeA)!.Value, spot)), Is.LessThan(0.001f));
         }
 
@@ -163,7 +163,7 @@ namespace PLUME.Tests
             Assert.That(fixations[0].Object, Is.EqualTo(CubeA));
             Assert.That(fixations[0].Start, Is.EqualTo(0));
             Assert.That(fixations[0].Duration, Is.EqualTo(0.5).Within(1 / Rate + 1e-9));
-            Assert.That(Vector3.Distance(fixations[0].LocalCentroid, SpotA), Is.LessThan(0.001f));
+            Assert.That(Vector3.Distance(fixations[0].Spot.Local, SpotA), Is.LessThan(0.001f));
             Assert.That(Vector3.Distance(fixations[0].WorldCentroid!.Value, Place(PoseA, SpotA)), Is.LessThan(0.001f));
             Assert.That(fixations[0].Dispersion, Is.LessThan(0.05f), "acos is coarse near 0");
         }
@@ -185,7 +185,7 @@ namespace PLUME.Tests
             Assert.That(fixations[0].Start, Is.EqualTo(0));
             Assert.That(fixations[0].End, Is.EqualTo(0.5).Within(1 / Rate + 1e-9));
             Assert.That(fixations[1].Start, Is.EqualTo(0.53).Within(1 / Rate + 1e-9));
-            Assert.That(Vector3.Distance(fixations[1].LocalCentroid, SpotB), Is.LessThan(0.001f));
+            Assert.That(Vector3.Distance(fixations[1].Spot.Local, SpotB), Is.LessThan(0.001f));
         }
 
         [Test]
@@ -206,7 +206,7 @@ namespace PLUME.Tests
             Assert.That(pursuits[0].Object, Is.EqualTo(CubeA));
             Assert.That(pursuits[0].Duration, Is.EqualTo(1).Within(1 / Rate + 1e-9));
             var start = Place(Moving(0, CubeA)!.Value, SpotA);
-            Assert.That(Vector3.Distance(pursuits[0].Path[0].PlaceIn(null)!.Value, start), Is.LessThan(0.001f));
+            Assert.That(Vector3.Distance(Placed(pursuits[0].Path[0]), start), Is.LessThan(0.001f));
         }
 
         [Test]
@@ -372,13 +372,18 @@ namespace PLUME.Tests
             }
         }
 
+        // Where a pursuit's point is, off any object.
+        private static Vector3 Placed(PursuitPoint point) => point.Spot.PlaceIn(_ => null)!.Value.Position;
+
         // A fixation on a static point, unidentified geometry facing -Z, or on the sky along a direction from the
         // origin.
         private static GazeFixation At(double start, Vector3 point, bool sky = false) => sky
-            ? new GazeFixation(start, start + 0.2, FixationTarget.Sky, default, point.normalized, -point.normalized,
-                null, Vector3.zero, float.PositiveInfinity, 0.5f, 24)
-            : new GazeFixation(start, start + 0.2, FixationTarget.Unidentified, default, point, Vector3.back, point,
-                Vector3.zero, point.magnitude, 0.5f, 24);
+            ? new GazeFixation(start, start + 0.2,
+                new AnchoredSpot(FixationTarget.Sky, default, point.normalized, -point.normalized), null,
+                Vector3.zero, float.PositiveInfinity, 0.5f, 24)
+            : new GazeFixation(start, start + 0.2,
+                new AnchoredSpot(FixationTarget.Unidentified, default, point, Vector3.back), point, Vector3.zero,
+                point.magnitude, 0.5f, 24);
 
         [Test]
         public void AFixationOnAnObjectThatMovesLater_IsDrawnWhereTheObjectIsAtTheReplayedTime_ItsSaccadesToo()
@@ -490,7 +495,8 @@ namespace PLUME.Tests
         public void ThePerObjectTable_CountsEachObjectsFixations_TheTimeToTheFirst_AndTheRevisits()
         {
             GazeFixation On(RecordedObject<GameObject> obj, string name, double start) => new(start, start + 0.2,
-                FixationTarget.Object, obj, Vector3.zero, Vector3.back, Vector3.zero, Vector3.zero, 2, 0.5f, 24)
+                new AnchoredSpot(FixationTarget.Object, obj, Vector3.zero, Vector3.back), Vector3.zero, Vector3.zero,
+                2, 0.5f, 24)
             {
                 Name = name
             };
@@ -520,15 +526,17 @@ namespace PLUME.Tests
         [TestCase(0.05, 0.5f)]
         public void AFixationsDisc_HasItsDurationAsArea(double duration, float degrees)
         {
-            var fixation = new GazeFixation(0, duration, FixationTarget.Unidentified, default, Vector3.forward * 4,
-                Vector3.back, Vector3.forward * 4, Vector3.zero, 4, 0.5f, 24);
+            var fixation = new GazeFixation(0, duration,
+                new AnchoredSpot(FixationTarget.Unidentified, default, Vector3.forward * 4, Vector3.back),
+                Vector3.forward * 4, Vector3.zero, 4, 0.5f, 24);
 
             Assert.That(Scanpath.RadiusOf(fixation), Is.EqualTo(4 * Mathf.Tan(degrees * Mathf.Deg2Rad)).Within(1e-5f));
         }
 
         // A fixation of cube A on a spot of its frame, seen from 2 m.
         private static GazeFixation OnA(double start, Vector3 spot, double duration = 0.2) => new(start,
-            start + duration, FixationTarget.Object, CubeA, spot, Vector3.back, Place(PoseA, spot), Eye, 2, 0.5f, 24);
+            start + duration, new AnchoredSpot(FixationTarget.Object, CubeA, spot, Vector3.back), Place(PoseA, spot),
+            Eye, 2, 0.5f, 24);
 
         private static IReadOnlyList<(GazeFixation, SmoothPursuit)> Events(params GazeFixation[] fixations) =>
             ScanpathAnalysis.InOrder(fixations, Array.Empty<SmoothPursuit>());
@@ -545,7 +553,8 @@ namespace PLUME.Tests
                 // 5 cm from the first, 1 cm from the next: their own group, not chained to the first.
                 OnA(1.2, new Vector3(0.05f, 0, 0)), OnA(1.5, new Vector3(0.06f, 0, 0)),
                 // The first's spot, on cube B.
-                new GazeFixation(1.8, 2, FixationTarget.Object, CubeB, Vector3.zero, Vector3.back, Vector3.zero, Eye, 2, 0.5f, 24),
+                new GazeFixation(1.8, 2, new AnchoredSpot(FixationTarget.Object, CubeB, Vector3.zero, Vector3.back),
+                    Vector3.zero, Eye, 2, 0.5f, 24),
                 At(2.1, Vector3.forward, true), At(2.4, Vector3.forward, true)
             };
 
@@ -843,7 +852,7 @@ namespace PLUME.Tests
             Assert.That(pursuit.Path[0].Time, Is.EqualTo(pursuit.Start));
             Assert.That(pursuit.Path[^1].Time, Is.EqualTo(pursuit.End));
             Assert.That(pursuit.Path.Count, Is.InRange(speed * 0.5, speed * 1.5 + 2));
-            Assert.That(pursuit.Path.All(point => Mathf.Abs(point.PlaceIn(null)!.Value.z - 2) < 1e-3f));
+            Assert.That(pursuit.Path.All(point => Mathf.Abs(Placed(point).z - 2) < 1e-3f));
         }
 
         [TestCase(90)]
@@ -935,7 +944,7 @@ namespace PLUME.Tests
 
             using var annotations = ScanpathAt(fixations, 2, pursuits: pursuits);
 
-            var path = pursuits[0].Path.Select(point => point.PlaceIn(null)!.Value).ToList();
+            var path = pursuits[0].Path.Select(Placed).ToList();
             var segments = Segments(annotations);
             // Its path, then the saccade from its end to the fixation's spot.
             Assert.That(segments.Take(path.Count - 1),

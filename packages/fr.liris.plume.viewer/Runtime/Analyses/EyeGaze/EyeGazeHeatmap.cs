@@ -85,9 +85,9 @@ namespace PLUME.Viewer.Analyses.EyeGaze
                     for (; next < onObjects.Count && onObjects[next].Start < frame.Time + frame.Duration; next++)
                     {
                         var fixation = onObjects[next];
-                        if (fixation.PlaceIn(frame) is not { } placed)
+                        if (fixation.Spot.PlaceIn(frame) is not { } placed)
                             continue;
-                        var center = placed.Spot;
+                        var center = placed.Position;
                         var radius = fixation.Radius;
                         var duration = fixation.Duration;
                         heat.Add(frame, Region.Object(fixation.Object), sample =>

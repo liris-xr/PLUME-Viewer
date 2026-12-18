@@ -181,6 +181,12 @@ the eye following something moving over a surface, not a spot of a moving object
 measured from the eye against where the gaze landed, re-placed as what it landed on is now. Its path is the points it
 landed on, kept on their surfaces like a fixation's spot.
 
+**Anchored spot** (`AnchoredSpot`):
+Where the gaze landed, kept on what it landed on, placed in any **Frame** by one rule: on its object's **Surface point**
+as the surface moves and deforms, else where the object is, nowhere while the object is gone; static in the world on
+unidentified geometry or a spot in the world; on the sky, a direction, at infinity from any eye. A **Gaze fixation**'s
+spot, a **Smooth pursuit**'s path, and the detector's last landing on each thing are anchored spots.
+
 **Scanpath** (`ScanpathAnalysis`, `Scanpath`):
 The **Gaze fixations** and **Smooth pursuits** of a time range in the order they came, with the saccade to each: an
 analysis whose **Result** is their table, drawn by the Scanpath visualizer as discs, pursuit paths and saccades where

@@ -61,7 +61,7 @@ namespace PLUME.Tests
                     tip.localPosition = tipPosition;
                     var frame = new Viewer.Frame(replay, 0, 1, true);
                     var located = frame.Locate(point)!.Value;
-                    return (located.Position, located.Normal, fixation?.PlaceIn(frame)?.Spot);
+                    return (located.Position, located.Normal, fixation?.Spot.PlaceIn(frame)?.Position);
                 }
 
                 var flat = LocatedWithTipAt(Vector3.zero);

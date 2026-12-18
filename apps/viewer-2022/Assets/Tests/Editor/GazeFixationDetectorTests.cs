@@ -187,7 +187,7 @@ namespace PLUME.Tests
             Assert.That(fixation.Duration, Is.EqualTo(0.45).Within(2 / Rate));
             Assert.That(fixation.Dispersion, Is.LessThan(0.4f));
             // Static, on the line of sight.
-            var spot = fixation.PlaceIn(null)!.Value.Spot;
+            var spot = fixation.Spot.PlaceIn(_ => null)!.Value.Position;
             Assert.That(Vector3.Angle(spot - Eye, toSpot), Is.LessThan(0.2f));
             Assert.That(fixation.WorldCentroid, Is.EqualTo(spot));
         }
@@ -436,7 +436,7 @@ namespace PLUME.Tests
             Assert.That(pursuit.End, Is.EqualTo(1.0).Within(0.03));
             Assert.That(pursuit.MeanVelocity, Is.EqualTo(25).Within(2.5));
             // Drawn along where the box went, in the world.
-            var path = pursuit.Path.Select(point => point.PlaceIn(null)!.Value).ToList();
+            var path = pursuit.Path.Select(point => point.Spot.PlaceIn(_ => null)!.Value.Position).ToList();
             Assert.That(Vector3.Angle(path[0] - Eye, BoxAt(0) - Eye), Is.LessThan(1));
             Assert.That(Vector3.Angle(path[^1] - Eye, BoxAt(1.4) - Eye), Is.LessThan(1));
             Assert.That(fixations, Has.Count.EqualTo(2));

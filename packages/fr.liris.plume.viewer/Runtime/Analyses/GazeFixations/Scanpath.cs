@@ -129,7 +129,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
 
                 var fixation = entry.Fixation;
                 var world = fixation.WorldCentroid;
-                var local = world.HasValue ? fixation.LocalCentroid : (Vector3?)null;
+                var local = world.HasValue ? fixation.Spot.Local : (Vector3?)null;
                 return new object[]
                 {
                     index + 1, "Fixation", fixation.Start, fixation.Duration, fixation.Name,
@@ -143,7 +143,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         private static Vector3 GazeOf((GazeFixation Fixation, SmoothPursuit Pursuit) entry, bool start) =>
             entry.Pursuit is { } pursuit ? pursuit.Path[start ? 0 : pursuit.Path.Count - 1].Gaze
             : entry.Fixation.WorldCentroid is { } spot ? spot - entry.Fixation.Eye
-            : entry.Fixation.LocalCentroid;
+            : entry.Fixation.Spot.Local;
     }
 
     /// <summary>Which fixations and smooth pursuits a scanpath draws, as gaze replays offer.</summary>
@@ -220,7 +220,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         private const float MinAngle = 0.5f;
         private const float MaxAngle = 2f;
 
-        // Where a fixation on the sky is placed from its eye (see GazeFixation.PlaceIn), in metres.
+        // Where a spot on the sky, at infinity, is drawn from its eye (see Drawn), in metres.
         private const float SkyMarkerDistance = 1;
         private const float SkyDash = 0.1f;
         private const float DiscOpacity = 0.3f;
@@ -409,7 +409,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
                     Label = group.Label, Details = group.Details
                 };
             group.Last = index;
-            if (fixation.PlaceIn(frame) is not { } placed)
+            if (Drawn(fixation.Spot, fixation.Eye, frame) is not { } placed)
                 return;
 
             // Running means by duration: a fixation alone at its spot exactly.
@@ -417,7 +417,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             var duration = Math.Max(fixation.Duration, 1e-6);
             group.Duration += duration;
             var share = (float)(duration / group.Duration);
-            group.Spot += (placed.Spot - group.Spot) * share;
+            group.Spot += (placed.Position - group.Spot) * share;
             group.Normal += (placed.Normal - group.Normal) * share;
             var distance = fixation.Target == FixationTarget.Sky ? SkyMarkerDistance : fixation.Distance;
             group.Distance += (distance - group.Distance) * share;
@@ -445,6 +445,17 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             (group.LabelFirst, group.LabelLast) = (group.First, group.Last);
         }
 
+        // Where a spot seen from an eye is drawn in a frame: on the sky, SkyMarkerDistance from the eye along its
+        // direction; null while its object is gone.
+        private static (Vector3 Position, Vector3 Normal)? Drawn(AnchoredSpot spot, Vector3 eye, Frame frame)
+        {
+            if (spot.PlaceIn(frame) is not { } placed)
+                return null;
+            return spot.Target == FixationTarget.Sky
+                ? (eye + placed.Position * SkyMarkerDistance, placed.Normal)
+                : placed;
+        }
+
         // A screen line between two points, through lists reused: the drawing copies them.
         private void DrawLine(Vector3 from, Vector3 to, Color fromColor, Color toColor, float pixels, Color outline)
         {
@@ -465,9 +476,10 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             _path.Clear();
             for (var p = 0; p < pursuit.Path.Count; p++)
             {
-                if (pursuit.Path[p].PlaceIn(frame) is not { } placed)
+                var point = pursuit.Path[p];
+                if (Drawn(point.Spot, point.Eye, frame) is not { } placed)
                     return null;
-                _path.Add(placed);
+                _path.Add(placed.Position);
             }
 
             var start = _path[0];
@@ -508,7 +520,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
                     if (seed.Target != fixation.Target || seed.Object != fixation.Object)
                         continue;
 
-                    var apart = Vector3.Distance(seed.LocalCentroid, fixation.LocalCentroid) / (seed.Distance * tan);
+                    var apart = Vector3.Distance(seed.Spot.Local, fixation.Spot.Local) / (seed.Distance * tan);
                     if (apart <= nearest)
                         (groupOf[i], nearest) = (first, apart);
                 }
