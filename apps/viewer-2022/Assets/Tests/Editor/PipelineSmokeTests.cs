@@ -697,6 +697,75 @@ namespace PLUME.Tests
             Assert.That(alphas.Count(alpha => alpha > 0.05f && alpha < 0.95f), Is.GreaterThan(60), "edges smoothed");
         }
 
+        // Seen in perspective from 10 m above the centre, lines and discs reaching the eye or behind it are cut at the
+        // near plane: drawn from there on, not from where their ends behind the eye would project. Each end a
+        // millimetre aside from the eye: with it, it would be anywhere on screen.
+        [Test]
+        public void Annotations_CutAtTheNearPlane()
+        {
+            CreateScene();
+            _camera.orthographic = false;
+            _camera.fieldOfView = 60;
+            _camera.nearClipPlane = 0.3f;
+            var eye = _camera.transform.position + new Vector3(0.001f, 0, 0);
+            // At the centre's depth, 2 m right of it: 2 / tan(30 degrees) / 10 of the half width.
+            var right = Size / 2 + Mathf.RoundToInt(2 / Mathf.Tan(30 * Mathf.Deg2Rad) / 10 * Size / 2);
+
+            // From the eye ahead: its far part, the dot of its end.
+            var fromEye = DrawnAnnotations(a => a.AddScreenLine(new[] { eye, Centre },
+                new[] { Color.white, Color.white }, 6, Color.clear, Occlusion.None));
+            Assert.That(Covered(fromEye).Count, Is.GreaterThan(10), "drawn");
+            Assert.That(Covered(fromEye).Max(p => (p - new Vector2(Size / 2, Size / 2)).magnitude),
+                Is.LessThan(6), "a dot at the centre");
+
+            // A cone from the eye: its base seen round.
+            var cone = DrawnAnnotations(a => a.AddCone(eye, Centre, 1, Color.white, Occlusion.None));
+            Assert.That(Covered(cone).Count, Is.GreaterThan(40), "drawn");
+            Assert.That(Covered(cone).Max(p => (p - new Vector2(Size / 2, Size / 2)).magnitude),
+                Is.LessThan(8), "round, at the centre");
+
+            // From 2 m right of the centre to behind the eye: from its end to the screen's right edge.
+            var throughEye = DrawnAnnotations(a => a.AddScreenLine(
+                new[] { Centre + new Vector3(2, 0, 0), eye + new Vector3(2, 5, 0) },
+                new[] { Color.white, Color.white }, 6, Color.clear, Occlusion.None));
+            Assert.That(Covered(throughEye).Min(p => p.x), Is.GreaterThan(right - 5), "from its end on");
+            Assert.That(Covered(throughEye).Max(p => p.x), Is.EqualTo(Size - 1), "to the edge");
+
+            // Upright, 1 m right of the eye, half behind it: on the right only.
+            var disc = DrawnAnnotations(a => a.AddDisc(eye + Vector3.right, Vector3.right, 3, Color.white,
+                Color.clear, Occlusion.None));
+            Assert.That(Covered(disc).Count, Is.GreaterThan(40), "drawn");
+            Assert.That(Covered(disc).Min(p => p.x), Is.GreaterThan(Size / 2), "on the right");
+        }
+
+        // The annotations' image of the camera, once draw added to them.
+        private Texture2D DrawnAnnotations(Action<Annotations> draw)
+        {
+            using var annotations = new Annotations();
+            draw(annotations);
+            annotations.Draw(_camera);
+            var image = Created(new Texture2D(annotations.Image.width, annotations.Image.height,
+                TextureFormat.RGBA32, false));
+            RenderTexture.active = annotations.Image;
+            image.ReadPixels(new Rect(0, 0, image.width, image.height), 0, 0);
+            RenderTexture.active = null;
+            return image;
+        }
+
+        // The pixels of image partly covered or more.
+        private static List<Vector2> Covered(Texture2D image)
+        {
+            var covered = new List<Vector2>();
+            for (var y = 0; y < image.height; y++)
+            for (var x = 0; x < image.width; x++)
+            {
+                if (image.GetPixel(x, y).a > 0.05f)
+                    covered.Add(new Vector2(x, y));
+            }
+
+            return covered;
+        }
+
         // In the order of SurfaceIds' passes; shown linear.
         [Test]
         public void AddressViews_ColorEachSurfacePoint(
