@@ -79,6 +79,7 @@ namespace PLUME.Viewer
 
         // Reused by Collect, on the main thread.
         private static readonly List<Renderer> Seen = new();
+        private static readonly Plane[] Frustum = new Plane[6];
 
         private readonly Material _material;
 
@@ -207,10 +208,13 @@ namespace PLUME.Viewer
                     drawn.Add(terrain);
             }
 
-            // shortcut: graphics are not culled by the lens, being few; cull them if scenes of many slow the picks.
+            // The lens first, as for the renderers: each graphic drawn costs a mesh, a narrow lens sees few.
+            if (components.Graphics.Count > 0)
+                GeometryUtility.CalculateFrustumPlanes(lens * view, Frustum);
             foreach (var graphic in components.Graphics)
             {
-                if (hidden?.Invoke(graphic) == true)
+                if (hidden?.Invoke(graphic) == true ||
+                    !GeometryUtility.TestPlanesAABB(Frustum, ObjectIdRenderer.BoundsOf(graphic)))
                     continue;
                 if (camera != null
                         ? ObjectIdRenderer.IsDrawn(graphic, camera, isActive)
