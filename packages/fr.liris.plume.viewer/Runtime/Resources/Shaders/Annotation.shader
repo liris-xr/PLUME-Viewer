@@ -105,26 +105,37 @@ Shader "Hidden/PLUME/Annotation"
                 float3 endWorld = atEnd ? v.vertex : v.other.xyz;
                 float4 start = mul(_PlumeViewProjection, float4(startWorld, 1));
                 float4 end = mul(_PlumeViewProjection, float4(endWorld, 1));
+                float startMetres = atEnd ? v.style.w : v.corner.w;
+                float endMetres = atEnd ? v.corner.w : v.style.w;
+                float lineMetres = v.other.w;
 
-                // Cut at the eye: a segment wholly behind it is dropped.
-                const float near = 1e-4;
-                if (start.w < near && end.w < near)
+                // Cut at the near plane before dividing by w, as the camera's own geometry is: an end at or behind the
+                // eye would land anywhere on screen. In OpenGL clip space the near plane is z = -w, whatever the
+                // projection; a segment wholly before it is dropped.
+                const float startNear = start.z + start.w;
+                const float endNear = end.z + end.w;
+                if (startNear < 0 && endNear < 0)
                 {
                     o = (v2f)0;
                     o.vertex = float4(0, 0, -1, 1);
                     return o;
                 }
-                if (start.w < near)
+                const float worldLength = distance(startWorld, endWorld);
+                if (startNear < 0)
                 {
-                    const float t = (near - start.w) / (end.w - start.w);
+                    const float t = startNear / (startNear - endNear);
                     start = lerp(start, end, t);
                     startWorld = lerp(startWorld, endWorld, t);
+                    startMetres = lerp(startMetres, endMetres, t);
+                    lineMetres += atEnd ? 0 : t * worldLength;
                 }
-                if (end.w < near)
+                if (endNear < 0)
                 {
-                    const float t = (near - end.w) / (start.w - end.w);
+                    const float t = endNear / (endNear - startNear);
                     end = lerp(end, start, t);
                     endWorld = lerp(endWorld, startWorld, t);
+                    endMetres = lerp(endMetres, startMetres, t);
+                    lineMetres -= atEnd ? t * worldLength : 0;
                 }
 
                 const float2 halfSize = _PlumeTarget.xy * 0.5;
@@ -136,8 +147,10 @@ Shader "Hidden/PLUME/Annotation"
 
                 const float4 self = atEnd ? end : start;
                 const float4 opposite = atEnd ? start : end;
-                const float selfHalf = 0.5 * (v.corner.z + v.corner.w * _PlumeTarget.z / self.w);
-                const float oppositeHalf = 0.5 * (v.corner.z + v.style.w * _PlumeTarget.z / opposite.w);
+                const float selfMetres = atEnd ? endMetres : startMetres;
+                const float oppositeMetres = atEnd ? startMetres : endMetres;
+                const float selfHalf = 0.5 * (v.corner.z + selfMetres * _PlumeTarget.z / self.w);
+                const float oppositeHalf = 0.5 * (v.corner.z + oppositeMetres * _PlumeTarget.z / opposite.w);
                 const float extent = max(selfHalf, oppositeHalf) + v.style.x + 1;
                 const float2 screen = (atEnd ? b : a) + across * v.corner.y * extent + along * v.corner.x * extent;
 
@@ -147,7 +160,7 @@ Shader "Hidden/PLUME/Annotation"
                 o.local = float3(atEnd ? len + extent : -extent, v.corner.y * extent, len);
                 o.halfWidths = atEnd ? float2(oppositeHalf, selfHalf) : float2(selfHalf, oppositeHalf);
                 o.uv = screen / _PlumeTarget.xy + 0.5;
-                o.depth = float4(eye_depth(atEnd ? endWorld : startWorld), v.other.w, v.style.y, v.style.z);
+                o.depth = float4(eye_depth(atEnd ? endWorld : startWorld), lineMetres, v.style.y, v.style.z);
                 o.outlineWidth = v.style.x;
                 return o;
             }
@@ -209,7 +222,9 @@ Shader "Hidden/PLUME/Annotation"
                 float4 outline : TEXCOORD0;
                 // In radii from the centre.
                 float2 local : TEXCOORD1;
-                noperspective float2 uv : TEXCOORD2;
+                // OpenGL clip x, y, z + w (from the near plane) and w, divided per fragment: a disc crossing the near
+                // plane has corners behind the eye, whose screen positions would be meaningless.
+                float4 clipPos : TEXCOORD2;
                 // Eye depth, opacity behind the geometry, outline width in pixels.
                 float3 depth : TEXCOORD3;
             };
@@ -228,20 +243,22 @@ Shader "Hidden/PLUME/Annotation"
                 o.color = v.color;
                 o.outline = v.outline;
                 o.local = v.corner.xy * scale;
-                o.uv = clip.xy / clip.w * 0.5 + 0.5;
+                o.clipPos = float4(clip.xy, clip.z + clip.w, clip.w);
                 o.depth = float3(eye_depth(world), v.style.y, v.style.x);
                 return o;
             }
 
             float4 frag(v2f i) : SV_Target
             {
+                clip(i.clipPos.z);
+                const float2 uv = i.clipPos.xy / i.clipPos.w * 0.5 + 0.5;
                 const float r = length(i.local);
                 // Radii per pixel here, as the disc is seen.
                 const float perPixel = max(fwidth(r), 1e-6);
                 const float core = saturate((1 - r) / perPixel + 0.5);
                 const float all = saturate((1 - r) / perPixel + i.depth.z + 0.5);
                 float4 color = stroke(i.color, i.outline, core, all);
-                color.a *= visibility(i.uv, i.depth.x, i.depth.y);
+                color.a *= visibility(uv, i.depth.x, i.depth.y);
                 return color;
             }
             ENDCG
