@@ -383,8 +383,11 @@ namespace PLUME.Viewer.Visualizers
 
         private void OnEndCameraRendering(ScriptableRenderContext context, Camera camera) => ShowLeftOut(camera);
 
-        // Leaves what the visualizers on hid out of a viewport's render only: Unity draws every renderer on, so they
-        // are turned off for the render and back on as it ends, unseen by the replays, the gaze and the analyses.
+        // Leaves what the visualizers on and the user hid out of a viewport's render only: Unity draws every renderer
+        // on, so they are turned off for the render and back on as it ends, unseen by the replays, the gaze and the
+        // analyses.
+        // shortcut: the user's hidden objects leave renderers out, not terrains nor UI graphics; turn their canvases
+        // off around the render too if hiding a world space UI is asked for.
         private void LeaveOutHidden(Camera camera)
         {
             if (!_viewportCameras.Contains(camera))
@@ -396,14 +399,24 @@ namespace PLUME.Viewer.Visualizers
                     continue;
 
                 foreach (var r in layer.Hidden)
-                {
-                    if (r == null || r.forceRenderingOff)
-                        continue;
-
-                    r.forceRenderingOff = true;
-                    _leftOut.Add(r);
-                }
+                    LeaveOut(r);
             }
+
+            if (_player.GetMainPlayerContext() is { } replay)
+            {
+                var hidden = HiddenObjects.RenderersOf(replay);
+                for (var i = 0; i < hidden.Count; i++)
+                    LeaveOut(hidden[i]);
+            }
+        }
+
+        private void LeaveOut(Renderer r)
+        {
+            if (r == null || r.forceRenderingOff)
+                return;
+
+            r.forceRenderingOff = true;
+            _leftOut.Add(r);
         }
 
         private void ShowLeftOut(Camera camera)

@@ -15,6 +15,47 @@
     text-overflow: ellipsis;
 }
 
+/* A row: the name, then the eye hiding the object from the viewports. */
+.hierarchy-row {
+    flex-direction: row;
+    align-items: center;
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+    height: 100%;
+}
+
+/* Shown on hover, and while the object is hidden, by itself or with a parent. */
+.hierarchy-eye {
+    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
+    margin: 0 4px;
+    background-image: resource("UI/Images/Dark/visualizers");
+    background-size: 14px 14px;
+    -unity-background-image-tint-color: rgb(200, 200, 200);
+    visibility: hidden;
+}
+
+.unity-tree-view__item:hover .hierarchy-eye {
+    visibility: visible;
+}
+
+.hierarchy-eye:hover {
+    -unity-background-image-tint-color: rgb(255, 255, 255);
+}
+
+.hierarchy-eye--hidden,
+.hierarchy-eye--hidden-by-parent {
+    visibility: visible;
+    background-image: resource("UI/Images/Dark/hidden");
+}
+
+/* Dimmed, like the Unity hierarchy's: its parent hides it. */
+.hierarchy-eye--hidden-by-parent {
+    opacity: 0.4;
+}
+
 /* In a narrow hierarchy, the names are cut short. */
 .unity-tree-view__item-content {
     flex-shrink: 1;

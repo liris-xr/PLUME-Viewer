@@ -213,6 +213,37 @@ namespace PLUME.Tests
         }
 
         [Test]
+        public void AnObjectTheUserHid_StaysHidden_ReplayedAgain_UntilAnotherRecordIsReplayed()
+        {
+            var replay = Open(true);
+            Seek(replay, 20);
+            var b = Find(replay, B);
+            HiddenObjects.SetHidden(replay.Context, B, true);
+            Assert.IsTrue(HiddenObjects.Of(replay.Context)(b.transform));
+
+            // Destroyed at 40, created again by the replay from the keyframe at 0.
+            Seek(replay, 40);
+            Seek(replay, 20);
+            var replayed = Find(replay, B);
+            Assert.AreNotSame(b, replayed);
+            Assert.IsTrue(HiddenObjects.IsHidden(replay.Context, B));
+            Assert.IsTrue(HiddenObjects.Of(replay.Context)(replayed.transform));
+            Assert.IsFalse(HiddenObjects.Of(replay.Context)(Find(replay, A).transform));
+
+            var other = PlayerContext.CreatePlayerContext(new Record(null), null, false);
+            try
+            {
+                Assert.IsFalse(HiddenObjects.IsHidden(other, B));
+                Assert.IsFalse(HiddenObjects.IsHidden(replay.Context, B), "forgotten once another record is replayed");
+                Assert.IsNull(HiddenObjects.Of(replay.Context));
+            }
+            finally
+            {
+                PlayerContext.Destroy(other);
+            }
+        }
+
+        [Test]
         public void OtherReplay_LeavesTheMainOneShown_AndHandsTheSceneBackOnceDisposed()
         {
             var main = Open(true);

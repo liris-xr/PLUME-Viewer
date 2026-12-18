@@ -73,6 +73,10 @@ namespace PLUME.Viewer.Player
         /// <summary>Changes whenever a sample is played: anything in the replay may have changed since.</summary>
         public int SamplesVersion { get; private set; }
 
+        /// <summary>Changes whenever <see cref="updatedHierarchy"/> is raised, e.g. a GameObject created, destroyed or
+        /// moved to another parent.</summary>
+        public int HierarchyVersion { get; private set; }
+
         // Instance ids that FindObjectFromInstanceID could not resolve, so the lookup is attempted only once.
         private readonly HashSet<int> _unresolvableComponentInstanceIds = new();
 
@@ -292,7 +296,7 @@ namespace PLUME.Viewer.Player
                 _sceneIdentifiers.Remove(scene);
             }
 
-            updatedHierarchy?.Invoke(new HierarchyForceRebuild());
+            UpdateHierarchy(new HierarchyForceRebuild());
         }
 
         private void PlayFrame(PlayerModule[] playerModules, FrameSample frame)
@@ -594,6 +598,12 @@ namespace PLUME.Viewer.Player
             };
         }
 
+        private void UpdateHierarchy(IHierarchyUpdateEvent evt)
+        {
+            HierarchyVersion++;
+            updatedHierarchy?.Invoke(evt);
+        }
+
         public void SetGameObjectTag(GameObject go, string tag)
         {
             _gameObjectsTagByInstanceId[go.GetInstanceID()] = tag;
@@ -612,28 +622,28 @@ namespace PLUME.Viewer.Player
             // The recorded local values are replayed as they are: keeping the world position would change them, and for
             // a RectTransform its size too.
             t.SetParent(parent, false);
-            updatedHierarchy?.Invoke(new HierarchyUpdateGameObjectParentEvent(Ids.GetGameObject(transformIdentifier),
+            UpdateHierarchy(new HierarchyUpdateGameObjectParentEvent(Ids.GetGameObject(transformIdentifier),
                 Ids.GetGameObject(parentTransformIdentifier), t.GetSiblingIndex()));
         }
 
         public void SetName(GameObjectIdentifier id, GameObject go, string name)
         {
             go.name = name;
-            updatedHierarchy?.Invoke(new HierarchyUpdateGameObjectNameEvent(id, name));
+            UpdateHierarchy(new HierarchyUpdateGameObjectNameEvent(id, name));
         }
 
         public void SetSiblingIndex(ComponentIdentifier transformIdentifier, int siblingIndex)
         {
             var t = GetOrCreateTransformByIdentifier(transformIdentifier);
             _pendingSiblingIndices.Add((t, siblingIndex));
-            updatedHierarchy?.Invoke(
+            UpdateHierarchy(
                 new HierarchyUpdateGameObjectSiblingIndexEvent(Ids.GetGameObject(transformIdentifier), siblingIndex));
         }
 
         public void SetActive(GameObjectIdentifier id, GameObject go, bool active)
         {
             go.SetActive(active);
-            updatedHierarchy?.Invoke(new HierarchyUpdateGameObjectEnabledEvent(id, active));
+            UpdateHierarchy(new HierarchyUpdateGameObjectEnabledEvent(id, active));
         }
 
         // Roots made since they were deactivated are already in the state the record put them in.
@@ -693,7 +703,7 @@ namespace PLUME.Viewer.Player
                 scene = SceneManager.CreateScene(sceneName);
                 _scenesByRuntimeId[sceneId.RuntimeId] = scene;
                 _sceneIdentifiers[scene] = sceneId;
-                updatedHierarchy?.Invoke(new HierarchyForceRebuild());
+                UpdateHierarchy(new HierarchyForceRebuild());
                 return scene;
             }
             catch (Exception ex)
@@ -775,7 +785,7 @@ namespace PLUME.Viewer.Player
             }
 
             SceneManager.UnloadSceneAsync(scene);
-            updatedHierarchy?.Invoke(new HierarchyForceRebuild());
+            UpdateHierarchy(new HierarchyForceRebuild());
         }
 
         /**
@@ -879,7 +889,7 @@ namespace PLUME.Viewer.Player
             _transformsByInstanceId[newTransform.GetInstanceID()] = newTransform;
             TryAddIdentifierCorrespondence(transformGuid, newTransform.GetInstanceID());
             TryAddIdentifierCorrespondence(gameObjectGuid, newGameObject.GetInstanceID());
-            updatedHierarchy?.Invoke(new HierarchyCreateGameObjectEvent(gameObjectId));
+            UpdateHierarchy(new HierarchyCreateGameObjectEvent(gameObjectId));
             return newTransform;
         }
 
@@ -1003,7 +1013,7 @@ namespace PLUME.Viewer.Player
             if (go.transform.parent == null && targetScene.IsValid() && go.scene != targetScene)
             {
                 SceneManager.MoveGameObjectToScene(go, targetScene);
-                updatedHierarchy?.Invoke(new HierarchyForceRebuild());
+                UpdateHierarchy(new HierarchyForceRebuild());
             }
         }
 
@@ -1038,7 +1048,7 @@ namespace PLUME.Viewer.Player
 
             if (go != null)
             {
-                updatedHierarchy?.Invoke(new HierarchyDestroyGameObjectEvent(id));
+                UpdateHierarchy(new HierarchyDestroyGameObjectEvent(id));
 
                 // Inactive descendants are destroyed too, so their mappings must go with them.
                 ForgetGameObjectHierarchy(go);

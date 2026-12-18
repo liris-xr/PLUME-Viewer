@@ -95,11 +95,17 @@ namespace PLUME.Viewer.Pickers
         /// <summary>
         /// Fills <paramref name="drawn"/> with what <paramref name="camera"/> draws of the replay, as every view of the
         /// scene that is not Unity's own render sees it (see <see cref="VisibilityBuffer.Collect"/>), also while a
-        /// generation replays in its place.
+        /// generation replays in its place; but the objects the user hid (see <see cref="HiddenObjects"/>).
         /// </summary>
-        internal static void Collect(Camera camera, List<Component> drawn) =>
-            VisibilityBuffer.Collect(Player.GetMainPlayerContext(), camera.worldToCameraMatrix,
-                camera.projectionMatrix, camera.cullingMask, null, drawn, camera);
+        internal static void Collect(Camera camera, List<Component> drawn)
+        {
+            var replay = MainReplay;
+            VisibilityBuffer.Collect(replay, camera.worldToCameraMatrix, camera.projectionMatrix, camera.cullingMask,
+                HiddenObjects.Of(replay), drawn, camera);
+        }
+
+        /// <summary>The main replay, which the viewports show.</summary>
+        internal static PLUME.Viewer.Player.PlayerContext MainReplay => Player.GetMainPlayerContext();
 
         /// <summary>What <paramref name="camera"/> draws of the replay, see <see cref="Collect"/>.</summary>
         internal static List<Component> DrawnBy(Camera camera)
