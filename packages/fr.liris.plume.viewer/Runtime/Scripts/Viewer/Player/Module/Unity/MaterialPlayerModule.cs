@@ -1,19 +1,25 @@
 using System.Collections.Generic;
 using PLUME.Sample.Unity;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace PLUME.Viewer.Player.Module.Unity
 {
     /// <summary>
-    /// Replays the materials created at runtime, the material property changes and the renderer property blocks.
-    /// Bundle materials changed by the record are restored on reset, before the record is played again.
+    /// Replays the materials created at runtime, the material property changes and the renderer property blocks. The
+    /// bundle's materials are shared by every replay, e.g. the main one and an analysis' copy: one the record changes is
+    /// changed in an instance of the replay's own instead, which its renderers, UI graphics, terrains and skybox then
+    /// use, and are given the bundle's back on reset, before the record is played again.
     /// </summary>
     public class MaterialPlayerModule : PlayerModule
     {
         private readonly HashSet<Material> _created = new();
 
-        // Bundle materials changed by the record, with a copy of their original state.
-        private readonly Dictionary<Material, Material> _originals = new();
+        // The replay's instances of the bundle materials the record changed, with the bundle's and its identifier.
+        private readonly Dictionary<Material, (Material Bundle, AssetIdentifier Id)> _instances = new();
+
+        // The replay of the instances.
+        private PlayerContext _instancesContext;
 
         // Created on first use: Unity objects cannot be created by a MonoBehaviour's field initializers.
         private MaterialPropertyBlock _block;
@@ -50,8 +56,8 @@ namespace PLUME.Viewer.Player.Module.Unity
                     if (material == null)
                         break;
 
-                    if (!_created.Contains(material) && !_originals.ContainsKey(material))
-                        _originals[material] = new Material(material);
+                    if (!_created.Contains(material) && !_instances.ContainsKey(material))
+                        material = Instantiate(ctx, materialUpdate.Material, material);
 
                     ApplyUpdate(ctx, material, materialUpdate);
                     break;
@@ -80,24 +86,67 @@ namespace PLUME.Viewer.Player.Module.Unity
 
         public override void ResetReplay()
         {
-            foreach (var (material, original) in _originals)
+            foreach (var (instance, (bundle, id)) in _instances)
             {
-                if (material != null)
-                {
-                    material.shader = original.shader;
-                    material.CopyPropertiesFromMaterial(original);
-                    material.shaderKeywords = original.shaderKeywords;
-                    material.renderQueue = original.renderQueue;
-                }
-
-                Destroy(original);
+                Replace(_instancesContext, instance, bundle);
+                _instancesContext.RemoveRuntimeAsset(id);
+                _instancesContext.TryAddAssetIdentifierCorrespondence(id, bundle);
+                Destroy(instance);
             }
 
             foreach (var material in _created)
                 Destroy(material);
 
-            _originals.Clear();
+            _instances.Clear();
+            _instancesContext = null;
             _created.Clear();
+        }
+
+        // The replay's instance of a bundle material, in its place: found by its identifier from now on, and used by
+        // what used the bundle's.
+        private Material Instantiate(PlayerContext ctx, AssetIdentifier id, Material bundle)
+        {
+            var instance = new Material(bundle) { name = bundle.name };
+            _instances.Add(instance, (bundle, id));
+            _instancesContext = ctx;
+            ctx.AddRuntimeAsset(id, instance);
+            Replace(ctx, bundle, instance);
+            return instance;
+        }
+
+        // Makes what the replay draws with one material draw with another: its renderers, UI graphics and terrains,
+        // and the skybox while the replay has the scene (see GlobalRenderState otherwise).
+        private static void Replace(PlayerContext ctx, Material material, Material by)
+        {
+            foreach (var component in ctx.GetAllComponents())
+            {
+                switch (component)
+                {
+                    case Renderer r:
+                        var materials = r.sharedMaterials;
+                        var replaced = false;
+                        for (var i = 0; i < materials.Length; i++)
+                        {
+                            if (materials[i] != material)
+                                continue;
+                            materials[i] = by;
+                            replaced = true;
+                        }
+
+                        if (replaced)
+                            r.sharedMaterials = materials;
+                        break;
+                    case Graphic graphic when graphic.material == material:
+                        graphic.material = by;
+                        break;
+                    case Terrain terrain when terrain.materialTemplate == material:
+                        terrain.materialTemplate = by;
+                        break;
+                }
+            }
+
+            if (ctx.IsActive() && RenderSettings.skybox == material)
+                RenderSettings.skybox = by;
         }
 
         private static Material CreateMaterial(PlayerContext ctx, MaterialCreate materialCreate)
