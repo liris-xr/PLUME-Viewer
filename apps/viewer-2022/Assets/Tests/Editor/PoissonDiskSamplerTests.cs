@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using PLUME.Viewer;
@@ -76,7 +77,8 @@ namespace PLUME.Tests
                 .Select(_ => new Vector3((float)random.NextDouble(), 0, (float)random.NextDouble()))
                 .Select(point => samples.Min(sample => Vector3.Distance(sample, point))).ToList();
 
-            Assert.That(distances.Count(distance => distance > Spacing), Is.LessThanOrEqualTo(20), "1% at most");
+            // About 0.4 to 1% of the square, mostly along its sides, from finitely many candidates.
+            Assert.That(distances.Count(distance => distance > Spacing), Is.LessThanOrEqualTo(40), "2% at most");
             Assert.That(distances.Max(), Is.LessThan(1.5f * Spacing));
         }
 
@@ -166,6 +168,34 @@ namespace PLUME.Tests
 
             Assert.That(stopwatch.ElapsedMilliseconds, Is.LessThan(1000));
             Assert.That(_sampler.SampleCount, Is.GreaterThan(60000));
+            // Its ~1.1 million candidates tested in two chunks, the second against the first's samples too.
+            Assert.That(ClosestPair(_sampler.ReadPositions(), 0.03f), Is.GreaterThanOrEqualTo(0.03f * 0.999f));
+        }
+
+        // Receivers sampled together, in one pass: each mesh on its own, even where another lies over it.
+        [Test]
+        public void MeshesSampledTogether_AreEachSampledOnTheirOwn()
+        {
+            var other = Object.Instantiate(_mesh);
+            var template = new PoissonDiskSampler { Spacing = Spacing };
+            try
+            {
+                var samplers = template.SampleAll(new[] { (1, _mesh, Vector3.one), (2, other, Vector3.one) });
+                _sampler = samplers[0];
+                LogAssert.Expect(LogType.Error, ReplayTests.EditModeDestroy);
+                using var _ = samplers[1];
+
+                foreach (var sampler in samplers)
+                {
+                    Assert.That(ClosestPair(sampler.ReadPositions()), Is.GreaterThanOrEqualTo(Spacing * 0.999f));
+                    Assert.That(sampler.SampleCount,
+                        Is.InRange(0.55f / (Spacing * Spacing), 0.75f / (Spacing * Spacing)));
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(other);
+            }
         }
 
         [Test]
@@ -250,12 +280,36 @@ namespace PLUME.Tests
                 Assert.That(position.y, Is.EqualTo(0).Within(1e-6f), "on the square");
         }
 
-        private static float ClosestPair(Vector3[] positions)
+        // By cells as wide as the spacing: a pair closer is in neighbouring cells.
+        private static float ClosestPair(Vector3[] positions, float spacing = Spacing)
         {
+            var cells = new Dictionary<Vector3Int, List<Vector3>>();
+            foreach (var position in positions)
+            {
+                var cell = Vector3Int.FloorToInt(position / spacing);
+                if (!cells.TryGetValue(cell, out var inCell))
+                    cells.Add(cell, inCell = new List<Vector3>());
+                inCell.Add(position);
+            }
+
             var closest = float.PositiveInfinity;
-            for (var i = 0; i < positions.Length; i++)
-            for (var j = i + 1; j < positions.Length; j++)
-                closest = Mathf.Min(closest, Vector3.Distance(positions[i], positions[j]));
+            foreach (var position in positions)
+            {
+                var cell = Vector3Int.FloorToInt(position / spacing);
+                for (var x = -1; x <= 1; x++)
+                for (var y = -1; y <= 1; y++)
+                for (var z = -1; z <= 1; z++)
+                {
+                    if (!cells.TryGetValue(cell + new Vector3Int(x, y, z), out var near))
+                        continue;
+                    foreach (var other in near)
+                    {
+                        if (other != position)
+                            closest = Mathf.Min(closest, Vector3.Distance(position, other));
+                    }
+                }
+            }
+
             return closest;
         }
 

@@ -85,7 +85,7 @@ namespace PLUME.Viewer
         }
 
         /// <summary>How many samples, and so values, the mesh has.</summary>
-        internal int SampleCount { get; private set; }
+        internal int SampleCount { get; private protected set; }
 
         /// <summary>How many vertices the mesh has, as the geometry projected on must.</summary>
         internal int VertexCount => VertexBuffer.count;
@@ -127,20 +127,61 @@ namespace PLUME.Viewer
         /// </summary>
         /// <param name="worldScale">The lossy scale of the receiver in the world, e.g. where a density is kept.</param>
         /// <exception cref="MeshSamplingException">The mesh cannot be sampled. Nothing is left allocated.</exception>
-        internal SurfaceSampler SampleFor(int key, Mesh mesh, Vector3 worldScale)
+        internal SurfaceSampler SampleFor(int key, Mesh mesh, Vector3 worldScale) =>
+            SampleAll(new[] { (key, mesh, worldScale) })[0];
+
+        /// <summary>
+        /// The samples of several receivers' meshes, as <see cref="SampleFor"/> gives each, those not sampled yet
+        /// sampled together (see <see cref="InitializeAll"/>).
+        /// </summary>
+        /// <param name="receivers">Each receiver's key, distinct, its mesh and its lossy scale in the world.</param>
+        /// <exception cref="MeshSamplingException">A mesh cannot be sampled. Nothing is left allocated or retained.
+        /// </exception>
+        internal SurfaceSampler[] SampleAll(IReadOnlyList<(int Key, Mesh Mesh, Vector3 WorldScale)> receivers)
         {
             var samplings = Samplings;
-            if (samplings.TryGetValue(key, out var clone))
+            var clones = new SurfaceSampler[receivers.Count];
+            var fresh = new List<int>();
+            for (var i = 0; i < receivers.Count; i++)
             {
-                clone._users++;
-                return clone;
+                if (samplings.TryGetValue(receivers[i].Key, out var clone))
+                {
+                    clones[i] = clone.Retain();
+                    continue;
+                }
+
+                clones[i] = (SurfaceSampler)MemberwiseClone();
+                clones[i]._clones = null;
+                clones[i]._users = 1;
+                fresh.Add(i);
             }
 
-            clone = Instantiate(mesh, worldScale);
-            clone._samplings = samplings;
-            clone._key = key;
-            samplings.Add(key, clone);
-            return clone;
+            try
+            {
+                if (fresh.Count > 0)
+                    clones[fresh[0]].InitializeAll(fresh.Select(i => clones[i]).ToList(),
+                        fresh.Select(i => receivers[i].Mesh).ToList(),
+                        fresh.Select(i => receivers[i].WorldScale).ToList());
+            }
+            catch
+            {
+                for (var i = 0; i < clones.Length; i++)
+                {
+                    if (!fresh.Contains(i))
+                        clones[i].Dispose();
+                }
+
+                throw;
+            }
+
+            foreach (var i in fresh)
+            {
+                clones[i]._samplings = samplings;
+                clones[i]._key = receivers[i].Key;
+                samplings.Add(receivers[i].Key, clones[i]);
+            }
+
+            return clones;
         }
 
         /// <summary>The same samples, for one more set; it disposes them once done.</summary>
@@ -165,6 +206,27 @@ namespace PLUME.Viewer
         /// <summary>Samples <paramref name="mesh"/> on a clone, ending with <see cref="SetSamples"/>.</summary>
         /// <exception cref="MeshSamplingException">The mesh cannot be sampled. Nothing is left allocated.</exception>
         private protected abstract void Initialize(Mesh mesh, Vector3 worldScale);
+
+        /// <summary>Samples several meshes, each on its clone, one after the other unless a sampler does better.
+        /// </summary>
+        /// <exception cref="MeshSamplingException">A mesh cannot be sampled. Nothing is left allocated.</exception>
+        private protected virtual void InitializeAll(IReadOnlyList<SurfaceSampler> clones, IReadOnlyList<Mesh> meshes,
+            IReadOnlyList<Vector3> worldScales)
+        {
+            for (var i = 0; i < clones.Count; i++)
+            {
+                try
+                {
+                    clones[i].Initialize(meshes[i], worldScales[i]);
+                }
+                catch
+                {
+                    for (var made = 0; made < i; made++)
+                        clones[made].Free();
+                    throw;
+                }
+            }
+        }
 
         /// <param name="shader">The sampler's kernels, among which "project" adds a projection or a region.</param>
         /// <param name="readableMesh">The copy of <see cref="MakeReadableMeshCopy"/>, which the sampler then owns.
@@ -360,78 +422,124 @@ namespace PLUME.Viewer
         /// copy, or -1 when the submesh was dropped.</param>
         private protected static Mesh MakeReadableMeshCopy(Mesh nonReadableMesh, out int[] subMeshFirstTriangle)
         {
+            var copy = MakeReadableMeshCopies(new[] { nonReadableMesh }, out var subMeshFirstTriangles)[0];
+            subMeshFirstTriangle = subMeshFirstTriangles[0];
+            return copy;
+        }
+
+        /// <summary>The copies of <see cref="MakeReadableMeshCopy"/> of several meshes, their buffers read back from
+        /// the GPU together: one wait for all.</summary>
+        private protected static Mesh[] MakeReadableMeshCopies(IReadOnlyList<Mesh> meshes,
+            out int[][] subMeshFirstTriangles)
+        {
             // We were forced to do this because the Stanford Bunny model would disappear when changing the graphics buffer targets.
             // This is probably due to the fact that they are not readable when loading from the asset bundle.
             // TODO: find a way to make all mesh readable in the asset bundle
-            var meshCopy = new Mesh();
-
-            // Handle vertices
-            var verticesBuffer = nonReadableMesh.GetVertexBuffer(0);
-            var totalSize = verticesBuffer.stride * verticesBuffer.count;
-            var data = new byte[totalSize];
-            verticesBuffer.GetData(data);
-            meshCopy.SetVertexBufferParams(nonReadableMesh.vertexCount, nonReadableMesh.GetVertexAttributes());
-            meshCopy.SetVertexBufferData(data, 0, 0, totalSize);
-            verticesBuffer.Release();
-
-            // Handle triangles
-            var sourceIndices = ReadIndexBuffer(nonReadableMesh);
-            var subMeshCount = nonReadableMesh.subMeshCount;
-            var indices = new List<uint>(sourceIndices.Length);
-            subMeshFirstTriangle = new int[subMeshCount];
-
-            for (var i = 0; i < subMeshCount; i++)
-            {
-                var subMesh = nonReadableMesh.GetSubMesh(i);
-
-                if (subMesh.topology != MeshTopology.Triangles)
-                {
-                    subMeshFirstTriangle[i] = -1;
-                    continue;
-                }
-
-                subMeshFirstTriangle[i] = indices.Count / 3;
-                var indexCount = subMesh.indexCount - subMesh.indexCount % 3;
-
-                for (var j = 0; j < indexCount; j++)
-                    indices.Add((uint)(sourceIndices[subMesh.indexStart + j] + subMesh.baseVertex));
-            }
-
-            if (nonReadableMesh.vertexCount > ushort.MaxValue)
-            {
-                meshCopy.SetIndexBufferParams(indices.Count, IndexFormat.UInt32);
-                meshCopy.SetIndexBufferData(indices, 0, 0, indices.Count);
-            }
-            else
-            {
-                meshCopy.SetIndexBufferParams(indices.Count, IndexFormat.UInt16);
-                meshCopy.SetIndexBufferData(indices.Select(index => (ushort)index).ToArray(), 0, 0, indices.Count);
-            }
-
-            meshCopy.subMeshCount = 1;
-            meshCopy.SetSubMesh(0, new SubMeshDescriptor(0, indices.Count), MeshUpdateFlags.DontRecalculateBounds);
-
-            // Recalculate normals and bounds
-            meshCopy.RecalculateNormals();
-            meshCopy.RecalculateBounds();
-
-            return meshCopy;
-        }
-
-        private static uint[] ReadIndexBuffer(Mesh mesh)
-        {
-            var buffer = mesh.GetIndexBuffer();
-
-            if (buffer == null)
-                return Array.Empty<uint>();
-
+            var buffers = new List<GraphicsBuffer>();
+            var vertexReads = new AsyncGPUReadbackRequest[meshes.Count];
+            var indexReads = new AsyncGPUReadbackRequest?[meshes.Count];
+            var indexStrides = new int[meshes.Count];
             try
             {
-                return ReadIndices(buffer);
+                for (var m = 0; m < meshes.Count; m++)
+                {
+                    var vertices = meshes[m].GetVertexBuffer(0);
+                    buffers.Add(vertices);
+                    vertexReads[m] = AsyncGPUReadback.Request(vertices);
+                    var indices = meshes[m].GetIndexBuffer();
+                    if (indices == null)
+                        continue;
+                    buffers.Add(indices);
+                    indexStrides[m] = indices.stride;
+                    indexReads[m] = AsyncGPUReadback.Request(indices);
+                }
+
+                AsyncGPUReadback.WaitAllRequests();
             }
             finally
             {
-                buffer.Release();
+                foreach (var buffer in buffers)
+                    buffer.Release();
+            }
+
+            var copies = new Mesh[meshes.Count];
+            var firstTriangles = subMeshFirstTriangles = new int[meshes.Count][];
+            try
+            {
+                Copy();
+            }
+            catch
+            {
+                foreach (var copy in copies)
+                {
+                    if (copy != null)
+                        Object.Destroy(copy);
+                }
+
+                throw;
+            }
+
+            return copies;
+
+            void Copy()
+            {
+                for (var m = 0; m < meshes.Count; m++)
+                {
+                    var nonReadableMesh = meshes[m];
+                    if (vertexReads[m].hasError || indexReads[m] is { hasError: true })
+                        throw new InvalidOperationException(
+                            $"the buffers of mesh '{nonReadableMesh.name}' could not be read back");
+
+                    var meshCopy = copies[m] = new Mesh();
+                    var data = vertexReads[m].GetData<byte>();
+                    meshCopy.SetVertexBufferParams(nonReadableMesh.vertexCount, nonReadableMesh.GetVertexAttributes());
+                    meshCopy.SetVertexBufferData(data, 0, 0, data.Length);
+
+                    // Handle triangles
+                    var sourceIndices = indexReads[m] is not { } read ? Array.Empty<uint>()
+                        : indexStrides[m] == 2 ? read.GetData<ushort>().Select(index => (uint)index).ToArray()
+                        : read.GetData<uint>().ToArray();
+                    var subMeshCount = nonReadableMesh.subMeshCount;
+                    var indices = new List<uint>(sourceIndices.Length);
+                    var subMeshFirstTriangle = firstTriangles[m] = new int[subMeshCount];
+
+                    for (var i = 0; i < subMeshCount; i++)
+                    {
+                        var subMesh = nonReadableMesh.GetSubMesh(i);
+
+                        if (subMesh.topology != MeshTopology.Triangles)
+                        {
+                            subMeshFirstTriangle[i] = -1;
+                            continue;
+                        }
+
+                        subMeshFirstTriangle[i] = indices.Count / 3;
+                        var indexCount = subMesh.indexCount - subMesh.indexCount % 3;
+
+                        for (var j = 0; j < indexCount; j++)
+                            indices.Add((uint)(sourceIndices[subMesh.indexStart + j] + subMesh.baseVertex));
+                    }
+
+                    if (nonReadableMesh.vertexCount > ushort.MaxValue)
+                    {
+                        meshCopy.SetIndexBufferParams(indices.Count, IndexFormat.UInt32);
+                        meshCopy.SetIndexBufferData(indices, 0, 0, indices.Count);
+                    }
+                    else
+                    {
+                        meshCopy.SetIndexBufferParams(indices.Count, IndexFormat.UInt16);
+                        meshCopy.SetIndexBufferData(indices.Select(index => (ushort)index).ToArray(), 0, 0,
+                            indices.Count);
+                    }
+
+                    meshCopy.subMeshCount = 1;
+                    meshCopy.SetSubMesh(0, new SubMeshDescriptor(0, indices.Count),
+                        MeshUpdateFlags.DontRecalculateBounds);
+
+                    // Recalculate normals and bounds
+                    meshCopy.RecalculateNormals();
+                    meshCopy.RecalculateBounds();
+                }
             }
         }
 

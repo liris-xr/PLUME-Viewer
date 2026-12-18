@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.InteropServices;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -26,14 +27,17 @@ namespace PLUME.Viewer
 
         // The trials of a candidate per cell before the last takes each cell's remaining ones in turn: a cell r / √3
         // wide holds about 3 candidates where the surface is flat.
-        private const int Trials = 4;
+        private const int Trials = 2;
 
         private const int Phases = 27;
         private const int GroupSize = 64;
         private const int ScanGroupSize = 256;
 
-        // A candidate: its point and its number.
-        private const int CandidateStride = 16;
+        // A candidate: its point, its number, its triangle and its mesh.
+        private const int CandidateStride = 24;
+
+        // The candidates tested at once, 27 phases of 2^15 buckets: 28 MB with their buckets, whatever the spacing.
+        private const int ChunkCandidates = 27 << 15;
 
         // The display's texels per spacing: the blend, twice the spacing wide, then spans 4 texels.
         private const float TexelsPerSpacing = 2;
@@ -96,91 +100,286 @@ namespace PLUME.Viewer
             return points;
         }
 
-        private protected override void Initialize(Mesh mesh, Vector3 worldScale)
+        private protected override void Initialize(Mesh mesh, Vector3 worldScale) =>
+            InitializeAll(new SurfaceSampler[] { this }, new[] { mesh }, new[] { worldScale });
+
+        // Every mesh in one pass on the GPU (see PoissonDiskSampler.compute), its dispatches shared: their candidates a
+        // chunk at a time, each tested against the samples of its mesh only; then each mesh's samples to its clone.
+        private protected override void InitializeAll(IReadOnlyList<SurfaceSampler> clones, IReadOnlyList<Mesh> meshes,
+            IReadOnlyList<Vector3> worldScales)
         {
-            Mesh readableMeshCopy = null;
-            GraphicsBuffer vertexBuffer = null;
-            GraphicsBuffer indexBuffer = null;
-            GraphicsBuffer points = null;
-            GraphicsBuffer positions = null;
-            GraphicsBuffer normals = null;
-            GraphicsBuffer cellStarts = null;
+            var count = clones.Count;
+            var samplers = new PoissonDiskSampler[count];
+            var copies = new Mesh[count];
+            var owned = new List<GraphicsBuffer>();
             var temporary = new List<GraphicsBuffer>();
+
+            void Release(GraphicsBuffer buffer)
+            {
+                temporary.Remove(buffer);
+                buffer.Release();
+            }
+
+            GraphicsBuffer Temporary(int length, int stride)
+            {
+                var buffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, Math.Max(1, length), stride);
+                temporary.Add(buffer);
+                return buffer;
+            }
 
             try
             {
                 if (!(Spacing > 0))
-                    throw new MeshSamplingException($"Mesh '{mesh.name}' cannot be sampled {Spacing} m apart.");
-
-                readableMeshCopy = MakeReadableMeshCopy(mesh, out var subMeshFirstTriangle);
-                readableMeshCopy.indexBufferTarget |= GraphicsBuffer.Target.Raw;
-                readableMeshCopy.vertexBufferTarget |= GraphicsBuffer.Target.Raw;
-                vertexBuffer = readableMeshCopy.GetVertexBuffer(0);
-                indexBuffer = readableMeshCopy.GetIndexBuffer();
-                if (indexBuffer.count < 3)
-                    throw new MeshSamplingException($"Mesh '{mesh.name}' has no triangles to sample.");
+                    throw new MeshSamplingException($"Mesh '{meshes[0].name}' cannot be sampled {Spacing} m apart.");
 
                 var shader = Resources.Load<ComputeShader>(Kernels);
-                SetSamples(shader, readableMeshCopy, vertexBuffer, indexBuffer, subMeshFirstTriangle, 0);
-                GraphicsBuffer Temporary(int count, int stride)
+                var firstVertex = new int[count + 1];
+                var firstTriangle = new uint[count + 1];
+                var made = MakeReadableMeshCopies(meshes, out var subMeshFirstTriangles);
+                Array.Copy(made, copies, count);
+                for (var m = 0; m < count; m++)
                 {
-                    var buffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, Math.Max(1, count), stride);
-                    temporary.Add(buffer);
-                    return buffer;
+                    samplers[m] = (PoissonDiskSampler)clones[m];
+                    var subMeshFirstTriangle = subMeshFirstTriangles[m];
+                    copies[m].indexBufferTarget |= GraphicsBuffer.Target.Raw;
+                    copies[m].vertexBufferTarget |= GraphicsBuffer.Target.Raw;
+                    var vertexBuffer = copies[m].GetVertexBuffer(0);
+                    owned.Add(vertexBuffer);
+                    var indexBuffer = copies[m].GetIndexBuffer();
+                    owned.Add(indexBuffer);
+                    if (indexBuffer.count < 3)
+                        throw new MeshSamplingException($"Mesh '{meshes[m].name}' has no triangles to sample.");
+                    samplers[m].SetSamples(shader, copies[m], vertexBuffer, indexBuffer, subMeshFirstTriangle, 0);
+                    firstVertex[m + 1] = firstVertex[m] + vertexBuffer.count;
+                    firstTriangle[m + 1] = firstTriangle[m] + (uint)indexBuffer.count / 3;
                 }
 
-                var acceptedIds = SampleOnGpu(shader, mesh.name, Temporary, out var sampleCount);
+                // The meshes' triangles in one list, in the world's scale, with their candidates.
+                var triangleCount = (int)firstTriangle[count];
+                var positions = Temporary(firstVertex[count], 12);
+                var triangles = Temporary(triangleCount, 12);
+                var meshFirstTriangle = Temporary(count, sizeof(uint));
+                meshFirstTriangle.SetData(firstTriangle, 0, 0, count);
+                var triangleStarts = Temporary(triangleCount + 1, sizeof(uint));
+                Clear(shader, triangleStarts, 0, triangleCount + 1);
+                shader.SetFloat("density", CandidatesPerSpacingSquared / (Spacing * Spacing));
+                shader.SetInt("n_meshes", count);
+                shader.SetInt("n_triangles", triangleCount);
+                shader.SetFloat("inverse_cell_size", Mathf.Sqrt(3) / Spacing);
+                shader.SetFloat("radius_squared", Spacing * Spacing);
 
-                // Ordered by the bake's hash grid, cells twice the spacing wide (MeshColorBake.compute).
-                var tableSize = 2 * sampleCount + 1;
-                points = new GraphicsBuffer(GraphicsBuffer.Target.Structured, sampleCount, Marshal.SizeOf<Point>());
-                positions = new GraphicsBuffer(GraphicsBuffer.Target.Structured, sampleCount, 12);
-                normals = new GraphicsBuffer(GraphicsBuffer.Target.Structured, sampleCount, 12);
-                cellStarts = new GraphicsBuffer(GraphicsBuffer.Target.Structured, tableSize + 1, sizeof(uint));
-                var cellFill = Temporary(tableSize, sizeof(uint));
-                Clear(shader, cellStarts, 0);
-                Clear(shader, cellFill, 0);
+                void BindBatch(int kernel)
+                {
+                    Bind(shader, kernel, "batch_positions", positions);
+                    Bind(shader, kernel, "batch_triangles", triangles);
+                    shader.SetBuffer(kernel, "mesh_first_triangle", meshFirstTriangle);
+                    Bind(shader, kernel, "triangle_start", triangleStarts);
+                }
+
+                var gather = shader.FindKernel("gather_triangles");
+                BindBatch(gather);
+                for (var m = 0; m < count; m++)
+                {
+                    samplers[m].BindMesh(shader, gather, worldScales[m]);
+                    shader.SetInt("first_vertex", firstVertex[m]);
+                    shader.SetInt("first_triangle", (int)firstTriangle[m]);
+                    var meshTriangles = (int)(firstTriangle[m + 1] - firstTriangle[m]);
+                    shader.SetInt("n_mesh_triangles", meshTriangles);
+                    Dispatch(shader, gather, meshTriangles);
+                }
+
+                Scan(shader, triangleStarts, triangleCount + 1, Temporary);
+                var read = new uint[count + 1];
+                triangleStarts.GetData(read, 0, triangleCount, 1);
+                if (read[0] > int.MaxValue)
+                    throw new MeshSamplingException(
+                        $"Meshes covering about {read[0] / CandidatesPerSpacingSquared * Spacing * Spacing:N0} m² in " +
+                        $"the world are too large to sample {Spacing} m apart: sample them further apart.");
+                var candidateCount = (int)read[0];
+
+                // The chunks' candidates and buckets, the same buffers for each.
+                var chunkSize = Math.Min(candidateCount, ChunkCandidates);
+                var maxBucketsPerPhase = Mathf.NextPowerOfTwo((chunkSize + Phases - 1) / Phases);
+                var candidates = Temporary(chunkSize, CandidateStride);
+                var bucketStarts = Temporary(maxBucketsPerPhase * Phases + 1, sizeof(uint));
+                var bucketFill = Temporary(maxBucketsPerPhase * Phases, sizeof(uint));
+                var keptCount = Temporary(2, sizeof(uint));
+                // The samples kept, grown as needed, and their grid, rebuilt after each chunk but the last.
+                var keptIds = Temporary(candidateCount / 8 + 1024, sizeof(uint));
+                var keptStarts = Temporary(1, sizeof(uint));
+                var keptFill = Temporary(1, sizeof(uint));
+                var keptSorted = Temporary(1, CandidateStride);
+                var kept = 0;
+                var gridded = 0;
+
+                var kernels = new[]
+                {
+                    "cell_counts", "place_candidates", "select_samples", "count_kept", "append_kept", "kept_cells",
+                    "place_kept", "mesh_count", "mesh_scatter", "hash_count", "hash_place"
+                }.ToDictionary(name => name, shader.FindKernel);
+                foreach (var kernel in kernels.Values)
+                    BindBatch(kernel);
+
+                for (var first = 0; first < candidateCount; first += chunkSize)
+                {
+                    var chunk = Math.Min(chunkSize, candidateCount - first);
+                    var bucketsPerPhase = Mathf.NextPowerOfTwo((chunk + Phases - 1) / Phases);
+                    var buckets = bucketsPerPhase * Phases;
+                    shader.SetInt("first_candidate", first);
+                    shader.SetInt("n_candidates", chunk);
+                    shader.SetInt("buckets_per_phase", bucketsPerPhase);
+                    shader.SetInt("n_kept", gridded);
+                    shader.SetInt("kept_buckets", Mathf.NextPowerOfTwo(Math.Max(1, gridded)));
+                    foreach (var kernel in kernels.Values)
+                    {
+                        Bind(shader, kernel, "bucket_start", bucketStarts);
+                        shader.SetBuffer(kernel, "bucket_fill", bucketFill);
+                        shader.SetBuffer(kernel, "candidates", candidates);
+                        shader.SetBuffer(kernel, "kept_count", keptCount);
+                        shader.SetBuffer(kernel, "kept_ids", keptIds);
+                        Bind(shader, kernel, "kept_start", keptStarts);
+                        shader.SetBuffer(kernel, "kept_fill", keptFill);
+                        Bind(shader, kernel, "kept_sorted", keptSorted);
+                    }
+
+                    Clear(shader, bucketStarts, 0, buckets + 1);
+                    Clear(shader, bucketFill, 0, buckets);
+                    Dispatch(shader, kernels["cell_counts"], chunk);
+                    Scan(shader, bucketStarts, buckets + 1, Temporary);
+                    Dispatch(shader, kernels["place_candidates"], chunk);
+                    Clear(shader, bucketFill, 0, buckets);
+
+                    for (var trial = 0; trial <= Trials; trial++)
+                    {
+                        shader.SetInt("trial", trial);
+                        shader.SetInt("sweep", trial == Trials ? 1 : 0);
+                        for (var phase = 0; phase < Phases; phase++)
+                        {
+                            shader.SetInt("phase", phase);
+                            Dispatch(shader, kernels["select_samples"], bucketsPerPhase);
+                        }
+                    }
+
+                    keptCount.SetData(new[] { 0u, (uint)kept });
+                    Dispatch(shader, kernels["count_kept"], chunk);
+                    keptCount.GetData(read, 0, 0, 1);
+                    var keptNow = kept + (int)read[0];
+                    if (keptNow > keptIds.count)
+                    {
+                        var grown = Temporary(Math.Max(keptNow, 2 * keptIds.count), sizeof(uint));
+                        Copy(shader, keptIds, grown, kept);
+                        Release(keptIds);
+                        keptIds = grown;
+                        shader.SetBuffer(kernels["append_kept"], "kept_ids", keptIds);
+                    }
+
+                    Dispatch(shader, kernels["append_kept"], chunk);
+                    kept = keptNow;
+                    if (first + chunk >= candidateCount)
+                        break;
+
+                    // The grid of the samples kept so far, for the next chunks.
+                    var keptBuckets = Mathf.NextPowerOfTwo(kept);
+                    if (keptBuckets > keptFill.count || kept > keptSorted.count)
+                    {
+                        Release(keptStarts);
+                        Release(keptFill);
+                        Release(keptSorted);
+                        keptStarts = Temporary(keptBuckets + 1, sizeof(uint));
+                        keptFill = Temporary(keptBuckets, sizeof(uint));
+                        keptSorted = Temporary(kept, CandidateStride);
+                    }
+
+                    gridded = kept;
+                    shader.SetInt("n_kept", kept);
+                    shader.SetInt("kept_buckets", keptBuckets);
+                    foreach (var name in new[] { "kept_cells", "place_kept" })
+                    {
+                        shader.SetBuffer(kernels[name], "kept_ids", keptIds);
+                        Bind(shader, kernels[name], "kept_start", keptStarts);
+                        shader.SetBuffer(kernels[name], "kept_fill", keptFill);
+                        Bind(shader, kernels[name], "kept_sorted", keptSorted);
+                    }
+
+                    Clear(shader, keptStarts, 0, keptBuckets + 1);
+                    Clear(shader, keptFill, 0, keptBuckets);
+                    Dispatch(shader, kernels["kept_cells"], kept);
+                    Scan(shader, keptStarts, keptBuckets + 1, Temporary);
+                    Dispatch(shader, kernels["place_kept"], kept);
+                }
+
+                // Grouped by mesh, each mesh's then ordered by the bake's hash grid, cells twice the spacing wide
+                // (MeshColorBake.compute).
+                var meshStarts = Temporary(count + 1, sizeof(uint));
+                var meshFill = Temporary(count, sizeof(uint));
+                var meshIds = Temporary(kept, sizeof(uint));
+                Clear(shader, meshStarts, 0, count + 1);
+                Clear(shader, meshFill, 0, count);
+                shader.SetInt("n_kept", kept);
+                foreach (var name in new[] { "mesh_count", "mesh_scatter", "hash_count", "hash_place" })
+                {
+                    shader.SetBuffer(kernels[name], "kept_ids", keptIds);
+                    Bind(shader, kernels[name], "mesh_start", meshStarts);
+                    shader.SetBuffer(kernels[name], "mesh_fill", meshFill);
+                    shader.SetBuffer(kernels[name], "mesh_ids", meshIds);
+                }
+
+                Dispatch(shader, kernels["mesh_count"], kept);
+                Scan(shader, meshStarts, count + 1, Temporary);
+                Dispatch(shader, kernels["mesh_scatter"], kept);
+                meshStarts.GetData(read);
+
                 shader.SetFloat("points_inverse_radius", 1 / (2 * Spacing));
-                shader.SetInt("points_table_size", tableSize);
-                shader.SetInt("n_samples", sampleCount);
-                var count = shader.FindKernel("hash_count");
-                BindMesh(shader, count);
-                shader.SetBuffer(count, "accepted_ids", acceptedIds);
-                shader.SetBuffer(count, "cell_start", cellStarts);
-                Dispatch(shader, count, sampleCount);
-                Scan(shader, cellStarts, tableSize + 1, Temporary);
-                var place = shader.FindKernel("hash_place");
-                BindMesh(shader, place);
-                shader.SetBuffer(place, "accepted_ids", acceptedIds);
-                shader.SetBuffer(place, "cell_start", cellStarts);
-                shader.SetBuffer(place, "cell_fill", cellFill);
-                shader.SetBuffer(place, "sorted_points", points);
-                shader.SetBuffer(place, "sorted_positions", positions);
-                shader.SetBuffer(place, "sorted_normals", normals);
-                Dispatch(shader, place, sampleCount);
+                for (var m = 0; m < count; m++)
+                {
+                    var sampleCount = (int)(read[m + 1] - read[m]);
+                    var tableSize = 2 * sampleCount + 1;
+                    var points = Owned(sampleCount, Marshal.SizeOf<Point>());
+                    var pointPositions = Owned(sampleCount, 12);
+                    var normals = Owned(sampleCount, 12);
+                    var cellStarts = Owned(tableSize + 1, sizeof(uint));
+                    var cellFill = Temporary(tableSize, sizeof(uint));
+                    Clear(shader, cellStarts, 0, tableSize + 1);
+                    Clear(shader, cellFill, 0, tableSize);
+                    shader.SetInt("points_table_size", tableSize);
+                    shader.SetInt("first_sample", (int)read[m]);
+                    shader.SetInt("n_samples", sampleCount);
+                    shader.SetInt("first_triangle", (int)firstTriangle[m]);
+                    Bind(shader, kernels["hash_count"], "cell_start", cellStarts);
+                    Dispatch(shader, kernels["hash_count"], sampleCount);
+                    Scan(shader, cellStarts, tableSize + 1, Temporary);
+                    var place = kernels["hash_place"];
+                    samplers[m].BindMesh(shader, place, worldScales[m]);
+                    Bind(shader, place, "cell_start", cellStarts);
+                    shader.SetBuffer(place, "cell_fill", cellFill);
+                    shader.SetBuffer(place, "sorted_points", points);
+                    shader.SetBuffer(place, "sorted_positions", pointPositions);
+                    shader.SetBuffer(place, "sorted_normals", normals);
+                    Dispatch(shader, place, sampleCount);
 
-                SetSamples(shader, readableMeshCopy, vertexBuffer, indexBuffer, subMeshFirstTriangle, sampleCount);
-                _points = points;
-                _positions = positions;
-                _normals = normals;
-                _cellStarts = cellStarts;
-                _scale = worldScale;
+                    var sampler = samplers[m];
+                    sampler.SampleCount = sampleCount;
+                    sampler._points = points;
+                    sampler._positions = pointPositions;
+                    sampler._normals = normals;
+                    sampler._cellStarts = cellStarts;
+                    sampler._scale = worldScales[m];
+                }
             }
             catch (Exception e)
             {
-                cellStarts?.Release();
-                normals?.Release();
-                positions?.Release();
-                points?.Release();
-                indexBuffer?.Release();
-                vertexBuffer?.Release();
-                if (readableMeshCopy != null)
-                    Object.Destroy(readableMeshCopy);
+                foreach (var buffer in owned)
+                    buffer.Release();
+                foreach (var copy in copies)
+                {
+                    if (copy != null)
+                        Object.Destroy(copy);
+                }
 
                 if (e is MeshSamplingException)
                     throw;
 
-                throw new MeshSamplingException($"Mesh '{mesh.name}' could not be sampled: {e.Message}", e);
+                throw new MeshSamplingException($"Meshes could not be sampled: {e.Message}", e);
             }
             finally
             {
@@ -188,123 +387,63 @@ namespace PLUME.Viewer
                     buffer.Release();
             }
 
-            void BindMesh(ComputeShader shader, int kernel)
+            GraphicsBuffer Owned(int length, int stride)
             {
-                shader.SetBuffer(kernel, "vertex_buffer", VertexBuffer);
-                shader.SetInt("vertex_buffer_stride", VertexBuffer.stride);
-                shader.SetInt("vertex_buffer_position_offset", VertexPositionOffset);
-                shader.SetInt("vertex_buffer_normal_offset", VertexNormalOffset);
-                shader.SetBuffer(kernel, "index_buffer", IndexBuffer);
-                shader.SetInt("index_buffer_stride", IndexBuffer.stride);
-                shader.SetVector("scale", worldScale);
-                shader.SetInt("n_triangles", IndexBuffer.count / 3);
-            }
-
-            // Poisson disk samples, no two closer than the spacing (Bowers et al. 2010, see PoissonDiskSampler.compute):
-            // the numbers of the candidates kept, and how many.
-            GraphicsBuffer SampleOnGpu(ComputeShader shader, string meshName,
-                Func<int, int, GraphicsBuffer> temporaryBuffer, out int sampleCount)
-            {
-                var triangleCount = IndexBuffer.count / 3;
-                shader.SetFloat("density", CandidatesPerSpacingSquared / (Spacing * Spacing));
-                var triangleStarts = temporaryBuffer(triangleCount + 1, sizeof(uint));
-                var countCandidates = shader.FindKernel("count_candidates");
-                BindMesh(shader, countCandidates);
-                shader.SetBuffer(countCandidates, "triangle_start", triangleStarts);
-                Dispatch(shader, countCandidates, triangleCount + 1);
-                Scan(shader, triangleStarts, triangleCount + 1, temporaryBuffer);
-                var total = new uint[1];
-                triangleStarts.GetData(total, 0, triangleCount, 1);
-
-                // A surface smaller than the spacing still gets a sample: a candidate on its first triangle.
-                if (total[0] == 0)
-                {
-                    Clear(shader, triangleStarts, 1);
-                    triangleStarts.SetData(new uint[] { 0 }, 0, 0, 1);
-                    total[0] = 1;
-                }
-
-                if (total[0] > SystemInfo.maxGraphicsBufferSize / CandidateStride)
-                    throw new MeshSamplingException(
-                        $"Mesh '{meshName}' covers about {total[0] / CandidatesPerSpacingSquared * Spacing * Spacing:N0}" +
-                        $" m² in the world, more than a GPU buffer holds candidates {Spacing} m apart for: sample it " +
-                        "further apart.");
-
-                var candidateCount = (int)total[0];
-                var bucketsPerPhase = candidateCount / Phases + 1;
-                var bucketCount = bucketsPerPhase * Phases;
-                shader.SetInt("n_candidates", candidateCount);
-                shader.SetInt("buckets_per_phase", bucketsPerPhase);
-                shader.SetFloat("inverse_cell_size", Mathf.Sqrt(3) / Spacing);
-                shader.SetFloat("radius_squared", Spacing * Spacing);
-
-                var bucketStarts = temporaryBuffer(bucketCount + 1, sizeof(uint));
-                var bucketFill = temporaryBuffer(bucketCount, sizeof(uint));
-                var candidates = temporaryBuffer(candidateCount, CandidateStride);
-                Clear(shader, bucketStarts, 0);
-                Clear(shader, bucketFill, 0);
-                foreach (var name in new[]
-                         {
-                             "cell_counts", "place_candidates", "select_samples", "compact",
-                             "hash_count", "hash_place"
-                         })
-                {
-                    var kernel = shader.FindKernel(name);
-                    BindMesh(shader, kernel);
-                    shader.SetBuffer(kernel, "triangle_start", triangleStarts);
-                    shader.SetBuffer(kernel, "bucket_start", bucketStarts);
-                    shader.SetBuffer(kernel, "bucket_fill", bucketFill);
-                    shader.SetBuffer(kernel, "candidates", candidates);
-                }
-
-                Dispatch(shader, shader.FindKernel("cell_counts"), candidateCount);
-                Scan(shader, bucketStarts, bucketCount + 1, temporaryBuffer);
-
-                // Trials only as far as the fullest bucket's candidates.
-                var mostCandidates = temporaryBuffer(1, sizeof(uint));
-                Clear(shader, mostCandidates, 0);
-                var place = shader.FindKernel("place_candidates");
-                shader.SetBuffer(place, "most_candidates", mostCandidates);
-                Dispatch(shader, place, candidateCount);
-                Clear(shader, bucketFill, 0);
-                mostCandidates.GetData(total);
-                var trials = Math.Min(Trials, (int)total[0] - 1);
-
-                var select = shader.FindKernel("select_samples");
-                for (var trial = 0; trial <= trials; trial++)
-                {
-                    shader.SetInt("trial", trial);
-                    shader.SetInt("sweep", trial == Trials ? 1 : 0);
-                    for (var phase = 0; phase < Phases; phase++)
-                    {
-                        shader.SetInt("phase", phase);
-                        Dispatch(shader, select, bucketsPerPhase);
-                    }
-                }
-
-                var acceptedCount = temporaryBuffer(1, sizeof(uint));
-                var acceptedIds = temporaryBuffer(candidateCount, sizeof(uint));
-                Clear(shader, acceptedCount, 0);
-                var compact = shader.FindKernel("compact");
-                shader.SetBuffer(compact, "accepted_count", acceptedCount);
-                shader.SetBuffer(compact, "accepted_ids", acceptedIds);
-                Dispatch(shader, compact, candidateCount);
-                acceptedCount.GetData(total);
-                sampleCount = (int)total[0];
-                return acceptedIds;
+                var buffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, Math.Max(1, length), stride);
+                owned.Add(buffer);
+                return buffer;
             }
         }
 
-        private static void Dispatch(ComputeShader shader, int kernel, int threads) =>
-            shader.SplitDispatch(kernel, (threads + GroupSize - 1) / GroupSize, 1);
+        // Binds a mesh's rest pose, as MeshData.cginc declares it, and its scale in the world.
+        private void BindMesh(ComputeShader shader, int kernel, Vector3 worldScale)
+        {
+            shader.SetBuffer(kernel, "vertex_buffer", VertexBuffer);
+            shader.SetInt("vertex_buffer_stride", VertexBuffer.stride);
+            shader.SetInt("vertex_buffer_position_offset", VertexPositionOffset);
+            shader.SetInt("vertex_buffer_normal_offset", VertexNormalOffset);
+            shader.SetBuffer(kernel, "index_buffer", IndexBuffer);
+            shader.SetInt("index_buffer_stride", IndexBuffer.stride);
+            shader.SetVector("scale", worldScale);
+        }
 
-        private static void Clear(ComputeShader shader, GraphicsBuffer buffer, uint value)
+        // A buffer under its read-only name and the one its maker writes it by (PoissonDiskSampler.compute).
+        private static void Bind(ComputeShader shader, int kernel, string name, GraphicsBuffer buffer)
+        {
+            shader.SetBuffer(kernel, name, buffer);
+            var written = name switch
+            {
+                "batch_positions" => "batch_positions_out",
+                "batch_triangles" => "batch_triangles_out",
+                "kept_sorted" => "kept_sorted_out",
+                _ => name.Replace("_start", "_tally")
+            };
+            shader.SetBuffer(kernel, written, buffer);
+        }
+
+        private static void Dispatch(ComputeShader shader, int kernel, int threads)
+        {
+            if (threads > 0)
+                shader.SplitDispatch(kernel, (threads + GroupSize - 1) / GroupSize, 1);
+        }
+
+        private static void Clear(ComputeShader shader, GraphicsBuffer buffer, uint value, int count)
         {
             var kernel = shader.FindKernel("clear");
             shader.SetBuffer(kernel, "clear_target", buffer);
-            shader.SetInt("clear_count", buffer.count);
+            shader.SetInt("clear_count", count);
             shader.SetInt("clear_value", (int)value);
-            Dispatch(shader, kernel, buffer.count);
+            Dispatch(shader, kernel, count);
+        }
+
+        // The first values of a buffer into another.
+        private static void Copy(ComputeShader shader, GraphicsBuffer source, GraphicsBuffer destination, int count)
+        {
+            var kernel = shader.FindKernel("copy");
+            shader.SetBuffer(kernel, "scan_buffer", source);
+            shader.SetBuffer(kernel, "clear_target", destination);
+            shader.SetInt("clear_count", count);
+            Dispatch(shader, kernel, count);
         }
 
         // An exclusive prefix sum of the first count values, in place: blocks scanned, their sums scanned likewise,
