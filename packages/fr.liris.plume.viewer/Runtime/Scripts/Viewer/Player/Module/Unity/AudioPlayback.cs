@@ -29,7 +29,8 @@ namespace PLUME.Viewer.Player.Module.Unity
         // The clip stops then (SetScheduledEndTime).
         private double _endTime = double.PositiveInfinity;
 
-        // Set by a seek while the source does not play: the next play starts there.
+        // Where Unity starts every play: the position the application set last (in any state), until Stop. A clip that
+        // ends keeps it.
         private double _startPosition;
 
         // The record has the polled state of a frame before its commands: a play or stop the polled state did, and the
@@ -37,7 +38,6 @@ namespace PLUME.Viewer.Player.Module.Unity
         private double _polledPlayTime = double.NaN;
         private bool _pausedBeforePolledPlay;
         private double _positionBeforePolledPlay;
-        private double _startPositionBeforePolledPlay;
         private double _polledStopTime = double.NaN;
         private double _positionAtPolledStop;
 
@@ -45,15 +45,14 @@ namespace PLUME.Viewer.Player.Module.Unity
         /// little.</summary>
         public int Seeks { get; private set; }
 
-        /// <summary>Play or PlayDelayed, PlayScheduled: plays the clip from the start, after the delay.</summary>
+        /// <summary>Play or PlayDelayed, PlayScheduled: plays the clip from the position the application set last
+        /// (the start after Stop), after the delay.</summary>
         public void Play(double time, double delay)
         {
             _playing = true;
             _paused = false;
             _anchorTime = time + Math.Max(delay, 0);
-            // After a play the polled state started at the same instant, which took the start position already.
-            _position = time == _polledPlayTime ? _startPositionBeforePolledPlay : _startPosition;
-            _startPosition = 0;
+            _position = _startPosition;
             _endTime = double.PositiveInfinity;
         }
 
@@ -72,10 +71,16 @@ namespace PLUME.Viewer.Player.Module.Unity
 
         public void Stop()
         {
+            End();
+            _startPosition = 0;
+        }
+
+        // Stopped by itself, at the end of the clip, or by Stop.
+        private void End()
+        {
             _playing = false;
             _paused = false;
             _position = 0;
-            _startPosition = 0;
         }
 
         public void Pause(double time)
@@ -131,9 +136,10 @@ namespace PLUME.Viewer.Player.Module.Unity
             _position = _positionBeforePolledPlay;
         }
 
-        /// <summary>The application set the position, in seconds of the clip.</summary>
+        /// <summary>The application set the position, in seconds of the clip: also where the next plays start.</summary>
         public void Seek(double time, double position)
         {
+            _startPosition = position;
             if (_playing)
             {
                 // A play not started yet starts from there.
@@ -144,10 +150,6 @@ namespace PLUME.Viewer.Player.Module.Unity
             else if (_paused)
             {
                 _position = position;
-            }
-            else
-            {
-                _startPosition = position;
             }
         }
 
@@ -170,7 +172,7 @@ namespace PLUME.Viewer.Player.Module.Unity
 
         /// <summary>
         /// The polled AudioSource.isPlaying. A play no command started (e.g. play on awake, or a keyframe replayed
-        /// after a seek) starts from the start, or from <paramref name="position"/>; a clip that ended stops.
+        /// after a seek) starts where Play would, or from <paramref name="position"/>; a clip that ended stops.
         /// </summary>
         /// <param name="position">Where the clip is then, in seconds of the clip, as a keyframe records it: a playing
         /// clip goes on from there at the current rate; a clip not playing is paused there (a stopped one has no
@@ -182,14 +184,13 @@ namespace PLUME.Viewer.Player.Module.Unity
                 _polledPlayTime = time;
                 _pausedBeforePolledPlay = _paused;
                 _positionBeforePolledPlay = _position;
-                _startPositionBeforePolledPlay = _startPosition;
                 Play(time, 0);
             }
             else if (!playing && _playing && time >= _anchorTime && !_held)
             {
                 _polledStopTime = time;
                 _positionAtPolledStop = PositionAt(time);
-                Stop();
+                End();
             }
 
             if (!position.HasValue)
