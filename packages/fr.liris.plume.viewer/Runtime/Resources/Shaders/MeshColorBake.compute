@@ -1,0 +1,591 @@
+#include "../../Shaders/MeshData.cginc"
+#include "../../Shaders/SplitDispatch.cginc"
+#include "../../Shaders/SurfaceSamples.cginc"
+#include "../../Shaders/MeshColors.cginc"
+
+// Bakes the values of a receiver's mesh for display (MeshColorLayout.Bake), by the sampler's source (_grid, _points):
+// the largest magnitude, which the texels are divided by (max_abs, finish_scale); the values shared by the triangles
+// at each corner and along each side, the mean of theirs (shared_vertices_*, shared_edges_*); the finest level, inside
+// each triangle from the samples, on its sides from the shared values (bake_*); each coarser level from the one before
+// (downsample); then the texels copied to the texture (to_texture). Or at the vertices: the points of a mesh too fine
+// for patches (gather_vertices), the vertex values as they are (copy_vertices). No atomics but the largest magnitude,
+// an exact maximum: the same bake for the same values.
+
+// The lattice points of a level, each patch's from its first point: (patch, triangle, first point), by first point.
+struct work_item
+{
+    uint patch;
+    uint triangle_index;
+    uint first_point;
+};
+
+// A triangle's corners are 0: its first corner, at (r, 0); 1: its second, at (0, r); 2: its third, at (0, 0); its sides
+// 0: from its third corner to its first, y = 0; 1: from its third to its second, x = 0; 2: from its second to its first,
+// x + y = r.
+
+// A side shared by triangles: its resolution, the lowest of theirs; where its points between its ends are in the shared
+// values, from its end at the lower vertex; its two vertices; and the triangles holding it, triangle << 2 | side.
+struct shared_edge
+{
+    uint first_value;
+    uint resolution;
+    uint low_vertex;
+    uint high_vertex;
+    uint first_incident;
+    uint incident_count;
+};
+
+StructuredBuffer<mesh_color_patch> patches;
+StructuredBuffer<work_item> work;
+uint work_start;
+uint work_count;
+uint point_count;
+uint level;
+
+uint texels_width;
+RWStructuredBuffer<float> texels;
+RWTexture2D<float> texture_out;
+uint texel_count;
+
+// The shared values: one per vertex (those at the same rest position are one), then the points of each edge between
+// its ends; each triangle's sides as edges, each vertex's triangles, triangle << 2 | corner.
+StructuredBuffer<mesh_color_triangle> display_triangles;
+StructuredBuffer<uint> welded_vertices;
+StructuredBuffer<uint3> side_edges;
+StructuredBuffer<shared_edge> edges;
+StructuredBuffer<uint> edge_incidents;
+StructuredBuffer<uint> vertex_first_incident;
+StructuredBuffer<uint> vertex_incidents;
+RWStructuredBuffer<float> shared_values;
+uint n_shared_vertices;
+uint n_edges;
+
+// The largest magnitude of the values, as float bits.
+RWStructuredBuffer<uint> scale;
+uint n_values;
+
+// The receiver's normals beside its positions in vertex_buffer, or -1 for none: then the triangles'.
+int vertex_buffer_normal_offset;
+
+// The values at the samples; the grid's offsets of each triangle's samples.
+StructuredBuffer<float> samples_value_buffer;
+StructuredBuffer<uint> triangles_samples_index_offset_buffer;
+
+// The points (PoissonDiskSampler): their positions and normals in the rest pose scaled to the world, ordered by cell
+// hash, and where each hash entry starts; the radius of the kernel, as wide as a cell.
+float3 points_scale;
+float points_radius;
+float points_inverse_radius;
+uint points_table_size;
+StructuredBuffer<float3> points_position_buffer;
+StructuredBuffer<float3> points_normal_buffer;
+StructuredBuffer<uint> points_cell_start_buffer;
+
+RWStructuredBuffer<float> vertex_values;
+uint n_vertices;
+
+#define GROUP_SIZE 64
+
+// By its bits: isnan may be compiled away.
+bool is_nan(const float value)
+{
+    return (asuint(value) & 0x7FFFFFFFu) > 0x7F800000u;
+}
+
+// SplitDispatch counts groups.
+uint thread_index(const uint id)
+{
+    return id + x_dispatch_index * dispatch_max_thread_group * GROUP_SIZE;
+}
+
+// The work item holding the point: the last whose first point is not after it.
+work_item find_work(const uint point_index)
+{
+    uint low = work_start;
+    uint high = work_start + work_count - 1;
+    while (low < high)
+    {
+        const uint middle = (low + high + 1) / 2;
+        if (work[middle].first_point <= point_index)
+            low = middle;
+        else
+            high = middle - 1;
+    }
+    return work[low];
+}
+
+// The lattice point of an index, numbered as the triangle grid numbers its samples (SurfaceSamples.cginc).
+int2 lattice_point(const uint index, const uint resolution)
+{
+    uint row = ceil((-3 + sqrt(8.0 * index + 9.0)) / 2.0);
+    // Float rounding on large lattices.
+    row -= row * (row + 1) / 2u > index ? 1 : 0;
+    row += (row + 1) * (row + 2) / 2u <= index ? 1 : 0;
+    const uint col = index - row * (row + 1) / 2u;
+    return int2(col, resolution - row);
+}
+
+void write_texel(const mesh_color_patch patch, const int2 xy, const float value)
+{
+    const uint2 texel = (uint2)mesh_color_texel(patch, xy);
+    texels[texel.y * texels_width + texel.x] = value;
+}
+
+float3 triangle_normal(const uint3 corners, const float3 w)
+{
+    const float3 p0 = load_vertex_position(corners.x);
+    const float3 p1 = load_vertex_position(corners.y);
+    const float3 p2 = load_vertex_position(corners.z);
+    if (vertex_buffer_normal_offset < 0)
+        return cross(p1 - p0, p2 - p0);
+
+    float3 n = 0;
+    [unroll] for (uint k = 0; k < 3; k++)
+    {
+        const uint address = corners[k] * vertex_buffer_stride + vertex_buffer_normal_offset;
+        n += w[k] * asfloat(uint3(vertex_buffer.Load(address), vertex_buffer.Load(address + 4),
+                                  vertex_buffer.Load(address + 8)));
+    }
+    return n;
+}
+
+#define SOURCE_GRID 0
+#define SOURCE_POINTS 1
+
+// As bake_hash in PoissonDiskSampler.compute (Teschner et al. 2003).
+uint cell_hash(const int3 cell)
+{
+    return ((uint)cell.x * 73856093u ^ (uint)cell.y * 19349663u ^ (uint)cell.z * 83492791u) % points_table_size;
+}
+
+// Shepard interpolation with a Wendland C2 kernel of the points' radius (twice their spacing: a maximal Poisson disk set
+// leaves every point of the surface within the spacing of one), skipping the points facing away from n, e.g. those on
+// the other side of a thin wall. NaN without any point.
+float gather(const float3 p, const float3 n)
+{
+    const int3 cell = floor(p * points_inverse_radius);
+    const float radius_squared = points_radius * points_radius;
+    // A vertex without a normal takes every point.
+    const bool facing = dot(n, n) > 0;
+    float sum = 0;
+    float weights = 0;
+
+    for (int x = -1; x <= 1; ++x)
+    for (int y = -1; y <= 1; ++y)
+    for (int z = -1; z <= 1; ++z)
+    {
+        const int3 neighbour = cell + int3(x, y, z);
+        const uint h = cell_hash(neighbour);
+        for (uint i = points_cell_start_buffer[h]; i < points_cell_start_buffer[h + 1]; ++i)
+        {
+            // A hash entry may hold other cells, each read with its own: by multiplying, as bake_hash in
+            // PoissonDiskSampler.compute does, for the same cell.
+            if (any((int3)floor(points_position_buffer[i] * points_inverse_radius) != neighbour))
+                continue;
+            const float3 d = points_position_buffer[i] - p;
+            const float d2 = dot(d, d);
+            const float value = samples_value_buffer[i];
+            if (d2 >= radius_squared || facing && dot(points_normal_buffer[i], n) <= 0 || is_nan(value))
+                continue;
+            const float q = sqrt(d2) / points_radius;
+            const float w = pow(1 - q, 4) * (4 * q + 1);
+            sum += value * w;
+            weights += w;
+        }
+    }
+
+    return weights > 0 ? sum / weights : asfloat(0x7FC00000u);
+}
+
+// The value at the lattice point xy of a triangle, by the sampler.
+float sampled_value(const uint source, const uint triangle_index, const int2 xy, const uint resolution)
+{
+    const float2 w01 = xy / (float)resolution;
+    const float3 w = float3(w01, 1 - w01.x - w01.y);
+
+    if (source == SOURCE_GRID)
+        return samples_value_buffer[triangles_samples_index_offset_buffer[triangle_index] +
+            grid_sample_index(xy, resolution)];
+
+    const uint3 corners = load_triangle_indices(triangle_index);
+    const float3 rest = load_vertex_position(corners.x) * w.x + load_vertex_position(corners.y) * w.y +
+        load_vertex_position(corners.z) * w.z;
+    // Normals of a scaled mesh scale inversely.
+    return gather(rest * points_scale, triangle_normal(corners, w) / points_scale);
+}
+
+uint finest_resolution(const uint triangle_index)
+{
+    return mesh_color_resolution(patches[display_triangles[triangle_index].first_patch]);
+}
+
+uint corner_vertex(const uint triangle_index, const uint corner)
+{
+    return welded_vertices[load_triangle_indices(triangle_index)[corner]];
+}
+
+// A triangle's own value at a lattice point of its finest level, divided by the largest magnitude. Display only: a
+// sample without a value shows as 0 rather than spreading through filtering.
+float source_value(const uint source, const uint triangle_index, const int2 xy)
+{
+    const float value = sampled_value(source, triangle_index, xy, finest_resolution(triangle_index));
+    return is_nan(value) ? 0 : value / asfloat(scale[0]);
+}
+
+// The lattice point of a corner, and of the point p steps along a side from its start.
+int2 corner_point(const uint corner, const uint r)
+{
+    return corner == 0 ? int2(r, 0) : corner == 1 ? int2(0, r) : int2(0, 0);
+}
+
+int2 side_point(const uint side, const uint p, const uint r)
+{
+    return side == 0 ? int2(p, 0) : side == 1 ? int2(0, p) : int2(p, r - p);
+}
+
+// The weights of the first two corners at a fraction u of a side from its start.
+float2 side_weights(const uint side, const float u)
+{
+    return side == 0 ? float2(u, 0) : side == 1 ? float2(0, u) : float2(u, 1 - u);
+}
+
+uint side_start(const uint side)
+{
+    return side == 2 ? 1 : 2;
+}
+
+// The corner a lattice point is, else 3.
+uint corner_of(const int2 xy, const uint r)
+{
+    return xy.x == (int)r ? 0 : xy.y == (int)r ? 1 : xy.x == 0 && xy.y == 0 ? 2 : 3;
+}
+
+// The side a lattice point other than a corner is on, else 3.
+uint side_of(const int2 xy, const uint r)
+{
+    return xy.y == 0 ? 0 : xy.x == 0 ? 1 : xy.x + xy.y == (int)r ? 2 : 3;
+}
+
+// The steps of a point of a side from the side's start.
+uint side_steps(const int2 xy, const uint side)
+{
+    return side == 1 ? xy.y : xy.x;
+}
+
+shared_edge edge_of(const uint triangle_index, const uint side)
+{
+    return edges[side_edges[triangle_index][side]];
+}
+
+// Whether a triangle's side runs from its edge's higher vertex.
+bool is_reversed(const uint triangle_index, const uint side, const shared_edge edge)
+{
+    return corner_vertex(triangle_index, side_start(side)) != edge.low_vertex;
+}
+
+// The shared value at point k of an edge, from its lower vertex.
+float shared_value(const shared_edge edge, const uint k)
+{
+    return k == 0 ? shared_values[edge.low_vertex]
+        : k == edge.resolution ? shared_values[edge.high_vertex]
+        : shared_values[n_shared_vertices + edge.first_value + k - 1];
+}
+
+// A finest lattice point: shared at a corner and along a side, between the side's own points; the triangle's inside.
+float finest_value(const uint source, const uint triangle_index, const int2 xy, const uint r)
+{
+    const uint corner = corner_of(xy, r);
+    const uint side = side_of(xy, r);
+    float value;
+    if (corner < 3)
+    {
+        value = shared_values[corner_vertex(triangle_index, corner)];
+    }
+    else if (side < 3)
+    {
+        const uint steps = side_steps(xy, side);
+        const shared_edge edge = edge_of(triangle_index, side);
+        const bool reversed = is_reversed(triangle_index, side, edge);
+        const uint step = r / edge.resolution;
+        const uint j = steps / step;
+        const uint next = min(j + 1, edge.resolution);
+        value = lerp(shared_value(edge, reversed ? edge.resolution - j : j),
+                     shared_value(edge, reversed ? edge.resolution - next : next), (steps % step) / (float)step);
+    }
+    else
+    {
+        value = source_value(source, triangle_index, xy);
+    }
+    return value;
+}
+
+// The point of a level's lattice this thread bakes; with the texel past the third side when it is on that side.
+void bake(const uint source, const uint id)
+{
+    const uint index = thread_index(id);
+    if (index >= point_count)
+        return;
+
+    const work_item item = find_work(index);
+    const mesh_color_patch patch = patches[item.patch];
+    const uint r = mesh_color_resolution(patch);
+    const int2 xy = lattice_point(index - item.first_point, r);
+    const float value = finest_value(source, item.triangle_index, xy, r);
+    write_texel(patch, xy, value);
+
+    if (xy.x >= 1 && xy.x + xy.y == (int)r)
+        write_texel(patch, xy + int2(0, 1), value +
+            finest_value(source, item.triangle_index, xy + int2(-1, 1), r) -
+            finest_value(source, item.triangle_index, xy + int2(-1, 0), r));
+}
+
+#pragma kernel bake_grid
+[numthreads(GROUP_SIZE, 1, 1)]
+void bake_grid(const uint id : SV_DispatchThreadID)
+{
+    bake(SOURCE_GRID, id);
+}
+
+#pragma kernel bake_points
+[numthreads(GROUP_SIZE, 1, 1)]
+void bake_points(const uint id : SV_DispatchThreadID)
+{
+    bake(SOURCE_POINTS, id);
+}
+
+// The value shared at a vertex: the mean of the triangles' at their corner there.
+void shared_vertex(const uint source, const uint id)
+{
+    const uint vertex = thread_index(id);
+    if (vertex >= n_shared_vertices)
+        return;
+
+    float sum = 0;
+    const uint first = vertex_first_incident[vertex];
+    const uint last = vertex_first_incident[vertex + 1];
+    for (uint i = first; i < last; i++)
+    {
+        const uint t = vertex_incidents[i] >> 2;
+        sum += source_value(source, t, corner_point(vertex_incidents[i] & 3, finest_resolution(t)));
+    }
+    shared_values[vertex] = last > first ? sum / (last - first) : 0;
+}
+
+// The edge holding a shared point between its ends: the last whose first value is not after it.
+uint find_edge(const uint point_index)
+{
+    uint low = 0;
+    uint high = n_edges - 1;
+    while (low < high)
+    {
+        const uint middle = (low + high + 1) / 2;
+        if (edges[middle].first_value <= point_index)
+            low = middle;
+        else
+            high = middle - 1;
+    }
+    return low;
+}
+
+// The value shared at a point of an edge between its ends: the mean of the triangles' there.
+void shared_edge_point(const uint source, const uint id)
+{
+    const uint index = thread_index(id);
+    if (index >= point_count)
+        return;
+
+    const shared_edge edge = edges[find_edge(index)];
+    const uint k = index - edge.first_value + 1;
+    float sum = 0;
+    for (uint i = 0; i < edge.incident_count; i++)
+    {
+        const uint t = edge_incidents[edge.first_incident + i] >> 2;
+        const uint side = edge_incidents[edge.first_incident + i] & 3;
+        const bool reversed = is_reversed(t, side, edge);
+        const uint r = finest_resolution(t);
+        const uint steps = (reversed ? edge.resolution - k : k) * (r / edge.resolution);
+        sum += source_value(source, t, side_point(side, steps, r));
+    }
+    shared_values[n_shared_vertices + index] = edge.incident_count > 0 ? sum / edge.incident_count : 0;
+}
+
+#pragma kernel shared_vertices_grid
+[numthreads(GROUP_SIZE, 1, 1)]
+void shared_vertices_grid(const uint id : SV_DispatchThreadID)
+{
+    shared_vertex(SOURCE_GRID, id);
+}
+
+#pragma kernel shared_vertices_points
+[numthreads(GROUP_SIZE, 1, 1)]
+void shared_vertices_points(const uint id : SV_DispatchThreadID)
+{
+    shared_vertex(SOURCE_POINTS, id);
+}
+
+#pragma kernel shared_edges_grid
+[numthreads(GROUP_SIZE, 1, 1)]
+void shared_edges_grid(const uint id : SV_DispatchThreadID)
+{
+    shared_edge_point(SOURCE_GRID, id);
+}
+
+#pragma kernel shared_edges_points
+[numthreads(GROUP_SIZE, 1, 1)]
+void shared_edges_points(const uint id : SV_DispatchThreadID)
+{
+    shared_edge_point(SOURCE_POINTS, id);
+}
+
+// The largest magnitude of the values that are numbers, as float bits: those of non-negative floats order as integers.
+#pragma kernel max_abs
+[numthreads(GROUP_SIZE, 1, 1)]
+void max_abs(const uint id : SV_DispatchThreadID)
+{
+    const uint index = thread_index(id);
+    if (index >= n_values)
+        return;
+
+    const uint magnitude = asuint(samples_value_buffer[index]) & 0x7FFFFFFFu;
+    if (magnitude < 0x7F800000u)
+        InterlockedMax(scale[0], magnitude);
+}
+
+// 1 when every value is 0, which then stays 0.
+#pragma kernel finish_scale
+[numthreads(1, 1, 1)]
+void finish_scale()
+{
+    if (scale[0] == 0)
+        scale[0] = asuint(1.0f);
+}
+
+// The finer level's value at the weights w of the first two corners, filtered bilinearly as the display does.
+float finer_value(const mesh_color_patch patch, const float2 w)
+{
+    const float2 t = mesh_color_texel(patch, w * mesh_color_resolution(patch));
+    const uint2 i = (uint2)floor(t);
+    const float2 f = t - i;
+    const uint height = texel_count / texels_width;
+    const uint2 j = min(i + 1, uint2(texels_width - 1, height - 1));
+    return lerp(lerp(texels[i.y * texels_width + i.x], texels[i.y * texels_width + j.x], f.x),
+                lerp(texels[j.y * texels_width + i.x], texels[j.y * texels_width + j.x], f.x), f.y);
+}
+
+// Point j of a side at an edge resolution: the finer level filtered along the side, half an edge step either way; its
+// ends kept.
+float edge_point_value(const mesh_color_patch finer, const uint side, const uint j, const uint resolution)
+{
+    const float u = j / (float)resolution;
+    const float centre = finer_value(finer, side_weights(side, u));
+    if (j == 0 || j == resolution)
+        return centre;
+
+    const float half_step = 0.5 / resolution;
+    return (6 * centre + finer_value(finer, side_weights(side, u - half_step)) +
+            finer_value(finer, side_weights(side, u + half_step))) / 8;
+}
+
+// A point of a coarser level: the finer level around it, half a coarse step along each direction of the lattice, its
+// centre weighing half. On a side, the points at the edge's resolution at that level are filtered along it only, half
+// an edge step either way, and those between them interpolated, so that the triangles sharing it agree; a corner keeps
+// the finer value.
+float coarser_value(const mesh_color_patch finer, const uint triangle_index, const int2 xy, const uint r)
+{
+    const uint corner = corner_of(xy, r);
+    const uint side = side_of(xy, r);
+    float value;
+    if (corner < 3)
+    {
+        value = finer_value(finer, corner_point(corner, 1));
+    }
+    else if (side < 3)
+    {
+        const uint steps = side_steps(xy, side);
+        const uint resolution = max(1u, edge_of(triangle_index, side).resolution >> level);
+        const uint step = r / resolution;
+        const uint j = steps / step;
+        const float f = (steps % step) / (float)step;
+        value = lerp(edge_point_value(finer, side, j, resolution),
+                     edge_point_value(finer, side, min(j + 1, resolution), resolution), f);
+    }
+    else
+    {
+        const float2 w = xy / (float)r;
+        const float2 dx = float2(0.5 / r, 0);
+        const float2 dy = float2(0, 0.5 / r);
+        value = (6 * finer_value(finer, w) + finer_value(finer, w + dx) + finer_value(finer, w - dx) +
+                 finer_value(finer, w + dy) + finer_value(finer, w - dy) + finer_value(finer, w + dx - dy) +
+                 finer_value(finer, w - dx + dy)) / 12;
+    }
+    return value;
+}
+
+#pragma kernel downsample
+[numthreads(GROUP_SIZE, 1, 1)]
+void downsample(const uint id : SV_DispatchThreadID)
+{
+    const uint index = thread_index(id);
+    if (index >= point_count)
+        return;
+
+    const work_item item = find_work(index);
+    const mesh_color_patch patch = patches[item.patch];
+    const mesh_color_patch finer = patches[item.patch - 1];
+    const uint r = mesh_color_resolution(patch);
+    const int2 xy = lattice_point(index - item.first_point, r);
+    const float value = coarser_value(finer, item.triangle_index, xy, r);
+    write_texel(patch, xy, value);
+
+    if (xy.x >= 1 && xy.x + xy.y == (int)r)
+        write_texel(patch, xy + int2(0, 1), value + coarser_value(finer, item.triangle_index, xy + int2(-1, 1), r) -
+            coarser_value(finer, item.triangle_index, xy + int2(-1, 0), r));
+}
+
+#pragma kernel clear
+[numthreads(GROUP_SIZE, 1, 1)]
+void clear(const uint id : SV_DispatchThreadID)
+{
+    const uint index = thread_index(id);
+    if (index < texel_count)
+        texels[index] = 0;
+}
+
+#pragma kernel to_texture
+[numthreads(GROUP_SIZE, 1, 1)]
+void to_texture(const uint id : SV_DispatchThreadID)
+{
+    const uint index = thread_index(id);
+    if (index < texel_count)
+        texture_out[uint2(index % texels_width, index / texels_width)] = texels[index];
+}
+
+// The values at the vertices, as they are: a sample without a value shows as 0.
+#pragma kernel copy_vertices
+[numthreads(GROUP_SIZE, 1, 1)]
+void copy_vertices(const uint id : SV_DispatchThreadID)
+{
+    const uint index = thread_index(id);
+    if (index < n_vertices)
+        vertex_values[index] = is_nan(samples_value_buffer[index]) ? 0 : samples_value_buffer[index];
+}
+
+// A mesh whose triangles are finer than the points: the value at each vertex, its normal the vertex's.
+#pragma kernel gather_vertices
+[numthreads(GROUP_SIZE, 1, 1)]
+void gather_vertices(const uint id : SV_DispatchThreadID)
+{
+    const uint index = thread_index(id);
+    if (index >= n_vertices)
+        return;
+
+    float3 n = 0;
+    if (vertex_buffer_normal_offset >= 0)
+    {
+        const uint address = index * vertex_buffer_stride + vertex_buffer_normal_offset;
+        n = asfloat(uint3(vertex_buffer.Load(address), vertex_buffer.Load(address + 4),
+                          vertex_buffer.Load(address + 8)));
+    }
+    const float value = gather(load_vertex_position(index) * points_scale, n / points_scale);
+    vertex_values[index] = is_nan(value) ? 0 : value;
+}

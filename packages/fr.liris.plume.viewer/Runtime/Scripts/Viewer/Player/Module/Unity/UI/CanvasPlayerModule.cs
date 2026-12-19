@@ -14,7 +14,8 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
     /// Replays canvases. Screen space canvases were drawn over the recorded application's screen: they are drawn by
     /// the main preview camera instead, into the preview, rather than over the viewer's own interface, as tall as on
     /// the recorded screen whatever the preview's size. With another aspect ratio than the recorded screen's, the
-    /// elements anchored to its sides follow the preview's width.
+    /// elements anchored to its sides follow the preview's width. An analysis' replay keeps the canvases of a camera
+    /// where they were recorded instead, in the scene.
     /// </summary>
     public class CanvasPlayerModule : PlayerModule
     {
@@ -115,6 +116,20 @@ namespace PLUME.Viewer.Player.Module.Unity.UI
 
                     // Applied in LateUpdate: a canvas created before being parented is a root canvas until then.
                     _recordedCanvases[c] = recorded;
+
+                    // An analysis' replay plays with copies of the modules, which never reach LateUpdate: its
+                    // canvases in the scene stay where they were recorded, as world space ones, those of a camera at
+                    // the transform the camera gave them, for the rays to hit them (see VisibilityBuffer).
+                    if (!ctx.IsMain)
+                    {
+                        var inScene = recorded.RenderMode == RenderMode.WorldSpace ||
+                                      recorded.RenderMode == RenderMode.ScreenSpaceCamera &&
+                                      recorded.WorldCamera != null;
+                        var renderMode = inScene ? RenderMode.WorldSpace : RenderMode.ScreenSpaceOverlay;
+                        if (c.renderMode != renderMode)
+                            c.renderMode = renderMode;
+                    }
+
                     break;
                 }
                 case RectTransformUpdate { SizeDelta: not null } rectTransformUpdate:

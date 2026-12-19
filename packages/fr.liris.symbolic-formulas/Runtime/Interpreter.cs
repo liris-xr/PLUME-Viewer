@@ -8,14 +8,14 @@ namespace Liris.SymbolicFormulas
     /// </summary>
     internal static unsafe class Interpreter
     {
-        public static float Run(Instruction* instructions, int length, float* constants, float x, float y, float z,
-            float w)
+        /// <summary>
+        /// Runs a program on <paramref name="inputCount"/> inputs; any further input the program reads is 0.
+        /// </summary>
+        public static float Run(Instruction* instructions, int length, float* constants, float* inputs,
+            int inputCount)
         {
             var registers = stackalloc float[Instruction.RegisterCount];
-            registers[0] = x;
-            registers[1] = y;
-            registers[2] = z;
-            registers[3] = w;
+            for (var i = 0; i < Instruction.RegisterCount; i++) registers[i] = i < inputCount ? inputs[i] : 0;
             for (var i = 0; i < length; i++)
             {
                 var instruction = instructions[i];

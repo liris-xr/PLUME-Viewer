@@ -1,22 +1,23 @@
 // The live eye gaze, drawn like ObjectId with explicit matrices so that it works with any render pipeline. Its footprint
-// on the surfaces is the weight the eye gaze heatmap gives them for the current gaze sample, see
-// StdNormalDistributionProjection.compute: φ(min(r, 1)·nSigmas) in the square frustum around the gaze, where the
-// surface is the one the gaze depth (pass 0) sees.
+// on the surfaces is the weight the eye gaze heatmap adds for the current gaze sample, per second: φ(min(r, 1)·nSigmas)
+// in the square frustum around the gaze, where the surface is the one the gaze sees (see VisibilityBuffer). A copy of
+// the heatmap's amount formula (Falloff.Gaussian of Saturate(Length(ProjectedPosition)) in EyeGazeAnalysisModule), to
+// keep in step with it.
 Shader "Hidden/PLUME/EyeGaze"
 {
     CGINCLUDE
     #pragma target 4.5
     #include "UnityCG.cginc"
 
-    float4x4 _PlumeObjectToWorld;
     float4x4 _PlumeViewProjection;
-    // (index + 1 of the renderer, 0, 0, 0) for the depth and footprint, the color of the ray.
+    // (id of the component in what the gaze sees, 0, 0, 0).
     float4 _PlumeObjectId;
 
     // World to the gaze's view space (looking along -Z) and its projection, in OpenGL convention as the heatmap's.
     float4x4 _PlumeGazeView;
     float4x4 _PlumeGazeProjection;
     float _PlumeNSigmas;
+    // The gaze's visibility buffer.
     Texture2D<float4> _PlumeGazeDepth;
 
     struct v2f
@@ -28,7 +29,7 @@ Shader "Hidden/PLUME/EyeGaze"
     v2f vert(float4 vertex : POSITION)
     {
         v2f o;
-        float4 world = mul(_PlumeObjectToWorld, float4(vertex.xyz, 1));
+        float4 world = mul(unity_ObjectToWorld, float4(vertex.xyz, 1));
         o.vertex = mul(_PlumeViewProjection, world);
         o.world = world.xyz;
         return o;
@@ -48,25 +49,7 @@ Shader "Hidden/PLUME/EyeGaze"
 
     SubShader
     {
-        // 0: linear eye depth from the gaze and the renderer's id, as SegmentedObjectDepth writes them.
-        Pass
-        {
-            Cull Back
-            ZWrite On
-            ZTest LEqual
-
-            CGPROGRAM
-            #pragma vertex vert
-            #pragma fragment frag
-
-            float4 frag(v2f i) : SV_Target
-            {
-                return float4(-mul(_PlumeGazeView, float4(i.world, 1)).z, _PlumeObjectId.x, 0, 1);
-            }
-            ENDCG
-        }
-
-        // 1: the footprint, in the heatmap's colors, over the surfaces seen by a preview.
+        // 0: the footprint, in the colors of a color map, over the surfaces seen by a preview.
         Pass
         {
             Cull Off
@@ -76,6 +59,9 @@ Shader "Hidden/PLUME/EyeGaze"
             CGPROGRAM
             #pragma vertex vert
             #pragma fragment frag
+
+            Texture2D<float4> _PlumeColormap;
+            SamplerState sampler_linear_clamp;
 
             float4 frag(v2f i) : SV_Target
             {
@@ -102,55 +88,9 @@ Shader "Hidden/PLUME/EyeGaze"
                 if (weight <= 0.0009)
                     return 0;
 
-                // The heatmap's blue to red, of the weight relative to the gaze's center.
-                float h = 0.66 - 0.66 * weight * 2.50662827;
-                float3 color = saturate(float3(abs(h * 6 - 3) - 1, 2 - abs(h * 6 - 2), 2 - abs(h * 6 - 4)));
-                #ifndef UNITY_COLORSPACE_GAMMA
-                color = GammaToLinearSpace(color);
-                #endif
+                // On the color map, of the weight relative to the gaze's center; its sRGB texture reads in the color space.
+                float3 color = _PlumeColormap.SampleLevel(sampler_linear_clamp, float2(weight * 2.50662827, 0.5), 0).rgb;
                 return float4(color, 0.6);
-            }
-            ENDCG
-        }
-
-        // 2: the ray, in a flat color, hidden by the surfaces drawn before it. Its far end, at z = 1 in the gaze's
-        // space, goes to the surface at the center of the gaze depth, as the heatmap reads it, or faded to the far plane.
-        Pass
-        {
-            Cull Off
-            ZWrite Off
-            ZTest LEqual
-            Blend SrcAlpha OneMinusSrcAlpha
-
-            CGPROGRAM
-            #pragma vertex vertRay
-            #pragma fragment frag
-
-            float _PlumeFar;
-
-            struct v2fRay
-            {
-                float4 vertex : SV_POSITION;
-                float4 color : COLOR;
-            };
-
-            v2fRay vertRay(float4 vertex : POSITION)
-            {
-                uint width, height;
-                _PlumeGazeDepth.GetDimensions(width, height);
-                float4 center = _PlumeGazeDepth.Load(int3(width / 2, height / 2, 0));
-                bool hit = center.g > 0;
-                float3 local = float3(0, 0, vertex.z * (hit ? center.r : _PlumeFar));
-
-                v2fRay o;
-                o.vertex = mul(_PlumeViewProjection, mul(_PlumeObjectToWorld, float4(local, 1)));
-                o.color = float4(_PlumeObjectId.rgb, hit ? 1 : 0.5);
-                return o;
-            }
-
-            float4 frag(v2fRay i) : SV_Target
-            {
-                return i.color;
             }
             ENDCG
         }

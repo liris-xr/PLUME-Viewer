@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using PLUME.UI.Element;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -31,7 +32,7 @@ namespace PLUME.Viewer.Pickers
         public bool OfferValues;
 
         /// <summary>Time span filtered on, or null.</summary>
-        public Func<T, (ulong First, ulong Last)> Lifespan;
+        public Func<T, TimeRange> Lifespan;
 
         public Func<T, IComparable> SortKey;
         public Func<T, string> Icon;
@@ -50,8 +51,7 @@ namespace PLUME.Viewer.Pickers
             if (!SpanFilter.IsActive)
                 return true;
 
-            var (first, last) = Lifespan(item);
-            return SpanFilter.Accepts(first, last);
+            return SpanFilter.Accepts(Lifespan(item));
         }
 
         internal void ClearFilter()
@@ -91,8 +91,8 @@ namespace PLUME.Viewer.Pickers
         /// <summary>The replayed time, refiltering the items present when it changes.</summary>
         public Func<ulong> CurrentTime = () => 0;
 
-        /// <summary>End of the time spans filtered on, e.g. the record's duration.</summary>
-        public Func<ulong> Duration = () => 0;
+        /// <summary>End of the time spans filtered on, in seconds, e.g. the record's duration.</summary>
+        public Func<double> Duration = () => 0;
 
         /// <summary>Shown when nothing is offered at all, e.g. "The record has no markers".</summary>
         public string EmptyText = "Nothing to choose from";
@@ -338,7 +338,7 @@ namespace PLUME.Viewer.Pickers
                 makeHeader = () => MakeHeader(column),
                 makeCell = () =>
                 {
-                    var cell = new Label();
+                    var cell = new Label().AsWritten();
                     cell.AddToClassList("picker-window__cell");
                     cell.EnableInClassList("picker-window__cell--name", column == _request.Columns[0]);
                     cell.EnableInClassList("picker-window__cell--icon", column.Icon != null);

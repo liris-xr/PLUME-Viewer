@@ -96,30 +96,51 @@
     border-radius: 3px;
 }
 
-.value-table__row {
+/* The name of a data set above its table, when its result has several. */
+.value-table__title {
+    padding: 0 2px;
+    margin-top: 4px;
+    -unity-font-style: bold;
+}
+
+/* Scrolled sideways by moving the columns left. */
+.value-table__viewport {
+    overflow: hidden;
+}
+
+.value-table__columns {
     flex-direction: row;
 }
 
-.value-table__row--header > .value-table__cell {
-    color: rgb(125, 125, 125);
-}
-
-.value-table__cell {
+/* As wide as its widest cell, sharing the room left. */
+.value-table__column {
     flex-grow: 1;
-    flex-basis: 0;
-    min-width: 0;
-    padding: 1px 2px;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    flex-shrink: 0;
 }
 
 /* The names of the rows, usually the longest. */
-.value-table__cell--name {
+.value-table__column--name {
     flex-grow: 2;
 }
 
-.value-table__cell--number {
+/* Of one height, empty or not, for the rows of the columns to line up. */
+.value-table__cell {
+    height: 17px;
+    padding: 0 4px;
+    -unity-text-align: middle-left;
+    white-space: nowrap;
+}
+
+.value-table__cell--header {
+    color: rgb(125, 125, 125);
+}
+
+.value-table__column--number > .value-table__cell {
     -unity-text-align: middle-right;
+}
+
+.value-table__scroller {
+    margin-top: 2px;
 }
 
 .value-table__actions {

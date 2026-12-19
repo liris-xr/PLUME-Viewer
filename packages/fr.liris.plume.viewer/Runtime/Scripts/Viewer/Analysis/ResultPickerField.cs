@@ -4,36 +4,86 @@ using System.Linq;
 using PLUME.UI.Element;
 using PLUME.Viewer.Pickers;
 using UnityEngine;
+using UnityEngine.Scripting;
 using UnityEngine.UIElements;
 
-namespace PLUME.Viewer.Analysis
+#pragma warning disable CS0618 // UxmlTraits/UxmlFactory retained for Unity 2022 compatibility (UxmlElement is 2023.2+)
+namespace PLUME.Viewer
 {
     /// <summary>
-    /// Field of the result a viewport shows, by the id of its view, chosen in a <see cref="PickerWindow{T}"/> that
-    /// lists the results grouped by analysis, searched by name and parameters, sorted on any column, e.g. by date.
+    /// Field of a result, e.g. the one a viewport shows, by the id of its view, chosen in a
+    /// <see cref="PickerWindow{T}"/> that lists the analyses' results grouped by analysis, searched by name and
+    /// parameters, sorted on any column, e.g. by date. While in a panel, it lists them as they are generated, renamed
+    /// and deleted.
     /// </summary>
     public sealed class ResultPickerField : BaseField<string>
     {
+        [Preserve]
+        public new class UxmlFactory : UxmlFactory<ResultPickerField, UxmlTraits>
+        {
+        }
+
+        public new class UxmlTraits : BaseFieldTraits<string, UxmlStringAttributeDescription>
+        {
+        }
+
         private const string StyleSheetPath = "UI/Styles/picker";
 
         private readonly PickerBox _box;
+        private readonly ViewportViews _givenViews;
         private List<AnalysisResultView> _results = new();
 
-        public ResultPickerField(string label) : base(label, new VisualElement())
+        // The views listed while in a panel, null while detached or without a player.
+        private ViewportViews _views;
+
+        public ResultPickerField() : this(null)
+        {
+        }
+
+        /// <param name="views">The views whose results it lists; null for the player's.</param>
+        public ResultPickerField(string label, ViewportViews views = null) : base(label, new VisualElement())
         {
             styleSheets.Add(Resources.Load<StyleSheet>(StyleSheetPath));
             AddToClassList("picker-field");
             _box = new PickerBox(OpenWindow, null);
             this.Q(className: inputUssClassName).Add(_box);
+            _givenViews = views;
+            RegisterCallback<AttachToPanelEvent>(_ => OnAttach());
+            RegisterCallback<DetachFromPanelEvent>(_ => OnDetach());
             Refresh();
         }
 
-        /// <summary>The results offered, e.g. once one was renamed, added or removed.</summary>
-        public void SetResults(IEnumerable<IViewportView> results)
+        // The player is looked up here rather than when made: a field from UXML can be made before it exists.
+        private void OnAttach()
         {
-            _results = results.OfType<AnalysisResultView>().ToList();
+            var player = Player.Player.Instance;
+            _views = _givenViews ?? (player != null ? player.Views : null);
+            if (_views != null)
+                _views.Changed += ListResults;
+            ListResults();
+        }
+
+        private void OnDetach()
+        {
+            if (_views != null)
+                _views.Changed -= ListResults;
+            _views = null;
+        }
+
+        private void ListResults()
+        {
+            _results = _views == null
+                ? new List<AnalysisResultView>()
+                : _views.InCategory(ViewportViews.Analysis).OfType<AnalysisResultView>()
+                    // A result once, by its own view, not that of each further data set.
+                    .Where(view => view.ShownIndex == 0).ToList();
             Refresh();
         }
+
+        /// <summary>The result picked, null when none is or it was deleted.</summary>
+        public AnalysisResult Picked => PickedView?.Result;
+
+        private AnalysisResultView PickedView => _results.FirstOrDefault(result => result.Id == value);
 
         public override void SetValueWithoutNotify(string newValue)
         {
@@ -46,7 +96,7 @@ namespace PLUME.Viewer.Analysis
             if (_box == null)
                 return;
 
-            var shown = _results.FirstOrDefault(result => result.Id == value);
+            var shown = PickedView;
             _box.Show(shown?.Name ?? "None", shown == null);
             SetEnabled(_results.Count > 0);
         }
@@ -89,9 +139,9 @@ namespace PLUME.Viewer.Analysis
                     },
                     new PickerColumn<AnalysisResultView>
                     {
-                        Title = "Time range", Width = 120, Text = result => result.Description.TimeRange,
-                        Lifespan = result => (result.Description.StartTime, result.Description.EndTime),
-                        SortKey = result => result.Description.StartTime
+                        Title = "Time range", Width = 120, Text = result => result.Description.TimeRangeText,
+                        Lifespan = result => result.Description.TimeRange,
+                        SortKey = result => result.Description.TimeRange.Start
                     },
                     new PickerColumn<AnalysisResultView>
                     {
@@ -105,7 +155,7 @@ namespace PLUME.Viewer.Analysis
                     }
                 },
                 Tooltip = result => result.Caption,
-                Duration = () => _results.Select(result => result.Description.EndTime).DefaultIfEmpty().Max(),
+                Duration = () => _results.Select(result => result.Description.TimeRange.End).DefaultIfEmpty().Max(),
                 EmptyText = "No results. Generate one from Window ▸ Analysis.",
                 Selection = new[] { value },
                 Toolbar = search,
@@ -140,3 +190,4 @@ namespace PLUME.Viewer.Analysis
         }
     }
 }
+#pragma warning restore CS0618

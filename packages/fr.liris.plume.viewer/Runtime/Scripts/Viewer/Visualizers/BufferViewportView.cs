@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using UnityEngine;
 
 namespace PLUME.Viewer.Visualizers
 {
@@ -23,20 +22,16 @@ namespace PLUME.Viewer.Visualizers
         public string Caption => Name;
         public IReadOnlyList<string> Warnings => Array.Empty<string>();
 
-        /// <summary>A view of each buffer, in the order of <see cref="BufferView"/>.</summary>
+        /// <summary>A view of each buffer, in the order of <see cref="BufferView"/> but the world position last,
+        /// after the local and view positions.</summary>
         public static IEnumerable<IViewportView> All() => Enum.GetValues(typeof(BufferView)).Cast<BufferView>()
-            .Where(buffer => buffer != BufferView.Rgb).Select(buffer => new BufferViewportView(buffer));
+            .Where(buffer => buffer != BufferView.Rgb).OrderBy(buffer => buffer == BufferView.WorldPosition)
+            .Select(buffer => new BufferViewportView(buffer));
 
         /// <summary>The <see cref="Id"/> of the view of <paramref name="buffer"/>, e.g. "buffer/Depth".</summary>
         public static string IdOf(BufferView buffer) => IdPrefix + buffer;
 
-        public IViewportViewInstance Show(ViewportSlots slots, string savedState)
-        {
-            var settings = string.IsNullOrEmpty(savedState)
-                ? new BufferViewSettings()
-                : JsonUtility.FromJson<BufferViewSettings>(savedState);
-            settings.view = Buffer;
-            return new BufferViewInstance(settings, slots);
-        }
+        public IViewportViewInstance Show(ViewportSlots slots, string savedState) =>
+            new BufferViewInstance(Buffer, slots, savedState);
     }
 }

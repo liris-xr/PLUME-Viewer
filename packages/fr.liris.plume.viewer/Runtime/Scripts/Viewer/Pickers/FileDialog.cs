@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Threading;
 using Google.Protobuf;
 using PLUME.Sample;
 using PLUME.UI.Element;
@@ -48,10 +49,14 @@ namespace PLUME.Viewer.Pickers
         /// <param name="extension">Extension of the files offered, e.g. "plm" for records.</param>
         /// <param name="folder">Folder shown first, or null for the last one a file was picked in, else the
         /// documents.</param>
+        /// <param name="cancellation">Closes the dialog, unanswered, e.g. once a record is opened another way.
+        /// </param>
         public static void Show(VisualElement root, string title, string extension, string folder,
-            Action<string> picked, Action cancelled)
+            Action<string> picked, Action cancelled, CancellationToken cancellation = default)
         {
-            Open(root, title, Mode.Open, new[] { extension }, folder, null, null, picked, cancelled);
+            var window = Open(root, title, Mode.Open, new[] { extension }, folder, null, null, picked, cancelled);
+            var closing = cancellation.Register(window.RemoveFromHierarchy);
+            window.RegisterCallback<DetachFromPanelEvent>(_ => closing.Dispose());
         }
 
         /// <summary>Opens the dialog over <paramref name="root"/> to choose where to save a file, in the last folder a
@@ -254,8 +259,9 @@ namespace PLUME.Viewer.Pickers
 
         // Opens a file of the extensions, saves one under a name, or chooses a folder, with no extension: the folders
         // alone are then listed, and the files it would replace counted by replacedIn.
-        private static void Open(VisualElement root, string title, Mode mode, IReadOnlyList<string> extensions,
-            string folder, string name, Func<string, int> replacedIn, Action<string> picked, Action cancelled)
+        private static VisualElement Open(VisualElement root, string title, Mode mode,
+            IReadOnlyList<string> extensions, string folder, string name, Func<string, int> replacedIn,
+            Action<string> picked, Action cancelled)
         {
             var saving = mode == Mode.Save;
             var choosingFolder = mode == Mode.ChooseFolder;
@@ -745,6 +751,7 @@ namespace PLUME.Viewer.Pickers
                 shortcut.Go();
                 evt.StopPropagation();
             });
+            return window;
         }
 
         private static Button NavButton(string name, string tooltip)

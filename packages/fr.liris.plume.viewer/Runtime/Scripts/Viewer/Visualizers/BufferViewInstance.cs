@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using PLUME.UI.Element;
 using PLUME.Viewer.Pickers;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -25,9 +26,10 @@ namespace PLUME.Viewer.Visualizers
         private static readonly Vector2 TooltipOffset = new(14, 18);
 
         private readonly ViewportSlots _slots;
+        private readonly ColorScale<BufferViewSettings> _scale;
         private readonly BufferViewSettings _settings;
         private readonly BufferViewRenderer _renderer;
-        private readonly Label _tooltip = new() { pickingMode = PickingMode.Ignore };
+        private readonly Label _tooltip = new Label { pickingMode = PickingMode.Ignore }.AsWritten();
         private readonly PreviewBuffer _buffer = new();
         private readonly ComputeShader _reduce = Resources.Load<ComputeShader>("Shaders/DepthRange");
         private readonly GraphicsBuffer _range = new(GraphicsBuffer.Target.Structured, 2, sizeof(uint));
@@ -37,18 +39,25 @@ namespace PLUME.Viewer.Visualizers
         private RenderTexture _target;
         private bool _rangeReadPending;
         private Vector2 _autoRange = new(0, 1);
+        private Texture2D _reversedGradient;
+        private Colormap _reversedColormap;
         private Vector2? _describedPointer;
         private float _describeTime = float.NegativeInfinity;
 
         // Changes with the settings: the address view is drawn again.
         private int _settingsVersion;
 
-        /// <param name="settings">The view's settings, its buffer included.</param>
-        public BufferViewInstance(BufferViewSettings settings, ViewportSlots slots)
+        /// <param name="savedState">The <see cref="SaveState"/> of a layout, or null for the settings last used.
+        /// </param>
+        public BufferViewInstance(BufferView buffer, ViewportSlots slots, string savedState)
         {
-            _settings = settings;
             _slots = slots;
-            _renderer = new BufferViewRenderer(settings);
+            // The settings last used are remembered for each buffer.
+            _scale = new ColorScale<BufferViewSettings>(slots, savedState, "BufferView." + buffer,
+                () => _settingsVersion++);
+            _settings = _scale.Settings;
+            _settings.view = buffer;
+            _renderer = new BufferViewRenderer(_settings);
             _tooltip.style.position = Position.Absolute;
             _tooltip.AddToClassList("preview-tooltip");
             slots.Overlay.Add(_tooltip);
@@ -64,7 +73,7 @@ namespace PLUME.Viewer.Visualizers
                 ? PreviewBuffer.Unavailability ?? "The view isn't shown."
                 : _camera == null ? "No camera renders the viewport." : null;
 
-        public string SaveState() => JsonUtility.ToJson(_settings);
+        public string SaveState() => _scale.SaveState();
 
         public void ReadRaw(Action<RawView> read, Action<string> failed)
         {
@@ -126,6 +135,7 @@ namespace PLUME.Viewer.Visualizers
             _buffer.Dispose();
             _renderer.Dispose();
             _range.Release();
+            CoreUtils.Destroy(_reversedGradient);
 
             if (_target == null)
                 return;
@@ -185,19 +195,30 @@ namespace PLUME.Viewer.Visualizers
             _renderer.DrawCameraBuffer(cmd, target, depth, _shownCamera, Range());
         }
 
-        // In metres whatever the scale, the nearest at the first color in linear scale, at the last in inverse scale:
-        // the bar shows the color map from its first color.
+        // In metres whatever the scale, the nearest on the left: the inverse scale draws it in the last color, so its
+        // bar shows the color map reversed.
         private LegendSpec DepthLegend()
         {
             var range = Range();
-            var inverse = _settings.scale == DepthScale.Inverse;
-            return new LegendSpec("Depth", _settings.ColormapTexture, inverse ? range.y : range.x,
-                inverse ? range.x : range.y, "m", DepthTicks(range, _settings.scale));
+            var legend = _scale.Legend("Depth", range.x, range.y, "m", DepthTicks(range, _settings.scale));
+            if (_settings.scale != DepthScale.Inverse)
+                return legend;
+
+            if (_reversedGradient == null || _reversedColormap != _settings.colormap)
+            {
+                CoreUtils.Destroy(_reversedGradient);
+                var colormap = _settings.ColormapTexture;
+                _reversedGradient = ColormapLegend.Gradient(p => colormap.GetPixelBilinear(1 - p, 0.5f));
+                _reversedColormap = _settings.colormap;
+            }
+
+            return new LegendSpec(legend.Title, _reversedGradient, legend.Min, legend.Max, legend.Unit, legend.Ticks,
+                legend.ClipsAbove);
         }
 
         /// <summary>
-        /// A few round depths between the ends of <paramref name="range"/>, each at its position on the color map, 0
-        /// its first color, 1 its last: evenly spaced in linear scale, closer to the far end in inverse scale. None too
+        /// A few round depths between the ends of <paramref name="range"/>, each at its position along the legend, 0
+        /// the nearest, 1 the farthest: evenly spaced in linear scale, closer to the far end in inverse scale. None too
         /// close to the ends or to each other to read.
         /// </summary>
         public static List<(float Position, float Value)> DepthTicks(Vector2 range, DepthScale scale)
@@ -232,6 +253,8 @@ namespace PLUME.Viewer.Visualizers
                     continue;
 
                 var position = BufferViewRenderer.ColormapPosition(value, range, scale);
+                if (scale == DepthScale.Inverse)
+                    position = 1 - position;
                 if (position < minGap / 2 || position > 1 - minGap / 2 ||
                     ticks.Exists(tick => Mathf.Abs(tick.Position - position) < minGap))
                     continue;
@@ -291,7 +314,8 @@ namespace PLUME.Viewer.Visualizers
             _tooltip.style.top = (1 - point.y) * size.y + TooltipOffset.y;
         }
 
-        // The opacity and the view's key setting, the depth's others under Advanced, applied as they change.
+        // The opacity and the view's key setting, the depth's others under Advanced, applied as they change and
+        // remembered for the next views of this buffer.
         private VisualElement CreateSettings()
         {
             var fields = new VisualElement();
@@ -299,58 +323,48 @@ namespace PLUME.Viewer.Visualizers
             if (_settings.CameraBuffer != null && PreviewBuffer.Unavailability is { } unavailability)
                 fields.Add(new HelpBox(unavailability, HelpBoxMessageType.Warning));
 
-            void Add<T>(VisualElement parent, BaseField<T> field, T value, Action<T> set, string tooltip = null)
-            {
-                field.SetValueWithoutNotify(value);
-                field.tooltip = tooltip;
-                field.RegisterValueChangedCallback(evt =>
-                {
-                    set(evt.newValue);
-                    _settingsVersion++;
-                    _slots.NotifyStateChanged();
-                });
-                parent.Add(field);
-            }
-
-            Add(fields, new Slider("Opacity:", 0, 1) { showInputField = true }, _settings.opacity,
-                v => _settings.opacity = v, "Blends the view over the render.");
+            _scale.AddOpacity(fields, "Blends the view over the render.");
 
             switch (_settings.view)
             {
                 case BufferView.Depth:
-                    Add(fields, new ColormapField("Color map:"), _settings.colormap, v => _settings.colormap = v);
+                    _scale.AddColormap(fields);
 
                     var advanced = new Foldout { text = "Advanced", value = false };
                     fields.Add(advanced);
-                    Add(advanced, new EnumField("Scale:", DepthScale.Inverse), _settings.scale,
+                    _scale.Add(advanced, new EnumField("Scale:", DepthScale.Inverse), _settings.scale,
                         v => _settings.scale = (DepthScale)v,
                         "Inverse: detail near the camera (common in depth papers); Linear: read distances directly.");
                     var near = new FloatField("Near (m):");
                     var far = new FloatField("Far (m):");
-                    Add(advanced, new DropdownField("Range:", new List<string> { "Auto", "Manual" }, 0),
+                    _scale.Add(advanced, new DropdownField("Range:", new List<string> { "Auto", "Manual" }, 0),
                         _settings.autoRange ? "Auto" : "Manual", v =>
                         {
                             _settings.autoRange = v == "Auto";
                             near.SetEnabled(!_settings.autoRange);
                             far.SetEnabled(!_settings.autoRange);
                         }, "Auto: from the nearest to the farthest surface in view.");
-                    Add(advanced, near, _settings.near, v => _settings.near = v);
-                    Add(advanced, far, _settings.far, v => _settings.far = v);
+                    _scale.Add(advanced, near, _settings.near, v => _settings.near = v);
+                    _scale.Add(advanced, far, _settings.far, v => _settings.far = v);
                     near.SetEnabled(!_settings.autoRange);
                     far.SetEnabled(!_settings.autoRange);
                     break;
                 case BufferView.Normals:
-                    Add(fields, new DropdownField("Space:", new List<string> { "World", "View" }, 0),
+                    _scale.Add(fields, new DropdownField("Space:", new List<string> { "World", "View" }, 0),
                         _settings.viewSpaceNormals ? "View" : "World", v => _settings.viewSpaceNormals = v == "View",
                         "Shading normals as the camera rendered them, normal maps included: in world space, or in " +
                         "the camera's (+Z towards it).");
                     break;
                 case BufferView.WorldPosition:
-                    Add(fields, new FloatField("Cell size (m):"), _settings.cellSize, v => _settings.cellSize = v,
-                        "The colors repeat every cell, as a grid over the world.");
+                    _scale.Add(fields, new FloatField("Cell size (m):"), _settings.cellSize,
+                        v => _settings.cellSize = v, "The colors repeat every cell, as a grid over the world.");
+                    break;
+                case BufferView.ViewPosition:
+                    _scale.Add(fields, new FloatField("Cell size (m):"), _settings.cellSize,
+                        v => _settings.cellSize = v, "The colors repeat every cell, as a grid around the camera.");
                     break;
                 case BufferView.LocalPosition:
-                    Add(fields, new Toggle("Metric stripes:"), _settings.metricStripes,
+                    _scale.Add(fields, new Toggle("Metric stripes:"), _settings.metricStripes,
                         v => _settings.metricStripes = v,
                         "Stripes every 10 cm of the object's space, rather than its bounds from black to white.");
                     break;

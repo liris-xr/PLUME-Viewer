@@ -1,0 +1,41 @@
+using UnityEngine;
+
+namespace PLUME.Viewer.Analyses.Interaction
+{
+    public enum InteractionType
+    {
+        Hover,
+        Select,
+        Activate
+    }
+
+    public class InteractionHeatmapParameters : AnalysisParameters
+    {
+        // The interactors the viewer's scenes suggested by default, those of the record they were set up for: other
+        // records do not have them, the field then left empty.
+        private const string DefaultInteractorsIds = "d2b9aa1ad6df4749beda14904c7ff4b3,dc709be51b374502b87ecda1dffe4785";
+
+        public TimeRange Range;
+
+        [Header("Source")]
+        [Hint(DefaultInteractorsIds)]
+        [RequiredComponents("XRBaseInteractor")]
+        public RecordedObject<GameObject>[] Interactors = { };
+
+        [Header("Targets")]
+        [RequiredComponents("XRBaseInteractable")]
+        public RecordedObjectSet<GameObject> Interactables = RecordedObjectSet<GameObject>.All;
+
+        [Header("Settings")]
+        public InteractionType Interaction = InteractionType.Select;
+    }
+
+    /// <summary>How many times each interactable was interacted with: a heatmap of one value per object.</summary>
+    public class InteractionHeatmapResult : AnalysisResult
+    {
+        [Unit("interactions")]
+        public readonly SpatialValues Interactions;
+
+        public InteractionHeatmapResult(SpatialValues interactions) => Interactions = interactions;
+    }
+}

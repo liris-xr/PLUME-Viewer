@@ -11,12 +11,13 @@ using PLUME.Sample;
 using PLUME.Sample.Common;
 using PLUME.Sample.Unity;
 using PLUME.Sample.Unity.Settings;
+using PLUME.Viewer;
 
 namespace PLUME.Tests
 {
     public class RecordStreamingTests
     {
-        private static readonly TypeRegistry Registry = TypeRegistry.FromMessages(Frame.Descriptor,
+        private static readonly TypeRegistry Registry = TypeRegistry.FromMessages(Sample.Unity.Frame.Descriptor,
             Marker.Descriptor, RecordMetadata.Descriptor, GraphicsSettings.Descriptor, TransformUpdate.Descriptor);
 
         private string _path;
@@ -40,7 +41,7 @@ namespace PLUME.Tests
 
                     foreach (var timestamp in timestamps)
                     {
-                        var frame = new Frame { Keyframe = timestamp == timestamps[0] };
+                        var frame = new Sample.Unity.Frame { Keyframe = timestamp == timestamps[0] };
                         frame.Data.Add(Any.Pack(new Marker { Label = timestamp.ToString() }));
                         frame.Data.Add(Any.Pack(new TransformUpdate
                             { ParentTransform = timestamp % 20 == 0 ? new ComponentIdentifier() : null }));
@@ -111,7 +112,7 @@ namespace PLUME.Tests
 
             Assert.AreEqual("20", ((Marker)record.FrameDataAt(20)[0].Payload).Label);
             Assert.IsEmpty(record.FrameDataAt(25));
-            Assert.IsFalse(record.DecodedRanges().Any(range => range.Start == 10));
+            Assert.IsFalse(record.DecodedRanges().Any(range => range.StartNanoseconds == 10));
         }
 
         [Test]

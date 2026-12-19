@@ -1,3 +1,4 @@
+using PLUME.UI.Element;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -83,8 +84,8 @@ namespace PLUME.Viewer.Inspector
                     {
                         var axis = new VisualElement();
                         axis.AddToClassList("inspector__axis");
-                        axis.Add(new Label { name = "axis-name" });
-                        axis.Add(new Label { name = "axis-value" });
+                        axis.Add(new Label { name = "axis-name" }.AsWritten());
+                        axis.Add(new Label { name = "axis-value" }.AsWritten());
                         Add(axis);
                     }
 
@@ -93,10 +94,10 @@ namespace PLUME.Viewer.Inspector
                     var swatch = new VisualElement();
                     swatch.AddToClassList("inspector__swatch");
                     Add(swatch);
-                    Add(new Label());
+                    Add(new Label().AsWritten());
                     break;
                 default:
-                    Add(new Label());
+                    Add(new Label().AsWritten());
                     break;
             }
         }

@@ -8,5 +8,24 @@
     "name": "LIRIS - Charles Javerliat",
     "email": "charles.javerliat@gmail.com"
   },
-  "dependencies": {}
+  "dependencies": {
+    "fr.liris.symbolic-formulas": "0.2.0"
+  },
+  "samples": [
+    {
+      "displayName": "Proximity per Object",
+      "description": "An addon analysis to start from: how long each object stays within reach of the head, shown per object.",
+      "path": "Samples~/ProximityPerObject"
+    },
+    {
+      "displayName": "Controller Pointing",
+      "description": "A heatmap addon: how long the controllers' rays point at each part of the scene, or at each object.",
+      "path": "Samples~/ControllerPointing"
+    },
+    {
+      "displayName": "Gaze Path",
+      "description": "A visualizer of a result's data: where the gaze lands over time, its last seconds drawn as the replay plays.",
+      "path": "Samples~/GazePath"
+    }
+  ]
 }

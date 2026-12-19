@@ -2,7 +2,6 @@
 using System.Collections.Generic;
 using System.Globalization;
 using System.Threading;
-using PLUME.Viewer.Analysis;
 using PLUME.Viewer.Visualizers;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -65,9 +64,29 @@ namespace PLUME.Viewer.Player
         /// <summary>The views the viewports can show, and the viewports open.</summary>
         public ViewportViews Views { get; } = new(BufferViewportView.All());
 
+        /// <summary>The analysis layers the viewports show over their render, of the results of this session.
+        /// </summary>
+        public AnalysisLayers Layers => _layers ??= new AnalysisLayers(Views);
+
+        private AnalysisLayers _layers;
+
+        /// <summary>The objects hidden from the viewports, by the user or the visualizers.</summary>
+        public HiddenObjects HiddenObjects { get; private set; }
+
+        /// <summary>The visualizers, which the results' cards open visualizers of data with; null until the main
+        /// window is set up.</summary>
+        internal VisualizerHost Visualizers { get; set; }
+
         public Action<IHierarchyUpdateEvent> mainContextUpdatedHierarchy;
 
-        private AnalysisModule _generatingModule;
+        /// <summary>Whether an analysis is generating a result: one at a time, the playback paused meanwhile.</summary>
+        public bool IsAnalysisGenerating { get; internal set; }
+
+        /// <summary>Where the results' views go in the layers as the user adds them, and the viewport showing them.
+        /// </summary>
+        public ResultPlacement ResultPlacement => _resultPlacement ??= new ResultPlacement(Layers, Views);
+
+        private ResultPlacement _resultPlacement;
 
         [RuntimeInitializeOnLoadMethod]
         public static void OnInitialize()
@@ -89,6 +108,7 @@ namespace PLUME.Viewer.Player
             }
 
             Instance = this;
+            HiddenObjects = new HiddenObjects(GetMainPlayerContext);
             _scenePath = gameObject.scene.path;
             transform.parent = null;
             DontDestroyOnLoad(gameObject);
@@ -189,6 +209,12 @@ namespace PLUME.Viewer.Player
             ApplyPendingSeek();
         }
 
+        // Before rendering: Unity also switches the active scene itself, e.g. when it unloads it.
+        private void LateUpdate()
+        {
+            PlayerContext.GetActiveContext()?.ApplyRenderSettingsToActiveScene();
+        }
+
         private void FixedUpdate()
         {
             ApplyPendingSeek();
@@ -210,9 +236,10 @@ namespace PLUME.Viewer.Player
                 }
             }
 
-            AudioListener.pause = !_isPlaying || _waitingForFrames;
+            // Muted at another speed than 1x rather than pitched: the clips are synced again once heard.
+            AudioListener.pause = !_isPlaying || _waitingForFrames || !Mathf.Approximately(_playSpeed, 1);
 
-            if (GetModuleGenerating() != null && _isPlaying)
+            if (IsAnalysisGenerating && _isPlaying)
             {
                 PausePlaying();
             }
@@ -225,6 +252,7 @@ namespace PLUME.Viewer.Player
 
             // Unassigned when this instance lost the singleton race and aborted its Awake.
             _primaryRig?.Dispose();
+            HiddenObjects?.Dispose();
 
             foreach (var rig in _clonedRigs)
                 rig.Dispose();
@@ -247,7 +275,7 @@ namespace PLUME.Viewer.Player
             if (_isPlaying) return false;
 
             _isPlaying = true;
-            AudioListener.pause = false;
+            AudioListener.pause = !Mathf.Approximately(_playSpeed, 1);
 
             return true;
         }
@@ -308,6 +336,12 @@ namespace PLUME.Viewer.Player
             return _pendingSeekTime ?? _mainReplay?.Time ?? 0;
         }
 
+        /// <summary>The time the replayed scene shows: the previous one until a jump is done.</summary>
+        internal ulong GetReplayedTimeInNanoseconds()
+        {
+            return _mainReplay?.Time ?? 0;
+        }
+
         public PlayerContext GetMainPlayerContext()
         {
             return _mainReplay?.Context;
@@ -329,16 +363,6 @@ namespace PLUME.Viewer.Player
             }
 
             return null;
-        }
-
-        public void SetModuleGenerating(AnalysisModule module)
-        {
-            _generatingModule = module;
-        }
-
-        public AnalysisModule GetModuleGenerating()
-        {
-            return _generatingModule;
         }
     }
 }

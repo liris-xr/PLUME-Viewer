@@ -144,8 +144,9 @@ namespace PLUME.Viewer
             if (!ReplayObjects.IsAvailable || !ReplayObjects.Catalog.IsBuilt)
                 return new List<Guid>();
 
-            return ObjectIdRenderer.PickAll(_camera(), ToViewport(position), ReplayObjects.Renderers, MaxDepth)
-                .SelectMany(r => ReplayObjects.RecordedPath(r.gameObject))
+            var camera = _camera();
+            return ObjectIdRenderer.PickAll(camera, ToViewport(position), ReplayObjects.DrawnBy(camera), MaxDepth)
+                .SelectMany(picked => ReplayObjects.RecordedPath(picked.gameObject))
                 .Select(info => info.Guid)
                 .Distinct()
                 .ToList();
@@ -159,9 +160,10 @@ namespace PLUME.Viewer
 
             var min = ToViewport(new Vector2(rect.xMin, rect.yMax));
             var max = ToViewport(new Vector2(rect.xMax, rect.yMin));
-            var objects = ObjectIdRenderer.PickRect(_camera(), Rect.MinMaxRect(min.x, min.y, max.x, max.y),
-                    ReplayObjects.Renderers)
-                .Select(r => ReplayObjects.RecordedPath(r.gameObject).FirstOrDefault())
+            var camera = _camera();
+            var objects = ObjectIdRenderer.PickRect(camera, Rect.MinMaxRect(min.x, min.y, max.x, max.y),
+                    ReplayObjects.DrawnBy(camera))
+                .Select(picked => ReplayObjects.RecordedPath(picked.gameObject).FirstOrDefault())
                 .Where(info => info != null)
                 .Select(info => info.Guid)
                 .Distinct()

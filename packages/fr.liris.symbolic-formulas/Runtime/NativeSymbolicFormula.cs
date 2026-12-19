@@ -14,11 +14,16 @@ namespace Liris.SymbolicFormulas
         [ReadOnly] private NativeArray<Instruction> instructions;
         [ReadOnly] private NativeArray<float> constants;
 
-        internal NativeSymbolicFormula(Instruction[] instructions, float[] constants, Allocator allocator)
+        internal NativeSymbolicFormula(Instruction[] instructions, float[] constants, uint inputMask,
+            Allocator allocator)
         {
             this.instructions = new NativeArray<Instruction>(instructions, allocator);
             this.constants = new NativeArray<float>(constants, allocator);
+            InputMask = inputMask;
         }
+
+        /// <inheritdoc cref="SymbolicFormula.InputMask"/>
+        public uint InputMask { get; }
 
         /// <summary>The formula's value for these inputs, which must be as many as the formula takes.</summary>
         public float Evaluate(float x) => Evaluate(x, 0, 0, 0);
@@ -30,9 +35,20 @@ namespace Liris.SymbolicFormulas
         public float Evaluate(float x, float y, float z) => Evaluate(x, y, z, 0);
 
         /// <inheritdoc cref="Evaluate(float)"/>
-        public unsafe float Evaluate(float x, float y, float z, float w) => Interpreter.Run(
-            (Instruction*)instructions.GetUnsafeReadOnlyPtr(), instructions.Length,
-            (float*)constants.GetUnsafeReadOnlyPtr(), x, y, z, w);
+        public unsafe float Evaluate(float x, float y, float z, float w)
+        {
+            var inputs = stackalloc float[] { x, y, z, w };
+            return Run(inputs, 4);
+        }
+
+        /// <summary>
+        /// The formula's value for these inputs, input k at index k, as many as the formula reads (an input
+        /// beyond <paramref name="inputs"/> reads 0).
+        /// </summary>
+        public unsafe float Evaluate(ReadOnlySpan<float> inputs)
+        {
+            fixed (float* values = inputs) return Run(values, inputs.Length);
+        }
 
         /// <summary>Frees the formula's native memory.</summary>
         public void Dispose()
@@ -40,5 +56,9 @@ namespace Liris.SymbolicFormulas
             instructions.Dispose();
             constants.Dispose();
         }
+
+        private unsafe float Run(float* inputs, int inputCount) => Interpreter.Run(
+            (Instruction*)instructions.GetUnsafeReadOnlyPtr(), instructions.Length,
+            (float*)constants.GetUnsafeReadOnlyPtr(), inputs, inputCount);
     }
 }

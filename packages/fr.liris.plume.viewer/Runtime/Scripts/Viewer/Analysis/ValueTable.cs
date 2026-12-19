@@ -3,13 +3,14 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 
-namespace PLUME.Viewer.Analysis
+namespace PLUME.Viewer
 {
     /// <summary>
-    /// Values an analysis computed, shown as a table on its result's card and copied or exported as text. Cells are
-    /// strings or numbers; numbers are written with a dot, whatever the culture.
+    /// Values an analysis computed, as a table: a data set of a result, e.g. its quantities or a matrix, or the table of
+    /// another data set (see <see cref="DataSet.TableOf"/>). Shown on its result's card, copied or exported as CSV,
+    /// never in the viewports. Cells are strings or numbers; numbers are written with a dot, whatever the culture.
     /// </summary>
-    public sealed class ValueTable
+    public sealed class ValueTable : DataSet
     {
         public ValueTable(IReadOnlyList<string> columns, IReadOnlyList<IReadOnlyList<object>> rows)
         {
@@ -19,6 +20,16 @@ namespace PLUME.Viewer.Analysis
 
         public IReadOnlyList<string> Columns { get; }
         public IReadOnlyList<IReadOnlyList<object>> Rows { get; }
+
+        /// <summary>Whether it has no row.</summary>
+        public override bool IsEmpty => Rows.Count == 0;
+
+        internal override ValueTable TableOf(Func<Guid, string> nameOf) => this;
+
+        internal override IEnumerable<(string Suffix, Action<string> Write)> ExportFiles(Func<Guid, string> nameOf)
+        {
+            yield return (".csv", path => System.IO.File.WriteAllText(path, ToCsv()));
+        }
 
         /// <summary>A table of one quantity per row, with its value and unit, empty for counts.</summary>
         public static ValueTable Quantities(params (string Name, double Value, string Unit)[] quantities) =>

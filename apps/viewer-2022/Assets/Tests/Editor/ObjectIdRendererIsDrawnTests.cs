@@ -103,6 +103,30 @@ namespace PLUME.Tests
         }
 
         [Test]
+        public void InTheWorld_OnlyTheGraphicsOfWorldSpaceCanvasesAreDrawn([Values] RenderMode renderMode)
+        {
+            var image = WorldSpaceImage();
+            var canvas = image.GetComponentInParent<Canvas>();
+            canvas.renderMode = renderMode;
+            canvas.worldCamera = _camera;
+
+            Assert.That(ObjectIdRenderer.IsDrawn(image, ~0), Is.EqualTo(renderMode == RenderMode.WorldSpace));
+            Assert.That(ObjectIdRenderer.IsDrawn(image, ~(1 << image.gameObject.layer)), Is.False);
+        }
+
+        [Test]
+        public void TheGraphicOfAMaskNotShowingIt_IsNotDrawn()
+        {
+            var image = WorldSpaceImage();
+            var mask = image.gameObject.AddComponent<Mask>();
+            Assert.That(ObjectIdRenderer.IsDrawn(image, _camera), Is.True);
+
+            mask.showMaskGraphic = false;
+
+            Assert.That(ObjectIdRenderer.IsDrawn(image, _camera), Is.False);
+        }
+
+        [Test]
         public void ADeactivatedTerrainIsDrawnWhenActiveInTheReplay()
         {
             var terrain = new GameObject("Terrain").AddComponent<Terrain>();

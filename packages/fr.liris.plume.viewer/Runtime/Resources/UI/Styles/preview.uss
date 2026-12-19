@@ -47,6 +47,12 @@
     text-overflow: ellipsis;
 }
 
+/* As wide as its text: Unity's inputs grow from a zero basis to fill their field, which in a row takes the whole
+   row once re-measured (as when its text or state changes) and starves the others. */
+#preview-toolbar .unity-base-field__input {
+    flex: 0 1 auto;
+}
+
 #preview-toolbar .unity-base-field__label {
     padding: 0;
     margin: 0 5px 0 0;
@@ -55,15 +61,6 @@
 }
 
 #preview-toolbar > Button {
-    height: 18px;
-}
-
-/* The result shown, by its name, cut short: the whole of it is in the tooltip. */
-#result-choice {
-    max-width: 280px;
-}
-
-#result-choice .picker-field__box {
     height: 18px;
 }
 
@@ -128,11 +125,12 @@
     position: absolute;
     translate: -50% -100%;
     margin: 0 0 4px 0;
-    padding: 1px 4px;
-    border-radius: 3px;
-    background-color: rgba(0, 0, 0, 0.6);
+    padding: 1px 6px;
+    border-radius: 8px;
+    background-color: rgba(20, 22, 28, 0.8);
     color: rgb(255, 255, 255);
     font-size: 11px;
+    -unity-text-align: middle-center;
     white-space: nowrap;
 }
 
@@ -179,45 +177,6 @@
     right: 0;
     bottom: 0;
     background-color: rgb(32, 32, 32);
-}
-
-/* How far the view's data is generated, along the top of the render: the legend is at the bottom. */
-.viewport-progress {
-    height: 20px;
-    flex-direction: row;
-    align-items: center;
-    justify-content: center;
-    /* Clear of Cancel on both sides, the label staying centered. */
-    padding: 0 64px;
-    background-color: rgba(0, 0, 0, 0.6);
-}
-
-.viewport-progress__fill {
-    position: absolute;
-    left: 0;
-    bottom: 0;
-    height: 3px;
-    background-color: rgb(0, 143, 255);
-}
-
-.viewport-progress__label {
-    margin: 0;
-    padding: 0;
-    font-size: 12px;
-    color: rgb(255, 255, 255);
-    flex-shrink: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.viewport-progress__cancel {
-    position: absolute;
-    right: 4px;
-    height: 16px;
-    margin: 0;
-    padding: 0 6px;
-    font-size: 11px;
 }
 
 .view-settings__overlay {

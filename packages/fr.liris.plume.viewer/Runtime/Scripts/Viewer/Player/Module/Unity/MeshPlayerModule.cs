@@ -37,7 +37,7 @@ namespace PLUME.Viewer.Player.Module.Unity
                     ctx.RemoveRuntimeAsset(meshDestroy.Mesh);
 
                     if (mesh != null && _created.Remove(mesh))
-                        Destroy(mesh);
+                        CoreUtils.Destroy(mesh);
                     break;
                 }
                 case MeshUpdate meshUpdate:
@@ -55,7 +55,7 @@ namespace PLUME.Viewer.Player.Module.Unity
         public override void ResetReplay()
         {
             foreach (var mesh in _created)
-                Destroy(mesh);
+                CoreUtils.Destroy(mesh);
             _created.Clear();
         }
 

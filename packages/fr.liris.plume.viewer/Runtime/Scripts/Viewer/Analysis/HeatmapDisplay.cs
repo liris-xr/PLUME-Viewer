@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using PLUME.Viewer.Visualizers;
 using UnityEngine;
 
-namespace PLUME.Viewer.Analysis
+namespace PLUME.Viewer
 {
     /// <summary>How the values spread over the color map, between the ends of the range.</summary>
     public enum HeatmapScale
@@ -31,20 +31,14 @@ namespace PLUME.Viewer.Analysis
     /// analysed.
     /// </summary>
     [Serializable]
-    public sealed class HeatmapDisplaySettings : ISerializationCallbackReceiver
+    public sealed class HeatmapDisplaySettings : ColorScaleSettings
     {
-        [NonSerialized] public Colormap colormap = Colormap.Turbo;
-
-        // Saved by name, which a reordered enum keeps; an unknown one is read as the default.
-        [SerializeField] private string colormapName;
-
-        /// <summary>From <see cref="min"/> to <see cref="max"/>; else from 0 to the result's maximum, or between its
-        /// percentiles when <see cref="percentileRange"/>.</summary>
+        /// <summary>From <see cref="min"/> to <see cref="max"/>; else over the result's values, 0 included, or between
+        /// their percentiles when <see cref="percentileRange"/> (see <see cref="HeatmapMapping.AutoRange"/>).</summary>
         public bool manualRange;
 
         public float min;
         public float max = 1;
-        public float opacity = 1;
         public HeatmapScale scale = HeatmapScale.Linear;
         public bool percentileRange;
         public float lowPercentile = 1;
@@ -52,21 +46,20 @@ namespace PLUME.Viewer.Analysis
         public HeatmapBelowMin belowMin = HeatmapBelowMin.ColormapMinimum;
         public bool relative;
 
+        /// <summary>Heatmaps with the same link, whichever their result, share one auto range: the union of their
+        /// values', so that the same value gets the same color in each; none when empty.</summary>
+        public string link = "";
+
+        protected override Colormap DefaultColormap => Colormap.Turbo;
+
         public HeatmapDisplaySettings Clone() => JsonUtility.FromJson<HeatmapDisplaySettings>(JsonUtility.ToJson(this));
-
-        public void OnBeforeSerialize() => colormapName = colormap.ToString();
-
-        public void OnAfterDeserialize() =>
-            colormap = colormapName != null && Enum.IsDefined(typeof(Colormap), colormapName)
-                ? (Colormap)Enum.Parse(typeof(Colormap), colormapName)
-                : Colormap.Turbo;
     }
 
     /// <summary>
     /// The colors of a heatmap's values, as <c>MeshHeatmap.cginc</c> draws them: the position of each value on the
     /// color map, from 0 at <see cref="Min"/> to 1 at <see cref="Max"/>, clamped. Values in seconds.
     /// </summary>
-    public readonly struct HeatmapMapping
+    public readonly struct HeatmapMapping : IEquatable<HeatmapMapping>
     {
         // The decades the log scale spans below the range's end.
         private const float LogDecades = 3;
@@ -92,18 +85,42 @@ namespace PLUME.Viewer.Analysis
             ClipsAbove = clipsAbove;
         }
 
-        /// <summary>The mapping of <paramref name="settings"/> for a result.</summary>
-        /// <param name="resultMax">The result's highest value.</param>
-        /// <param name="percentiles">The result's values at the settings' percentiles, null while unknown: the auto
-        /// range is then the whole one.</param>
-        public static HeatmapMapping Of(HeatmapDisplaySettings settings, float resultMax, Vector2? percentiles)
+        /// <summary>The mapping of <paramref name="settings"/>: their manual range, else
+        /// <paramref name="autoRange"/>.</summary>
+        /// <param name="autoRange">See <see cref="AutoRange"/>, or the union of those of linked heatmaps.</param>
+        /// <param name="highest">The highest value, above the range's end clipped.</param>
+        public static HeatmapMapping Of(HeatmapDisplaySettings settings, Vector2 autoRange, float highest)
         {
-            var range = settings.manualRange ? new Vector2(Mathf.Max(0, settings.min), settings.max)
-                : settings.percentileRange && percentiles is { } p ? p
-                : new Vector2(0, resultMax);
+            var range = settings.manualRange ? new Vector2(settings.min, settings.max) : autoRange;
             return new HeatmapMapping(range.x, range.y, settings.scale,
-                settings.belowMin == HeatmapBelowMin.Transparent, resultMax > Mathf.Max(range.y, range.x + 1e-6f));
+                settings.belowMin == HeatmapBelowMin.Transparent, highest > Mathf.Max(range.y, range.x + 1e-6f));
         }
+
+        /// <summary>
+        /// The auto range of values from <paramref name="values"/>.x to <paramref name="values"/>.y: between their
+        /// percentiles when the settings ask for them and they are known, else over them with 0 included; centred on
+        /// 0 for a diverging color map (see <see cref="ColormapField.IsDiverging"/>).
+        /// </summary>
+        /// <param name="percentiles">The values at the settings' percentiles, null while unknown.</param>
+        public static Vector2 AutoRange(HeatmapDisplaySettings settings, Vector2 values, Vector2? percentiles)
+        {
+            var range = settings.percentileRange && percentiles is { } p
+                ? p
+                : new Vector2(Mathf.Min(0, values.x), Mathf.Max(0, values.y));
+            if (!ColormapField.IsDiverging(settings.colormap))
+                return range;
+
+            var extent = Mathf.Max(Mathf.Abs(range.x), Mathf.Abs(range.y));
+            return new Vector2(-extent, extent);
+        }
+
+        public bool Equals(HeatmapMapping other) => Min.Equals(other.Min) && Max.Equals(other.Max) &&
+                                                     Scale == other.Scale && Transparent == other.Transparent &&
+                                                     ClipsAbove == other.ClipsAbove;
+
+        public override bool Equals(object obj) => obj is HeatmapMapping other && Equals(other);
+
+        public override int GetHashCode() => HashCode.Combine(Min, Max, Scale, Transparent, ClipsAbove);
 
         /// <summary>The shader's parameters: (min, max, scale, 1 when transparent below min).</summary>
         public Vector4 ShaderParameters => new(Min, Max, (float)Scale, Transparent ? 1 : 0);
@@ -156,27 +173,36 @@ namespace PLUME.Viewer.Analysis
             return ticks;
         }
 
-        /// <summary>The values at two percentiles of <paramref name="sorted"/>, the nearest ranks, or null for none.
-        /// </summary>
+        /// <summary>The values at two percentiles of those of <paramref name="sorted"/> other than 0, where nothing
+        /// was added, the nearest ranks; null for none.</summary>
         /// <param name="sorted">Values in increasing order.</param>
         public static Vector2? Percentiles(IReadOnlyList<float> sorted, float low, float high)
         {
-            if (sorted == null || sorted.Count == 0)
+            if (sorted == null)
                 return null;
 
-            float At(float percentile) =>
-                sorted[Mathf.Clamp(Mathf.CeilToInt(Mathf.Clamp(percentile, 0, 100) / 100 * sorted.Count) - 1, 0,
-                    sorted.Count - 1)];
+            // The zeros lie between the negative values and the positive ones.
+            var firstZero = SpatialValues.FirstIndex(sorted, value => value >= 0);
+            var zeros = SpatialValues.FirstIndex(sorted, value => value > 0) - firstZero;
+            var count = sorted.Count - zeros;
+            if (count == 0)
+                return null;
+
+            float At(float percentile)
+            {
+                var rank = SpatialValues.NearestRank(percentile, count);
+                return sorted[rank < firstZero ? rank : rank + zeros];
+            }
 
             return new Vector2(At(Mathf.Min(low, high)), At(Mathf.Max(low, high)));
         }
 
         private static float RoundSignificant(float value, int digits)
         {
-            if (value <= 0)
+            if (value == 0)
                 return value;
 
-            var scale = Mathf.Pow(10, Mathf.Floor(Mathf.Log10(value)) - digits + 1);
+            var scale = Mathf.Pow(10, Mathf.Floor(Mathf.Log10(Mathf.Abs(value))) - digits + 1);
             return Mathf.Round(value / scale) * scale;
         }
     }

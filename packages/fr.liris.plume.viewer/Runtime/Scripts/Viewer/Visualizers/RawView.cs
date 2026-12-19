@@ -33,7 +33,7 @@ namespace PLUME.Viewer.Visualizers
             var cameraToWorld = camera.cameraToWorldMatrix;
             var orthographic = camera.orthographic;
 
-            var depth = view is BufferView.Depth or BufferView.WorldPosition;
+            var depth = view is BufferView.Depth or BufferView.WorldPosition or BufferView.ViewPosition;
             AsyncGPUReadback.Request(source, 0, depth ? TextureFormat.RFloat : TextureFormat.RGBAFloat, request =>
             {
                 readBack?.Invoke();
@@ -64,6 +64,16 @@ namespace PLUME.Viewer.Visualizers
                                 orthographic, far);
                             raw.Channels = 3;
                             raw.Meaning = new[] { "RGB: world position XYZ, in metres; NaN where there is no surface" };
+                            break;
+                        case BufferView.ViewPosition:
+                            raw.Pixels = WorldPositions(pixels, raw.Width, raw.Height, projection,
+                                BufferViewRenderer.ViewPositionAxes, orthographic, far);
+                            raw.Channels = 3;
+                            raw.Meaning = new[]
+                            {
+                                "RGB: position XYZ in the camera's view, in metres, X right, Y up, Z the depth; NaN " +
+                                "where there is no surface"
+                            };
                             break;
                         case BufferView.Normals:
                             (raw.Pixels, raw.Channels) = (Masked(pixels, 3), 3);

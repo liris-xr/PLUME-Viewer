@@ -231,6 +231,9 @@ namespace PLUME.Viewer.Player
                 SwitchToRecordRenderPipeline(_record, assets);
                 RegisterRecordDiffusionProfiles(assets);
 
+                stage = "reading the gaze choices kept with the record";
+                GazeChoices.Load(_record, recordPath);
+
                 Record = _record;
                 Assets = assets;
 
@@ -369,6 +372,14 @@ namespace PLUME.Viewer.Player
         /// </summary>
         private void RegisterRecordDiffusionProfiles(RecordAssetBundle assets)
         {
+            // Not looked for in another pipeline's record: without the profiles' manifest (older records), that loads
+            // every asset of the bundle, and Unity warns of each one whose script the viewer lacks (e.g. XRI's).
+            var renderPipelineAssetPath =
+                _record.Ids.GetAssetBundlePath(_record.graphicsSettings.DefaultRenderPipelineAsset);
+            if (!string.IsNullOrEmpty(renderPipelineAssetPath) && assets.GetOrDefaultAsset<RenderPipelineAsset>(
+                    renderPipelineAssetPath) is { } and not HDRenderPipelineAsset)
+                return;
+
             var profiles = assets.LoadAllDiffusionProfiles();
 
             if (profiles == null || profiles.Length == 0)

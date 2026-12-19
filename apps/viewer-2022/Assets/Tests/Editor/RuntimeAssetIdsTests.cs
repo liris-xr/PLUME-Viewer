@@ -10,6 +10,7 @@ using PLUME.Sample.Unity;
 using PLUME.Sample.Unity.Settings;
 using PLUME.Viewer.Player;
 using PLUME.Viewer.Player.Module.Unity;
+using PLUME.Viewer;
 using UnityEngine;
 using UnityEngine.TestTools;
 using Object = UnityEngine.Object;
@@ -18,7 +19,7 @@ namespace PLUME.Tests
 {
     public class RuntimeAssetIdsTests
     {
-        private static readonly TypeRegistry Registry = TypeRegistry.FromMessages(Frame.Descriptor,
+        private static readonly TypeRegistry Registry = TypeRegistry.FromMessages(Sample.Unity.Frame.Descriptor,
             RecordMetadata.Descriptor, GraphicsSettings.Descriptor, AssetDeclaration.Descriptor, MeshCreate.Descriptor);
 
         private static readonly Guid AssetGuid = Guid.NewGuid();
@@ -48,7 +49,7 @@ namespace PLUME.Tests
                             Payload = Any.Pack(new AssetDeclaration { Id = id, Guid = AssetGuid.ToString() })
                         }.WriteDelimitedTo(stream);
 
-                    var frame = new Frame { Keyframe = true };
+                    var frame = new Sample.Unity.Frame { Keyframe = true };
                     frame.Data.Add(Any.Pack(new MeshCreate { Mesh = MeshId }));
                     new PackedSample { Timestamp = time, Payload = Any.Pack(frame) }.WriteDelimitedTo(stream);
                 }
@@ -74,8 +75,6 @@ namespace PLUME.Tests
                 ReplayTests.Seek(replay, 0);
                 first = ctx.GetOrDefaultAssetByIdentifier<Mesh>(MeshId);
 
-                // From the keyframe at 30, which resets the module: it destroys the first mesh.
-                LogAssert.Expect(LogType.Error, ReplayTests.EditModeDestroy);
                 ReplayTests.Seek(replay, 30);
                 second = ctx.GetOrDefaultAssetByIdentifier<Mesh>(MeshId);
 
@@ -86,8 +85,6 @@ namespace PLUME.Tests
             }
             finally
             {
-                // Resets the module again, which destroys the second mesh.
-                LogAssert.Expect(LogType.Error, ReplayTests.EditModeDestroy);
                 replay.Dispose();
                 Object.DestroyImmediate(first);
                 Object.DestroyImmediate(second);

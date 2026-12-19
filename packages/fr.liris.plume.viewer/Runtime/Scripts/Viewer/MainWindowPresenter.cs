@@ -6,6 +6,8 @@ using System.Threading;
 using Cysharp.Threading.Tasks;
 using PLUME.UI.Element;
 using PLUME.Viewer.Pickers;
+using PLUME.Viewer.Player.Module.Unity;
+using PLUME.Viewer.Visualizers;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UIElements;
@@ -34,6 +36,8 @@ namespace PLUME.Viewer
         private float? _bufferingSince;
         private bool _showedLoadingError;
         private bool _showedNoRecord;
+        private AnalysisPanels _analyses;
+        private VisualizerHost _visualizers;
         private ViewerDockPanels _panels;
         private Shortcut[] _playbackShortcuts;
         private MainMenu _menu;
@@ -59,6 +63,8 @@ namespace PLUME.Viewer
         private void OnDestroy()
         {
             _panels?.Dispose();
+            _analyses?.Dispose();
+            _visualizers?.Dispose();
             _menu?.Dispose();
 
             // The panel outlives the scene, loaded again to open another record.
@@ -126,7 +132,7 @@ namespace PLUME.Viewer
         {
             var answer = new UniTaskCompletionSource<string>();
             FileDialog.Show(_mainWindowUI.LoadingPanel.panel.visualTree, title, extension, folder,
-                path => answer.TrySetResult(path), () => answer.TrySetResult(null));
+                path => answer.TrySetResult(path), () => answer.TrySetResult(null), cancellation);
             return answer.Task.AttachExternalCancellation(cancellation);
         }
 
@@ -162,7 +168,10 @@ namespace PLUME.Viewer
             _mainWindowUI.ConvertButton.clicked += () => AnswerConversionRequest(true);
             _mainWindowUI.CancelConversionButton.clicked += () => AnswerConversionRequest(false);
 
-            _panels = new ViewerDockPanels(_mainWindowUI, player);
+            _analyses = new AnalysisPanels(player);
+            _visualizers = new VisualizerHost(player, _mainWindowUI.VisualizersContainer.Q("visualizers"));
+            player.Visualizers = _visualizers;
+            _panels = new ViewerDockPanels(_mainWindowUI, player, _analyses);
             _mainWindowUI.Dock.Initialize(_panels, ViewerDockPanels.DefaultLayout, LayoutPrefsKey);
             _playbackShortcuts = CreatePlaybackShortcuts();
             _menu = new MainMenu(_mainWindowUI, player, _playbackShortcuts);
@@ -185,12 +194,15 @@ namespace PLUME.Viewer
             player.Open(this);
         }
 
+        // Once the replay played this frame.
+        private void LateUpdate() => _visualizers?.Update();
+
         private void Update()
         {
             if (_panels == null)
                 return;
 
-            var generating = player.GetModuleGenerating() != null;
+            var generating = player.IsAnalysisGenerating;
 
             // Shown after a second of waiting only: shorter waits would flash it.
             _bufferingSince = player.IsBuffering() ? _bufferingSince ?? Time.unscaledTime : null;
@@ -210,7 +222,7 @@ namespace PLUME.Viewer
         private void OnPlaybackKeyDown(KeyDownEvent evt)
         {
             if (IsInTextField(evt.target) || _mainWindowUI.ViewerPanel.resolvedStyle.display == DisplayStyle.None ||
-                player.GetModuleGenerating() != null || Mouse.current?.rightButton.isPressed == true)
+                player.IsAnalysisGenerating || Mouse.current?.rightButton.isPressed == true)
                 return;
 
             Shortcut.Run(_playbackShortcuts, evt);
@@ -296,17 +308,28 @@ namespace PLUME.Viewer
                     Mathf.Approximately(preset, player.GetPlaySpeed()), () => SetPlaySpeed(preset));
             }
 
+            // Next to the speeds, which the audio depends on: it is only heard at 1x.
+            if (player.GetPlayerModule<AudioPlayerModule>() is { } audio)
+            {
+                menu.AddSeparator();
+                var hearFrom = menu.AddSubmenu("Hear from");
+                hearFrom.AddItem("Recorded listener", audio.hearFrom == HearFrom.RecordedListener,
+                    () => audio.hearFrom = HearFrom.RecordedListener);
+                hearFrom.AddItem("Viewport camera", audio.hearFrom == HearFrom.ViewportCamera,
+                    () => audio.hearFrom = HearFrom.ViewportCamera);
+            }
+
             menu.DropDown(_mainWindowUI.SpeedButton);
         }
 
         private ulong? PreviousMarkerTime()
         {
-            return player.Record.Markers.TimeBefore(player.GetCurrentPlayTimeInNanoseconds());
+            return player.Record.MarkerSamples.TimeBefore(player.GetCurrentPlayTimeInNanoseconds());
         }
 
         private ulong? NextMarkerTime()
         {
-            return player.Record.Markers.TimeAfter(player.GetCurrentPlayTimeInNanoseconds());
+            return player.Record.MarkerSamples.TimeAfter(player.GetCurrentPlayTimeInNanoseconds());
         }
 
         private void JumpToMarker(ulong? time)
@@ -359,7 +382,7 @@ namespace PLUME.Viewer
             _mainWindowUI.RefreshPhysiologicalTracks();
 
             // By default, show the first minute of the record in the timeline
-            _mainWindowUI.Timeline.ShowTimePeriod(0, 60_000_000_000);
+            _mainWindowUI.Timeline.ShowTimePeriod(new TimeRange(0, 60));
             _mainWindowUI.Timeline.Focus();
 
             analysisModulesUI.SetActive(true);
@@ -409,7 +432,7 @@ namespace PLUME.Viewer
                 return;
 
             // An analysis module replays the record to generate its results: no playing meanwhile.
-            _mainWindowUI.PlaybackControls.SetEnabled(player.GetModuleGenerating() == null);
+            _mainWindowUI.PlaybackControls.SetEnabled(!player.IsAnalysisGenerating);
 
             if (!_mainWindowUI.IsTimeIndicatorFocused())
             {
@@ -423,6 +446,9 @@ namespace PLUME.Viewer
 
             _mainWindowUI.RefreshTimelineCursor();
             _mainWindowUI.RefreshDecodedRanges();
+
+            _analyses.Refresh();
+            _visualizers.Refresh();
         }
     }
 }

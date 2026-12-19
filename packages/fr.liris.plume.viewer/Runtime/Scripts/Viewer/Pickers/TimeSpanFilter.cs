@@ -6,19 +6,18 @@ namespace PLUME.Viewer.Pickers
     /// </summary>
     public sealed class TimeSpanFilter
     {
-        /// <summary>Start of the span in nanoseconds, or null from the beginning.</summary>
-        public ulong? Start { get; set; }
+        /// <summary>Start of the span in seconds, or null from the beginning.</summary>
+        public double? Start { get; set; }
 
-        /// <summary>End of the span in nanoseconds, or null until the end.</summary>
-        public ulong? End { get; set; }
+        /// <summary>End of the span in seconds, or null until the end.</summary>
+        public double? End { get; set; }
 
         public bool IsActive => Start.HasValue || End.HasValue;
 
-        /// <param name="first">Time of the first appearance.</param>
-        /// <param name="last">Time of the last appearance.</param>
-        public bool Accepts(ulong first, ulong last)
+        /// <param name="lifespan">From the first appearance to the last.</param>
+        public bool Accepts(TimeRange lifespan)
         {
-            return (!End.HasValue || first <= End.Value) && (!Start.HasValue || last >= Start.Value);
+            return (!End.HasValue || lifespan.Start <= End.Value) && (!Start.HasValue || lifespan.End >= Start.Value);
         }
 
         public void Clear()

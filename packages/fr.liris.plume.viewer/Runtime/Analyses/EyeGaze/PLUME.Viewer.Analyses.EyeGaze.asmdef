@@ -1,0 +1,8 @@
+{
+    "name": "PLUME.Viewer.Analyses.EyeGaze",
+    "rootNamespace": "PLUME.Viewer.Analyses.EyeGaze",
+    "references": [
+        "Liris.SymbolicFormulas",
+        "PLUME.Viewer"
+    ]
+}

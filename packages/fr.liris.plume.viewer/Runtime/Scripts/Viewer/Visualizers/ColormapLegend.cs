@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using PLUME.UI.Element;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -17,12 +18,16 @@ namespace PLUME.Viewer.Visualizers
         private const int GradientWidth = 256;
         private const float TickLabelSpacing = 4;
 
-        private readonly Label _subject = new() { pickingMode = PickingMode.Ignore };
-        private readonly Label _name = new() { pickingMode = PickingMode.Ignore };
+        private readonly Label _subject = new Label { pickingMode = PickingMode.Ignore }.AsWritten();
+        private readonly Label _name = new Label { pickingMode = PickingMode.Ignore }.AsWritten();
         private readonly VisualElement _bar = new() { pickingMode = PickingMode.Ignore };
         private readonly Label _min = new() { pickingMode = PickingMode.Ignore };
         private readonly Label _max = new() { pickingMode = PickingMode.Ignore };
         private readonly List<VisualElement> _ticks = new();
+
+        // What it shows, set again only once changed: the viewports show their legend every frame.
+        private LegendSpec? _shown;
+        private string _shownSubject;
 
         public ColormapLegend()
         {
@@ -54,6 +59,11 @@ namespace PLUME.Viewer.Visualizers
         public void Show(LegendSpec legend, string subject)
         {
             style.display = DisplayStyle.Flex;
+            if (_shown is { } shown && Same(shown, legend) && subject == _shownSubject)
+                return;
+
+            _shown = legend;
+            _shownSubject = subject;
             _subject.text = subject;
             _subject.style.display = string.IsNullOrEmpty(subject) || subject == legend.Title
                 ? DisplayStyle.None
@@ -108,6 +118,21 @@ namespace PLUME.Viewer.Visualizers
         public void Hide()
         {
             style.display = DisplayStyle.None;
+        }
+
+        private static bool Same(LegendSpec a, LegendSpec b)
+        {
+            if (a.Title != b.Title || a.Gradient != b.Gradient || !a.Min.Equals(b.Min) || !a.Max.Equals(b.Max) ||
+                a.Unit != b.Unit || a.ClipsAbove != b.ClipsAbove || (a.Ticks?.Count ?? 0) != (b.Ticks?.Count ?? 0))
+                return false;
+
+            for (var i = 0; i < (a.Ticks?.Count ?? 0); i++)
+            {
+                if (a.Ticks[i] != b.Ticks[i])
+                    return false;
+            }
+
+            return true;
         }
 
         /// <summary>A gradient for <see cref="Show"/>, of the color <paramref name="colorAt"/> gives from 0 to 1.

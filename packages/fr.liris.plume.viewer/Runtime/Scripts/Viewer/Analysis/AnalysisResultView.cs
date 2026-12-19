@@ -1,37 +1,54 @@
 using System;
 using System.Collections.Generic;
-using PLUME.Viewer.Analysis.Trajectory;
 
-namespace PLUME.Viewer.Analysis
+namespace PLUME.Viewer
 {
     /// <summary>
-    /// An analysis' result, as a view the viewports list, under the name the user gave it or the default one: the
-    /// same view while it is generated, filling, and once complete.
+    /// A complete analysis' result, as a view the viewports list, under the name the user gave it or the default one,
+    /// showing its first data set the viewports show (see <see cref="DataSet.Show"/>). Each further one has a view of
+    /// its own, named after it, e.g. "Eye Gaze 1 · Fixations" (see <see cref="ShownIndex"/>).
     /// </summary>
     public sealed class AnalysisResultView : IViewportView
     {
-        private readonly Action _cancelGeneration;
         private string _customName;
 
-        /// <param name="cancelGeneration">Cancels the generation of the result, while it is generated.</param>
-        public AnalysisResultView(AnalysisModuleResult result, ResultDescription description,
-            Action cancelGeneration = null)
+        public AnalysisResultView(AnalysisResult result, ResultDescription description)
         {
             Result = result;
             Description = description;
-            _cancelGeneration = cancelGeneration;
             Created = DateTime.Now;
             // Of this session only: results are not saved with the record.
             Id = $"analysis/{Guid.NewGuid():N}";
         }
 
-        public AnalysisModuleResult Result { get; }
+        /// <summary>The result shown.</summary>
+        public AnalysisResult Result { get; }
+
         public string Id { get; }
 
-        /// <summary>Updated by its <see cref="AnalysisResults{T}"/>, e.g. once results before it are deleted.</summary>
-        public ResultDescription Description { get; set; }
+        /// <summary>Which of its result's data sets the viewports show it shows: 0, the first, for the result's own
+        /// view.</summary>
+        public int ShownIndex
+        {
+            get => _shownIndex;
+            internal set => (_shownIndex, _name, _caption) = (value, null, null);
+        }
 
-        /// <summary>When the result started to be generated.</summary>
+        /// <summary>Updated by its <see cref="AnalysisResults{T}"/>, e.g. once results before it are deleted.</summary>
+        public ResultDescription Description
+        {
+            get => _description;
+            set => (_description, _name, _caption) = (value, null, null);
+        }
+
+        // What Name and Caption are made of, and them once made: asked every frame by the viewports showing it, they
+        // are made again only once one of these is set.
+        private int _shownIndex;
+        private ResultDescription _description;
+        private string _name;
+        private string _caption;
+
+        /// <summary>When the result was generated.</summary>
         public DateTime Created { get; }
 
         /// <summary>The name the user gave it, or null for <see cref="ResultDescription.DefaultName"/>; set empty, it
@@ -39,55 +56,55 @@ namespace PLUME.Viewer.Analysis
         public string CustomName
         {
             get => _customName;
-            set => _customName = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+            set => (_customName, _name, _caption) = (string.IsNullOrWhiteSpace(value) ? null : value.Trim(), null, null);
         }
 
-        /// <summary>E.g. "Position Heatmap 3", or the name the user gave it.</summary>
-        public string Name => CustomName ?? Description.DefaultName;
+        /// <summary>E.g. "Position Heatmap 3", or the name the user gave it; followed by its data set's for a further
+        /// one, e.g. "Eye Gaze 1 · Fixations".</summary>
+        public string Name => _name ??=
+            ShownIndex > 0 && Result.ShownDataSets is var dataSets && ShownIndex < dataSets.Count
+                ? $"{CustomName ?? Description.DefaultName} · {dataSets[ShownIndex].Name}"
+                : CustomName ?? Description.DefaultName;
 
         /// <summary>Atop the viewports showing it: its name, followed by what it is generated from, e.g. "Position
         /// Heatmap 3 · Main → PB Ground · 0:00–0:19.7".</summary>
-        public string Caption => $"{Name} · {Description.Summary}";
+        public string Caption => _caption ??= $"{Name} · {Description.Summary}";
 
         public string Category => ViewportViews.Analysis;
         public IReadOnlyList<string> Warnings => Result.Warnings;
 
-        /// <summary>Whether a viewport can show <paramref name="result"/>, rather than its values only (see
-        /// <see cref="AnalysisModuleResult.Table"/>): its view is then listed and offered in "Show in".</summary>
-        public static bool CanShow(AnalysisModuleResult result) =>
-            result is IHeatmapSource or TrajectoryAnalysisModuleResult;
+        /// <summary>Whether a viewport can show the result, rather than its tables only (see <see cref="DataSet.Show"/>):
+        /// its view is then listed and offered to the analysis layers.</summary>
+        public static bool CanShow(AnalysisResult result) => result.ShownDataSets.Count > 0;
 
-        public IViewportViewInstance Show(ViewportSlots slots, string savedState)
-        {
-            IViewportViewInstance shown = Result switch
-            {
-                IHeatmapSource heatmap => new HeatmapViewInstance(heatmap, slots, savedState),
-                TrajectoryAnalysisModuleResult trajectory => new TrajectoryViewInstance(trajectory, slots, savedState),
-                _ => throw new NotSupportedException($"{Result.GetType().Name} can't be shown in a viewport.")
-            };
-            return new ShowingProgress(shown, this, slots);
-        }
+        public IViewportViewInstance Show(ViewportSlots slots, string savedState) =>
+            new ShowingDataSet(this, slots, savedState);
 
-        // The view of a result, with its caption and how far the result is generated.
-        private sealed class ShowingProgress : IViewportViewInstance
+        // The view of the result's data set, its settings remembered per type of result, and per data set after its
+        // first; with its caption.
+        private sealed class ShowingDataSet : IViewportViewInstance
         {
-            private readonly IViewportViewInstance _shown;
             private readonly AnalysisResultView _view;
             private readonly ViewportSlots _slots;
+            private readonly IViewportViewInstance _shown;
 
-            public ShowingProgress(IViewportViewInstance shown, AnalysisResultView view, ViewportSlots slots)
+            public ShowingDataSet(AnalysisResultView view, ViewportSlots slots, string savedState)
             {
-                _shown = shown;
                 _view = view;
                 _slots = slots;
+                var result = view.Result;
+                var dataSets = result.ShownDataSets;
+                if (view.ShownIndex >= dataSets.Count)
+                    throw new NotSupportedException($"{result.GetType().Name} can't be shown in a viewport.");
+
+                var dataSet = dataSets[view.ShownIndex];
+                var kind = result.GetType().Name + (view.ShownIndex > 0 ? $"/{dataSet.Name}" : "");
+                _shown = dataSet.Show(result, slots, savedState, kind);
             }
 
             public void Update(in ViewportFrame frame)
             {
                 _slots.Caption = _view.Caption;
-                _slots.Progress = _view.Result.Progress is { } progress
-                    ? new ViewportProgress(progress, _view._cancelGeneration)
-                    : null;
                 _shown.Update(frame);
             }
 

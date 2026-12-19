@@ -1,0 +1,73 @@
+#include "../../Shaders/MeshData.cginc"
+#include "../../Shaders/SplitDispatch.cginc"
+#include "../../Shaders/AddValues.cginc"
+
+// The kernels of VertexSampler: adding a projection or a region to the vertices; and of ObjectSampler: the strongest
+// weight among the vertices it reaches.
+
+uint n_vertices;
+
+// Float values stored as uint bits to allow atomic CAS operations
+RWStructuredBuffer<uint> vertex_value_buffer;
+
+// Atomic float add via compare-and-swap loop
+void atomic_add_float(const uint index, const float value)
+{
+    uint expected = vertex_value_buffer[index];
+    uint actual;
+    [allow_uav_condition]
+    do
+    {
+        actual = expected;
+        InterlockedCompareExchange(
+            vertex_value_buffer[index],
+            expected,
+            asuint(asfloat(expected) + value),
+            expected);
+    }
+    while (actual != expected);
+}
+
+#pragma kernel project
+[numthreads(64, 1, 1)]
+void project(const uint id : SV_DispatchThreadID)
+{
+    const uint vertex_index = id.x + x_dispatch_index * dispatch_max_thread_group;
+
+    if (vertex_index >= n_vertices)
+        return;
+
+    float added;
+    if (!add_sample(load_vertex_position(vertex_index), load_vertex_normal(vertex_index), added))
+        return;
+
+    atomic_add_float(vertex_index, added);
+}
+
+// The strongest weight of each receiver, at its index, in an order of uints that InterlockedMax keeps: 0 when nothing
+// was reached, a NaN above every number (see ObjectWeights.Decode).
+RWStructuredBuffer<uint> object_weights;
+uint object_index;
+
+uint ordered_bits(const float value)
+{
+    const uint bits = asuint(value);
+    return bits & 0x80000000 ? ~bits : bits | 0x80000000;
+}
+
+#pragma kernel strongest_weight
+[numthreads(64, 1, 1)]
+void strongest_weight(const uint id : SV_DispatchThreadID)
+{
+    const uint vertex_index = id.x + x_dispatch_index * dispatch_max_thread_group;
+
+    if (vertex_index >= n_vertices)
+        return;
+
+    float added;
+    if (!add_sample(load_vertex_position(vertex_index), load_vertex_normal(vertex_index), added))
+        return;
+
+    // Any NaN as the canonical one, above every number.
+    InterlockedMax(object_weights[object_index], ordered_bits(isnan(added) ? asfloat(0x7FC00000) : added));
+}

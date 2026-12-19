@@ -4,17 +4,21 @@
     <Style src="project://database/Packages/fr.liris.plume.viewer/Runtime/Resources/UI/Styles/preview.uss?fileID=7433441132597879392&amp;guid=aae19869823c7c94cb5fd0a5f4f6137e&amp;type=3#preview"/>
     <ui:VisualElement name="preview" focusable="true">
         <ui:VisualElement name="preview-toolbar">
-            <PLUME.UI.Element.FittedDropdownField label="Camera:" name="camera-selection"/>
+            <ui:DropdownField label="Camera:" name="camera-selection"/>
+            <ui:DropdownField label="Eye:" name="eye-selection"
+                              tooltip="The eye of the recorded XR display seen through: its view and projection, at its texture's size. To see both, show each in a viewport of its own. None: the camera itself, at the viewport's aspect."/>
             <ui:Button name="align-to-main" class="preview-toolbar__btn"
                        tooltip="Align to Main Camera: moves the free camera to the main camera's current position and direction, without its roll. Its field of view is kept.">
                 <ui:VisualElement name="img" picking-mode="Ignore" class="img"/>
             </ui:Button>
-            <PLUME.UI.Element.FittedDropdownField label="Aspect:" name="aspect-selection"
+            <ui:DropdownField label="Aspect:" name="aspect-selection"
                               tooltip="Aspect ratio of the viewport: the recorded application's screen, or a preset."/>
-            <PLUME.UI.Element.FittedDropdownField label="View:" name="view-selection"
-                              tooltip="What the viewport shows: its render (RGB); one of its buffers, as a draw mode; or the result of an analysis."/>
-            <PLUME.UI.Element.FittedDropdownField label="Buffer:" name="buffer-choice"
+            <ui:DropdownField label="View:" name="view-selection"
+                              tooltip="What the viewport shows: its render (RGB), over which an analysis layer can be drawn; or one of its buffers, as a draw mode."/>
+            <ui:DropdownField label="Buffer:" name="buffer-choice"
                               tooltip="The camera's depth, shading normals (normal maps included) and world positions; or the address heat is attached to: the object, its triangle, the barycentric coordinates in it, the position in its mesh."/>
+            <ui:DropdownField label="Analysis Layer:" name="layer-choice"
+                              tooltip="The analysis layer drawn over the render, its results stacked as in the Layers panel, where layers are made and edited."/>
             <ui:Button name="view-settings" class="preview-toolbar__btn" tooltip="Settings of the view">
                 <ui:VisualElement name="img" picking-mode="Ignore" class="img"/>
             </ui:Button>

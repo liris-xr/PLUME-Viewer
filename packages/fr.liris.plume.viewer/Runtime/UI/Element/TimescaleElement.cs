@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using PLUME.Viewer;
 using Unity.Profiling;
 using UnityEngine;
 using UnityEngine.Scripting;
@@ -183,7 +184,7 @@ namespace PLUME.UI.Element
         private static readonly List<ushort> Indices = new();
         private readonly List<Label> _labels = new();
         private readonly VisualElement _decodedRanges;
-        private IReadOnlyList<(ulong Start, ulong End)> _decodedRangeTimes = Array.Empty<(ulong, ulong)>();
+        private IReadOnlyList<TimeRange> _decodedRangeTimes = Array.Empty<TimeRange>();
         private bool _repaintScheduled;
 
         public void Repaint()
@@ -203,7 +204,7 @@ namespace PLUME.UI.Element
         }
 
         /// <summary>The time ranges whose frames are decoded, shown along the top of the scale.</summary>
-        public void SetDecodedRanges(IReadOnlyList<(ulong Start, ulong End)> ranges)
+        public void SetDecodedRanges(IReadOnlyList<TimeRange> ranges)
         {
             if (ranges.SequenceEqual(_decodedRangeTimes))
                 return;
@@ -229,9 +230,9 @@ namespace PLUME.UI.Element
                 if (i >= _decodedRangeTimes.Count)
                     continue;
 
-                var (start, end) = _decodedRangeTimes[i];
-                range.style.left = start * pixelsPerNanosecond;
-                range.style.width = (end - start) * pixelsPerNanosecond;
+                var decoded = _decodedRangeTimes[i];
+                range.style.left = decoded.StartNanoseconds * pixelsPerNanosecond;
+                range.style.width = (decoded.EndNanoseconds - decoded.StartNanoseconds) * pixelsPerNanosecond;
             }
         }
 

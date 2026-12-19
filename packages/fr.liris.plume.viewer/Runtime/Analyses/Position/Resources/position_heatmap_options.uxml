@@ -1,0 +1,14 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements" xmlns:plume="PLUME.Viewer" editor-extension-mode="False">
+    <plume:ParameterField name="Caster"/>
+    <plume:ParameterField name="CasterOffset"/>
+    <plume:ParameterField name="Receivers"/>
+    <plume:ParameterField name="Ignored"/>
+    <ui:Label text="Settings" class="module-section__title"/>
+    <ui:Foldout text="Advanced" value="false" class="module-advanced">
+        <plume:ParameterField name="Radius"/>
+        <plume:ParameterField name="Spread"/>
+        <plume:ParameterField name="Sampling"/>
+        <plume:ParameterField name="Density"/>
+        <plume:ParameterField name="Spacing"/>
+    </ui:Foldout>
+</ui:UXML>

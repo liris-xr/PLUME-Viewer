@@ -1,4 +1,5 @@
 using System;
+using PLUME.UI.Element;
 using UnityEngine.UIElements;
 
 namespace PLUME.Viewer.Inspector
@@ -103,7 +104,8 @@ namespace PLUME.Viewer.Inspector
 
             if (layout == Layout.Foldout)
             {
-                _foldout = new Foldout { value = false };
+                _foldout = new Foldout { value = false, text = Label };
+                _foldout.Q<Label>(className: Toggle.textUssClassName).AsWritten();
                 _foldout.AddToClassList("inspector__composite");
                 _foldout.Add(_children);
                 Add(_foldout);
@@ -113,7 +115,7 @@ namespace PLUME.Viewer.Inspector
 
             var line = new VisualElement();
             line.AddToClassList("inspector__property");
-            line.Add(new Label(Label) { name = "name", tooltip = _tooltip });
+            line.Add(new Label(Label) { name = "name", tooltip = _tooltip }.AsWritten());
             _value = new InspectorValue();
             line.Add(_value);
             Add(line);

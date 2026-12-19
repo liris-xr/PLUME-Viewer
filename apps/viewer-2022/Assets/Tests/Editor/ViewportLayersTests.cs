@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Cysharp.Threading.Tasks;
 using NUnit.Framework;
 using PLUME.Viewer;
@@ -10,7 +11,7 @@ using UnityEngine.UIElements;
 namespace PLUME.Tests
 {
     // What a viewport draws over its render and what its screenshots draw, without a GPU: the screenshots' draws are
-    // recorded, and the views are stand-ins filling the slots as each kind of view does.
+    // recorded, the views are stand-ins filling the slots as each kind of view does, and their camera renders nothing.
     public class ViewportLayersTests
     {
         public enum ViewKind
@@ -42,6 +43,18 @@ namespace PLUME.Tests
                 Labels.Add((label.text, pin, pivot));
             }
 
+            // The texts of the labels shown in the element, as the screen walks them.
+            public void DrawInCorner(VisualElement element, Vector2 inset)
+            {
+                if (element.style.display == DisplayStyle.None)
+                    return;
+
+                if (element is Label { text: { Length: > 0 } text })
+                    Drawn.Add(text);
+                foreach (var child in element.Children())
+                    DrawInCorner(child, inset);
+            }
+
             public void Fill(Color color) => Drawn.Add("fill");
         }
 
@@ -49,20 +62,23 @@ namespace PLUME.Tests
         private VisualElement _render;
         private ViewportLayers _layers;
         private ViewportSlots _slots;
+        private Camera _camera;
 
         [SetUp]
         public void SetUp()
         {
             _render = new VisualElement();
-            _layers = new ViewportLayers(_render, Texture("render"), () => null, new VisualElement(),
-                new VisualElement());
-            _slots = new ViewportSlots(_layers.Overlay, _layers.Labels, null);
+            _layers = new ViewportLayers(_render, Texture("render"), () => null, new VisualElement());
+            _slots = new ViewportSlots(_layers.Overlay, _layers.Annotations, null);
+            _camera = new GameObject("Camera").AddComponent<Camera>();
+            _camera.targetTexture = Texture("camera");
         }
 
         [TearDown]
         public void TearDown()
         {
             _layers.Dispose();
+            Object.DestroyImmediate(_camera.gameObject);
             foreach (var texture in _textures)
                 Object.DestroyImmediate(texture);
             _textures.Clear();
@@ -75,8 +91,8 @@ namespace PLUME.Tests
             return texture;
         }
 
-        // As each kind fills its slots: a buffer view at half opacity, with its tooltip; a heatmap at full opacity;
-        // a trajectory's marker labels, one of them left out where it overlaps another.
+        // As each kind fills its slots in a frame: a buffer view at half opacity, with its tooltip; a heatmap at full
+        // opacity; a trajectory's marker labels, one of them behind the camera left out.
         private void FillSlotsAs(ViewKind kind)
         {
             switch (kind)
@@ -96,16 +112,21 @@ namespace PLUME.Tests
                     _slots.Caption = "Position Heatmap 1";
                     break;
                 case ViewKind.Trajectory:
-                    _slots.Labels.Add(Pinned("Start", 25, 40));
-                    _slots.Labels.Add(Pinned("Overlapped", 26, 40, DisplayStyle.None));
-                    _slots.Labels.Add(Pinned("End", 75, 60));
+                    _slots.Annotations.AddLabel(PointAt(0.25f, 0.4f), "Start");
+                    _slots.Annotations.AddLabel(-_camera.transform.forward, "Behind");
+                    _slots.Annotations.AddLabel(PointAt(0.75f, 0.6f), "End");
                     _slots.Caption = "Trajectory 1";
                     break;
             }
+
+            _layers.Annotations.Draw(_camera);
         }
 
-        private static Label Pinned(string text, float left, float top, DisplayStyle display = DisplayStyle.Flex) =>
-            new(text) { style = { left = Length.Percent(left), top = Length.Percent(top), display = display } };
+        // In front of the camera, at that point of the render from its top left.
+        private Vector3 PointAt(float x, float y) => _camera.ViewportToWorldPoint(new Vector3(x, 1 - y, 5));
+
+        // The slots shown, of a view of that name.
+        private (ViewportSlots, string)[] Shown(string name = null) => new[] { (_slots, name) };
 
         private List<string> Screenshot()
         {
@@ -141,7 +162,7 @@ namespace PLUME.Tests
         public void TheScreenshotDrawsWhatTheScreenShows_InItsOrder([Values] ViewKind kind)
         {
             FillSlotsAs(kind);
-            _layers.Show(_slots, false);
+            _layers.Show(Shown(), false);
 
             var screenshot = Screenshot();
 
@@ -151,15 +172,72 @@ namespace PLUME.Tests
         }
 
         [Test]
-        public void TheGazeIsAboveTheViewLayer_OnScreenAndInTheScreenshot()
+        public void TheLegend_IsInTheScreenshot_AsTheScreenShowsIt_UnderTheCaption()
         {
             FillSlotsAs(ViewKind.Heatmap);
-            // As a frame of gaze draws it, its circle not shown.
-            _layers.Gaze.style.backgroundImage = Background.FromRenderTexture(Texture("gaze"));
-            _layers.Gaze[0].style.display = DisplayStyle.None;
-            _layers.Show(_slots, false);
+            _slots.Legend = new LegendSpec("Duration", null, 0, 19.2f, "s");
+            _layers.Show(Shown("Position Heatmap 1"), false);
 
-            var expected = new[] { "render", "heatmap", "gaze", "Position Heatmap 1" };
+            var expected = new[] { "render", "heatmap", "Position Heatmap 1", "Duration", "0 s", "19.2 s",
+                "Position Heatmap 1" };
+            Assert.That(Screen(), Is.EqualTo(expected));
+            Assert.That(Screenshot(), Is.EqualTo(expected));
+
+            _slots.Legend = null;
+            _layers.Show(Shown("Position Heatmap 1"), false);
+            Assert.That(Screenshot(), Is.EqualTo(new[] { "render", "heatmap", "Position Heatmap 1" }));
+        }
+
+        [Test]
+        public void TheAnnotations_OfTheViewAndOfEveryViewport_AreAboveTheViewLayer_OnScreenAndInTheScreenshot()
+        {
+            FillSlotsAs(ViewKind.Heatmap);
+            _slots.Annotations.AddLabel(PointAt(0.5f, 0.5f), "Marker");
+            // As the eye gaze draws its footprint and ray in every viewport.
+            var drawn = 0;
+            void Gaze(Annotations annotations, Camera camera) => annotations.DrawImage(_ => drawn++);
+            Annotations.EveryViewport += Gaze;
+            try
+            {
+                _layers.Annotations.Draw(_camera);
+            }
+            finally
+            {
+                Annotations.EveryViewport -= Gaze;
+            }
+
+            _layers.Show(Shown(), false);
+
+            var expected = new[] { "render", "heatmap", "PLUME annotations image", "Marker", "Position Heatmap 1" };
+            Assert.That(drawn, Is.EqualTo(1));
+            Assert.That(Screen(), Is.EqualTo(expected));
+            Assert.That(Screenshot(), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void StackedViews_AreMixedOverTheBottomOneHidingTheRender_TheirLegendsTopFirst()
+        {
+            var position = new ViewportSlots(_layers.Overlay, _layers.Annotations, null)
+            {
+                Layer = Texture("position"), CoversRender = true, HidesOutline = true,
+                Legend = new LegendSpec("Presence", null, 0, 5, "s")
+            };
+            var gaze = new ViewportSlots(_layers.Overlay, _layers.Annotations, null)
+            {
+                Layer = Texture("gaze"), Opacity = 0.5f, CoversRender = true,
+                Legend = new LegendSpec("Gaze", null, 0, 2, "s")
+            };
+
+            _layers.Show(new[] { (position, "Position Heatmap 1"), (gaze, "Eye Gaze 1") }, false);
+
+            Assert.That(_layers.CameraRenders, Is.False, "under the position heatmap covering it");
+            Assert.That(_layers.CoveringLayer.name, Is.EqualTo("position"));
+            Assert.That(_layers.OutlineHidden, Is.True);
+            var expected = new[]
+            {
+                "render", "PLUME layer composite", "Eye Gaze 1", "Gaze", "0 s", "2 s", "Position Heatmap 1",
+                "Presence", "0 s", "5 s"
+            };
             Assert.That(Screen(), Is.EqualTo(expected));
             Assert.That(Screenshot(), Is.EqualTo(expected));
         }
@@ -169,7 +247,7 @@ namespace PLUME.Tests
         {
             FillSlotsAs(ViewKind.Heatmap);
             _slots.Opacity = opacity;
-            _layers.Show(_slots, false);
+            _layers.Show(Shown(), false);
 
             Assert.That(_layers.CameraRenders, Is.EqualTo(opacity < 1));
             Assert.That(_layers.OutlineHidden, Is.True);
@@ -178,11 +256,11 @@ namespace PLUME.Tests
         [Test]
         public void TheRenderShowsTheOutline_AndAKindShowingNoViewHidesTheRenderAndTheOutline()
         {
-            _layers.Show(_slots, false);
+            _layers.Show(Shown(), false);
             Assert.That(_layers.CameraRenders, Is.True);
             Assert.That(_layers.OutlineHidden, Is.False);
 
-            _layers.Show(_slots, true);
+            _layers.Show(Shown(), true);
             Assert.That(_layers.CameraRenders, Is.False);
             Assert.That(_layers.OutlineHidden, Is.True);
             Assert.That(Screenshot(), Is.EqualTo(new[] { "render", "fill" }));
@@ -192,12 +270,12 @@ namespace PLUME.Tests
         public void TrajectoryLabels_AreDrawnInTheScreenshot_AtTheirPoints()
         {
             FillSlotsAs(ViewKind.Trajectory);
-            _layers.Show(_slots, false);
+            _layers.Show(Shown(), false);
             var canvas = new RecordingCanvas();
 
             _layers.Compose(canvas);
 
-            Assert.That(canvas.Labels, Is.EqualTo(new[]
+            Assert.That(canvas.Labels.Select(label => (label.Text, Rounded(label.Pin), label.Pivot)), Is.EqualTo(new[]
             {
                 ("Start", new Vector2(0.25f, 0.4f), new Vector2(0.5f, 1)),
                 ("End", new Vector2(0.75f, 0.6f), new Vector2(0.5f, 1)),
@@ -206,6 +284,10 @@ namespace PLUME.Tests
             Assert.That(_layers.CameraRenders, Is.True);
             Assert.That(_layers.OutlineHidden, Is.False);
         }
+
+        // To a ten thousandth: the points went through the camera's matrices.
+        private static Vector2 Rounded(Vector2 pin) =>
+            new(Mathf.Round(pin.x * 1e4f) / 1e4f, Mathf.Round(pin.y * 1e4f) / 1e4f);
 
         [Test]
         public void CancellingTheSave_FreesTheImageOnce([Values] bool imageReadFirst)

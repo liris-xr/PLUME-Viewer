@@ -1,9 +1,10 @@
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Threading;
 using NUnit.Framework;
-using PLUME.Viewer.Analysis;
-using PLUME.Viewer.Analysis.Trajectory;
+using PLUME.Viewer.Analyses.Trajectory;
+using PLUME.Viewer;
 using UnityEngine;
 
 namespace PLUME.Tests
@@ -53,39 +54,45 @@ namespace PLUME.Tests
         }
 
         [Test]
-        public void ATrajectoryTellsItsDurationLengthAndSpeed_TeleportationsLeftOut()
+        public void APathTellsItsDurationLengthAndSpeed_JumpsLeftOut_AndExportsItsPoints()
         {
-            var result = new TrajectoryAnalysisModuleResult();
-            result.Segments[0].Add(new TrajectorySegmentPoint(1_000_000_000, Vector3.zero, null, null));
-            result.Segments[0].Add(new TrajectorySegmentPoint(2_000_000_000, new Vector3(3, 4, 0), null, null));
-            result.Segments.Add(new List<TrajectorySegmentPoint>
-            {
-                new(3_000_000_000, new Vector3(100, 0, 0), null, null),
-                new(5_000_000_000, new Vector3(101, 0, 0), null, null)
-            });
+            var path = new PathOverTime();
+            path.Add(new PathPoint(1, Vector3.zero));
+            path.Add(new PathPoint(2, new Vector3(3, 4, 0)));
+            path.Break();
+            path.Add(new PathPoint(3, new Vector3(100, 0, 0)));
+            path.Add(new PathPoint(5, new Vector3(101, 0, 0), label: "End"));
 
-            Assert.That(result.Table.ToTsv(), Is.EqualTo("Quantity\tValue\tUnit\nDuration\t4\ts\nLength\t6\tm\n" +
-                                                          "Mean speed\t1.5\tm/s\nPoints\t4\t\nSegments\t2\t\n"));
+            Assert.That(path.TableOf(_ => "").ToTsv(), Is.EqualTo(
+                "Quantity\tValue\tUnit\nDuration\t4\ts\nLength\t6\tm\n" +
+                "Mean speed\t1.5\tm/s\nPoints\t4\t\nSegments\t2\t\n"));
+            Assert.That(path.Points().ToTsv(), Is.EqualTo(
+                "Time (s)\tSegment\tX\tY\tZ\tLabel\n1\t0\t0\t0\t0\t\n2\t0\t3\t4\t0\t\n" +
+                "3\t1\t100\t0\t0\t\n5\t1\t101\t0\t0\tEnd\n"));
         }
 
         [Test]
-        public void AResultNoViewportCanShowIsItsValuesOnly()
+        public void AResultOfTablesOnly_IsOnItsCardOnly()
         {
             Assert.That(AnalysisResultView.CanShow(new Summary()), Is.False);
-            Assert.That(AnalysisResultView.CanShow(new TrajectoryAnalysisModuleResult()), Is.True);
+            Assert.That(AnalysisResultView.CanShow(new TrajectoryResult(new PathOverTime())), Is.True);
         }
 
-        private sealed class Summary : AnalysisModuleResult
+        [Test]
+        public void ValuesOf0_AreValues_NotNothing()
         {
-            public override ValueTable Table => ValueTable.Quantities(("Total", 1, "s"));
+            var counts = new SpatialValues(new ObjectSampler()) { Name = "Count", Unit = "" };
+            Assert.That(counts.IsEmpty, Is.True);
 
-            public override void Save(System.IO.Stream outputStream)
-            {
-            }
+            counts.Add(new RecordedObject<GameObject>(Guid.NewGuid()), 0);
+            Assert.That(counts.IsEmpty, Is.False);
+            Assert.That(ValueTable.Quantities(("Total", 0, "s")).IsEmpty, Is.False);
+            Assert.That(new Summary().IsEmpty, Is.False);
+        }
 
-            public override void Load(System.IO.Stream inputStream)
-            {
-            }
+        private sealed class Summary : AnalysisResult
+        {
+            public readonly ValueTable Total = ValueTable.Quantities(("Total", 0, "s"));
         }
     }
 }

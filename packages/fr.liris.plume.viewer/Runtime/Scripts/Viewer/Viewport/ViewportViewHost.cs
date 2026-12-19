@@ -24,7 +24,7 @@ namespace PLUME.Viewer
 
         private readonly ViewportViews _views;
         private readonly VisualElement _overlay;
-        private readonly VisualElement _labels;
+        private readonly Annotations _annotations;
         private readonly Action _stateChanged;
         private IViewportViewInstance _instance;
 
@@ -34,15 +34,17 @@ namespace PLUME.Viewer
         private string _removalReason;
 
         /// <param name="overlay">The views' UI over the render, see <see cref="ViewportSlots.Overlay"/>.</param>
-        /// <param name="labels">The labels pinned to the render, see <see cref="ViewportSlots.Labels"/>.</param>
+        /// <param name="annotations">What the viewport shows at points of the world, see
+        /// <see cref="ViewportSlots.Annotations"/>.</param>
         /// <param name="stateChanged">Saves the layout, when a view asks to.</param>
-        public ViewportViewHost(ViewportViews views, VisualElement overlay, VisualElement labels, Action stateChanged)
+        public ViewportViewHost(ViewportViews views, VisualElement overlay, Annotations annotations,
+            Action stateChanged)
         {
             _views = views;
             _overlay = overlay;
-            _labels = labels;
+            _annotations = annotations;
             _stateChanged = stateChanged;
-            Slots = new ViewportSlots(overlay, labels, stateChanged);
+            Slots = new ViewportSlots(overlay, annotations, stateChanged);
             _views.Removed += OnRemoved;
             Live.Add(this);
         }
@@ -136,9 +138,9 @@ namespace PLUME.Viewer
             if (_instance == null)
                 return;
 
-            var instance = _instance;
-            var copy = frame;
-            Call(() => instance.Update(copy), "updating");
+            // Every frame: what the update needs is passed, not captured in a closure.
+            Call((Instance: _instance, Frame: frame), static state => state.Instance.Update(state.Frame),
+                "updating");
         }
 
         /// <summary>The display settings of the view shown, null for the render or a view failing to save them.
@@ -219,18 +221,19 @@ namespace PLUME.Viewer
         }
 
         // Calls the view, closing it if it throws; or once the call returned, if it was removed meanwhile.
-        private void Call(Action call, string doing)
+        private void Call(Action call, string doing) => Call(call, static action => action(), doing);
+
+        private void Call<T>(T state, Action<T> call, string doing)
         {
             var view = View;
             _calling = true;
             try
             {
-                call();
+                call(state);
             }
             catch (Exception e)
             {
-                Debug.LogException(e);
-                Close(() => Failure = $"{view.Name} failed while {doing} and was closed. Details in the Console.");
+                Fail(view, doing, e);
                 return;
             }
             finally
@@ -243,6 +246,13 @@ namespace PLUME.Viewer
 
             _removedWhileCalling = false;
             CloseRemoved();
+        }
+
+        // Apart from Call, run every frame: the closure is only allocated once a view fails.
+        private void Fail(IViewportView view, string doing, Exception e)
+        {
+            Debug.LogException(e);
+            Close(() => Failure = $"{view.Name} failed while {doing} and was closed. Details in the Console.");
         }
 
         private void OnRemoved(IViewportView view, string why)
@@ -285,7 +295,7 @@ namespace PLUME.Viewer
             DisposeIsolated(instance);
             Slots.Clear();
             // Fresh: a view keeping the former ones can no longer change what the viewport shows.
-            Slots = new ViewportSlots(_overlay, _labels, _stateChanged);
+            Slots = new ViewportSlots(_overlay, _annotations, _stateChanged);
         }
 
         private static void DisposeIsolated(IDisposable disposable)

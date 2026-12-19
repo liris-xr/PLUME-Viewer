@@ -1,149 +1,44 @@
 using System;
 using System.Linq;
-using System.Runtime.InteropServices;
 using JetBrains.Annotations;
 using UnityEngine;
-using UnityEngine.Rendering;
-using Object = UnityEngine.Object;
 
-namespace PLUME.Viewer.Analysis
+namespace PLUME.Viewer
 {
-    /// <summary>The points of the receivers' meshes a heatmap holds its values at.</summary>
-    public enum HeatmapSamplePoints
-    {
-        /// <summary>Evenly spaced over every triangle: the same resolution everywhere, independent of the mesh.
-        /// </summary>
-        [InspectorName("Uniform over surfaces")] UniformOverSurfaces,
-
-        /// <summary>The mesh's own vertices: lighter, but only as fine as the mesh.</summary>
-        [InspectorName("Mesh vertices")] MeshVertices
-    }
-
     /// <summary>
-    /// The values a mesh heatmap accumulates on the mesh of one receiver, at its sample points (see
-    /// <see cref="HeatmapSamplePoints"/>), which decide how they are projected, shown and exported.
+    /// The values a mesh heatmap accumulates on the mesh of one receiver, one per sample of its sampler (see
+    /// <see cref="SurfaceSampler"/>), which projects, shows and exports them.
     /// </summary>
-    public abstract class MeshHeatmapValues : IDisposable
+    public sealed class MeshHeatmapValues : IDisposable
     {
         [CanBeNull] public string Name;
 
-        public readonly uint NVertices;
+        /// <summary>Where the values are on the mesh.</summary>
+        internal readonly SurfaceSampler Sampler;
 
-        /// <summary>The rest pose of the mesh, projected unless a skinned pose is bound in its place.</summary>
-        public readonly GraphicsBuffer VertexBuffer;
+        /// <summary>The value at each sample, a float.</summary>
+        public readonly GraphicsBuffer ValuesBuffer;
 
-        public readonly int VertexBufferStride;
-        public readonly int VertexBufferPositionOffset;
-
-        // Readable copy the buffers belong to: it must outlive them.
-        private readonly Mesh _readableMesh;
-
-        protected MeshHeatmapValues(uint nVertices, GraphicsBuffer vertexBuffer, int vertexBufferStride,
-            int vertexBufferPositionOffset, Mesh readableMesh)
+        /// <summary>Zero values at the samples of <paramref name="sampler"/>, which they then own.</summary>
+        internal MeshHeatmapValues(SurfaceSampler sampler)
         {
-            NVertices = nVertices;
-            VertexBuffer = vertexBuffer;
-            VertexBufferStride = vertexBufferStride;
-            VertexBufferPositionOffset = vertexBufferPositionOffset;
-            _readableMesh = readableMesh;
+            Sampler = sampler;
+            ValuesBuffer = sampler.NewValues();
         }
-
-        /// <summary>The value at each sample point, a float, in seconds.</summary>
-        public abstract ComputeBuffer ValuesBuffer { get; }
-
-        /// <summary>
-        /// Runs the projection kernel of the sample points over them, the mesh's vertices and transform being bound.
-        /// </summary>
-        public abstract void Project(ComputeShader shader, int kernel);
-
-        /// <summary>
-        /// Gives <paramref name="material"/>, of <c>Hidden/PLUME/MeshHeatmap</c>, the shader and values of a submesh,
-        /// unless the submesh has none.
-        /// </summary>
-        public abstract void SetValues(Material material, int subMesh);
 
         /// <summary>Reads the values back with their positions in the mesh's space, for exports.</summary>
-        public abstract (Vector3 Position, float Value)[] ReadPoints();
-
-        protected Vector3[] ReadVertexPositions()
+        public (Vector3 Position, float Value)[] ReadPoints()
         {
-            var vertices = new byte[VertexBuffer.count * VertexBuffer.stride];
-            VertexBuffer.GetData(vertices);
-
-            var positions = new Vector3[VertexBuffer.count];
-            for (var i = 0; i < positions.Length; ++i)
-            {
-                var offset = i * VertexBuffer.stride + VertexBufferPositionOffset;
-                positions[i] = new Vector3(BitConverter.ToSingle(vertices, offset),
-                    BitConverter.ToSingle(vertices, offset + 4), BitConverter.ToSingle(vertices, offset + 8));
-            }
-
-            return positions;
-        }
-
-        public virtual void Dispose()
-        {
-            VertexBuffer?.Dispose();
-
-            if (_readableMesh != null)
-                Object.Destroy(_readableMesh);
-        }
-    }
-
-    /// <summary>Values at the vertices of a receiver's mesh.</summary>
-    public sealed class MeshVertexValues : MeshHeatmapValues
-    {
-        private static readonly int ValueBufferProperty = Shader.PropertyToID("vertex_value_buffer");
-
-        /// <summary>
-        /// The value of each vertex, as the bits of a float in a uint for the projection's atomic compare-and-swap.
-        /// </summary>
-        public override ComputeBuffer ValuesBuffer { get; }
-
-        private MeshVertexValues(uint nVertices, GraphicsBuffer vertexBuffer, int vertexBufferPositionOffset,
-            Mesh readableMesh) : base(nVertices, vertexBuffer, vertexBuffer.stride, vertexBufferPositionOffset,
-            readableMesh)
-        {
-            ValuesBuffer = new ComputeBuffer((int)nVertices, Marshal.SizeOf(typeof(uint)));
-            ValuesBuffer.SetData(new uint[nVertices]);
-        }
-
-        /// <summary>Zero values at the vertices of <paramref name="mesh"/>, which need not be readable.</summary>
-        public static MeshVertexValues Of(Mesh mesh)
-        {
-            var readableMesh = MeshSampler.MakeReadableMeshCopy(mesh);
-            readableMesh.vertexBufferTarget |= GraphicsBuffer.Target.Raw;
-            var vertexBuffer = readableMesh.GetVertexBuffer(0);
-            return new MeshVertexValues((uint)vertexBuffer.count, vertexBuffer,
-                readableMesh.GetVertexAttributeOffset(VertexAttribute.Position), readableMesh);
-        }
-
-        public override void Project(ComputeShader shader, int kernel)
-        {
-            shader.SetInt("n_vertices", (int)NVertices);
-            shader.SetBuffer(kernel, "vertex_value_buffer", ValuesBuffer);
-            shader.GetKernelThreadGroupSizes(kernel, out var threadGroupSizeX, out _, out _);
-            shader.SplitDispatch(kernel, Mathf.CeilToInt(NVertices / (float)threadGroupSizeX), 1);
-        }
-
-        // Vertices are indexed over the whole mesh, so every submesh reads the same values.
-        public override void SetValues(Material material, int subMesh)
-        {
-            material.SetBuffer(ValueBufferProperty, ValuesBuffer);
-            material.EnableKeyword("_VERTICES");
-        }
-
-        public override (Vector3 Position, float Value)[] ReadPoints()
-        {
-            var values = new float[NVertices];
+            var values = new float[ValuesBuffer.count];
             ValuesBuffer.GetData(values);
-            return ReadVertexPositions().Select((position, i) => (position, values[i])).ToArray();
+            return Sampler.ReadPositions().Select((position, i) => (position, values[i])).ToArray();
         }
 
-        public override void Dispose()
+        // The samples are freed once no set uses them.
+        public void Dispose()
         {
             ValuesBuffer.Dispose();
-            base.Dispose();
+            Sampler.Dispose();
         }
     }
 }

@@ -1,14 +1,14 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 using UnityEngine.UIElements;
 
-namespace PLUME.Viewer.Analysis
+namespace PLUME.Viewer
 {
     /// <summary>
-    /// A <see cref="ValueTable"/> on a result's card: its header dimmed, numbers aligned right, then Copy, which puts
-    /// it tab-separated in the clipboard, and Export CSV.
+    /// A <see cref="ValueTable"/> on a result's card: its header dimmed, numbers aligned right, each column as wide as
+    /// its widest cell, scrolled sideways when they don't fit, then Copy, which puts it tab-separated in the clipboard,
+    /// and Export CSV.
     /// </summary>
     public sealed class ValueTableElement : VisualElement
     {
@@ -18,12 +18,27 @@ namespace PLUME.Viewer.Analysis
         public ValueTableElement(ValueTable table, Action export)
         {
             AddToClassList("value-table");
-            // Aligned as the column's values.
-            var numeric = table.Columns.Select((_, i) => table.Rows.Count > 0 && table.Rows[0][i] is IFormattable)
-                .ToList();
-            Add(Row(table.Columns, numeric, true));
-            foreach (var row in table.Rows)
-                Add(Row(row, numeric, false));
+            // Laid out column by column, for each to be as wide as its cells; the rows line up, the cells being of one
+            // height. A scroller rather than a scroll view: the wheel keeps scrolling the results.
+            var viewport = new VisualElement();
+            viewport.AddToClassList("value-table__viewport");
+            var columns = new VisualElement();
+            columns.AddToClassList("value-table__columns");
+            viewport.Add(columns);
+            for (var i = 0; i < table.Columns.Count; i++)
+                columns.Add(Column(table, i));
+            Add(viewport);
+
+            var scroller = new Scroller(0, 0, offset => columns.style.left = -offset, SliderDirection.Horizontal);
+            scroller.AddToClassList("value-table__scroller");
+            columns.RegisterCallback<GeometryChangedEvent>(_ =>
+            {
+                var overflow = Mathf.Max(0, columns.Children().Sum(column => column.layout.width) -
+                                            viewport.layout.width);
+                scroller.highValue = overflow;
+                scroller.style.display = overflow > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+            });
+            Add(scroller);
 
             var actions = new VisualElement();
             actions.AddToClassList("value-table__actions");
@@ -39,23 +54,27 @@ namespace PLUME.Viewer.Analysis
             Add(actions);
         }
 
-        private static VisualElement Row(IEnumerable<object> cells, IReadOnlyList<bool> numeric, bool header)
+        // Its header, then its cells, aligned as its values.
+        private static VisualElement Column(ValueTable table, int index)
         {
-            var row = new VisualElement();
-            row.AddToClassList("value-table__row");
-            row.EnableInClassList("value-table__row--header", header);
-            var column = 0;
-            foreach (var cell in cells)
-            {
-                var label = new Label(ValueTable.Display(cell));
-                label.AddToClassList("value-table__cell");
-                // USS has no :first-child.
-                label.EnableInClassList("value-table__cell--name", column == 0);
-                label.EnableInClassList("value-table__cell--number", numeric[column++]);
-                row.Add(label);
-            }
+            var column = new VisualElement();
+            column.AddToClassList("value-table__column");
+            // USS has no :first-child.
+            column.EnableInClassList("value-table__column--name", index == 0);
+            column.EnableInClassList("value-table__column--number",
+                table.Rows.Count > 0 && table.Rows[0][index] is IFormattable);
+            column.Add(Cell(table.Columns[index], true));
+            foreach (var row in table.Rows)
+                column.Add(Cell(row[index], false));
+            return column;
+        }
 
-            return row;
+        private static Label Cell(object value, bool header)
+        {
+            var cell = new Label(ValueTable.Display(value));
+            cell.AddToClassList("value-table__cell");
+            cell.EnableInClassList("value-table__cell--header", header);
+            return cell;
         }
     }
 }

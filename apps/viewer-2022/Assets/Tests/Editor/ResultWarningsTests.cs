@@ -1,17 +1,20 @@
+using System;
 using NUnit.Framework;
-using PLUME.Viewer.Analysis;
-using PLUME.Viewer.Analysis.Position;
+using PLUME.Viewer.Analyses.Position;
+using PLUME.Viewer;
+using UnityEngine;
 
 namespace PLUME.Tests
 {
     // A result's warnings, told by its analysis, shown alike by its card and its viewports.
     public class ResultWarningsTests
     {
-        private static PositionHeatmapAnalysisResult Result(params string[] warnings)
+        private static PositionHeatmapResult Result(params string[] warnings)
         {
-            var result = new PositionHeatmapAnalysisResult(new PositionHeatmapAnalysisModuleParameters());
+            var result = new PositionHeatmapResult(
+                new SpatialValues(new TriangleGridSampler()));
             foreach (var warning in warnings)
-                result.AddWarning(warning);
+                result.Warn(warning);
             return result;
         }
 
@@ -26,7 +29,7 @@ namespace PLUME.Tests
             }
             finally
             {
-                result.Dispose();
+                result.Release();
             }
         }
 
@@ -40,7 +43,7 @@ namespace PLUME.Tests
             }
             finally
             {
-                result.Dispose();
+                result.Release();
             }
         }
     }

@@ -26,6 +26,17 @@ namespace PLUME.Viewer
         // An object to show once replayed, e.g. after a jump to its first appearance.
         private Guid _pendingReveal;
 
+        // The objects hidden from the viewports, which the eyes of the rows show and change.
+        private HiddenObjects _hiddenObjects;
+
+        /// <summary>Shows and changes the objects hidden from the viewports, the player's, by the eyes of the rows.
+        /// </summary>
+        internal void Show(HiddenObjects hiddenObjects)
+        {
+            _hiddenObjects = hiddenObjects;
+            hiddenObjects.Changed += HierarchyTree.RefreshItems;
+        }
+
         private void Awake()
         {
             var root = document.rootVisualElement;
@@ -88,9 +99,22 @@ namespace PLUME.Viewer
 
         private VisualElement MakeItem()
         {
+            var row = new VisualElement();
+            row.AddToClassList("hierarchy-row");
             // Grown to the whole row, so that clicking beside the name selects it too.
-            var label = new Label { name = "name", style = { flexGrow = 1 } };
+            var label = new Label { name = "name", style = { flexGrow = 1 } }.AsWritten();
             label.AddToClassList("hierarchy-item");
+            row.Add(label);
+            // Like the scene visibility of the Unity hierarchy: shown on hover, and while the object is hidden.
+            var eye = new VisualElement { name = "eye" };
+            eye.AddToClassList("hierarchy-eye");
+            row.Add(eye);
+            // Down rather than click: the row must not be selected.
+            eye.RegisterCallback<PointerDownEvent>(evt =>
+            {
+                ToggleHidden((int)label.userData, withChildren: !evt.altKey);
+                evt.StopImmediatePropagation();
+            });
             // Temporary fix for tree view selection not working reliably. Registered once per pooled row, which
             // carries the index it is bound to.
             label.RegisterCallback<MouseDownEvent>(evt => OnMouseDownEvent(evt, (int)label.userData));
@@ -98,7 +122,20 @@ namespace PLUME.Viewer
             // Into picker fields, e.g. of the analysis modules.
             label.AddManipulator(new DragSource(() => DraggedEntities((int)label.userData),
                 payload => payload is IReadOnlyList<RecordEntity> entities ? $"{entities.Count} objects" : label.text));
-            return label;
+            return row;
+        }
+
+        // Hides the object of the row from the viewports, with its children or alone like an Alt+click in the Unity
+        // hierarchy, or shows it again.
+        private void ToggleHidden(int index, bool withChildren)
+        {
+            var item = HierarchyTree.GetItemDataForIndex<HierarchyTreeItemData>(index);
+            if (item.IsScene || !ReplayObjects.IsAvailable)
+                return;
+
+            var replay = ReplayObjects.MainReplay;
+            _hiddenObjects.SetHidden(replay, item.GameObjectGuid,
+                !_hiddenObjects.IsHidden(replay, item.GameObjectGuid), withChildren);
         }
 
         // Like in the Unity hierarchy: a selected row drags the whole selection, any other row only itself. Several
@@ -123,11 +160,25 @@ namespace PLUME.Viewer
 
         private void BindItem(VisualElement element, int index)
         {
-            var label = (Label)element;
+            var label = (Label)element[0];
+            var eye = element[1];
             var item = HierarchyTree.GetItemDataForIndex<HierarchyTreeItemData>(index);
             label.userData = index;
 
             label.style.backgroundImage = Icons.Load(item.IsScene ? Icons.Scene : Icons.GameObject);
+
+            // Null once destroyed, until the tree is rebuilt.
+            var go = item.GameObject;
+            var replay = ReplayObjects.IsAvailable ? ReplayObjects.MainReplay : null;
+            var hidden = replay != null && _hiddenObjects.IsHidden(replay, item.GameObjectGuid);
+            var hiddenByParent = !hidden && go != null && replay != null &&
+                                 _hiddenObjects.IsHiddenByParent(replay, go);
+            eye.style.display = item.IsScene ? DisplayStyle.None : DisplayStyle.Flex;
+            eye.EnableInClassList("hierarchy-eye--hidden", hidden);
+            eye.EnableInClassList("hierarchy-eye--hidden-by-parent", hiddenByParent);
+            eye.tooltip = hidden ? "Show in the viewports"
+                : hiddenByParent ? "Hidden with its parent"
+                : "Hide in the viewports, with its children (Alt: alone)";
 
             if (item.IsScene)
             {
@@ -138,8 +189,6 @@ namespace PLUME.Viewer
                 return;
             }
 
-            // Null once destroyed, until the tree is rebuilt.
-            var go = item.GameObject;
             label.text = go != null ? go.name : "";
             // Tells apart objects of the same name, e.g. in search results.
             label.tooltip = go != null ? GetPath(go.transform) : "";
@@ -164,6 +213,8 @@ namespace PLUME.Viewer
         {
             ViewerSelection.changed -= Reveal;
             ViewerSelection.revealRequested -= OnRevealRequested;
+            if (_hiddenObjects != null)
+                _hiddenObjects.Changed -= HierarchyTree.RefreshItems;
         }
 
         private IEnumerable<int> SelectedIds()

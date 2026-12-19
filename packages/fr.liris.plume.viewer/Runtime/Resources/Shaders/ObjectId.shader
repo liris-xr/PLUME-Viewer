@@ -1,5 +1,5 @@
-// Writes a flat color identifying the drawn renderer, for picking objects in the preview. The matrices are given
-// explicitly rather than read from the pipeline's, which HDRP makes relative to the camera.
+// Writes a flat color identifying the drawn renderer, for picking objects in the preview. The object's matrix is the
+// one Unity sets for each draw; the view projection is given explicitly, there being no camera outside its render.
 Shader "Hidden/PLUME/ObjectId"
 {
     SubShader
@@ -15,13 +15,14 @@ Shader "Hidden/PLUME/ObjectId"
             #pragma vertex vert
             #pragma fragment frag
 
-            float4x4 _PlumeObjectToWorld;
+            #include "UnityCG.cginc"
+
             float4x4 _PlumeViewProjection;
             float4 _PlumeObjectId;
 
             float4 vert(float4 vertex : POSITION) : SV_POSITION
             {
-                return mul(_PlumeViewProjection, mul(_PlumeObjectToWorld, float4(vertex.xyz, 1)));
+                return mul(_PlumeViewProjection, mul(unity_ObjectToWorld, float4(vertex.xyz, 1)));
             }
 
             float4 frag() : SV_Target

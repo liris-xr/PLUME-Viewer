@@ -35,7 +35,7 @@ namespace PLUME.Viewer.Pickers
                 return _markers;
 
             _record = record;
-            _markers = record.Markers
+            _markers = record.MarkerSamples
                 .GroupBy(sample => sample.Payload.Label)
                 .Select(group => new RecordMarker(group.Key, group.Count(), group.Min(sample => sample.Timestamp),
                     group.Max(sample => sample.Timestamp)))

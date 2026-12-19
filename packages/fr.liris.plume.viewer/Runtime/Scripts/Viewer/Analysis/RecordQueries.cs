@@ -1,0 +1,339 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Xml.Linq;
+using PLUME.Sample.LSL;
+using PLUME.Sample.Unity.XRITK;
+using PLUME.UI.Element;
+using PLUME.Viewer.Player;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace PLUME.Viewer
+{
+    /// <summary>
+    /// What the analyses ask of a record over a time range: the frames holding it, each with how long it is held and
+    /// the objects replayed then, found by record identifier (see <see cref="HeldFrames"/>); which of the objects asked
+    /// for were never there (see <see cref="Missing"/>); the channels of the LSL streams. The replay, the waits for the frames to be decoded, the time slicing and the record's identifiers
+    /// stay behind it. One time-range rule for every analysis: the range's start holds the state of the last frame
+    /// before it. The viewer makes one per generation, reached through the record's frames (see
+    /// <see cref="Record.ReplayFramesAsync"/>), which it goes on with at each frame and can cancel.
+    /// </summary>
+    public sealed class RecordQueries : IDisposable
+    {
+        private readonly RecordAssetBundle _assets;
+        private readonly Transform _playerModulesRoot;
+        private readonly Action<float> _progress;
+
+        // The record identifiers found as objects in the frames held so far.
+        private readonly HashSet<Guid> _found = new();
+
+        // The objects each frame hides, the same set cleared for each.
+        private readonly HashSet<int> _hidden = new();
+
+        private Replay _replay;
+
+        private HeatmapProjection _projection;
+
+        // The generation waiting for the next frame, which Resume goes on with, and whether it was cancelled.
+        private Action _waitingForFrame;
+        private bool _cancelled;
+
+        /// <param name="playerModulesRoot">The player modules, of which the replay of the frames held plays with
+        /// copies (see <see cref="Replay"/>).</param>
+        /// <param name="timeRange">The time range asked about.</param>
+        /// <param name="progress">Told how much of the frames held is replayed, from 0 to 1.</param>
+        internal RecordQueries(Record record, RecordAssetBundle assets, Transform playerModulesRoot,
+            TimeRange timeRange, Action<float> progress = null)
+        {
+            Record = record;
+            _assets = assets;
+            _playerModulesRoot = playerModulesRoot;
+            TimeRange = timeRange;
+            _progress = progress;
+        }
+
+        /// <summary>The record asked about.</summary>
+        public Record Record { get; }
+
+        /// <summary>The time range asked about.</summary>
+        public TimeRange TimeRange { get; }
+
+        /// <summary>Whether any frame was replayed so far, for the objects never found in them to be told.</summary>
+        internal bool HasReplayed { get; private set; }
+
+        /// <summary>
+        /// Replays <paramref name="range"/> frame by frame, as recorded: the last frame before its start, then every
+        /// frame in it, each held for some time in the range (see <see cref="HeldFrames"/>); their durations
+        /// sum to the range's length, unless it starts before the record's first frame. It waits for the frames to be
+        /// decoded, and for the next frame every 33 ms not to freeze the viewer: cancelling the generation stops it
+        /// there. Each frame passes once the next one is asked for.
+        /// </summary>
+        internal async IAsyncEnumerable<Frame> ReplayFrames(TimeRange range)
+        {
+            // Opened once frames are asked for: the other queries replay nothing.
+            _replay ??= new Replay(Record, _assets, _playerModulesRoot, false);
+
+            var (start, end) = (range.StartNanoseconds, range.EndNanoseconds);
+            var timestamps = HeldFrames.Timestamps(Record, start, end);
+            var weights = HeldFrames.Weights(timestamps, start, end);
+
+            // The time sliced in this viewer frame, restarted after each wait, as Replay.PlayThrough slices it.
+            var slice = System.Diagnostics.Stopwatch.StartNew();
+            for (var i = 0; i < timestamps.Count; i++)
+            {
+                if (slice.ElapsedMilliseconds > 33)
+                {
+                    await NextFrame();
+                    slice.Restart();
+                }
+
+                while (!(i == 0 ? _replay.TrySeek(timestamps[i]) : _replay.TryPlayUntil(timestamps[i])))
+                {
+                    await NextFrame();
+                    slice.Restart();
+                }
+
+                _progress?.Invoke(end > start
+                    ? (float)((Math.Max(timestamps[i], start) - start) / (double)(end - start))
+                    : 0);
+                if (weights[i] == 0)
+                    continue;
+
+                HasReplayed = true;
+                var frame = new Frame(_replay.Context, timestamps[i], weights[i], true, _found, this, _hidden);
+                try
+                {
+                    yield return frame;
+                }
+                finally
+                {
+                    frame.Pass();
+                }
+            }
+
+            _progress?.Invoke(1);
+        }
+
+        /// <summary>Waits for the viewer's next frame, on its main thread (see <see cref="Resume"/>); throws an
+        /// <see cref="OperationCanceledException"/> once the generation is cancelled (see <see cref="Cancel"/>).
+        /// </summary>
+        internal FrameAwaiter NextFrame() => new(this);
+
+        /// <summary>Goes on with the generation waiting for the next frame, if any: the viewer calls it once per frame.
+        /// </summary>
+        internal void Resume()
+        {
+            var waiting = _waitingForFrame;
+            _waitingForFrame = null;
+            waiting?.Invoke();
+        }
+
+        /// <summary>Cancels the generation: it stops where it waits for the next frame, at once.</summary>
+        internal void Cancel()
+        {
+            _cancelled = true;
+            Resume();
+        }
+
+        /// <summary>
+        /// What to tell the user of the <paramref name="objects"/> that no frame held so far had (see
+        /// <see cref="Frame.Find{T}"/>), logged with their identifiers, or null when every one was there: the
+        /// analyses' one message for missing objects, e.g. "The caster isn't in the scene between 0:00:01.000 and
+        /// 0:00:05.000. Choose another object or widen the time range." for one, "2 of 5 receivers aren't in the scene
+        /// between 0:00:01.000 and 0:00:05.000." for several.
+        /// </summary>
+        /// <param name="what">What an object is to the analysis, e.g. "caster".</param>
+        internal string Missing<T>(string what, params RecordedObject<T>[] objects) where T : Object
+        {
+            var missing = objects.Select(recorded => recorded.Guid).Where(id => !_found.Contains(id)).ToList();
+            if (missing.Count == 0)
+                return null;
+
+            var between = Between(TimeRange);
+            var message = objects.Length == 1
+                ? $"The {what} isn't in the scene {between}. Choose another object or widen the time range."
+                : $"{missing.Count} of {objects.Length} {what}s aren't in the scene {between}.";
+            Debug.LogWarning($"{message} Not found: {string.Join(", ", missing)}");
+            return message;
+        }
+
+        /// <summary>
+        /// The channels of the record's numeric LSL streams, whatever the time range, stream after stream in the order
+        /// they opened, with their samples: a stream opened again (e.g. the recorder reconnected to it) keeps its
+        /// channels, and the string streams are left out.
+        /// </summary>
+        public List<LslChannel> LslChannels()
+        {
+            var streams = new Dictionary<string, LslChannel[]>();
+            var channels = new List<LslChannel>();
+
+            foreach (var s in Record.LslStreamOpenSamples)
+            {
+                var streamOpen = s.Payload;
+                var xmlInfo = XElement.Parse(streamOpen.XmlHeader);
+                var streamName = xmlInfo.Element("name")!.Value;
+                var channelFormat = xmlInfo.Element("channel_format")!.Value;
+                var channelCount = int.Parse(xmlInfo.Element("channel_count")!.Value, CultureInfo.InvariantCulture);
+                var nominalSamplingRate =
+                    float.Parse(xmlInfo.Element("nominal_srate")!.Value, CultureInfo.InvariantCulture);
+
+                if (channelFormat == "string" || streams.ContainsKey(streamOpen.StreamId))
+                    continue;
+
+                var streamChannels = new LslChannel[channelCount];
+                for (var channelIdx = 0; channelIdx < channelCount; channelIdx++)
+                    streamChannels[channelIdx] = new LslChannel(streamName, nominalSamplingRate, channelIdx);
+
+                streams.Add(streamOpen.StreamId, streamChannels);
+                channels.AddRange(streamChannels);
+            }
+
+            foreach (var streamSamples in Record.LslStreamSamples.GroupBy(s => s.Payload.StreamId))
+            {
+                if (!streams.TryGetValue(streamSamples.Key, out var streamChannels))
+                    continue;
+
+                // The samples of every channel in a single pass over those of the stream, sorted by time.
+                var times = new List<double>[streamChannels.Length];
+                var values = new List<float>[streamChannels.Length];
+
+                for (var channelIdx = 0; channelIdx < streamChannels.Length; ++channelIdx)
+                {
+                    times[channelIdx] = new List<double>();
+                    values[channelIdx] = new List<float>();
+                }
+
+                foreach (var sample in streamSamples)
+                {
+                    for (var channelIdx = 0; channelIdx < streamChannels.Length; ++channelIdx)
+                    {
+                        if (!TryGetChannelValue(sample.Payload, channelIdx, out var value))
+                            continue;
+
+                        times[channelIdx].Add(sample.Timestamp);
+                        values[channelIdx].Add(value);
+                    }
+                }
+
+                for (var channelIdx = 0; channelIdx < streamChannels.Length; ++channelIdx)
+                {
+                    streamChannels[channelIdx].Times = times[channelIdx].ToArray();
+                    streamChannels[channelIdx].Values = values[channelIdx].ToArray();
+                }
+            }
+
+            return channels;
+        }
+
+        // False for a channel the sample lacks, a NaN or a non-numeric sample.
+        private static bool TryGetChannelValue(StreamSample sample, int channel, out float value)
+        {
+            value = sample.ValuesCase switch
+            {
+                StreamSample.ValuesOneofCase.FloatValues when channel < sample.FloatValues.Value.Count =>
+                    sample.FloatValues.Value[channel],
+                StreamSample.ValuesOneofCase.DoubleValues when channel < sample.DoubleValues.Value.Count =>
+                    (float)sample.DoubleValues.Value[channel],
+                StreamSample.ValuesOneofCase.Int8Values when channel < sample.Int8Values.Value.Count =>
+                    sample.Int8Values.Value[channel],
+                StreamSample.ValuesOneofCase.Int16Values when channel < sample.Int16Values.Value.Count =>
+                    sample.Int16Values.Value[channel],
+                StreamSample.ValuesOneofCase.Int32Values when channel < sample.Int32Values.Value.Count =>
+                    sample.Int32Values.Value[channel],
+                StreamSample.ValuesOneofCase.Int64Values when channel < sample.Int64Values.Value.Count =>
+                    sample.Int64Values.Value[channel],
+                _ => float.NaN
+            };
+
+            return !float.IsNaN(value);
+        }
+
+        /// <summary>A time range for the user, e.g. "between 0:00:01.000 and 0:00:05.000".</summary>
+        public static string Between(TimeRange timeRange) =>
+            $"between {TimeFieldElement.Format(timeRange.StartNanoseconds, true)} and " +
+            $"{TimeFieldElement.Format(timeRange.EndNanoseconds, true)}";
+
+        /// <summary>What adds values through projections and regions in the frames replayed (see
+        /// <see cref="SpatialValues.Add(Frame, Projection, double)"/>).</summary>
+        internal HeatmapProjection Projection => _projection ??= new HeatmapProjection();
+
+        /// <summary>Disposes the replay of the frames held, if any, which hands the scene back to the main replay.
+        /// </summary>
+        public void Dispose()
+        {
+            _replay?.Dispose();
+            _replay = null;
+            _projection?.Dispose();
+            _projection = null;
+        }
+
+        /// <summary>What awaits the next frame: see <see cref="NextFrame"/>.</summary>
+        internal readonly struct FrameAwaiter : INotifyCompletion
+        {
+            private readonly RecordQueries _queries;
+
+            public FrameAwaiter(RecordQueries queries) => _queries = queries;
+
+            public FrameAwaiter GetAwaiter() => this;
+
+            public bool IsCompleted => _queries._cancelled;
+
+            public void OnCompleted(Action continuation) => _queries._waitingForFrame = continuation;
+
+            public void GetResult()
+            {
+                if (_queries._cancelled)
+                    throw new OperationCanceledException("The generation was cancelled.");
+            }
+        }
+    }
+
+    /// <summary>An interaction of an XR interactor with an interactable, by the record identifiers of their
+    /// GameObjects.</summary>
+    public readonly struct InteractionEvent
+    {
+        internal InteractionEvent(ulong time, XRITKInteractionType type, RecordedObject<GameObject> interactor,
+            RecordedObject<GameObject> interactable)
+        {
+            Time = TimeRange.ToSeconds(time);
+            Type = type;
+            Interactor = interactor;
+            Interactable = interactable;
+        }
+
+        /// <summary>In seconds of the record.</summary>
+        public double Time { get; }
+
+        public XRITKInteractionType Type { get; }
+        public RecordedObject<GameObject> Interactor { get; }
+        public RecordedObject<GameObject> Interactable { get; }
+    }
+
+    /// <summary>
+    /// A channel of an LSL stream of the record, with its samples: their times, in nanoseconds (as doubles, as the
+    /// timeline draws them), and their values.
+    /// </summary>
+    public sealed class LslChannel
+    {
+        internal LslChannel(string streamName, float nominalSamplingRate, int index)
+        {
+            StreamName = streamName;
+            NominalSamplingRate = nominalSamplingRate;
+            Index = index;
+        }
+
+        public string StreamName { get; }
+
+        /// <summary>The stream's, in Hz.</summary>
+        public float NominalSamplingRate { get; }
+
+        /// <summary>The channel's index in its stream.</summary>
+        public int Index { get; }
+
+        public double[] Times { get; internal set; } = Array.Empty<double>();
+        public float[] Values { get; internal set; } = Array.Empty<float>();
+    }
+}

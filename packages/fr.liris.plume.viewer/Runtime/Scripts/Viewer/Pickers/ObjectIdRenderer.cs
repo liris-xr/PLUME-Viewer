@@ -17,7 +17,6 @@ namespace PLUME.Viewer.Pickers
     public static class ObjectIdRenderer
     {
         private static readonly int ObjectIdProperty = Shader.PropertyToID("_PlumeObjectId");
-        private static readonly int ObjectToWorldProperty = Shader.PropertyToID("_PlumeObjectToWorld");
         private static readonly int ViewProjectionProperty = Shader.PropertyToID("_PlumeViewProjection");
         private static readonly int FirstTriangleProperty = Shader.PropertyToID("_PlumeFirstTriangle");
         private static readonly int CullProperty = Shader.PropertyToID("_PlumeCull");
@@ -31,6 +30,7 @@ namespace PLUME.Viewer.Pickers
         private static readonly CommandBuffer CommandBuffer = new() { name = "PLUME object ids" };
         private static readonly List<Renderer> Drawn = new();
         private static readonly List<Material> Materials = new();
+        private static readonly List<Material> DrawnMaterials = new();
         private static readonly HashSet<Renderer> LodHidden = new();
         private static readonly Plane[] Frustum = new Plane[6];
 
@@ -53,8 +53,10 @@ namespace PLUME.Viewer.Pickers
         private static readonly List<Mask> Masks = new();
         private static readonly List<Canvas> Canvases = new();
 
-        // The graphics of each canvas in hierarchy order, read once per draw, for the graphics without a depth.
-        private static readonly Dictionary<Canvas, Graphic[]> CanvasGraphics = new();
+        // The graphics of each canvas in hierarchy order, for the graphics without a depth: read again once per draw
+        // into the same list, kept from draw to draw.
+        private static readonly Dictionary<Canvas, List<Graphic>> CanvasGraphics = new();
+        private static readonly HashSet<Canvas> CanvasesRead = new();
 
         static ObjectIdRenderer()
         {
@@ -67,20 +69,22 @@ namespace PLUME.Viewer.Pickers
 
         /// <param name="viewportPoint">Point in the viewport of <paramref name="camera"/>, (0, 0) at bottom
         /// left.</param>
-        /// <returns>The frontmost renderer at that point, or null.</returns>
-        public static Renderer Pick(Camera camera, Vector2 viewportPoint, IEnumerable<Renderer> renderers)
+        /// <param name="drawn">What the camera draws, e.g. of a replay (see
+        /// <see cref="VisibilityBuffer.Collect"/>).</param>
+        /// <returns>The frontmost component at that point, or null.</returns>
+        public static Component Pick(Camera camera, Vector2 viewportPoint, IEnumerable<Component> drawn)
         {
-            return PickAll(camera, viewportPoint, renderers, 1).FirstOrDefault();
+            return PickAll(camera, viewportPoint, drawn, 1).FirstOrDefault();
         }
 
-        /// <returns>The renderers at that point, front to back, at most <paramref name="max"/>: each is found by
+        /// <returns>The components at that point, front to back, at most <paramref name="max"/>: each is found by
         /// drawing those not found yet.</returns>
-        public static List<Renderer> PickAll(Camera camera, Vector2 viewportPoint, IEnumerable<Renderer> renderers,
+        public static List<Component> PickAll(Camera camera, Vector2 viewportPoint, IEnumerable<Component> drawn,
             int max)
         {
             var ray = camera.ViewportPointToRay(viewportPoint);
-            var candidates = renderers.Where(r => IsDrawn(r, camera) && r.bounds.IntersectRay(ray)).ToList();
-            var hits = new List<Renderer>();
+            var candidates = drawn.Where(c => c is not Renderer r || r.bounds.IntersectRay(ray)).ToList();
+            var hits = new List<Component>();
             var matrix = ViewportRectMatrix(new Rect(viewportPoint, Vector2.zero), camera.pixelWidth,
                 camera.pixelHeight);
 
@@ -101,10 +105,10 @@ namespace PLUME.Viewer.Pickers
 
         /// <param name="viewportRect">Rectangle of the viewport of <paramref name="camera"/>, (0, 0) at bottom
         /// left.</param>
-        /// <returns>The renderers seen in the rectangle, in no particular order.</returns>
-        public static List<Renderer> PickRect(Camera camera, Rect viewportRect, IEnumerable<Renderer> renderers)
+        /// <returns>The components seen in the rectangle, in no particular order.</returns>
+        public static List<Component> PickRect(Camera camera, Rect viewportRect, IEnumerable<Component> drawn)
         {
-            var candidates = renderers.Where(r => IsDrawn(r, camera)).ToList();
+            var candidates = drawn.ToList();
             var width = Mathf.Max(1, Mathf.RoundToInt(viewportRect.width * camera.pixelWidth));
             var height = Mathf.Max(1, Mathf.RoundToInt(viewportRect.height * camera.pixelHeight));
             var ids = ReadIds(camera, ViewportRectMatrix(viewportRect, camera.pixelWidth, camera.pixelHeight),
@@ -113,7 +117,7 @@ namespace PLUME.Viewer.Pickers
         }
 
         // Draws each candidate in a color identifying it, then reads back the indices of those drawn.
-        private static HashSet<int> ReadIds(Camera camera, Matrix4x4 projectionOffset, List<Renderer> candidates,
+        private static HashSet<int> ReadIds(Camera camera, Matrix4x4 projectionOffset, List<Component> candidates,
             int width, int height)
         {
             var ids = new HashSet<int>();
@@ -182,7 +186,7 @@ namespace PLUME.Viewer.Pickers
 
             foreach (var r in renderers)
             {
-                if (IsDrawn(r, camera))
+                if (IsDrawn(r, camera.cullingMask))
                     Drawn.Add(r);
             }
 
@@ -207,78 +211,117 @@ namespace PLUME.Viewer.Pickers
         public static bool IsDrawn(Terrain terrain, int cullingMask, Predicate<GameObject> isActive = null)
         {
             return terrain != null && terrain.enabled && terrain.drawHeightmap && terrain.terrainData != null &&
+                   terrain.shadowCastingMode != ShadowCastingMode.ShadowsOnly &&
+                   IsOnADrawnRenderingLayer(terrain.renderingLayerMask) &&
                    (cullingMask & (1 << terrain.gameObject.layer)) != 0 &&
                    (isActive?.Invoke(terrain.gameObject) ?? terrain.gameObject.activeInHierarchy);
         }
 
+        // A render pipeline draws only what is on a rendering layer, any by default: nothing on none. Built-in ignores
+        // them.
+        private static bool IsOnADrawnRenderingLayer(uint renderingLayerMask) =>
+            renderingLayerMask != 0 || GraphicsSettings.currentRenderPipeline == null;
+
         /// <summary>Whether the camera draws the UI graphic: visible, on a world space canvas or a screen space one of
         /// that camera. Overlay canvases are drawn over the cameras', by none.</summary>
         /// <param name="isActive">Whether a GameObject is active, as the hierarchy says when null.</param>
-        public static bool IsDrawn(Graphic graphic, Camera camera, Predicate<GameObject> isActive = null)
+        public static bool IsDrawn(Graphic graphic, Camera camera, Predicate<GameObject> isActive = null) =>
+            ShownCanvas(graphic, camera.cullingMask, isActive) is { } canvas &&
+            (canvas.renderMode == RenderMode.WorldSpace ||
+             canvas.renderMode == RenderMode.ScreenSpaceCamera && canvas.worldCamera == camera);
+
+        /// <summary>Whether a camera of that culling mask draws the UI graphic in the world: visible, on a world space
+        /// canvas. A screen space canvas is drawn in front of one camera only, or over them all.</summary>
+        /// <param name="isActive">Whether a GameObject is active, as the hierarchy says when null.</param>
+        public static bool IsDrawn(Graphic graphic, int cullingMask, Predicate<GameObject> isActive = null) =>
+            ShownCanvas(graphic, cullingMask, isActive) is { renderMode: RenderMode.WorldSpace };
+
+        // The root canvas of the graphic, if it shows it to a camera of that culling mask; else null.
+        private static Canvas ShownCanvas(Graphic graphic, int cullingMask, Predicate<GameObject> isActive)
         {
             if (graphic == null || !graphic.enabled ||
                 !(isActive?.Invoke(graphic.gameObject) ?? graphic.gameObject.activeInHierarchy) ||
-                graphic.canvasRenderer.cull || (camera.cullingMask & (1 << graphic.gameObject.layer)) == 0 ||
-                graphic.canvasRenderer.GetInheritedAlpha() * graphic.color.a <= 0)
-                return false;
+                graphic.canvasRenderer.cull || (cullingMask & (1 << graphic.gameObject.layer)) == 0 ||
+                graphic.canvasRenderer.GetInheritedAlpha() * graphic.color.a <= 0 ||
+                graphic.TryGetComponent<Mask>(out var mask) && mask.enabled && !mask.showMaskGraphic)
+                return null;
 
-            var canvas = RootCanvas(graphic);
-            return canvas != null && (canvas.renderMode == RenderMode.WorldSpace ||
-                                      canvas.renderMode == RenderMode.ScreenSpaceCamera && canvas.worldCamera == camera);
+            return RootCanvas(graphic);
         }
 
         // Graphic.canvas is null while the graphic is deactivated, e.g. with the main replay's roots.
         private static Canvas RootCanvas(Graphic graphic)
         {
             graphic.GetComponentsInParent(true, Canvases);
-            return Canvases.LastOrDefault(parent => parent.enabled);
+            // A loop: LastOrDefault enumerates through a new object.
+            for (var i = Canvases.Count - 1; i >= 0; i--)
+            {
+                if (Canvases[i].enabled)
+                    return Canvases[i];
+            }
+
+            return null;
         }
 
-        // The order its canvas draws the graphic in: its depth, unknown (-1) while it is deactivated, e.g. with the main
-        // replay's roots during a generation; then its rank in the hierarchy of the canvas, which draws in that order.
+        // The order its canvas draws the graphic in: its rank in the hierarchy of the canvas, which draws in that order.
+        // Not its depth, which Unity updates only as it draws the canvas, once per viewer frame, unknown (-1) while
+        // deactivated: a generation replays many frames per viewer frame, and would see their order as fast as it runs.
         private static int DrawOrder(Graphic graphic)
         {
-            if (graphic.depth >= 0)
-                return graphic.depth;
-
             var canvas = RootCanvas(graphic);
             if (canvas == null)
                 return 0;
 
             if (!CanvasGraphics.TryGetValue(canvas, out var graphics))
-                CanvasGraphics[canvas] = graphics = canvas.GetComponentsInChildren<Graphic>(true);
-            return Array.IndexOf(graphics, graphic);
+                CanvasGraphics[canvas] = graphics = new List<Graphic>();
+            if (CanvasesRead.Add(canvas))
+                canvas.GetComponentsInChildren(true, graphics);
+            return graphics.IndexOf(graphic);
         }
 
-        /// <summary>Whether the camera can render it: an object it does not show must not be picked.</summary>
-        public static bool IsDrawn(Renderer r, Camera camera)
+        /// <summary>Whether a camera of that culling mask draws the renderer, as Unity decides: an object it does not
+        /// show must not be picked, nor hide another.</summary>
+        /// <param name="isActive">Whether a GameObject is active, as the hierarchy says when null.</param>
+        public static bool IsDrawn(Renderer r, int cullingMask, Predicate<GameObject> isActive = null)
         {
-            return r != null && r.enabled && r.gameObject.activeInHierarchy &&
-                   (camera.cullingMask & (1 << r.gameObject.layer)) != 0;
+            if (r == null || !r.enabled || r.forceRenderingOff ||
+                r.shadowCastingMode == ShadowCastingMode.ShadowsOnly ||
+                !IsOnADrawnRenderingLayer(r.renderingLayerMask) || (cullingMask & (1 << r.gameObject.layer)) == 0 ||
+                !(isActive?.Invoke(r.gameObject) ?? r.gameObject.activeInHierarchy))
+                return false;
+
+            // Unity draws a submesh per material: none without any, but a missing one in the error shader's magenta.
+            r.GetSharedMaterials(DrawnMaterials);
+            return DrawnMaterials.Count > 0;
         }
 
         /// <summary>
-        /// Fills <paramref name="seen"/> with the renderers accepted by <paramref name="isDrawn"/> that a viewpoint
-        /// can see: in its frustum, and at the level of their LOD group it shows.
+        /// Fills <paramref name="seen"/> with the renderers a viewpoint of that culling mask draws (see
+        /// <see cref="IsDrawn(Renderer, int, Predicate{GameObject})"/>), but those <paramref name="hidden"/> accepts,
+        /// that it can see: in its frustum, and at the level of their LOD group it shows. Every frame of a redraw:
+        /// allocates nothing.
         /// </summary>
         /// <param name="view">World to view matrix, looking along -Z.</param>
         /// <param name="projection">Projection matrix, in OpenGL convention.</param>
-        /// <param name="isActive">Whether a LOD group's GameObject is active, as the hierarchy says when null.
-        /// </param>
-        public static void Cull(IEnumerable<Renderer> renderers, IEnumerable<LODGroup> lodGroups, Matrix4x4 view,
-            Matrix4x4 projection, Predicate<Renderer> isDrawn, List<Renderer> seen,
+        /// <param name="hidden">Renderers left out, or null for none.</param>
+        /// <param name="isActive">Whether a GameObject is active, as the hierarchy says when null.</param>
+        public static void Cull(IReadOnlyList<Renderer> renderers, IReadOnlyList<LODGroup> lodGroups, Matrix4x4 view,
+            Matrix4x4 projection, int cullingMask, Predicate<Component> hidden, List<Renderer> seen,
             Predicate<GameObject> isActive = null)
         {
             LodHidden.Clear();
             Vector3 eye = view.inverse.GetColumn(3);
-            foreach (var lodGroup in lodGroups)
-                AddHiddenLods(lodGroup, eye, projection, isActive);
+            for (var i = 0; i < lodGroups.Count; i++)
+                AddHiddenLods(lodGroups[i], eye, projection, isActive);
 
             GeometryUtility.CalculateFrustumPlanes(projection * view, Frustum);
             seen.Clear();
-            foreach (var r in renderers)
+            for (var i = 0; i < renderers.Count; i++)
             {
-                if (isDrawn(r) && !LodHidden.Contains(r) && GeometryUtility.TestPlanesAABB(Frustum, r.bounds))
+                var r = renderers[i];
+                // The frustum first: a narrow viewpoint rejects most renderers there, in fewer native calls.
+                if (r != null && GeometryUtility.TestPlanesAABB(Frustum, r.bounds) && hidden?.Invoke(r) != true &&
+                    IsDrawn(r, cullingMask, isActive) && !LodHidden.Contains(r))
                     seen.Add(r);
             }
         }
@@ -381,7 +424,7 @@ namespace PLUME.Viewer.Pickers
         }
 
         private static void Draw(RenderTexture target, Camera camera, Matrix4x4 projectionOffset,
-            IReadOnlyList<Renderer> renderers, Func<int, Vector4> color)
+            IReadOnlyList<Component> renderers, Func<int, Vector4> color)
         {
             Draw(target, camera.worldToCameraMatrix, projectionOffset * camera.projectionMatrix, renderers, color,
                 IdMaterial, 0);
@@ -389,9 +432,9 @@ namespace PLUME.Viewer.Pickers
 
         /// <summary>
         /// Clears the target and draws renderers, terrains and UI graphics with a pass of <paramref name="material"/>,
-        /// whose shader reads the matrices, color and cull mode as ObjectId's does, and the index of the first triangle of the
-        /// submesh drawn in its mesh as SurfaceIds's does. A terrain is drawn as its heightmap, downsampled; a graphic
-        /// as its rectangle, clipped by the masks above it that are rectangles too.
+        /// whose shader reads Unity's object matrix, and the view, color and cull mode as ObjectId's does, and the
+        /// index of the first triangle of the submesh drawn in its mesh as SurfaceIds's does. A terrain is drawn as its
+        /// heightmap, downsampled; a graphic as its rectangle, clipped by the masks above it that are rectangles too.
         /// </summary>
         /// <param name="view">World to view matrix, looking along -Z.</param>
         /// <param name="projection">Projection matrix, in OpenGL convention.</param>
@@ -419,7 +462,10 @@ namespace PLUME.Viewer.Pickers
             cmd.ClearRenderTarget(true, true, Color.clear);
             cmd.SetGlobalMatrix(ViewProjectionProperty, GL.GetGPUProjectionMatrix(projection, true) * view);
             var quads = 0;
-            CanvasGraphics.Clear();
+            CanvasesRead.Clear();
+            // shortcut: forgets the canvases' lists past this many, e.g. those of destroyed canvases.
+            if (CanvasGraphics.Count > 256)
+                CanvasGraphics.Clear();
 
             for (var i = 0; i < drawn.Count; i++)
             {
@@ -429,13 +475,12 @@ namespace PLUME.Viewer.Pickers
                 switch (drawn[i])
                 {
                     case Renderer r:
-                        cmd.SetGlobalMatrix(ObjectToWorldProperty, DrawMatrix(r));
                         setUp?.Invoke(cmd, r);
 
                         // One submesh per material, as the renderer draws them.
                         r.GetSharedMaterials(Materials);
                         var subMeshCount = Mathf.Max(1, Materials.Count);
-                        var mesh = SharedMesh(r);
+                        var mesh = RendererGeometry.MeshOf(r);
                         for (var subMesh = 0; subMesh < subMeshCount; subMesh++)
                         {
                             // shortcut: assumes the submeshes before are triangles, as Unity's mesh importers make
@@ -450,29 +495,50 @@ namespace PLUME.Viewer.Pickers
 
                         break;
                     case Terrain terrain:
-                        cmd.SetGlobalMatrix(ObjectToWorldProperty, Matrix4x4.Translate(terrain.GetPosition()));
                         cmd.SetGlobalFloat(CullProperty, (float)CullMode.Back);
                         setUp?.Invoke(cmd, terrain);
-                        cmd.DrawMesh(TerrainMesh(terrain.terrainData), Matrix4x4.identity,
+                        cmd.DrawMesh(TerrainMesh(terrain.terrainData), Matrix4x4.Translate(terrain.GetPosition()),
                             materialOf?.Invoke(terrain, 0) ?? material, 0, pass);
                         break;
                     case Graphic graphic when ClippedRect(graphic) is { } rect:
-                        // Coplanar, drawn without depth by the canvas in their order: each nearer than those before.
-                        // shortcut: nearer along the canvas's front, farther for a canvas seen from behind.
-                        var t = graphic.transform;
-                        var nearer = Mathf.Max(DrawOrder(graphic), 0) * GraphicSpacing /
-                                     Mathf.Max(Mathf.Abs(t.lossyScale.z), 1e-6f);
-                        cmd.SetGlobalMatrix(ObjectToWorldProperty,
-                            t.localToWorldMatrix * Matrix4x4.Translate(new Vector3(0, 0, -nearer)));
                         // UI shaders draw both sides.
                         cmd.SetGlobalFloat(CullProperty, (float)CullMode.Off);
                         setUp?.Invoke(cmd, graphic);
-                        cmd.DrawMesh(Quad(quads++, rect), Matrix4x4.identity,
+                        cmd.DrawMesh(Quad(quads++, rect), QuadToWorld(graphic),
                             materialOf?.Invoke(graphic, 0) ?? material, 0, pass);
                         break;
                 }
             }
         }
+
+        /// <summary>World bounds of the quad <see cref="Draw"/> draws for the UI graphic, before its masks clip it,
+        /// whatever its order in its canvas below <paramref name="graphics"/>, e.g. the number of graphics in the scene.
+        /// </summary>
+        public static Bounds BoundsOf(Graphic graphic, int graphics)
+        {
+            var rect = graphic.rectTransform.rect;
+            var toWorld = graphic.transform.localToWorldMatrix;
+            var bounds = new Bounds(toWorld.MultiplyPoint3x4(rect.min), Vector3.zero);
+            bounds.Encapsulate(toWorld.MultiplyPoint3x4(new Vector3(rect.xMin, rect.yMax)));
+            bounds.Encapsulate(toWorld.MultiplyPoint3x4(rect.max));
+            bounds.Encapsulate(toWorld.MultiplyPoint3x4(new Vector3(rect.xMax, rect.yMin)));
+            // Up to as near as the last of them: its order, read in the hierarchy, costs more than the bounds.
+            var nearest = toWorld.MultiplyVector(new Vector3(0, 0, -Nearer(graphic, graphics)));
+            bounds.Encapsulate(bounds.min + nearest);
+            bounds.Encapsulate(bounds.max + nearest);
+            return bounds;
+        }
+
+        // From the graphic's space to the world, where its quad is drawn: coplanar graphics are drawn without depth by
+        // the canvas in their order, so each is nearer than those before.
+        // shortcut: nearer along the canvas's front, farther for a canvas seen from behind.
+        private static Matrix4x4 QuadToWorld(Graphic graphic) =>
+            graphic.transform.localToWorldMatrix *
+            Matrix4x4.Translate(new Vector3(0, 0, -Nearer(graphic, Mathf.Max(DrawOrder(graphic), 0))));
+
+        // How much nearer than the canvas a graphic of that order is drawn, along its axis.
+        private static float Nearer(Graphic graphic, int order) =>
+            order * GraphicSpacing / Mathf.Max(Mathf.Abs(graphic.transform.lossyScale.z), 1e-6f);
 
         // The rectangle of the graphic in its space, clipped by its masks that are rectangles in that space, i.e. only
         // moved and scaled relative to it; null when they clip it all.
@@ -486,24 +552,38 @@ namespace PLUME.Viewer.Pickers
             graphic.GetComponentsInParent(true, RectMasks);
             graphic.GetComponentsInParent(true, Masks);
             var worldToGraphic = graphic.transform.worldToLocalMatrix;
-            foreach (var mask in RectMasks.Where(m => m.enabled).Cast<Component>()
-                         .Concat(Masks.Where(m => m.enabled && m.graphic != null && m.graphic.enabled)))
+            // Plain loops: called for every graphic of every draw, where LINQ allocated a few objects each time.
+            foreach (var mask in RectMasks)
             {
-                var toGraphic = worldToGraphic * mask.transform.localToWorldMatrix;
-                if (!IsMovedAndScaled(toGraphic))
-                    continue;
+                if (mask.enabled && !ClipBy(mask.transform, worldToGraphic, ref rect))
+                    return null;
+            }
 
-                var maskRect = ((RectTransform)mask.transform).rect;
-                Vector2 a = toGraphic.MultiplyPoint3x4(maskRect.min);
-                Vector2 b = toGraphic.MultiplyPoint3x4(maskRect.max);
-                rect = Rect.MinMaxRect(Mathf.Max(rect.xMin, Mathf.Min(a.x, b.x)),
-                    Mathf.Max(rect.yMin, Mathf.Min(a.y, b.y)), Mathf.Min(rect.xMax, Mathf.Max(a.x, b.x)),
-                    Mathf.Min(rect.yMax, Mathf.Max(a.y, b.y)));
-                if (rect.width <= 0 || rect.height <= 0)
+            foreach (var mask in Masks)
+            {
+                if (mask.enabled && mask.graphic != null && mask.graphic.enabled &&
+                    !ClipBy(mask.transform, worldToGraphic, ref rect))
                     return null;
             }
 
             return rect;
+        }
+
+        // Clips the rectangle by the mask's when the mask is only moved and scaled relative to it; false when nothing
+        // is left.
+        private static bool ClipBy(Transform mask, Matrix4x4 worldToGraphic, ref Rect rect)
+        {
+            var toGraphic = worldToGraphic * mask.localToWorldMatrix;
+            if (!IsMovedAndScaled(toGraphic))
+                return true;
+
+            var maskRect = ((RectTransform)mask).rect;
+            Vector2 a = toGraphic.MultiplyPoint3x4(maskRect.min);
+            Vector2 b = toGraphic.MultiplyPoint3x4(maskRect.max);
+            rect = Rect.MinMaxRect(Mathf.Max(rect.xMin, Mathf.Min(a.x, b.x)),
+                Mathf.Max(rect.yMin, Mathf.Min(a.y, b.y)), Mathf.Min(rect.xMax, Mathf.Max(a.x, b.x)),
+                Mathf.Min(rect.yMax, Mathf.Max(a.y, b.y)));
+            return rect.width > 0 && rect.height > 0;
         }
 
         // Whether the matrix maps the XY plane onto itself without rotating it: x and y only scaled, z left 0.
@@ -539,24 +619,6 @@ namespace PLUME.Viewer.Pickers
             if (material.HasProperty("_CullMode"))
                 return (CullMode)material.GetFloat("_CullMode");
             return material.HasProperty("_Cull") ? (CullMode)material.GetFloat("_Cull") : CullMode.Back;
-        }
-
-        private static Mesh SharedMesh(Renderer r)
-        {
-            return r switch
-            {
-                SkinnedMeshRenderer skinned => skinned.sharedMesh,
-                MeshRenderer when r.TryGetComponent<MeshFilter>(out var filter) => filter.sharedMesh,
-                _ => null
-            };
-        }
-
-        // A skinned mesh is skinned relative to its root bone, with whose matrix it is drawn.
-        private static Matrix4x4 DrawMatrix(Renderer r)
-        {
-            return r is SkinnedMeshRenderer { rootBone: { } rootBone }
-                ? rootBone.localToWorldMatrix
-                : r.localToWorldMatrix;
         }
 
         // Zooms the projection on the rectangle, so that it covers the whole target; an empty rectangle is the pixel

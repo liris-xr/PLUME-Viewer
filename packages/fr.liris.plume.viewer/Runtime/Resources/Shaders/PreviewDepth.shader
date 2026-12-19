@@ -94,7 +94,7 @@ Shader "Hidden/PLUME/PreviewDepth"
             ENDHLSL
         }
 
-        // 3: the world position of the surfaces, frac(p / cell size) as RGB, from the linear depth and the camera's
+        // 3: the world position of the surfaces, frac(p / cell size + 0.5) as RGB, from the linear depth and the camera's
         // matrices: absolute, whatever the pipeline makes its own camera relative. Straight alpha; the no surface style on the sky.
         Pass
         {
@@ -114,8 +114,8 @@ Shader "Hidden/PLUME/PreviewDepth"
                 const float depth = _PlumeLinearDepth.Load(int3(pos.xy, 0));
                 uint width, height;
                 _PlumeLinearDepth.GetDimensions(width, height);
-                // The target's first row is the top of the image.
-                const float2 ndc = float2(pos.x / width, 1 - pos.y / height) * 2 - 1;
+                // The buffer's first row is the bottom of the image, as Unity renders into textures in every API.
+                const float2 ndc = pos.xy / float2(width, height) * 2 - 1;
                 const float4 far_point = mul(_PlumeInverseProjection, float4(ndc, 1, 1));
                 const float3 ray = far_point.xyz / far_point.w;
                 // Perspective: along the ray to the depth; orthographic: the ray's xy at the depth.
@@ -123,7 +123,9 @@ Shader "Hidden/PLUME/PreviewDepth"
                     ? float3(ray.xy, -depth)
                     : ray * (depth / -ray.z);
                 const float3 world = mul(_PlumeCameraToWorld, float4(view, 1)).xyz;
-                float3 color = frac(world / _PlumeCellParams.x);
+                // Cells centred on round coordinates: a floor at y = 0 sits mid-cell, not on a boundary where the
+                // depth's jitter flips it between both ends of the color range.
+                float3 color = frac(world / _PlumeCellParams.x + 0.5);
                 #ifndef UNITY_COLORSPACE_GAMMA
                 color = pow(color, 2.2);
                 #endif

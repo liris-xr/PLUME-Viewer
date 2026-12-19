@@ -1,12 +1,16 @@
 using System;
+using System.Collections.Generic;
 using PLUME.UI.Element;
 using UnityEngine;
+using UnityEngine.Scripting;
 using UnityEngine.UIElements;
 
+#pragma warning disable CS0618 // UxmlTraits/UxmlFactory retained for Unity 2022 compatibility (UxmlElement is 2023.2+)
 namespace PLUME.Viewer.Visualizers
 {
     /// <summary>Color maps, from matplotlib's published tables (Google's turbo and ColorBrewer's YlOrRd and Greys
-    /// among them), and Attention, a green, yellow, red ramp linear in sRGB.</summary>
+    /// among them), Attention, a green, yellow, red ramp linear in sRGB, and ColorBrewer's diverging RdBu and BrBG, for
+    /// values on both sides of 0 (see <see cref="ColormapField.IsDiverging"/>).</summary>
     public enum Colormap
     {
         Viridis,
@@ -17,7 +21,9 @@ namespace PLUME.Viewer.Visualizers
         Cividis,
         YlOrRd,
         Greys,
-        Attention
+        Attention,
+        RdBu,
+        BrBG
     }
 
     /// <summary>
@@ -26,11 +32,24 @@ namespace PLUME.Viewer.Visualizers
     /// </summary>
     public sealed class ColormapField : BaseField<Colormap>
     {
+        [Preserve]
+        public new class UxmlFactory : UxmlFactory<ColormapField, UxmlTraits>
+        {
+        }
+
+        public new class UxmlTraits : BaseFieldTraits<Colormap, UxmlEnumAttributeDescription<Colormap>>
+        {
+        }
+
         private static readonly Vector2 SwatchSize = new(60, 10);
         private const float SwatchMargin = 6;
 
         private readonly VisualElement _swatch = Swatch();
         private readonly Label _name = new();
+
+        public ColormapField() : this(null)
+        {
+        }
 
         public ColormapField(string label, Colormap value = Colormap.Viridis) : this(label, new VisualElement())
         {
@@ -62,14 +81,30 @@ namespace PLUME.Viewer.Visualizers
             SetValueWithoutNotify(Colormap.Viridis);
         }
 
+        // Loaded once each: the views ask for theirs every frame, and naming one allocates.
+        private static readonly Dictionary<int, Texture2D> Textures = new();
+
         /// <summary>The colors of <paramref name="colormap"/>, from the first to the last, in a texture one texel
         /// high.</summary>
-        public static Texture2D Texture(Colormap colormap) =>
-            Resources.Load<Texture2D>($"Textures/Colormaps/{colormap.ToString().ToLowerInvariant()}");
+        public static Texture2D Texture(Colormap colormap)
+        {
+            if (Textures.TryGetValue((int)colormap, out var texture) && texture != null)
+                return texture;
+
+            texture = Resources.Load<Texture2D>($"Textures/Colormaps/{colormap.ToString().ToLowerInvariant()}");
+            Textures[(int)colormap] = texture;
+            return texture;
+        }
+
+        /// <summary>Whether <paramref name="colormap"/> diverges from a neutral middle, e.g. for differences: a
+        /// heatmap's auto range is then centred on 0.</summary>
+        public static bool IsDiverging(Colormap colormap) => colormap is Colormap.RdBu or Colormap.BrBG;
 
         private static string Tooltip(Colormap colormap) => colormap == Colormap.Attention
             ? "Green → yellow → red, the classic gaze heatmap look; not perceptually uniform."
-            : null;
+            : IsDiverging(colormap)
+                ? "Diverging: for values on both sides of 0, e.g. differences. A heatmap's auto range is centred on 0."
+                : null;
 
         public override void SetValueWithoutNotify(Colormap newValue)
         {
@@ -107,3 +142,4 @@ namespace PLUME.Viewer.Visualizers
         }
     }
 }
+#pragma warning restore CS0618

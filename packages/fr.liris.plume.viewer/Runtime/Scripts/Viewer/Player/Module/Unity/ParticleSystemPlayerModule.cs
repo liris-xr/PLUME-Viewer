@@ -95,10 +95,11 @@ namespace PLUME.Viewer.Player.Module.Unity
 
                 var deltaTimes = system.main.useUnscaledTime ? ctx.FrameUnscaledDeltaTimes : ctx.FrameDeltaTimes;
 
-                // Children are stepped as systems of their own, as in the recorded application.
-                foreach (var deltaTime in deltaTimes)
+                // Children are stepped as systems of their own, as in the recorded application. Indexed: the list's
+                // enumerator is allocated.
+                for (var i = 0; i < deltaTimes.Count; i++)
                 {
-                    system.Simulate(deltaTime, false, !simulation.Started, false);
+                    system.Simulate(deltaTimes[i], false, !simulation.Started, false);
                     simulation.Started = true;
                 }
             }

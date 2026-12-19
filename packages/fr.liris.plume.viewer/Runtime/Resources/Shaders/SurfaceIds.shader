@@ -12,7 +12,6 @@ Shader "Hidden/PLUME/SurfaceIds"
     #include "UnityCG.cginc"
     #include "NoSurface.hlsl"
 
-    float4x4 _PlumeObjectToWorld;
     float4x4 _PlumeViewProjection;
     // (seed of the object, opacity, 0, 0)
     float4 _PlumeObjectId;
@@ -45,7 +44,7 @@ Shader "Hidden/PLUME/SurfaceIds"
     v2g vert(float4 vertex : POSITION)
     {
         v2g o;
-        o.vertex = mul(_PlumeViewProjection, mul(_PlumeObjectToWorld, float4(vertex.xyz, 1)));
+        o.vertex = mul(_PlumeViewProjection, mul(unity_ObjectToWorld, float4(vertex.xyz, 1)));
         return o;
     }
 
@@ -168,7 +167,7 @@ Shader "Hidden/PLUME/SurfaceIds"
             v2f vert_local(float4 vertex : POSITION, uint id : SV_VertexID)
             {
                 v2f o;
-                o.vertex = mul(_PlumeViewProjection, mul(_PlumeObjectToWorld, float4(vertex.xyz, 1)));
+                o.vertex = mul(_PlumeViewProjection, mul(unity_ObjectToWorld, float4(vertex.xyz, 1)));
                 o.local = mesh_position(vertex, id);
                 return o;
             }
@@ -176,7 +175,8 @@ Shader "Hidden/PLUME/SurfaceIds"
             float4 frag(v2f i) : SV_Target
             {
                 return shown(_PlumeRestLayout.w > 0
-                    ? frac(i.local / 0.1)
+                    // Stripes centred on round coordinates, as the world position's cells.
+                    ? frac(i.local / 0.1 + 0.5)
                     : saturate((i.local - _PlumeBoundsMin) / _PlumeBoundsSize));
             }
             ENDCG
@@ -255,7 +255,7 @@ Shader "Hidden/PLUME/SurfaceIds"
             v2g_raw vert_raw(float4 vertex : POSITION, uint id : SV_VertexID)
             {
                 v2g_raw o;
-                o.vertex = mul(_PlumeViewProjection, mul(_PlumeObjectToWorld, float4(vertex.xyz, 1)));
+                o.vertex = mul(_PlumeViewProjection, mul(unity_ObjectToWorld, float4(vertex.xyz, 1)));
                 o.local = mesh_position(vertex, id);
                 return o;
             }

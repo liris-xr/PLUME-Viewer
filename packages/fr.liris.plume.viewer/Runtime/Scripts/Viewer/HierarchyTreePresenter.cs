@@ -49,6 +49,7 @@ namespace PLUME.Viewer
         private void Start()
         {
             _hierarchyTree = _hierarchyTreeUI.HierarchyTree;
+            _hierarchyTreeUI.Show(player.HiddenObjects);
             player.mainContextUpdatedHierarchy += OnHierarchyUpdateEvent;
             _hierarchyTreeUI.SearchField.RegisterValueChangedCallback(evt =>
             {

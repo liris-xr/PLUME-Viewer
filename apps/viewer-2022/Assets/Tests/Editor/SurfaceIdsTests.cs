@@ -115,7 +115,7 @@ namespace PLUME.Tests
         }
 
         [Test]
-        public void LinearTicksAreEvenAndInverseTicksCrowdTheFarEnd()
+        public void DepthTicksIncreaseLeftToRightLinearEvenInverseCrowdingTheFarEnd()
         {
             var range = new Vector2(1, 20);
 
@@ -128,9 +128,19 @@ namespace PLUME.Tests
             Assert.That(inverse, Has.Count.GreaterThanOrEqualTo(2));
             foreach (var (position, value) in inverse)
             {
-                Assert.That(position, Is.EqualTo((1 / value - 1 / 20f) / (1 - 1 / 20f)).Within(1e-5f));
+                // Along the legend, the nearest on the left, though drawn in the last color.
+                Assert.That(position, Is.EqualTo(1 - (1 / value - 1 / 20f) / (1 - 1 / 20f)).Within(1e-5f));
                 Assert.That(value, Is.GreaterThan(1).And.LessThan(20));
             }
+
+            for (var i = 1; i < inverse.Count; i++)
+            {
+                Assert.That(inverse[i].Value, Is.GreaterThan(inverse[i - 1].Value));
+                Assert.That(inverse[i].Position, Is.GreaterThan(inverse[i - 1].Position));
+            }
+
+            // Far ticks crowd the right end.
+            Assert.That(inverse[inverse.Count - 1].Position, Is.GreaterThan(0.5f));
 
             // The nearest surfaces at the last color in inverse scale.
             Assert.That(BufferViewRenderer.ColormapPosition(1, range, DepthScale.Inverse), Is.EqualTo(1));

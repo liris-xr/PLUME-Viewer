@@ -1,12 +1,14 @@
 ﻿using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using Cysharp.Threading.Tasks;
 using Google.Protobuf;
+using Google.Protobuf.Collections;
 using Google.Protobuf.Reflection;
 using PLUME.Sample;
 using PLUME.Sample.Unity;
+using PLUME.Sample.Unity.Settings;
+using PLUME.Viewer.Player.Module.Unity;
 using UnityEngine;
 using UnityEngine.Pool;
 using UnityEngine.SceneManagement;
@@ -71,6 +73,10 @@ namespace PLUME.Viewer.Player
         /// <summary>Changes whenever a sample is played: anything in the replay may have changed since.</summary>
         public int SamplesVersion { get; private set; }
 
+        /// <summary>Changes whenever <see cref="updatedHierarchy"/> is raised, e.g. a GameObject created, destroyed or
+        /// moved to another parent.</summary>
+        public int HierarchyVersion { get; private set; }
+
         // Instance ids that FindObjectFromInstanceID could not resolve, so the lookup is attempted only once.
         private readonly HashSet<int> _unresolvableComponentInstanceIds = new();
 
@@ -91,6 +97,12 @@ namespace PLUME.Viewer.Player
         // GUID of the scene that was active in the recorded application (ChangeActiveScene samples). Unity's own
         // active scene is not meaningful here: the player switches it to create objects in their scene.
         private int _recordedActiveSceneRuntimeId;
+
+        // The render settings played so far, merged. Unity keeps them per scene and renders with the active scene's,
+        // which the player switches (e.g. to create objects in their scene), as Unity does when it unloads the active
+        // scene: they are applied again to the scene active since, see ApplyRenderSettingsToActiveScene.
+        private readonly RenderSettingsUpdate _recordedRenderSettings = new();
+        private Scene _renderSettingsScene;
 
         // Assets created by the player for the record's runtime assets (e.g. material instances), not in the bundle.
         private readonly Dictionary<Guid, Object> _runtimeAssets = new();
@@ -248,25 +260,27 @@ namespace PLUME.Viewer.Player
         private void DestroyObjectsNotInKeyframe()
         {
             // Objects only: the assets loaded stay, a keyframe holding only the objects using them.
-            var objects = _idMap.Where(entry => _gameObjectsByInstanceId.ContainsKey(entry.Value) ||
-                                                _transformsByInstanceId.ContainsKey(entry.Value) ||
-                                                _componentByInstanceId.ContainsKey(entry.Value)).ToList();
-            foreach (var (guid, instanceId) in objects)
+            var objects = _idMap.Where(entry => !_keyframeObjects.Contains(entry.Key) &&
+                                                (_gameObjectsByInstanceId.ContainsKey(entry.Value) ||
+                                                 _transformsByInstanceId.ContainsKey(entry.Value) ||
+                                                 _componentByInstanceId.ContainsKey(entry.Value))).ToList();
+            // The GameObjects first, whole: their components go with them.
+            foreach (var (_, instanceId) in objects)
             {
-                if (_keyframeObjects.Contains(guid))
-                    continue;
-
                 if (_gameObjectsByInstanceId.TryGetValue(instanceId, out var go) && go != null)
                 {
                     ForgetGameObjectHierarchy(go);
                     Object.DestroyImmediate(go);
                 }
-                else if (_componentByInstanceId.TryGetValue(instanceId, out var component))
+            }
+
+            foreach (var (guid, instanceId) in objects)
+            {
+                if (_componentByInstanceId.TryGetValue(instanceId, out var component))
                 {
                     _componentByInstanceId.Remove(instanceId);
                     ComponentsVersion++;
-                    if (component != null)
-                        Object.DestroyImmediate(component);
+                    DestroyComponent(component);
                 }
 
                 RemoveIdentifierCorrespondence(guid);
@@ -282,7 +296,7 @@ namespace PLUME.Viewer.Player
                 _sceneIdentifiers.Remove(scene);
             }
 
-            updatedHierarchy?.Invoke(new HierarchyForceRebuild());
+            UpdateHierarchy(new HierarchyForceRebuild());
         }
 
         private void PlayFrame(PlayerModule[] playerModules, FrameSample frame)
@@ -380,6 +394,22 @@ namespace PLUME.Viewer.Player
                 else
                     PlayFrame(playerModules, frames[frameIdx++]);
             }
+
+            ApplyRenderSettingsToActiveScene();
+        }
+
+        /// <summary>
+        /// Applies the render settings played so far to Unity's active scene, when it changed since they were last:
+        /// whichever scene is active, the replay renders with its recorded render settings.
+        /// </summary>
+        internal void ApplyRenderSettingsToActiveScene()
+        {
+            var activeScene = SceneManager.GetActiveScene();
+            if (activeScene == _renderSettingsScene)
+                return;
+
+            _renderSettingsScene = activeScene;
+            RenderSettingsPlayerModule.Apply(this, _recordedRenderSettings);
         }
 
         // The data a keyframe refers to rather than repeating it: the samples about the asset in the frame holding it.
@@ -453,6 +483,12 @@ namespace PLUME.Viewer.Player
 
         private void KeepRecordedUpdate(IMessage payload)
         {
+            if (payload is RenderSettingsUpdate renderSettings)
+            {
+                MergeRecordedFields(_recordedRenderSettings, renderSettings);
+                return;
+            }
+
             var descriptor = payload.Descriptor;
 
             if (!_updatedComponentFields.TryGetValue(descriptor, out var componentField))
@@ -486,39 +522,86 @@ namespace PLUME.Viewer.Player
         // whole list (e.g. a renderer's materials), not items to add.
         private static void MergeRecordedFields(IMessage recorded, IMessage update)
         {
-            foreach (var field in update.Descriptor.Fields.InDeclarationOrder())
+            var fields = update.Descriptor.Fields.InDeclarationOrder();
+            for (var i = 0; i < fields.Count; i++)
             {
-                var accessor = field.Accessor;
-
-                if (field.IsMap)
-                {
-                    var source = (IDictionary)accessor.GetValue(update);
-
-                    if (source.Count == 0)
-                        continue;
-
-                    var map = (IDictionary)accessor.GetValue(recorded);
-                    map.Clear();
-                    foreach (DictionaryEntry entry in source)
-                        map[entry.Key] = entry.Value;
-                }
-                else if (field.IsRepeated)
-                {
-                    var source = (IList)accessor.GetValue(update);
-
-                    if (source.Count == 0)
-                        continue;
-
-                    var list = (IList)accessor.GetValue(recorded);
-                    list.Clear();
-                    foreach (var item in source)
-                        list.Add(item);
-                }
-                else if (!field.HasPresence || accessor.HasValue(update))
-                {
-                    accessor.SetValue(recorded, accessor.GetValue(update));
-                }
+                var field = fields[i];
+                if (field.IsRepeated || !field.HasPresence || field.Accessor.HasValue(update))
+                    CopierOf(field)(recorded, update);
             }
+        }
+
+        // Copies a field of an update sample over the recorded one, through its typed property: the reflection
+        // accessors box every value, for every field of every update sample played. Made once per field.
+        private static readonly Dictionary<FieldDescriptor, Action<IMessage, IMessage>> FieldCopiers = new();
+
+        private static Action<IMessage, IMessage> CopierOf(FieldDescriptor field)
+        {
+            if (FieldCopiers.TryGetValue(field, out var copier))
+                return copier;
+
+            var messageType = field.ContainingType.ClrType;
+            var property = messageType.GetProperty(field.PropertyName)!;
+            var (name, types) = field.IsMap
+                ? (nameof(MapCopier), new[] { messageType }.Concat(property.PropertyType.GetGenericArguments()))
+                : field.IsRepeated
+                    ? (nameof(ListCopier), new[] { messageType, property.PropertyType.GetGenericArguments()[0] })
+                    : (nameof(ValueCopier), new[] { messageType, property.PropertyType });
+            copier = (Action<IMessage, IMessage>)typeof(PlayerContext)
+                .GetMethod(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+                .MakeGenericMethod(types.ToArray()).Invoke(null, new object[] { property });
+            FieldCopiers[field] = copier;
+            return copier;
+        }
+
+        private static Action<IMessage, IMessage> ValueCopier<TMessage, TValue>(System.Reflection.PropertyInfo property)
+        {
+            var get = (Func<TMessage, TValue>)Delegate.CreateDelegate(typeof(Func<TMessage, TValue>),
+                property.GetGetMethod());
+            var set = (Action<TMessage, TValue>)Delegate.CreateDelegate(typeof(Action<TMessage, TValue>),
+                property.GetSetMethod());
+            return (recorded, update) => set((TMessage)recorded, get((TMessage)update));
+        }
+
+        private static Action<IMessage, IMessage> ListCopier<TMessage, TItem>(System.Reflection.PropertyInfo property)
+        {
+            var get = (Func<TMessage, RepeatedField<TItem>>)Delegate.CreateDelegate(
+                typeof(Func<TMessage, RepeatedField<TItem>>), property.GetGetMethod());
+            return (recorded, update) =>
+            {
+                var source = get((TMessage)update);
+                if (source.Count == 0)
+                    return;
+
+                var list = get((TMessage)recorded);
+                list.Clear();
+                for (var i = 0; i < source.Count; i++)
+                    list.Add(source[i]);
+            };
+        }
+
+        // shortcut: enumerating a map allocates its enumerator; no update sample holds one yet.
+        private static Action<IMessage, IMessage> MapCopier<TMessage, TKey, TValue>(
+            System.Reflection.PropertyInfo property)
+        {
+            var get = (Func<TMessage, MapField<TKey, TValue>>)Delegate.CreateDelegate(
+                typeof(Func<TMessage, MapField<TKey, TValue>>), property.GetGetMethod());
+            return (recorded, update) =>
+            {
+                var source = get((TMessage)update);
+                if (source.Count == 0)
+                    return;
+
+                var map = get((TMessage)recorded);
+                map.Clear();
+                map.Add(source);
+            };
+        }
+
+        private void UpdateHierarchy(IHierarchyUpdateEvent evt)
+        {
+            HierarchyVersion++;
+            updatedHierarchy?.Invoke(evt);
         }
 
         public void SetGameObjectTag(GameObject go, string tag)
@@ -539,28 +622,28 @@ namespace PLUME.Viewer.Player
             // The recorded local values are replayed as they are: keeping the world position would change them, and for
             // a RectTransform its size too.
             t.SetParent(parent, false);
-            updatedHierarchy?.Invoke(new HierarchyUpdateGameObjectParentEvent(Ids.GetGameObject(transformIdentifier),
+            UpdateHierarchy(new HierarchyUpdateGameObjectParentEvent(Ids.GetGameObject(transformIdentifier),
                 Ids.GetGameObject(parentTransformIdentifier), t.GetSiblingIndex()));
         }
 
         public void SetName(GameObjectIdentifier id, GameObject go, string name)
         {
             go.name = name;
-            updatedHierarchy?.Invoke(new HierarchyUpdateGameObjectNameEvent(id, name));
+            UpdateHierarchy(new HierarchyUpdateGameObjectNameEvent(id, name));
         }
 
         public void SetSiblingIndex(ComponentIdentifier transformIdentifier, int siblingIndex)
         {
             var t = GetOrCreateTransformByIdentifier(transformIdentifier);
             _pendingSiblingIndices.Add((t, siblingIndex));
-            updatedHierarchy?.Invoke(
+            UpdateHierarchy(
                 new HierarchyUpdateGameObjectSiblingIndexEvent(Ids.GetGameObject(transformIdentifier), siblingIndex));
         }
 
         public void SetActive(GameObjectIdentifier id, GameObject go, bool active)
         {
             go.SetActive(active);
-            updatedHierarchy?.Invoke(new HierarchyUpdateGameObjectEnabledEvent(id, active));
+            UpdateHierarchy(new HierarchyUpdateGameObjectEnabledEvent(id, active));
         }
 
         // Roots made since they were deactivated are already in the state the record put them in.
@@ -620,7 +703,7 @@ namespace PLUME.Viewer.Player
                 scene = SceneManager.CreateScene(sceneName);
                 _scenesByRuntimeId[sceneId.RuntimeId] = scene;
                 _sceneIdentifiers[scene] = sceneId;
-                updatedHierarchy?.Invoke(new HierarchyForceRebuild());
+                UpdateHierarchy(new HierarchyForceRebuild());
                 return scene;
             }
             catch (Exception ex)
@@ -702,7 +785,7 @@ namespace PLUME.Viewer.Player
             }
 
             SceneManager.UnloadSceneAsync(scene);
-            updatedHierarchy?.Invoke(new HierarchyForceRebuild());
+            UpdateHierarchy(new HierarchyForceRebuild());
         }
 
         /**
@@ -806,7 +889,7 @@ namespace PLUME.Viewer.Player
             _transformsByInstanceId[newTransform.GetInstanceID()] = newTransform;
             TryAddIdentifierCorrespondence(transformGuid, newTransform.GetInstanceID());
             TryAddIdentifierCorrespondence(gameObjectGuid, newGameObject.GetInstanceID());
-            updatedHierarchy?.Invoke(new HierarchyCreateGameObjectEvent(gameObjectId));
+            UpdateHierarchy(new HierarchyCreateGameObjectEvent(gameObjectId));
             return newTransform;
         }
 
@@ -930,7 +1013,7 @@ namespace PLUME.Viewer.Player
             if (go.transform.parent == null && targetScene.IsValid() && go.scene != targetScene)
             {
                 SceneManager.MoveGameObjectToScene(go, targetScene);
-                updatedHierarchy?.Invoke(new HierarchyForceRebuild());
+                UpdateHierarchy(new HierarchyForceRebuild());
             }
         }
 
@@ -965,7 +1048,7 @@ namespace PLUME.Viewer.Player
 
             if (go != null)
             {
-                updatedHierarchy?.Invoke(new HierarchyDestroyGameObjectEvent(id));
+                UpdateHierarchy(new HierarchyDestroyGameObjectEvent(id));
 
                 // Inactive descendants are destroyed too, so their mappings must go with them.
                 ForgetGameObjectHierarchy(go);
@@ -993,9 +1076,39 @@ namespace PLUME.Viewer.Player
             {
                 _componentByInstanceId.Remove(component.GetInstanceID());
                 ComponentsVersion++;
-                Object.DestroyImmediate(component);
+                DestroyComponent(component);
             }
         }
+
+        /// <summary>
+        /// Destroys a component as the recorded app could: first those of its GameObject that require it, which Unity
+        /// would not let it outlive, e.g. an Image its CanvasRenderer; a Transform, never removed alone, goes with its
+        /// GameObject.
+        /// </summary>
+        internal static void DestroyComponent(Component component) =>
+            DestroyComponent(component, new HashSet<Component>());
+
+        // Those being destroyed are skipped: components may require each other.
+        private static void DestroyComponent(Component component, HashSet<Component> destroying)
+        {
+            if (component == null || component is Transform || !destroying.Add(component))
+                return;
+
+            var type = component.GetType();
+            foreach (var other in component.GetComponents<Component>())
+            {
+                // Null for a missing script.
+                if (other != null && other != component && Requires(other.GetType(), type))
+                    DestroyComponent(other, destroying);
+            }
+
+            Object.DestroyImmediate(component);
+        }
+
+        private static bool Requires(Type dependent, Type required) =>
+            dependent.GetCustomAttributes(typeof(RequireComponent), true).Cast<RequireComponent>().Any(attribute =>
+                new[] { attribute.m_Type0, attribute.m_Type1, attribute.m_Type2 }
+                    .Any(type => type != null && type.IsAssignableFrom(required)));
 
         public Guid GetRecordIdentifier(int replayInstanceId)
         {

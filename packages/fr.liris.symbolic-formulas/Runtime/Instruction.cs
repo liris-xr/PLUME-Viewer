@@ -29,7 +29,7 @@ namespace Liris.SymbolicFormulas
     /// <summary>
     /// One step of a formula's program: <see cref="Destination"/> = <see cref="Opcode"/>(<see cref="A"/>,
     /// <see cref="B"/>). Operands below <see cref="RegisterCount"/> are registers, the others index the constants.
-    /// Registers 0 to 3 start with the inputs, and register 0 ends with the result.
+    /// Register k starts with input k, and register 0 ends with the result.
     /// </summary>
     [StructLayout(LayoutKind.Sequential)]
     internal readonly struct Instruction

@@ -2,9 +2,7 @@
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
-using System.Xml.Linq;
 using PLUME.Sample.Common;
-using PLUME.Sample.LSL;
 using PLUME.UI.Element;
 using PLUME.UI.Element.Docking;
 using UnityEngine;
@@ -59,8 +57,6 @@ namespace PLUME.Viewer
 
         /// <summary>Hidden parent of the contents of closed panels of a single instance, e.g. the hierarchy.</summary>
         public VisualElement PanelStore { get; private set; }
-
-        private readonly Dictionary<string, VisualElement> _analysisPanels = new();
 
         // Record.DecodedChanges the timeline shows the decoded ranges of.
         private int _decodedChanges = -1;
@@ -138,16 +134,6 @@ namespace PLUME.Viewer
             ViewerPanel.Q("dock-area-container").Add(Dock);
         }
 
-        /// <summary>The content of the panel of an analysis, by its panel kind, which the analysis fills once the
-        /// record is loaded: the panel may be laid out before.</summary>
-        public VisualElement AnalysisPanel(string kind)
-        {
-            if (!_analysisPanels.TryGetValue(kind, out var content))
-                _analysisPanels.Add(kind, content = new VisualElement { focusable = true });
-
-            return content;
-        }
-
         public bool IsTimeIndicatorFocused()
         {
             return TimeIndicator != null && TimeIndicator.IsFocused();
@@ -163,7 +149,7 @@ namespace PLUME.Viewer
 
             var groups = new Dictionary<string, MarkerGroup>();
 
-            foreach (var s in player.Record.Markers)
+            foreach (var s in player.Record.MarkerSamples)
             {
                 var label = s.Payload.Label;
 
@@ -191,7 +177,7 @@ namespace PLUME.Viewer
                 var toggle = entry.Q<Toggle>("marker-toggle");
 
                 entry.Q("marker-color").style.backgroundColor = group.Color;
-                entry.Q<Label>("marker-label").text = markerLabel;
+                entry.Q<Label>("marker-label").AsWritten().text = markerLabel;
 
                 toggle.value = true;
                 toggle.RegisterValueChangedCallback(evt =>
@@ -230,105 +216,35 @@ namespace PLUME.Viewer
         {
             Timeline.ClearTracks();
 
-            var tracks = new Dictionary<string, TimelinePhysiologicalSignalTrackElement[]>();
+            // Replays nothing: the LSL channels are read from the record alone.
+            using var queries = new RecordQueries(player.Record, player.RecordAssetBundle, player.playerModulesRoot,
+                player.Record.FullRange);
 
-            foreach (var s in player.Record.LslStreamOpenSamples)
+            foreach (var channel in queries.LslChannels())
             {
-                var streamOpen = s.Payload;
-                var xmlInfo = XElement.Parse(streamOpen.XmlHeader);
-                var streamName = xmlInfo.Element("name")!.Value;
-                var channelFormat = xmlInfo.Element("channel_format")!.Value;
-                var channelCount = int.Parse(xmlInfo.Element("channel_count")!.Value);
-                var nominalSamplingRate = float.Parse(xmlInfo.Element("nominal_srate")!.Value);
-
-                // A stream opened again (e.g. the recorder reconnected to it) keeps its tracks.
-                if (channelFormat == "string" || tracks.ContainsKey(streamOpen.StreamId))
-                    continue;
-
-                Random.InitState(streamName.GetHashCode());
+                Random.InitState(channel.StreamName.GetHashCode());
                 var streamColorHue = Random.value;
                 var streamColor = Color.HSVToRGB(streamColorHue, 1f, 1f);
-                var channelsTrack = new TimelinePhysiologicalSignalTrackElement[channelCount];
+                var hueVariant = streamColorHue + channel.Index * 0.1f;
 
-                for (var channelIdx = 0; channelIdx < channelCount; channelIdx++)
+                if (hueVariant > 1)
                 {
-                    var hueVariant = streamColorHue + channelIdx * 0.1f;
-
-                    if (hueVariant > 1)
-                    {
-                        hueVariant -= (int) hueVariant;
-                    }
-                    
-                    var channelColor = Color.HSVToRGB(hueVariant, 1f, 1f);
-                    channelsTrack[channelIdx] = new TimelinePhysiologicalSignalTrackElement();
-                    channelsTrack[channelIdx].SetName(streamName);
-                    channelsTrack[channelIdx].SetFrequency(nominalSamplingRate);
-                    channelsTrack[channelIdx].SetChannel(channelIdx);
-                    channelsTrack[channelIdx].SetStreamColor(streamColor);
-                    channelsTrack[channelIdx].SetChannelColor(channelColor);
-                    Timeline.AddTrack(channelsTrack[channelIdx]);
+                    hueVariant -= (int) hueVariant;
                 }
 
-                tracks.Add(streamOpen.StreamId, channelsTrack);
+                var channelColor = Color.HSVToRGB(hueVariant, 1f, 1f);
+                var track = new TimelinePhysiologicalSignalTrackElement();
+                track.SetName(channel.StreamName);
+                track.SetFrequency(channel.NominalSamplingRate);
+                track.SetChannel(channel.Index);
+                track.SetStreamColor(streamColor);
+                track.SetChannelColor(channelColor);
+                Timeline.AddTrack(track);
+
+                // A stream without samples keeps its track's labels.
+                if (channel.Times.Length > 0)
+                    track.SetSamples(channel.Times, channel.Values);
             }
-
-            var streamSamples = player.Record.LslStreamSamples.GroupBy(s => s.Payload.StreamId);
-
-            foreach (var streamSamplesGroup in streamSamples)
-            {
-                var streamId = streamSamplesGroup.Key;
-
-                if (!tracks.TryGetValue(streamId, out var physioTracks))
-                    continue;
-
-                // The samples of every channel in a single pass over those of the stream, sorted by time.
-                var times = new List<double>[physioTracks.Length];
-                var values = new List<float>[physioTracks.Length];
-
-                for (var channelIdx = 0; channelIdx < physioTracks.Length; ++channelIdx)
-                {
-                    times[channelIdx] = new List<double>();
-                    values[channelIdx] = new List<float>();
-                }
-
-                foreach (var unpackedSample in streamSamplesGroup)
-                {
-                    for (var channelIdx = 0; channelIdx < physioTracks.Length; ++channelIdx)
-                    {
-                        if (!TryGetChannelValue(unpackedSample.Payload, channelIdx, out var val))
-                            continue;
-
-                        times[channelIdx].Add(unpackedSample.Timestamp);
-                        values[channelIdx].Add(val);
-                    }
-                }
-
-                for (var channelIdx = 0; channelIdx < physioTracks.Length; ++channelIdx)
-                    physioTracks[channelIdx].SetSamples(times[channelIdx].ToArray(), values[channelIdx].ToArray());
-            }
-        }
-
-        // False for a channel the sample lacks, a NaN or a non-numeric sample.
-        private static bool TryGetChannelValue(StreamSample sample, int channel, out float value)
-        {
-            value = sample.ValuesCase switch
-            {
-                StreamSample.ValuesOneofCase.FloatValues when channel < sample.FloatValues.Value.Count =>
-                    sample.FloatValues.Value[channel],
-                StreamSample.ValuesOneofCase.DoubleValues when channel < sample.DoubleValues.Value.Count =>
-                    (float)sample.DoubleValues.Value[channel],
-                StreamSample.ValuesOneofCase.Int8Values when channel < sample.Int8Values.Value.Count =>
-                    sample.Int8Values.Value[channel],
-                StreamSample.ValuesOneofCase.Int16Values when channel < sample.Int16Values.Value.Count =>
-                    sample.Int16Values.Value[channel],
-                StreamSample.ValuesOneofCase.Int32Values when channel < sample.Int32Values.Value.Count =>
-                    sample.Int32Values.Value[channel],
-                StreamSample.ValuesOneofCase.Int64Values when channel < sample.Int64Values.Value.Count =>
-                    sample.Int64Values.Value[channel],
-                _ => float.NaN
-            };
-
-            return !float.IsNaN(value);
         }
 
         public void RefreshTimelineScale()

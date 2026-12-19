@@ -244,7 +244,7 @@ namespace PLUME.Viewer.Inspector
                 title.AddToClassList("inspector__title");
                 title.Add(MakeIcon(Icons.GameObject));
                 title.Add(_activeToggle = new Toggle { name = "active", focusable = false, tooltip = "Active" });
-                title.Add(_nameLabel = new Label { name = "name" });
+                title.Add(_nameLabel = new Label { name = "name" }.AsWritten());
                 title.Add(_copiedLabel);
                 title.Add(_lockButton);
                 var menuButton = MakeMenuButton("GameObject menu");
@@ -258,8 +258,8 @@ namespace PLUME.Viewer.Inspector
                 });
                 title.AddManipulator(new DragSource(() => DraggedEntity(guid), _ => _shownGameObject.name));
                 _header.Add(title);
-                _header.Add(_pathLabel = new Label { name = "path" });
-                _header.Add(_detailsLabel = new Label { name = "details" });
+                _header.Add(_pathLabel = new Label { name = "path" }.AsWritten());
+                _header.Add(_detailsLabel = new Label { name = "details" }.AsWritten());
                 _activeToggle.SetEnabled(false);
             }
 

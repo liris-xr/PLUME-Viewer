@@ -1,0 +1,8 @@
+{
+    "name": "PLUME.Viewer.Samples.ProximityPerObject",
+    "rootNamespace": "PLUME.Viewer.Samples.ProximityPerObject",
+    "references": [
+        "Liris.SymbolicFormulas",
+        "PLUME.Viewer"
+    ]
+}

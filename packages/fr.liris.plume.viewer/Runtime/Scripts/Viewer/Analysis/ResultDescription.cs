@@ -1,6 +1,6 @@
 using System;
 
-namespace PLUME.Viewer.Analysis
+namespace PLUME.Viewer
 {
     /// <summary>What an analysis' result is, for the user: its default name, e.g. "Position Heatmap 3", and what
     /// pickers list and search it by.</summary>
@@ -15,35 +15,32 @@ namespace PLUME.Viewer.Analysis
         /// <summary>What it is generated from, e.g. "Main → PB Ground"; empty for none.</summary>
         public string Source { get; }
 
-        /// <summary>The time range analysed, in nanoseconds.</summary>
-        public ulong StartTime { get; }
+        /// <summary>The time range analysed.</summary>
+        public TimeRange TimeRange { get; }
 
-        public ulong EndTime { get; }
-
-        public ResultDescription(string analysis, int number, string source, ulong startTime, ulong endTime)
+        public ResultDescription(string analysis, int number, string source, TimeRange timeRange)
         {
             Analysis = analysis;
             Number = number;
             Source = source;
-            StartTime = startTime;
-            EndTime = endTime;
+            TimeRange = timeRange;
         }
 
         /// <summary>E.g. "0:00–0:19.7".</summary>
-        public string TimeRange => $"{CompactTime(StartTime)}–{CompactTime(EndTime)}";
+        public string TimeRangeText => $"{CompactTime(TimeRange.Start)}–{CompactTime(TimeRange.End)}";
 
         /// <summary>E.g. "Position Heatmap 3".</summary>
         public string DefaultName => $"{Analysis} {Number}";
 
         /// <summary>What it is generated from, and over which time range, e.g. "Main → PB Ground · 0:00–0:19.7".
         /// </summary>
-        public string Summary => string.IsNullOrEmpty(Source) ? TimeRange : $"{Source} · {TimeRange}";
+        public string Summary => string.IsNullOrEmpty(Source) ? TimeRangeText : $"{Source} · {TimeRangeText}";
 
-        /// <summary>A time to the tenth of a second, without the zeros a name needs not: "0:00", "0:19.7", "1:02:03.4".
-        /// </summary>
-        public static string CompactTime(ulong nanoseconds)
+        /// <summary>A time in seconds to the tenth of a second, without the zeros a name needs not: "0:00", "0:19.7",
+        /// "1:02:03.4".</summary>
+        public static string CompactTime(double time)
         {
-            var tenths = (ulong)Math.Round(nanoseconds / 1e8, MidpointRounding.AwayFromZero);
+            var tenths = (ulong)Math.Round(time * 10, MidpointRounding.AwayFromZero);
             var seconds = tenths / 10 % 60;
             var minutes = tenths / 600 % 60;
             var hours = tenths / 36000;

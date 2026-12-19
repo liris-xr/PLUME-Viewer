@@ -2,84 +2,116 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
-using UnityEngine.UIElements;
 
-namespace PLUME.Viewer.Analysis
+namespace PLUME.Viewer
 {
     /// <summary>
-    /// The results of an analysis, from the moment a generation starts filling one until it is deleted: each is
-    /// numbered and named, listed by the viewports and shown where a new result goes, renamed, exported and deleted.
-    /// A generation that completes adds its result; one cancelled or failed discards it, the viewports telling why
-    /// and showing again the results it replaced. Its analysis' panel draws the results and forwards the user's
-    /// actions here.
+    /// The results of an analysis, from the moment a generation completes one until it is deleted: each is numbered
+    /// and named, its views listed for the analysis layers to stack (those of its data sets the viewports show, and of
+    /// the visualizers drawing it), renamed, exported and deleted. Its analysis' panel draws the results, offers each
+    /// new one to the layers and forwards the user's actions here.
     /// </summary>
-    public sealed class AnalysisResults<T> : IDisposable where T : AnalysisModuleResult
+    public sealed class AnalysisResults<TParameters, TResult> : IDisposable
+        where TParameters : AnalysisParameters, new() where TResult : AnalysisResult
     {
-        private readonly AnalysisModuleWithResults<T> _module;
+        private readonly Analysis<TParameters, TResult> _module;
         private readonly ViewportViews _views;
-        private readonly Func<T, int, ResultDescription> _describe;
-        private readonly List<T> _results = new();
+        private readonly Func<TResult, int, ResultDescription> _describe;
+        private readonly Func<TResult, Func<string>, IReadOnlyList<IViewportView>> _visualize;
+        private readonly Action<TResult> _closeVisualizers;
+        private readonly List<TResult> _results = new();
 
-        // The view of each result, complete or being generated; listed by the viewports if they can show it.
-        private readonly Dictionary<T, AnalysisResultView> _resultViews = new();
+        // The view of each result; listed by the viewports if they can show it.
+        private readonly Dictionary<TResult, AnalysisResultView> _resultViews = new();
+
+        // The views of the further data sets of each result the viewports show, after its first.
+        private readonly Dictionary<TResult, List<AnalysisResultView>> _dataSetViews = new();
+
+        // The views of the visualizers drawing each result.
+        private readonly Dictionary<TResult, IReadOnlyList<IViewportView>> _visualizerViews = new();
 
         // Where each result was last exported, or why it was not.
-        private readonly Dictionary<T, (string Text, string Destination, bool Failed)> _exports = new();
-
-        // The result being generated, and the views of this analysis it replaced in viewports, shown again if it is
-        // discarded.
-        private T _generating;
-        private readonly List<(IViewport Viewport, IViewportView Replaced)> _replaced = new();
+        private readonly Dictionary<TResult, (string Text, string Destination, bool Failed)> _exports = new();
 
         /// <param name="describe">What a result is, for the user, given its number among the results, from 1.</param>
-        public AnalysisResults(AnalysisModuleWithResults<T> module, ViewportViews views,
-            Func<T, int, ResultDescription> describe)
+        /// <param name="visualize">Opens the visualizers drawing a result, given its name, as views; or null for none.
+        /// </param>
+        /// <param name="closeVisualizers">Closes those visualizers, as the result is deleted; or null for none.</param>
+        public AnalysisResults(Analysis<TParameters, TResult> module, ViewportViews views,
+            Func<TResult, int, ResultDescription> describe,
+            Func<TResult, Func<string>, IReadOnlyList<IViewportView>> visualize = null,
+            Action<TResult> closeVisualizers = null)
         {
             _module = module;
             _views = views;
             _describe = describe;
-            _module.GeneratingResultChanged += OnGeneratingResultChanged;
+            _visualize = visualize;
+            _closeVisualizers = closeVisualizers;
+            _module.Generated += OnGenerated;
         }
 
-        /// <summary>Raised once a result started to be generated, was added, discarded, deleted, renamed or exported.
+        /// <summary>Raised once a result was added, deleted, renamed or exported.
         /// </summary>
         public event Action Changed;
 
-        /// <summary>The complete results, in the order they were generated.</summary>
-        public IReadOnlyList<T> All => _results;
+        /// <summary>Raised once a generation completed a result, its views listed, after <see cref="Changed"/>.
+        /// </summary>
+        public event Action<TResult> Added;
 
-        /// <summary>The view of a result, complete or being generated, with its name.</summary>
-        public AnalysisResultView ViewOf(T result) => _resultViews[result];
+        /// <summary>The complete results, in the order they were generated.</summary>
+        public IReadOnlyList<TResult> All => _results;
+
+        /// <summary>The view of a result, with its name.</summary>
+        public AnalysisResultView ViewOf(TResult result) => _resultViews[result];
+
+        /// <summary>The views of a result's data sets the viewports show: its own, of the first, then one per further
+        /// data set.</summary>
+        public IReadOnlyList<AnalysisResultView> ViewsOf(TResult result) =>
+            new[] { _resultViews[result] }.Concat(_dataSetViews.GetValueOrDefault(result) ??
+                                                   Enumerable.Empty<AnalysisResultView>()).ToList();
+
+        /// <summary>The views of a result an analysis layer stacks: those of its data sets the viewports show, then
+        /// those of the visualizers drawing it; none for a result of tables only.</summary>
+        public IReadOnlyList<IViewportView> LayerViewsOf(TResult result) =>
+            (AnalysisResultView.CanShow(result) ? ViewsOf(result) : Enumerable.Empty<IViewportView>())
+            .Concat(_visualizerViews.GetValueOrDefault(result) ?? Array.Empty<IViewportView>()).ToList();
 
         /// <summary>What the last export of a result wrote, and where, or why it failed; null before any.</summary>
-        public (string Text, string Destination, bool Failed)? ExportOf(T result) =>
+        public (string Text, string Destination, bool Failed)? ExportOf(TResult result) =>
             _exports.TryGetValue(result, out var export) ? export : null;
 
-        /// <summary>Deletes a result: the viewports showing it hide it, then it is released. The next ones are
-        /// numbered again.</summary>
-        public void Delete(T result)
+        /// <summary>Deletes a result: its visualizers are closed, its views leave every layer and the viewports
+        /// showing them, then it is released. The next ones are numbered again.</summary>
+        public void Delete(TResult result)
         {
             if (!_results.Remove(result))
                 return;
 
-            _views.Remove(_resultViews[result]);
+            _closeVisualizers?.Invoke(result);
+
+            foreach (var view in ViewsOf(result).Concat(_visualizerViews.GetValueOrDefault(result) ??
+                                                         Array.Empty<IViewportView>()))
+                _views.Remove(view);
             _resultViews.Remove(result);
+            _dataSetViews.Remove(result);
+            _visualizerViews.Remove(result);
             _exports.Remove(result);
-            (result as IDisposable)?.Dispose();
+            result.Release();
             Refresh();
         }
 
         /// <param name="name">The name the user gave it; empty for the default one.</param>
-        public void Rename(T result, string name)
+        public void Rename(TResult result, string name)
         {
-            _resultViews[result].CustomName = name;
+            foreach (var view in ViewsOf(result))
+                view.CustomName = name;
             Refresh();
         }
 
         /// <summary>Writes an export of a result, then keeps what was written where, or why it was not.</summary>
         /// <param name="write">Writes it, and returns what it wrote, before the destination, e.g. "Exported 12 files
         /// to".</param>
-        public void Export(T result, string destination, Func<string> write)
+        public void Export(TResult result, string destination, Func<string> write)
         {
             var name = _resultViews[result].Name;
             try
@@ -96,91 +128,56 @@ namespace PLUME.Viewer.Analysis
             Refresh();
         }
 
-        /// <summary>Hides the results from the viewports and releases them, e.g. once the viewer closes. The result
-        /// being generated is its generation's to release.</summary>
+        /// <summary>Closes the results' visualizers, hides the results from the viewports and releases them, e.g. once
+        /// the viewer closes.</summary>
         public void Dispose()
         {
-            _module.GeneratingResultChanged -= OnGeneratingResultChanged;
-            foreach (var view in _resultViews.Values)
+            _module.Generated -= OnGenerated;
+            foreach (var result in _results)
+                _closeVisualizers?.Invoke(result);
+            foreach (var view in _resultViews.Values.Concat(_dataSetViews.Values.SelectMany(views => views))
+                         .Concat(_visualizerViews.Values.SelectMany(views => views)))
                 _views.Remove(view);
             _resultViews.Clear();
+            _dataSetViews.Clear();
+            _visualizerViews.Clear();
             foreach (var result in _results)
-                (result as IDisposable)?.Dispose();
+                result.Release();
             _results.Clear();
         }
 
-        // A generation started filling a result, or ended: complete, the result is added, else discarded before the
-        // generation releases it.
-        private void OnGeneratingResultChanged()
+        // A generation completed: its result is added, its views listed.
+        private void OnGenerated(TResult result)
         {
-            if (_module.GeneratingResult is { } generating)
-            {
-                _generating = generating;
-                var view = _resultViews[generating] = new AnalysisResultView(generating,
-                    _describe(generating, _results.Count + 1), _module.CancelGeneration);
-                if (AnalysisResultView.CanShow(generating))
-                {
-                    _views.Add(view);
-                    ShowNew(view);
-                }
-            }
-            else if (_generating != null)
-            {
-                if (_module.LastGenerationCompleted)
-                    _results.Add(_generating);
-                else
-                    Discard(_generating);
+            _results.Add(result);
+            var view = new AnalysisResultView(result, _describe(result, _results.Count));
+            _resultViews[result] = view;
+            if (AnalysisResultView.CanShow(result))
+                _views.Add(view);
 
-                _generating = null;
-                _replaced.Clear();
-            }
+            var dataSetViews = Enumerable.Range(1, Math.Max(0, result.ShownDataSets.Count - 1))
+                .Select(index => new AnalysisResultView(result, view.Description) { ShownIndex = index }).ToList();
+            foreach (var dataSetView in dataSetViews)
+                _views.Add(dataSetView);
+            _dataSetViews[result] = dataSetViews;
+
+            var visualizerViews = _visualize?.Invoke(result, () => view.Name) ?? Array.Empty<IViewportView>();
+            foreach (var visualizerView in visualizerViews)
+                _views.Add(visualizerView);
+            _visualizerViews[result] = visualizerViews;
 
             Refresh();
-        }
-
-        // A result starting to be generated shows where ViewportViews.PlacesOfNewResult says, else in a new viewport.
-        private void ShowNew(AnalysisResultView view)
-        {
-            var viewports = _views.Viewports.ToList();
-            var places = ViewportViews.PlacesOfNewResult(
-                viewports.Select(viewport => (viewport.View, viewport.ViewCategory)).ToList(),
-                shown => shown is AnalysisResultView { Result: T });
-            foreach (var viewport in places.Select(index => viewports[index]))
-            {
-                if (viewport.View is AnalysisResultView shown)
-                    _replaced.Add((viewport, shown));
-                viewport.Show(view);
-            }
-
-            if (places.Count == 0)
-                _views.OpenNewViewport(view);
-        }
-
-        // The viewports showing a discarded result hide it and tell why, e.g. "Position Heatmap 2 was cancelled.";
-        // those it was shown in instead of other results show them again, if they show nothing else since.
-        private void Discard(T result)
-        {
-            var view = _resultViews[result];
-            _resultViews.Remove(result);
-            var reason = _module.GenerationMessage is { Type: HelpBoxMessageType.Error } failure
-                ? $"{view.Name} failed: {failure.Text}"
-                : $"{view.Name} was cancelled.";
-            _views.Remove(view, reason);
-
-            foreach (var (viewport, replaced) in _replaced)
-            {
-                if (_views.Viewports.Contains(viewport) && viewport.View == null && _views.All.Contains(replaced))
-                    viewport.Show(replaced);
-            }
+            Added?.Invoke(result);
         }
 
         // Numbered again, e.g. once a result before them was deleted; the viewports then retitled.
         private void Refresh()
         {
             for (var i = 0; i < _results.Count; i++)
-                _resultViews[_results[i]].Description = _describe(_results[i], i + 1);
-            if (_generating != null)
-                _resultViews[_generating].Description = _describe(_generating, _results.Count + 1);
+            {
+                foreach (var view in ViewsOf(_results[i]))
+                    view.Description = _describe(_results[i], i + 1);
+            }
 
             _views.NotifyChanged();
             Changed?.Invoke();

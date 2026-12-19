@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using Google.Protobuf;
 using Google.Protobuf.Reflection;
 using UnityEngine;
-using UnityEngine.UI;
 using UnityEngine.UIElements;
 
 namespace PLUME.Viewer.Pickers
@@ -90,77 +89,33 @@ namespace PLUME.Viewer.Pickers
         public static Camera PreviewCamera => Player.GetCurrentPreviewCamera().GetCamera();
 
         /// <summary>The replayed renderers, listed again only when the replay's components change.</summary>
-        public static IReadOnlyList<Renderer> Renderers
+        internal static IReadOnlyList<Renderer> Renderers =>
+            VisibilityBuffer.RenderersOf(Player.GetMainPlayerContext());
+
+        /// <summary>
+        /// Fills <paramref name="drawn"/> with what <paramref name="camera"/> draws of the replay, as every view of the
+        /// scene that is not Unity's own render sees it (see <see cref="VisibilityBuffer.Collect"/>), also while a
+        /// generation replays in its place; but the objects hidden from the viewports (see <see cref="HiddenObjects"/>).
+        /// </summary>
+        internal static void Collect(Camera camera, List<Component> drawn)
         {
-            get
-            {
-                RefreshComponents();
-                return CachedRenderers;
-            }
+            var replay = MainReplay;
+            VisibilityBuffer.Collect(replay, camera.worldToCameraMatrix, camera.projectionMatrix, camera.cullingMask,
+                HiddenObjects.Of(replay), drawn, camera);
         }
 
-        /// <summary>The replayed terrains, which are not renderers, see <see cref="Renderers"/>.</summary>
-        public static IReadOnlyList<Terrain> Terrains
+        /// <summary>The main replay, which the viewports show.</summary>
+        internal static PLUME.Viewer.Player.PlayerContext MainReplay => Player.GetMainPlayerContext();
+
+        /// <summary>The objects hidden from the viewports, the player's; null without a player.</summary>
+        internal static HiddenObjects HiddenObjects => Player != null ? Player.HiddenObjects : null;
+
+        /// <summary>What <paramref name="camera"/> draws of the replay, see <see cref="Collect"/>.</summary>
+        internal static List<Component> DrawnBy(Camera camera)
         {
-            get
-            {
-                RefreshComponents();
-                return CachedTerrains;
-            }
-        }
-
-        /// <summary>The replayed UI graphics, which are not renderers, see <see cref="Renderers"/>.</summary>
-        public static IReadOnlyList<Graphic> Graphics
-        {
-            get
-            {
-                RefreshComponents();
-                return CachedGraphics;
-            }
-        }
-
-        /// <summary>The replayed LOD groups, see <see cref="Renderers"/>.</summary>
-        public static IReadOnlyList<LODGroup> LodGroups
-        {
-            get
-            {
-                RefreshComponents();
-                return CachedLodGroups;
-            }
-        }
-
-        private static readonly List<Renderer> CachedRenderers = new();
-        private static readonly List<LODGroup> CachedLodGroups = new();
-        private static readonly List<Graphic> CachedGraphics = new();
-        private static readonly List<Terrain> CachedTerrains = new();
-        private static PLUME.Viewer.Player.PlayerContext _cachedContext;
-        private static int _cachedVersion;
-
-        private static void RefreshComponents()
-        {
-            var ctx = Player.GetMainPlayerContext();
-
-            if (ctx == _cachedContext && ctx.ComponentsVersion == _cachedVersion)
-                return;
-
-            _cachedContext = ctx;
-            _cachedVersion = ctx.ComponentsVersion;
-            CachedRenderers.Clear();
-            CachedLodGroups.Clear();
-            CachedGraphics.Clear();
-            CachedTerrains.Clear();
-
-            foreach (var component in ctx.GetAllComponents())
-            {
-                if (component is Renderer r)
-                    CachedRenderers.Add(r);
-                else if (component is LODGroup lodGroup)
-                    CachedLodGroups.Add(lodGroup);
-                else if (component is Graphic graphic)
-                    CachedGraphics.Add(graphic);
-                else if (component is Terrain terrain)
-                    CachedTerrains.Add(terrain);
-            }
+            var drawn = new List<Component>();
+            Collect(camera, drawn);
+            return drawn;
         }
 
         /// <summary>

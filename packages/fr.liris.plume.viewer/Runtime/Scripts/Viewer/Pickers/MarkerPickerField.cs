@@ -94,12 +94,12 @@ namespace PLUME.Viewer.Pickers
                         Title = "First – last", Width = 140,
                         Text = marker => $"{ObjectPickerWindow.FormatTime(marker.FirstTime)} – " +
                                          ObjectPickerWindow.FormatTime(marker.LastTime),
-                        Lifespan = marker => (marker.FirstTime, marker.LastTime),
+                        Lifespan = marker => TimeRange.FromNanoseconds(marker.FirstTime, marker.LastTime),
                         SortKey = marker => marker.FirstTime
                     }
                 },
                 Tooltip = marker => $"{marker.Label}: {marker.Count} occurrences",
-                Duration = () => record.Duration,
+                Duration = () => record.FullRange.End,
                 EmptyText = "The record has no markers",
                 Selection = _labels,
                 Confirmed = picked => value = string.Join("\n", picked.Select(marker => marker.Label))

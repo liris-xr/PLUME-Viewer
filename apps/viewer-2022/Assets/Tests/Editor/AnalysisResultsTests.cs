@@ -1,220 +1,247 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
 using NUnit.Framework;
 using PLUME.Viewer;
-using PLUME.Viewer.Analysis;
 using UnityEngine;
 using UnityEngine.TestTools;
 using UnityEngine.UIElements;
-using Object = UnityEngine.Object;
 
 namespace PLUME.Tests
 {
     // A heatmap filled over steps, drawing nothing without a GPU.
-    internal sealed class FillingResult : AnalysisModuleResult, IHeatmapSource, IDisposable
+    internal sealed class FillingResult : AnalysisResult, IDisposable
     {
+        public readonly SpatialValues Test = new(new ObjectSampler()) { Name = "Test", Unit = "s" };
+
         // Whether the viewports still showed it when it was released, once per release.
         public readonly List<bool> ShownWhenDisposed = new();
         public Func<bool> IsShown = () => false;
         public int Disposals;
-
-        public string ValueName => "Test";
-        public string Unit => "s";
-        public (string Name, float Value) Total => ("the test", 1);
-        public int MaterialsVersion => 0;
-        public Vector2? Range => null;
-        public IReadOnlyList<float> SortedValues => null;
-        public float ValueOf(Component drawn) => 0;
-        public Material MaterialOf(Component drawn, int subMesh) => null;
 
         public void Dispose()
         {
             Disposals++;
             ShownWhenDisposed.Add(IsShown());
         }
-
-        public override void Save(Stream outputStream)
-        {
-        }
-
-        public override void Load(Stream inputStream)
-        {
-        }
     }
 
-    // An analysis whose generation fills a result over steps.
-    internal sealed class FillingModule : AnalysisModuleWithResults<FillingResult>
+    // A view of a result stacked in layers, drawing nothing, named after its result as a visualizer's view is.
+    internal sealed class FakeLayerView : IViewportView
     {
-        public IEnumerator Filling(FillingResult result, int steps)
+        public Func<string> NameOf;
+
+        public FakeLayerView(string id, string name) => (Id, _name) = (id, name);
+
+        private readonly string _name;
+        public string Id { get; }
+        public string Name => NameOf?.Invoke() ?? _name;
+        public string Category => ViewportViews.Visualizers;
+        public string Caption => Name;
+        public IReadOnlyList<string> Warnings => Array.Empty<string>();
+
+        // The slots it was last shown in, and how many times it was updated.
+        public ViewportSlots Slots;
+        public int Updates;
+        public bool CoversRender;
+        public string Message;
+
+        public IViewportViewInstance Show(ViewportSlots slots, string savedState)
         {
-            BeginResult(result);
-            for (var i = 0; i < steps; i++)
+            Slots = slots;
+            return new Instance(this);
+        }
+
+        private sealed class Instance : IViewportViewInstance
+        {
+            private readonly FakeLayerView _view;
+
+            public Instance(FakeLayerView view) => _view = view;
+
+            public void Update(in ViewportFrame frame)
             {
-                GenerationProgress = (float)i / steps;
-                result.NotifyValuesAdded();
-                yield return null;
+                _view.Updates++;
+                _view.Slots.CoversRender = _view.CoversRender;
+                _view.Slots.Message = _view.Message != null ? (_view.Message, HelpBoxMessageType.Info) : null;
             }
 
-            GenerationProgress = 1;
-        }
+            public string SaveState() => null;
 
-        // Fails for a reason the user can act on, once the result started to fill.
-        public IEnumerator FailingWhileFilling(FillingResult result, string message)
-        {
-            BeginResult(result);
-            yield return null;
-            FailGeneration(message);
+            public void Dispose()
+            {
+            }
         }
     }
 
-    // A viewport without a player, set to a category of views: its host shows them, as a Viewport's does.
-    internal sealed class TestViewport : IViewport, IDisposable
+    // An analysis whose generation takes frames before returning its result, as the viewer runs it; the tests resume the
+    // frames.
+    internal sealed class FillingAnalysis : Analysis<NoParameters, FillingResult>
     {
-        public readonly ViewportViewHost Host;
+        public FillingResult Result = new();
+        public int Frames = 4;
 
-        public TestViewport(ViewportViews views, string category)
+        // What the generation awaits the viewer's frames through, as the replay of a record would: the viewer's when
+        // generated from its panel.
+        public RecordQueries Queries;
+
+        // Why the generation fails once a frame is filled, for the user, or a bug then; null for neither.
+        public string Failure;
+        public Exception Bug;
+
+        public override string Title => "Filling";
+
+        public override async Task<FillingResult> Generate(NoParameters parameters)
         {
-            Host = new ViewportViewHost(views, new VisualElement(), new VisualElement(), null);
-            ViewCategory = category;
-            views.Add(this);
+            for (var i = 0; i < Frames; i++)
+            {
+                // As the replay of the frames tells it.
+                Progress = (float)i / Frames;
+                await (Queries ?? Running).NextFrame();
+
+                if (Failure != null)
+                    throw new AddonException(Failure);
+                if (Bug != null)
+                    throw Bug;
+            }
+
+            return Result;
         }
 
-        public string Name => "Test Viewport";
-        public IViewportView View => Host.View;
-        public string ViewCategory { get; private set; }
-
-        public void Show(IViewportView view)
+        // Starts generating this result over that many frames, without a record.
+        public Task Start(FillingResult result, int frames)
         {
-            ViewCategory = view.Category;
-            Host.Show(view, null);
+            Result = result;
+            Frames = frames;
+            Queries = new RecordQueries(null, null, null, default);
+            return Run(new NoParameters(), Queries);
         }
 
-        public void Dispose() => Host.Dispose();
+        // As the viewer does once per frame.
+        public void ResumeUntilEnded()
+        {
+            for (var frame = 0; Status == AnalysisStatus.Generating; frame++)
+            {
+                Assert.Less(frame, 1000, "the generation goes on at each frame");
+                Resume();
+            }
+        }
     }
 
-    // The results of an analysis, as its panel sees them: numbered and named, placed in the viewports, discarded and
+    // Viewports without a player, showing their render: their layers' entries are shown, as a Viewport's are.
+    internal static class TestViewport
+    {
+        public static ViewportViewModel Create(ViewportViews views, AnalysisLayers layers)
+        {
+            var overlay = new VisualElement();
+            var annotations = new Annotations();
+            return new ViewportViewModel(views, layers, new ViewportLayerStack(views, overlay, annotations, null),
+                null);
+        }
+
+        // The views it shows, the bottom one first.
+        public static List<IViewportView> ShownViews(this ViewportViewModel viewport) =>
+            viewport.Shown.Select(shown => shown.View).ToList();
+
+        // As before its camera renders, without a camera.
+        public static void UpdateWithoutCamera(this ViewportViewModel viewport) =>
+            viewport.Update(new ViewportFrame(null, 0, Vector2Int.zero, 0, null));
+    }
+
+    // The results of an analysis, as its panel sees them: numbered and named, listed for the layers, discarded and
     // exported. Without a GPU, the viewports draw nothing.
     public class AnalysisResultsTests
     {
-        private GameObject _gameObject;
-        private FillingModule _module;
+        private FillingAnalysis _analysis;
         private ViewportViews _views;
-        private AnalysisResults<FillingResult> _results;
-        private readonly List<TestViewport> _viewports = new();
-
-        // The views new viewports were opened for.
-        private readonly List<IViewportView> _opened = new();
+        private AnalysisResults<NoParameters, FillingResult> _results;
 
         [SetUp]
         public void SetUp()
         {
-            _gameObject = new GameObject("Module");
-            _module = _gameObject.AddComponent<FillingModule>();
-            _views = new ViewportViews(Array.Empty<IViewportView>()) { openNewViewport = _opened.Add };
-            _results = new AnalysisResults<FillingResult>(_module, _views,
-                (_, number) => new ResultDescription("Test", number, "", 0, 0));
+            _analysis = new FillingAnalysis();
+            _views = new ViewportViews(Array.Empty<IViewportView>());
+            _results = new AnalysisResults<NoParameters, FillingResult>(_analysis, _views,
+                (_, number) => new ResultDescription("Test", number, "", default));
         }
 
         [TearDown]
         public void TearDown()
         {
+            _analysis.CancelGeneration();
             _results.Dispose();
-            foreach (var viewport in _viewports)
-                viewport.Dispose();
-            _viewports.Clear();
-            _opened.Clear();
-            Object.DestroyImmediate(_gameObject);
-        }
-
-        private TestViewport Viewport(string category)
-        {
-            var viewport = new TestViewport(_views, category);
-            _viewports.Add(viewport);
-            return viewport;
-        }
-
-        private static void RunToEnd(IEnumerator run)
-        {
-            while (run.MoveNext())
-            {
-            }
         }
 
         private FillingResult Generate()
         {
             var result = new FillingResult();
-            RunToEnd(_module.RunGeneration(_module.Filling(result, 2)));
-            return result;
-        }
-
-        // Left filling, at its first step.
-        private FillingResult BeginGenerating()
-        {
-            var result = new FillingResult();
-            _module.RunGeneration(_module.Filling(result, 4)).MoveNext();
+            _analysis.Start(result, 2);
+            _analysis.ResumeUntilEnded();
             return result;
         }
 
         [Test]
-        public void ACompleteGeneration_AddsItsResult()
+        public void ACompleteGeneration_AddsItsResult_ItsViewsListedFirst()
         {
+            var added = new List<(FillingResult Result, bool Listed)>();
+            _results.Added += result => added.Add((result, _views.All.Contains(_results.ViewOf(result))));
+
             var result = Generate();
 
             CollectionAssert.AreEqual(new[] { result }, _results.All);
             Assert.That(_results.ViewOf(result).Name, Is.EqualTo("Test 1"));
             CollectionAssert.AreEqual(new[] { _results.ViewOf(result) }, _views.All);
+            CollectionAssert.AreEqual(new[] { _results.ViewOf(result) }, _results.LayerViewsOf(result));
+            CollectionAssert.AreEqual(new[] { (result, true) }, added);
         }
 
         [Test]
-        public void ANewResult_ShowsInTheViewportsShowingAResultOfTheSameAnalysis()
+        public void TheVisualizersDrawingAResult_AreViewsOfItToo_NamedAfterIt_AndLeaveWithIt()
         {
-            var earlier = Generate();
-            var empty = Viewport(ViewportViews.Analysis);
-            var first = Viewport(ViewportViews.Analysis);
-            var render = Viewport(null);
-            var second = Viewport(ViewportViews.Analysis);
-            first.Show(_results.ViewOf(earlier));
-            second.Show(_results.ViewOf(earlier));
-
-            var view = _results.ViewOf(Generate());
-
-            Assert.That(first.View, Is.SameAs(view));
-            Assert.That(second.View, Is.SameAs(view));
-            Assert.That(empty.View, Is.Null);
-            Assert.That(render.View, Is.Null);
-            CollectionAssert.DoesNotContain(_opened, view);
-        }
-
-        [Test]
-        public void WithoutThem_ANewResultShowsInTheFirstAnalysisViewportShowingNoResult()
-        {
-            var render = Viewport(null);
-            var buffers = Viewport(ViewportViews.Buffers);
-            var first = Viewport(ViewportViews.Analysis);
-            var second = Viewport(ViewportViews.Analysis);
-
+            var visualizer = new FakeLayerView("visualizer/scanpath", "Scanpath");
+            var closed = new List<FillingResult>();
+            using var results = new AnalysisResults<NoParameters, FillingResult>(_analysis, _views,
+                (_, number) => new ResultDescription("Test", number, "", default),
+                (_, name) =>
+                {
+                    visualizer.NameOf = name;
+                    return new IViewportView[] { visualizer };
+                }, closed.Add);
+            var layers = new AnalysisLayers(_views);
             var result = Generate();
+            var layer = layers.AddResult(visualizer, Array.Empty<AnalysisLayer>(), "Gaze").Single();
 
-            Assert.That(first.View, Is.SameAs(_results.ViewOf(result)));
-            Assert.That(second.View, Is.Null);
-            Assert.That(render.View, Is.Null);
-            Assert.That(buffers.View, Is.Null);
-            Assert.That(_opened, Is.Empty);
+            Assert.That(results.LayerViewsOf(result), Is.EqualTo(new IViewportView[]
+                { results.ViewOf(result), visualizer }));
+            Assert.That(visualizer.NameOf(), Is.EqualTo("Test 1"));
+            results.Rename(result, "Participant 3");
+            Assert.That(visualizer.NameOf(), Is.EqualTo("Participant 3"));
+
+            results.Delete(result);
+
+            CollectionAssert.DoesNotContain(_views.All, visualizer);
+            Assert.That(closed, Is.EqualTo(new[] { result }), "its visualizers closed");
+            Assert.That(layer.Entries, Is.Empty, "left every layer");
         }
 
         [Test]
-        public void WithNeither_ANewResultOpensANewViewport()
+        public void ACancelledOrFailedGeneration_AddsNoResultNorView([Values] bool fails)
         {
-            var render = Viewport(null);
-            var buffers = Viewport(ViewportViews.Buffers);
+            var result = new FillingResult();
+            var added = 0;
+            _results.Added += _ => added++;
+            _analysis.Failure = fails ? "No usable gaze." : null;
 
-            var result = Generate();
+            _analysis.Start(result, 4);
+            if (!fails)
+                _analysis.CancelGeneration();
+            _analysis.ResumeUntilEnded();
 
-            CollectionAssert.AreEqual(new[] { _results.ViewOf(result) }, _opened);
-            Assert.That(render.View, Is.Null);
-            Assert.That(buffers.View, Is.Null);
+            Assert.That(_results.All, Is.Empty);
+            Assert.That(_views.All, Is.Empty);
+            Assert.That(added, Is.Zero);
+            Assert.That(result.Disposals, Is.Zero, "never returned");
         }
 
         [Test]
@@ -251,49 +278,6 @@ namespace PLUME.Tests
             _results.Rename(result, " ");
 
             Assert.That(_results.ViewOf(result).Name, Is.EqualTo("Test 1"));
-        }
-
-        [Test]
-        public void ACancelledResult_ShowsAgainTheResultItReplaced()
-        {
-            var viewport = Viewport(ViewportViews.Analysis);
-            var earlier = Generate();
-            var cancelled = BeginGenerating();
-            Assert.That(viewport.View, Is.SameAs(_results.ViewOf(cancelled)));
-
-            _module.CancelGeneration();
-
-            Assert.That(viewport.View, Is.SameAs(_results.ViewOf(earlier)));
-            CollectionAssert.AreEqual(new[] { earlier }, _results.All);
-        }
-
-        [Test]
-        public void ACancelledResult_LeavesItsViewportsSayingSo()
-        {
-            // Not shown in the viewport, which the new result then shows in as it shows no result.
-            Generate();
-            var viewport = Viewport(ViewportViews.Analysis);
-            BeginGenerating();
-
-            _module.CancelGeneration();
-
-            Assert.That(viewport.View, Is.Null);
-            Assert.That(viewport.Host.RemovalReason, Is.EqualTo("Test 2 was cancelled."));
-            Assert.That(_results.All, Has.Count.EqualTo(1));
-        }
-
-        [Test]
-        public void AFailedResult_LeavesItsViewportsSayingWhy()
-        {
-            var viewport = Viewport(ViewportViews.Analysis);
-            var result = new FillingResult();
-
-            RunToEnd(_module.RunGeneration(_module.FailingWhileFilling(result, "No usable gaze.")));
-
-            Assert.That(viewport.View, Is.Null);
-            Assert.That(viewport.Host.RemovalReason, Is.EqualTo("Test 1 failed: No usable gaze."));
-            Assert.That(_results.All, Is.Empty);
-            Assert.That(result.Disposals, Is.EqualTo(1));
         }
 
         [Test]

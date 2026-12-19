@@ -1,0 +1,10 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements" xmlns:plume="PLUME.Viewer" editor-extension-mode="False">
+    <plume:ParameterField name="Object"/>
+    <plume:ParameterField name="IncludeRotations"/>
+    <plume:ParameterField name="Markers"/>
+    <ui:Foldout text="Advanced" value="false" class="module-advanced">
+        <plume:ParameterField name="TeleportTolerance"/>
+        <plume:ParameterField name="TeleportSegments"/>
+        <plume:ParameterField name="Decimation"/>
+    </ui:Foldout>
+</ui:UXML>

@@ -14,6 +14,41 @@ namespace PLUME.Viewer
         private Camera _followedMainCamera;
         private int _copiedChanges = -1;
 
+        // Whether the camera shows an eye, through matrices of its own to reset.
+        private bool _showsEye;
+
+        /// <summary>
+        /// The eye of the recorded XR display the camera shows, through that eye's view and projection, while the
+        /// followed main camera has them (see <see cref="HasEyeViews"/>); null for the main camera itself.
+        /// </summary>
+        public Camera.StereoscopicEye? Eye { get; set; }
+
+        /// <summary>Whether the followed main camera rendered to an XR display whose eyes' views were recorded.
+        /// </summary>
+        public bool HasEyeViews => TryGetEyeView(Camera.StereoscopicEye.Left, out _, out _);
+
+        private bool TryGetEyeView(Camera.StereoscopicEye eye, out Matrix4x4 cameraToEye, out Matrix4x4 projection)
+        {
+            (cameraToEye, projection) = (default, default);
+            var cameraModule = GetMainCameraModule();
+            return _followedMainCamera != null && cameraModule != null &&
+                   cameraModule.TryGetEyeView(_followedMainCamera, eye, out cameraToEye, out projection);
+        }
+
+        /// <summary>
+        /// Makes <paramref name="camera"/> see what an eye saw through it, placed as it is: every use of its matrices
+        /// follows, its render, buffers, picking and annotations.
+        /// </summary>
+        /// <param name="cameraToEye">From the camera's view space to the eye's.</param>
+        /// <param name="projection">The eye's, as <see cref="Camera.projectionMatrix"/>.</param>
+        internal static void ShowEye(Camera camera, Matrix4x4 cameraToEye, Matrix4x4 projection)
+        {
+            // The camera's own view first, from its transform.
+            camera.ResetWorldToCameraMatrix();
+            camera.worldToCameraMatrix = cameraToEye * camera.worldToCameraMatrix;
+            camera.projectionMatrix = projection;
+        }
+
         /// <summary>The other cameras of the preview, rendering with the recorded main camera's frame settings too, so
         /// that they look like the recorded application.</summary>
         internal PreviewCamera[] Siblings = Array.Empty<PreviewCamera>();
@@ -82,6 +117,19 @@ namespace PLUME.Viewer
                 // Copy world transform.
                 _followedMainCamera.transform.GetPositionAndRotation(out var position, out var rotation);
                 transform.SetPositionAndRotation(position, rotation);
+            }
+
+            var camera = GetCamera();
+            if (Eye is { } eye && TryGetEyeView(eye, out var cameraToEye, out var projection))
+            {
+                ShowEye(camera, cameraToEye, projection);
+                _showsEye = true;
+            }
+            else if (_showsEye)
+            {
+                camera.ResetWorldToCameraMatrix();
+                camera.ResetProjectionMatrix();
+                _showsEye = false;
             }
         }
 

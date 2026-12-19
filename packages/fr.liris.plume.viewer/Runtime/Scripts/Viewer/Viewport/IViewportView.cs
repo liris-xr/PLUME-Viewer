@@ -6,8 +6,9 @@ using UnityEngine;
 namespace PLUME.Viewer
 {
     /// <summary>
-    /// What a viewport can show besides its render (RGB, which is no view): a buffer, or an analysis' result. Listed by
-    /// <see cref="ViewportViews"/>, chosen in a viewport's View field.
+    /// What a viewport can show besides its render (RGB, which is no view): a buffer, chosen in a viewport's View field;
+    /// or an analysis' result, or a visualizer drawing it, stacked in an <see cref="AnalysisLayer"/> over the render.
+    /// Listed by <see cref="ViewportViews"/>.
     /// </summary>
     public interface IViewportView
     {
@@ -73,33 +74,22 @@ namespace PLUME.Viewer
         /// <see cref="Player.PlayerContext.SamplesVersion"/>.</summary>
         public int ReplayVersion { get; }
 
+        /// <summary>The replay the viewport shows, whose objects a view draws; null in tests.</summary>
+        public Player.PlayerContext Replay { get; }
+
         /// <summary>The pointer over the render, in its viewport coordinates, (0, 0) at bottom left; null when not
         /// over it.</summary>
         public Vector2? Pointer { get; }
 
-        public ViewportFrame(Camera camera, ulong timeNs, Vector2Int size, int replayVersion, Vector2? pointer)
+        public ViewportFrame(Camera camera, ulong timeNs, Vector2Int size, int replayVersion, Vector2? pointer,
+            Player.PlayerContext replay = null)
         {
             Camera = camera;
             TimeNs = timeNs;
             Size = size;
             ReplayVersion = replayVersion;
             Pointer = pointer;
-        }
-    }
-
-    /// <summary>How far the data a view shows is generated, which the viewport shows with a way to cancel it.</summary>
-    public readonly struct ViewportProgress
-    {
-        /// <summary>From 0 to 1.</summary>
-        public float Value { get; }
-
-        /// <summary>Stops generating, which removes the view.</summary>
-        public Action Cancel { get; }
-
-        public ViewportProgress(float value, Action cancel)
-        {
-            Value = value;
-            Cancel = cancel;
+            Replay = replay;
         }
     }
 

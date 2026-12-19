@@ -1,13 +1,13 @@
 using System;
 using System.Collections.Generic;
 
-namespace PLUME.Viewer.Analysis
+namespace PLUME.Viewer
 {
     /// <summary>
     /// How long the replay holds each recorded frame within a time range, as the analyses weigh frames: the state of a
     /// frame, and the gaze held at its timestamp, last from its timestamp to the next frame's.
     /// </summary>
-    public static class HeldFrames
+    internal static class HeldFrames
     {
         /// <summary>
         /// The timestamps of the frames holding [<paramref name="start"/>, <paramref name="end"/>]: the last frame

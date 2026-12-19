@@ -6,7 +6,7 @@ namespace PLUME.Viewer
 {
     /// <summary>
     /// The views the viewports can show, and the viewports open, owned by the player: buffers are listed from the
-    /// start, analyses list their results as they are generated and deleted.
+    /// start, analyses list their results as they are generated and deleted, and the visualizers drawing them.
     /// </summary>
     public sealed class ViewportViews
     {
@@ -16,6 +16,9 @@ namespace PLUME.Viewer
         /// <summary>The category of the analyses' results.</summary>
         public const string Analysis = "Analysis";
 
+        /// <summary>The category of the visualizers drawing results, e.g. a scanpath.</summary>
+        public const string Visualizers = "Visualizers";
+
         private readonly List<IViewportView> _views;
         private readonly List<IViewport> _viewports = new();
 
@@ -24,7 +27,7 @@ namespace PLUME.Viewer
             _views = views.ToList();
         }
 
-        /// <summary>Raised once the views listed, their names, the viewports open or the view one shows changed.
+        /// <summary>Raised once the views listed, their names, the viewports open or what one shows changed.
         /// </summary>
         public event Action Changed;
 
@@ -32,15 +35,25 @@ namespace PLUME.Viewer
         /// viewports showing it hide it.</summary>
         public event Action<IViewportView, string> Removed;
 
-        /// <summary>Opens a viewport showing a view, set by the main window.</summary>
-        internal Action<IViewportView> openNewViewport;
-
         public IReadOnlyList<IViewportView> All => _views;
 
         /// <summary>The viewports open, in the order they were opened.</summary>
         public IReadOnlyList<IViewport> Viewports => _viewports;
 
         public IEnumerable<IViewportView> InCategory(string category) => _views.Where(v => v.Category == category);
+
+        /// <summary>Whether a view of the category is open, without allocating, e.g. for what is asked every frame.
+        /// </summary>
+        public bool AnyInCategory(string category)
+        {
+            foreach (var view in _views)
+            {
+                if (view.Category == category)
+                    return true;
+            }
+
+            return false;
+        }
 
         /// <returns>The view of that id, or null.</returns>
         public IViewportView Find(string id) => id == null ? null : _views.FirstOrDefault(v => v.Id == id);
@@ -60,29 +73,6 @@ namespace PLUME.Viewer
 
             Removed?.Invoke(view, why);
             NotifyChanged();
-        }
-
-        /// <summary>Opens a viewport beside the others, showing <paramref name="view"/>.</summary>
-        public void OpenNewViewport(IViewportView view) => openNewViewport?.Invoke(view);
-
-        /// <summary>
-        /// Where a new result shows: in the viewports showing a result of the same analysis, else in the first one in
-        /// the Analysis view showing no result; in none, for a new viewport to open, when there is neither.
-        /// </summary>
-        /// <param name="viewports">The view each viewport shows, and the category of views it is set to, null for the
-        /// render.</param>
-        /// <returns>The indices of the viewports.</returns>
-        internal static List<int> PlacesOfNewResult(IReadOnlyList<(IViewportView View, string Category)> viewports,
-            Func<IViewportView, bool> isOfSameAnalysis)
-        {
-            var places = Enumerable.Range(0, viewports.Count)
-                .Where(i => viewports[i].View != null && isOfSameAnalysis(viewports[i].View)).ToList();
-            if (places.Count > 0)
-                return places;
-
-            var empty = Enumerable.Range(0, viewports.Count)
-                .Where(i => viewports[i].View == null && viewports[i].Category == Analysis);
-            return empty.Take(1).ToList();
         }
 
         /// <summary>Raises <see cref="Changed"/>, e.g. once views were renamed.</summary>

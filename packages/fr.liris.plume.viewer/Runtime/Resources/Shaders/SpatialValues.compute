@@ -1,0 +1,41 @@
+// The operations on the values of a SpatialValues, one receiver's values at a time, whatever their sampler: a formula
+// of each value (apply), and of each value and the other set's at the same sample (apply_other); new values all 0
+// (clear).
+#pragma kernel apply
+#pragma kernel apply_other
+#pragma kernel clear
+
+#include "Packages/fr.liris.symbolic-formulas/ShaderLibrary/SymbolicFormula.hlsl"
+
+#define GROUP_SIZE 256
+
+SYMBOLIC_FORMULA(formula);
+RWStructuredBuffer<float> values;
+StructuredBuffer<float> others;
+// The values of this dispatch: from start, count in all (a dispatch is limited to 65535 groups).
+uint start;
+uint count;
+
+[numthreads(GROUP_SIZE, 1, 1)]
+void apply(const uint id : SV_DispatchThreadID)
+{
+    const uint index = start + id;
+    if (index < count)
+        values[index] = EVALUATE_SYMBOLIC_FORMULA(formula, values[index]);
+}
+
+[numthreads(GROUP_SIZE, 1, 1)]
+void clear(const uint id : SV_DispatchThreadID)
+{
+    const uint index = start + id;
+    if (index < count)
+        values[index] = 0;
+}
+
+[numthreads(GROUP_SIZE, 1, 1)]
+void apply_other(const uint id : SV_DispatchThreadID)
+{
+    const uint index = start + id;
+    if (index < count)
+        values[index] = EVALUATE_SYMBOLIC_FORMULA4(formula, float4(values[index], others[index], 0, 0));
+}

@@ -29,60 +29,54 @@ namespace PLUME.Viewer.Visualizers
         [InspectorName("Object ID")] ObjectId,
         [InspectorName("Triangle ID")] TriangleId,
         Barycentrics,
-        [InspectorName("Local position")] LocalPosition
+        [InspectorName("Local position")] LocalPosition,
+
+        // After the others: layouts saved before views were saved by name hold the number of theirs.
+        [InspectorName("View position")] ViewPosition
     }
 
     /// <summary>The view of a preview and its settings, saved with the layout.</summary>
     [Serializable]
-    public sealed class BufferViewSettings : ISerializationCallbackReceiver
+    public sealed class BufferViewSettings : ColorScaleSettings
     {
         [NonSerialized] public BufferView view = BufferView.Rgb;
-        [NonSerialized] public Colormap colormap = Colormap.Viridis;
 
         // Saved by name, which a reordered enum keeps; an unknown one is read as the default.
         [SerializeField] private string viewName;
-        [SerializeField] private string colormapName;
         public DepthScale scale = DepthScale.Inverse;
-        public bool autoRange = true;
+        public bool autoRange;
         public float near = 0.1f;
-        public float far = 20f;
+        public float far = 1000f;
         public bool viewSpaceNormals;
         public float cellSize = 1f;
         public bool metricStripes;
-        public float opacity = 1f;
 
         /// <summary>The buffer of the camera the view is drawn from, null when it draws the surfaces again or is
         /// the render itself.</summary>
         public PreviewBufferKind? CameraBuffer => view switch
         {
-            BufferView.Depth or BufferView.WorldPosition => PreviewBufferKind.Depth,
+            BufferView.Depth or BufferView.WorldPosition or BufferView.ViewPosition => PreviewBufferKind.Depth,
             BufferView.Normals => PreviewBufferKind.Normals,
             _ => null
         };
 
-        /// <summary>The colors of <see cref="colormap"/>, from the first to the last, in a texture one texel high.
-        /// </summary>
-        public Texture2D ColormapTexture => ColormapField.Texture(colormap);
+        protected override Colormap DefaultColormap => Colormap.Viridis;
 
         /// <summary>The name of <paramref name="view"/> as the View field shows it, e.g. "World position".</summary>
         public static string Name(BufferView view) => typeof(BufferView).GetField(view.ToString())
             .GetCustomAttribute<InspectorNameAttribute>()?.displayName ?? view.ToString();
 
-        public void OnBeforeSerialize()
+        public override void OnBeforeSerialize()
         {
+            base.OnBeforeSerialize();
             viewName = view.ToString();
-            colormapName = colormap.ToString();
         }
 
-        public void OnAfterDeserialize()
+        public override void OnAfterDeserialize()
         {
+            base.OnAfterDeserialize();
             view = ParseName(viewName, BufferView.Rgb);
-            colormap = ParseName(colormapName, Colormap.Viridis);
         }
-
-        // By name only: Enum.TryParse would also take a number.
-        private static T ParseName<T>(string name, T fallback) where T : struct, Enum =>
-            name != null && Enum.IsDefined(typeof(T), name) ? (T)Enum.Parse(typeof(T), name) : fallback;
     }
 
     /// <summary>
@@ -120,6 +114,10 @@ namespace PLUME.Viewer.Visualizers
         private const int TriangleIndexPass = 5;
         private const int RawPass = 6;
         private static readonly int RawModeProperty = Shader.PropertyToID("_PlumeRawMode");
+
+        /// <summary>From Unity's view space, looking along -Z, to the view position's axes: x right, y up, z the
+        /// depth.</summary>
+        public static readonly Matrix4x4 ViewPositionAxes = Matrix4x4.Scale(new Vector3(1, 1, -1));
 
         private readonly BufferViewSettings _settings;
         private Material _depthMaterial;
@@ -201,10 +199,12 @@ namespace PLUME.Viewer.Visualizers
                 _depthMaterial = CreateMaterial("Shaders/PreviewDepth");
 
             _depthMaterial.SetTexture(LinearDepth, buffer);
-            if (_settings.view == BufferView.WorldPosition)
+            if (_settings.view is BufferView.WorldPosition or BufferView.ViewPosition)
             {
                 _depthMaterial.SetMatrix(InverseProjection, camera.projectionMatrix.inverse);
-                _depthMaterial.SetMatrix(CameraToWorld, camera.cameraToWorldMatrix);
+                _depthMaterial.SetMatrix(CameraToWorld, _settings.view == BufferView.WorldPosition
+                    ? camera.cameraToWorldMatrix
+                    : ViewPositionAxes);
                 _depthMaterial.SetVector(CellParams, new Vector4(Mathf.Max(_settings.cellSize, 1e-4f),
                     camera.farClipPlane, _settings.opacity, camera.orthographic ? 1 : 0));
                 cmd.DrawProcedural(Matrix4x4.identity, _depthMaterial, WorldPositionPass, MeshTopology.Triangles, 3);
@@ -365,10 +365,7 @@ namespace PLUME.Viewer.Visualizers
 
             if (mesh.HasVertexAttribute(VertexAttribute.Position) &&
                 mesh.GetVertexAttributeFormat(VertexAttribute.Position) == VertexAttributeFormat.Float32)
-            {
-                mesh.vertexBufferTarget |= GraphicsBuffer.Target.Raw;
-                buffer = mesh.GetVertexBuffer(mesh.GetVertexAttributeStream(VertexAttribute.Position));
-            }
+                buffer = RendererGeometry.RawVertices(mesh, mesh.GetVertexAttributeStream(VertexAttribute.Position));
 
             return _restPositions[mesh] = buffer;
         }

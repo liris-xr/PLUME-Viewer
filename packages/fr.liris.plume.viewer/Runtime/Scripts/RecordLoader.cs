@@ -11,6 +11,7 @@ using PLUME.Sample.Common;
 using PLUME.Sample.LSL;
 using PLUME.Sample.Unity;
 using PLUME.Sample.Unity.Settings;
+using PLUME.Viewer;
 using UnityEngine;
 
 namespace PLUME
@@ -103,7 +104,7 @@ namespace PLUME
 
                     Progress = _file.Position / (float)_file.Length;
 
-                    if (reader.Type == Frame.Descriptor)
+                    if (reader.Type == Sample.Unity.Frame.Descriptor)
                     {
                         var (frameNumber, isKeyframe, isSnapshot) = reader.ReadFrameHeader();
                         record.AddFrame(segment.AddFrame(reader.Timestamp ?? 0, frameNumber, isKeyframe, isSnapshot));

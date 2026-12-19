@@ -1,8 +1,9 @@
+using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using PLUME.Sample.Common;
 using PLUME.Sample.Unity;
-using PLUME.Viewer.Analysis.EyeGaze;
+using PLUME.Viewer;
 using PLUME.Viewer.Pickers;
 
 namespace PLUME.Tests
@@ -59,7 +60,7 @@ namespace PLUME.Tests
         [Test]
         public void PickingTheGazeAction_TakesOnlyItsSamples_ThoughItSharesAPathWithTheHead()
         {
-            var gaze = EyeGazeSamples.Of(Samples().AsReadOnly(), GazePosition, InputAction.ValueOneofCase.Vector3);
+            var gaze = RecordInputActions.SamplesOf(Samples().AsReadOnly(), GazePosition, InputAction.ValueOneofCase.Vector3);
 
             Assert.AreEqual(5, gaze.Count);
             Assert.IsTrue(gaze.All(s => s.Payload.Name == GazePosition));
@@ -87,6 +88,46 @@ namespace PLUME.Tests
 
             Assert.AreEqual(GazePosition, InputActionHints.BoundTo("<EyeGaze>/pose/position")(actions)?.Name);
             Assert.IsNull(InputActionHints.BoundTo("<EyeGaze>/pose/rotation")(actions));
+        }
+
+        private static readonly InputDevice LeftTouchController = new()
+        {
+            Id = 4, Layout = "OculusTouchController",
+            BaseLayouts = { "XRControllerWithRumble", "XRController", "TrackedDevice" }, Usages = { "LeftHand" }
+        };
+
+        [Test]
+        public void Hint_MatchesABindingOfALayoutBasedOnTheHintedOne()
+        {
+            var samples = new[]
+            {
+                new RawSample<InputAction>(1, new InputAction
+                {
+                    Name = "XRI Left/Position", BindingPaths = { "<OculusTouchController>{LeftHand}/devicePosition" },
+                    Phase = InputActionPhase.Performed, Vector3 = new Vector3()
+                })
+            };
+            var actions = RecordInputActions.List(samples, Enumerable.Empty<InputActionControls>(),
+                new[] { LeftTouchController });
+
+            Assert.AreEqual("XRI Left/Position",
+                InputActionHints.BoundTo("<XRController>{LeftHand}/devicePosition")(actions)?.Name);
+            Assert.IsNull(InputActionHints.BoundTo("<XRController>{RightHand}/devicePosition")(actions));
+        }
+
+        [Test]
+        public void AValue_IsHeldUntilTheNextSample_AndNoneOnceCanceled()
+        {
+            var record = new Record(null);
+            record.AddInputActionSample(new RawSample<InputAction>(10, new InputAction
+                { Name = "Move", Phase = InputActionPhase.Performed, Vector2 = new Vector2 { X = 1 } }));
+            record.AddInputActionSample(new RawSample<InputAction>(20, new InputAction
+                { Name = "Move", Phase = InputActionPhase.Canceled, Vector2 = new Vector2() }));
+
+            Assert.IsNull(RecordInputActions.ValueAt<UnityEngine.Vector2>(record, "Move", 10));
+            Assert.AreEqual(new UnityEngine.Vector2(1, 0),
+                RecordInputActions.ValueAt<UnityEngine.Vector2>(record, "Move", 15));
+            Assert.IsNull(RecordInputActions.ValueAt<UnityEngine.Vector2>(record, "Move", 25));
         }
 
         [Test]

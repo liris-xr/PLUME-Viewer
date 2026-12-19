@@ -134,6 +134,8 @@ namespace PLUME.Viewer.Pickers
             tooltip = "Ctrl+V to paste copied references";
             RegisterCallback<KeyDownEvent>(OnKeyDown);
             RegisterCallback<AttachToPanelEvent>(_ => Refresh());
+            // The record may be loaded after the field is shown, e.g. a visualizer's: its hint comes with it.
+            schedule.Execute(Refresh).Every(500).Until(() => ReplayObjects.IsAvailable);
             BuildLayout(false);
         }
 
@@ -358,11 +360,15 @@ namespace PLUME.Viewer.Pickers
                 return;
             }
 
+            // Nothing can be chosen when the record has none of the required types, e.g. one misspelt: it says so.
+            var noneRecorded = NoneRecorded(_requiredComponents, catalog?.ComponentTypes);
+
             if (_list != null)
             {
                 // The list tells it is empty: only an empty text with a meaning of its own (e.g. "All") is added.
+                var emptyText = noneRecorded ?? _emptyText;
                 _list.headerTitle = _references.Count > 0 ? $"{Title} ({_references.Count})"
-                    : _emptyText != "None" ? $"{Title}: {_emptyText}" : Title;
+                    : emptyText != "None" ? $"{Title}: {emptyText}" : Title;
                 _list.RefreshItems();
                 return;
             }
@@ -377,7 +383,7 @@ namespace PLUME.Viewer.Pickers
                 var requiredTypes = _requiredComponents.Length > 0
                     ? $" ({string.Join(" or ", _requiredComponents)})"
                     : "";
-                var empty = new Label(_emptyText + requiredTypes);
+                var empty = new Label(noneRecorded ?? _emptyText + requiredTypes);
                 empty.AddToClassList("picker-field__empty");
                 _singleContent.Add(empty);
                 return;
@@ -413,11 +419,11 @@ namespace PLUME.Viewer.Pickers
             icon.AddToClassList("picker-field__entry-icon");
             entry.Add(icon);
 
-            var name = new Label { name = "name" };
+            var name = new Label { name = "name" }.AsWritten();
             name.AddToClassList("picker-field__entry-name");
             entry.Add(name);
 
-            var detail = new Label { name = "detail" };
+            var detail = new Label { name = "detail" }.AsWritten();
             detail.AddToClassList("picker-field__entry-detail");
             entry.Add(detail);
 
@@ -491,6 +497,16 @@ namespace PLUME.Viewer.Pickers
         internal static string ParentPath(RecordObjectInfo info)
         {
             return info.Path.Length > info.Name.Length ? info.Path[..^(info.Name.Length + 1)] : "";
+        }
+
+        /// <summary>Says that the record has none of the required component types, e.g. "No Camra in this record";
+        /// null when it has one, when none is required, or before the record is indexed (null types).</summary>
+        internal static string NoneRecorded(string[] requiredComponents, IReadOnlyList<string> recordedTypes)
+        {
+            return recordedTypes != null && requiredComponents.Length > 0 &&
+                   !requiredComponents.Intersect(recordedTypes).Any()
+                ? $"No {string.Join(" or ", requiredComponents)} in this record"
+                : null;
         }
     }
 }

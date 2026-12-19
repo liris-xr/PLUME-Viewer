@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using PLUME.Sample;
 using PLUME.UI.Element;
 using PLUME.Viewer.Pickers;
 using UnityEngine;
@@ -109,6 +110,7 @@ namespace PLUME.Viewer
                 recent.AddItem("No recent records", false, null, false);
 
             menu.AddItem("Close Record", false, () => _player.OpenRecord(null), _player.IsRecordLoaded);
+            menu.AddItem("Record Info…", false, ShowRecordInfo, _player.IsRecordLoaded);
             menu.AddSeparator();
             menu.AddItem("Save Screenshot…", false, () => Viewport.Active.TakeScreenshot(), CanSaveScreenshot,
                 _screenshotShortcut.Keys);
@@ -157,7 +159,10 @@ namespace PLUME.Viewer
             ShowDialog("Keyboard Shortcuts", body);
         }
 
-        private void ShowAbout()
+        private void ShowAbout() => ShowDialog("About PLUME", About());
+
+        /// <summary>The About dialog's rows: the viewer's version and Unity's.</summary>
+        internal static VisualElement About()
         {
             var version =
 #if UNITY_EDITOR
@@ -169,18 +174,24 @@ namespace PLUME.Viewer
             var body = new VisualElement();
             body.Add(Row("Viewer", version));
             body.Add(Row("Unity", Application.unityVersion));
+            return body;
+        }
 
-            if (_player.IsRecordLoaded)
-            {
-                var metadata = _player.Record.metadata;
-                var recorder = metadata.RecorderVersion;
-                body.Add(Text("Record", "dialog__section"));
-                body.Add(Row("Name", metadata.Name));
-                body.Add(Row("Recorder", $"{recorder?.Name} {recorder?.Major}.{recorder?.Minor}.{recorder?.Patch}"));
-                body.Add(Row("File", _player.RecordPath));
-            }
+        private void ShowRecordInfo() => ShowDialog("Record Info",
+            RecordInfo(_player.Record.metadata, _player.RecordPath, _player.Record.OtherSamples));
 
-            ShowDialog("About PLUME", body);
+        /// <summary>The Record Info dialog's rows: what the record says of itself and of the session's setup.</summary>
+        internal static VisualElement RecordInfo(RecordMetadata metadata, string path, IEnumerable<RawSample> samples)
+        {
+            var recorder = metadata.RecorderVersion;
+            var body = new VisualElement();
+            body.Add(Row("Name", metadata.Name));
+            body.Add(Row("Recorder", $"{recorder?.Name} {recorder?.Major}.{recorder?.Minor}.{recorder?.Patch}"));
+            body.Add(Row("File", path));
+            foreach (var (label, value) in SessionContext.Setup(metadata, samples))
+                body.Add(Row(label, value));
+
+            return body;
         }
 
         private static VisualElement Row(string label, string value)
@@ -194,7 +205,7 @@ namespace PLUME.Viewer
 
         private static Label Text(string text, string className)
         {
-            var label = new Label(text);
+            var label = new Label(text).AsWritten();
             label.AddToClassList(className);
             return label;
         }

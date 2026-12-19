@@ -2,8 +2,7 @@ using System;
 using System.Collections.Generic;
 using NUnit.Framework;
 using PLUME.Viewer;
-using PLUME.Viewer.Analysis;
-using PLUME.Viewer.Analysis.Trajectory;
+using PLUME.Viewer.Analyses.Trajectory;
 using UnityEngine.UIElements;
 
 namespace PLUME.Tests
@@ -12,16 +11,16 @@ namespace PLUME.Tests
     public class ResultNamesTests
     {
         private static readonly ResultDescription Position =
-            new("Position Heatmap", 2, "Main → PB Ground", 0, 19_700_000_000);
+            new("Position Heatmap", 2, "Main → PB Ground", new TimeRange(0, 19.7));
 
-        [TestCase(0ul, "0:00")]
-        [TestCase(19_700_000_000ul, "0:19.7")]
-        [TestCase(59_960_000_000ul, "1:00")]
-        [TestCase(65_250_000_000ul, "1:05.3")]
-        [TestCase(3_723_400_000_000ul, "1:02:03.4")]
-        public void TimesAreCompact(ulong nanoseconds, string expected)
+        [TestCase(0, "0:00")]
+        [TestCase(19.7, "0:19.7")]
+        [TestCase(59.96, "1:00")]
+        [TestCase(65.25, "1:05.3")]
+        [TestCase(3723.4, "1:02:03.4")]
+        public void TimesAreCompact(double seconds, string expected)
         {
-            Assert.That(ResultDescription.CompactTime(nanoseconds), Is.EqualTo(expected));
+            Assert.That(ResultDescription.CompactTime(seconds), Is.EqualTo(expected));
         }
 
         [Test]
@@ -29,13 +28,13 @@ namespace PLUME.Tests
         {
             Assert.That(Position.DefaultName, Is.EqualTo("Position Heatmap 2"));
             Assert.That(Position.Summary, Is.EqualTo("Main → PB Ground · 0:00–0:19.7"));
-            Assert.That(new ResultDescription("Trajectory", 1, "", 0, 0).Summary, Is.EqualTo("0:00–0:00"));
+            Assert.That(new ResultDescription("Trajectory", 1, "", default).Summary, Is.EqualTo("0:00–0:00"));
         }
 
         [Test]
         public void TheCaptionIsTheNameAndSummary_AndAnEmptyNameRestoresTheDefaultOne()
         {
-            var view = new AnalysisResultView(new TrajectoryAnalysisModuleResult(), Position);
+            var view = new AnalysisResultView(new TrajectoryResult(new PathOverTime()), Position);
             Assert.That(view.Name, Is.EqualTo("Position Heatmap 2"));
             Assert.That(view.Caption, Is.EqualTo("Position Heatmap 2 · Main → PB Ground · 0:00–0:19.7"));
 
@@ -56,7 +55,7 @@ namespace PLUME.Tests
         [TestCase("gaze", false)]
         public void ResultsAreSearchedByNameAndParameters(string search, bool expected)
         {
-            var view = new AnalysisResultView(new TrajectoryAnalysisModuleResult(), Position)
+            var view = new AnalysisResultView(new TrajectoryResult(new PathOverTime()), Position)
                 { CustomName = "Participant 3" };
             Assert.That(ResultPickerField.Matches(view, search), Is.EqualTo(expected));
         }
@@ -66,7 +65,7 @@ namespace PLUME.Tests
         {
             var view = new CaptionedView();
             var host = new ViewportViewHost(new ViewportViews(new IViewportView[] { view }), new VisualElement(),
-                new VisualElement(), null);
+                new Annotations(), null);
             try
             {
                 host.Show(view, null);

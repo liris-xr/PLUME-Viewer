@@ -1,5 +1,4 @@
 ﻿using PLUME.Sample.Unity.Settings;
-using PLUME.Viewer.Analysis;
 using UnityEngine;
 using UnityEngine.Rendering;
 

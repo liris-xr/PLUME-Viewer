@@ -98,10 +98,11 @@ namespace Liris.SymbolicFormulas.Tests
         public void FormulasBeyondTheLimitsDoNotCompile()
         {
             Assert.DoesNotThrow(() => SymbolicFormula.Compile(x => Sines(x, 64)));
-            Assert.Throws<ArgumentException>(() => SymbolicFormula.Compile(x => Sines(x, 65)), "65 instructions.");
+            Assert.AreEqual("The formula is too long: 65 operations, at most 64. Simplify it.",
+                Assert.Throws<ArgumentException>(() => SymbolicFormula.Compile(x => Sines(x, 65))).Message);
             Assert.DoesNotThrow(() => SymbolicFormula.Compile(x => SumOfMultiples(x, 31)));
-            Assert.Throws<ArgumentException>(() => SymbolicFormula.Compile(x => SumOfMultiples(x, 32)),
-                "33 values at once.");
+            Assert.AreEqual("The formula keeps too many values at once: 33, at most 32. Simplify it.",
+                Assert.Throws<ArgumentException>(() => SymbolicFormula.Compile(x => SumOfMultiples(x, 32))).Message);
         }
 
         private static SymbolicFloat Sines(SymbolicFloat x, int count)
@@ -121,8 +122,27 @@ namespace Liris.SymbolicFormulas.Tests
             Assert.Throws<InvalidOperationException>(() => _ = (SymbolicFloat)1, "No formula is being compiled.");
             SymbolicFloat leaked = default;
             SymbolicFormula.Compile(x => leaked = x);
-            Assert.Throws<InvalidOperationException>(() => SymbolicFormula.Compile(x => x + leaked));
-            Assert.Throws<InvalidOperationException>(() => SymbolicFormula.Compile(x => x + default(SymbolicFloat)));
+            AssertFailsWhileRead<InvalidOperationException>(() => SymbolicFormula.Compile(x => x + leaked));
+            AssertFailsWhileRead<InvalidOperationException>(() =>
+                SymbolicFormula.Compile(x => x + default(SymbolicFloat)));
+        }
+
+        [Test]
+        public void AFormulaThatThrowsFailsWhileBeingRead()
+        {
+            var exception = AssertFailsWhileRead<DivideByZeroException>(() =>
+                SymbolicFormula.Compile(x => x + 1 / int.Parse("0")));
+
+            Assert.AreEqual("The formula failed while being read: " + exception.InnerException.Message,
+                exception.Message);
+        }
+
+        private static ArgumentException AssertFailsWhileRead<TInner>(TestDelegate compile) where TInner : Exception
+        {
+            var exception = Assert.Throws<ArgumentException>(compile);
+            StringAssert.StartsWith("The formula failed while being read: ", exception.Message);
+            Assert.IsInstanceOf<TInner>(exception.InnerException);
+            return exception;
         }
 
         [Test]
