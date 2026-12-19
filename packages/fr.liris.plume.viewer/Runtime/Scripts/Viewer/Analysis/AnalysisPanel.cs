@@ -130,7 +130,8 @@ namespace PLUME.Viewer
 
             _results = new AnalysisResults<TParameters, TResult>(analysis, _player.Views, (result, number) =>
                     new ResultDescription(analysis.Title, number, CardOf(result).Source, result.TimeRange),
-                (result, name) => _player.Visualizers?.Open(result, name) ?? Array.Empty<IViewportView>());
+                (result, name) => _player.Visualizers?.Open(result, name) ?? Array.Empty<IViewportView>(),
+                CloseVisualizers);
             _results.Changed += DrawResults;
             _results.Added += OfferToLayers;
             _player.Layers.Changed += RefreshInLayers;
@@ -150,8 +151,6 @@ namespace PLUME.Viewer
         public override void Dispose()
         {
             _player.Layers.Changed -= RefreshInLayers;
-            foreach (var result in _results.All)
-                CloseVisualizers(result);
             _results.Dispose();
             _analysis.CancelGeneration();
         }
@@ -259,7 +258,7 @@ namespace PLUME.Viewer
                 var outcome = resultEntry.Q<Label>("result-outcome").AsWritten();
                 outcome.text = card.Outcome;
                 outcome.tooltip = card.OutcomeTooltip;
-                resultEntry.Q<Button>("delete-btn").clicked += () => Delete(result);
+                resultEntry.Q<Button>("delete-btn").clicked += () => _results.Delete(result);
 
                 var dataSets = result.DataSets;
                 var layerViews = _results.LayerViewsOf(result);
@@ -358,11 +357,12 @@ namespace PLUME.Viewer
                         if (layer.Contains(view))
                             layers.RemoveEntry(layer, view);
                         else
-                            layers.AddResult(view, new[] { layer }, null);
+                            _player.ResultPlacement.Add(view, new[] { layer }, null);
                     });
                 if (layers.All.Count > 0)
                     menu.AddSeparator();
-                menu.AddItem("New Layer", false, () => layers.AddResult(view, Array.Empty<AnalysisLayer>(), view.Name));
+                menu.AddItem("New Layer", false,
+                    () => _player.ResultPlacement.Add(view, Array.Empty<AnalysisLayer>(), view.Name));
                 menu.DropDown(addTo);
             };
             resultEntry.Q("result-controls").Insert(index, addTo);
@@ -403,22 +403,15 @@ namespace PLUME.Viewer
             if (views.Count == 0)
                 return;
 
-            var layers = _player.Layers;
+            var placement = _player.ResultPlacement;
             var root = (Root.panel ?? Viewport.Active?.Root.panel)?.visualTree;
-            if (layers.AfterGenerate == AfterGenerate.NewLayer || root == null)
-                layers.AddResult(views[0], Array.Empty<AnalysisLayer>(), views[0].Name);
+            if (placement.AfterGenerate == AfterGenerate.NewLayer || root == null)
+                placement.Add(views[0], Array.Empty<AnalysisLayer>(), views[0].Name);
             else
-                new AddToLayersDialog(layers, views[0], () => Delete(result)).Show(root);
+                new AddToLayersDialog(placement, views[0], () => _results.Delete(result)).Show(root);
         }
 
-        // Its visualizers closed, then its views removed from the viewports and the layers.
-        private void Delete(TResult result)
-        {
-            CloseVisualizers(result);
-            _results.Delete(result);
-        }
-
-        // Closes the data visualizers of the result and of its data sets, e.g. once it is deleted.
+        // Closes the data visualizers of the result and of its data sets, as the result is deleted.
         private void CloseVisualizers(TResult result)
         {
             _player.Visualizers?.Close(result);

@@ -17,6 +17,7 @@ namespace PLUME.Tests
 
         private ViewportViews _views;
         private AnalysisLayers _layers;
+        private ResultPlacement _placement;
         private FakeLayerView _heatmap;
         private FakeLayerView _scanpath;
         private FakeLayerView _position;
@@ -26,7 +27,8 @@ namespace PLUME.Tests
         public void SetUp()
         {
             _views = new ViewportViews(Array.Empty<IViewportView>());
-            _layers = new AnalysisLayers(_views, PrefsKey);
+            _layers = new AnalysisLayers(_views);
+            _placement = new ResultPlacement(_layers, _views, PrefsKey);
             // Of three analyses.
             _heatmap = new FakeLayerView("analysis/gaze", "Eye Gaze Heatmap 1");
             _scanpath = new FakeLayerView("visualizer/scanpath", "Scanpath 1");
@@ -147,14 +149,14 @@ namespace PLUME.Tests
             var first = Viewport();
             var second = Viewport();
 
-            var added = _layers.AddResult(_heatmap, Array.Empty<AnalysisLayer>(), "Gaze");
+            var added = _placement.Add(_heatmap, Array.Empty<AnalysisLayer>(), "Gaze");
 
             Assert.That(added.Single().Name, Is.EqualTo("Gaze"));
             Assert.That(first.Layer, Is.SameAs(added.Single()));
             Assert.That((buffers.Layer, showingOther.Layer, second.Layer),
                 Is.EqualTo(((AnalysisLayer)null, other, (AnalysisLayer)null)));
 
-            _layers.AddResult(_scanpath, added, null);
+            _placement.Add(_scanpath, added, null);
 
             Assert.That(second.Layer, Is.Null, "its layer already shown");
             Assert.That(first.ShownViews(), Is.EqualTo(new[] { _heatmap, _scanpath }));
@@ -166,7 +168,7 @@ namespace PLUME.Tests
             var gaze = _layers.Add("Gaze");
             _layers.AddEntry(gaze, _heatmap);
             var position = _layers.Add("Position");
-            var dialog = new AddToLayersDialog(_layers, _scanpath, () => Assert.Fail("discarded"));
+            var dialog = new AddToLayersDialog(_placement, _scanpath, () => Assert.Fail("discarded"));
             var root = new VisualElement();
             dialog.Show(root);
 
@@ -182,14 +184,14 @@ namespace PLUME.Tests
             Assert.That(_layers.All.Select(layer => layer.Name), Is.EqualTo(new[] { "Gaze", "Position", "Scanpath 1" }));
             Assert.That(ViewsOf(_layers.All[2]), Is.EqualTo(new[] { _scanpath }));
             Assert.That(root.childCount, Is.Zero, "closed");
-            Assert.That(_layers.AfterGenerate, Is.EqualTo(AfterGenerate.Ask), "asked again");
+            Assert.That(_placement.AfterGenerate, Is.EqualTo(AfterGenerate.Ask), "asked again");
         }
 
         [Test]
         public void TheDialog_OffersAddingOnlyOnceALayerIsTicked()
         {
             var gaze = _layers.Add("Gaze");
-            var dialog = new AddToLayersDialog(_layers, _position, () => { });
+            var dialog = new AddToLayersDialog(_placement, _position, () => { });
 
             dialog.NewLayer.value = false;
             dialog.Add();
@@ -205,29 +207,29 @@ namespace PLUME.Tests
         public void TheDialog_DiscardsTheResult_AddingItNowhere([Values] bool dontAskAgain)
         {
             var discarded = 0;
-            var dialog = new AddToLayersDialog(_layers, _position, () => discarded++);
+            var dialog = new AddToLayersDialog(_placement, _position, () => discarded++);
             dialog.DontAskAgain.value = dontAskAgain;
 
             dialog.Discard();
 
             Assert.That(discarded, Is.EqualTo(1));
             Assert.That(_layers.All, Is.Empty);
-            Assert.That(_layers.AfterGenerate, Is.EqualTo(dontAskAgain ? AfterGenerate.NewLayer : AfterGenerate.Ask));
+            Assert.That(_placement.AfterGenerate, Is.EqualTo(dontAskAgain ? AfterGenerate.NewLayer : AfterGenerate.Ask));
         }
 
         [Test]
         public void DontAskAgain_KeepsAddingToANewLayer_UntilChangedBack()
         {
-            var dialog = new AddToLayersDialog(_layers, _position, () => { });
+            var dialog = new AddToLayersDialog(_placement, _position, () => { });
             dialog.DontAskAgain.value = true;
 
             dialog.Add();
 
-            Assert.That(_layers.AfterGenerate, Is.EqualTo(AfterGenerate.NewLayer));
-            Assert.That(new AnalysisLayers(_views, PrefsKey).AfterGenerate, Is.EqualTo(AfterGenerate.NewLayer),
+            Assert.That(_placement.AfterGenerate, Is.EqualTo(AfterGenerate.NewLayer));
+            Assert.That(new ResultPlacement(_layers, _views, PrefsKey).AfterGenerate, Is.EqualTo(AfterGenerate.NewLayer),
                 "kept between sessions");
-            _layers.AfterGenerate = AfterGenerate.Ask;
-            Assert.That(new AnalysisLayers(_views, PrefsKey).AfterGenerate, Is.EqualTo(AfterGenerate.Ask));
+            _placement.AfterGenerate = AfterGenerate.Ask;
+            Assert.That(new ResultPlacement(_layers, _views, PrefsKey).AfterGenerate, Is.EqualTo(AfterGenerate.Ask));
         }
 
         [Test]

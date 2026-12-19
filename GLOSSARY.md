@@ -221,6 +221,12 @@ result's first view is added to the layers the user ticks, or to a new one named
 discarded (`AddToLayersDialog`), unless the user chose to always add it to a new layer (`AfterGenerate`). Layers last
 the session, as the results: a result deleted leaves every layer.
 
+**Result placement** (`ResultPlacement`):
+Where a **Result**'s views go as the user adds them to **Analysis layers**: on top of the layers chosen and of a new
+one if named, then shown by the first **Viewport** showing its render and no layer, unless one shows them already;
+with the After Generate preference, kept between sessions. Deleting a result (`AnalysisResults.Delete`) closes its
+**Data visualizers** and takes its views out of every layer.
+
 **Heatmap drawing** (`HeatmapDrawing`):
 How heatmap **Views** draw **Spatial values** on the objects of the **Replay** their **Viewport** shows:
 a whole object in the value of the nearest object up from it, a receiver's submeshes with materials of their own

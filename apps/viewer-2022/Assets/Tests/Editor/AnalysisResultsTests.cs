@@ -200,14 +200,17 @@ namespace PLUME.Tests
         public void TheVisualizersDrawingAResult_AreViewsOfItToo_NamedAfterIt_AndLeaveWithIt()
         {
             var visualizer = new FakeLayerView("visualizer/scanpath", "Scanpath");
+            var closed = new List<FillingResult>();
             using var results = new AnalysisResults<NoParameters, FillingResult>(_analysis, _views,
                 (_, number) => new ResultDescription("Test", number, "", default),
                 (_, name) =>
                 {
                     visualizer.NameOf = name;
                     return new IViewportView[] { visualizer };
-                });
+                }, closed.Add);
+            var layers = new AnalysisLayers(_views);
             var result = Generate();
+            var layer = layers.AddResult(visualizer, Array.Empty<AnalysisLayer>(), "Gaze").Single();
 
             Assert.That(results.LayerViewsOf(result), Is.EqualTo(new IViewportView[]
                 { results.ViewOf(result), visualizer }));
@@ -218,6 +221,8 @@ namespace PLUME.Tests
             results.Delete(result);
 
             CollectionAssert.DoesNotContain(_views.All, visualizer);
+            Assert.That(closed, Is.EqualTo(new[] { result }), "its visualizers closed");
+            Assert.That(layer.Entries, Is.Empty, "left every layer");
         }
 
         [Test]

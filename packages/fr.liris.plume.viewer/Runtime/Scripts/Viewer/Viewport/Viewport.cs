@@ -479,7 +479,7 @@ namespace PLUME.Viewer
             {
                 if (shown.Count > 1)
                 {
-                    var viewTitle = new Label(view.Name);
+                    var viewTitle = new Label(view.Name).AsWritten();
                     viewTitle.AddToClassList("module-section__title");
                     content.Add(viewTitle);
                 }

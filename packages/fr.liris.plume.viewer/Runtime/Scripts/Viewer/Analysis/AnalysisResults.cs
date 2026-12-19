@@ -18,6 +18,7 @@ namespace PLUME.Viewer
         private readonly ViewportViews _views;
         private readonly Func<TResult, int, ResultDescription> _describe;
         private readonly Func<TResult, Func<string>, IReadOnlyList<IViewportView>> _visualize;
+        private readonly Action<TResult> _closeVisualizers;
         private readonly List<TResult> _results = new();
 
         // The view of each result; listed by the viewports if they can show it.
@@ -35,14 +36,17 @@ namespace PLUME.Viewer
         /// <param name="describe">What a result is, for the user, given its number among the results, from 1.</param>
         /// <param name="visualize">Opens the visualizers drawing a result, given its name, as views; or null for none.
         /// </param>
+        /// <param name="closeVisualizers">Closes those visualizers, as the result is deleted; or null for none.</param>
         public AnalysisResults(Analysis<TParameters, TResult> module, ViewportViews views,
             Func<TResult, int, ResultDescription> describe,
-            Func<TResult, Func<string>, IReadOnlyList<IViewportView>> visualize = null)
+            Func<TResult, Func<string>, IReadOnlyList<IViewportView>> visualize = null,
+            Action<TResult> closeVisualizers = null)
         {
             _module = module;
             _views = views;
             _describe = describe;
             _visualize = visualize;
+            _closeVisualizers = closeVisualizers;
             _module.Generated += OnGenerated;
         }
 
@@ -76,12 +80,14 @@ namespace PLUME.Viewer
         public (string Text, string Destination, bool Failed)? ExportOf(TResult result) =>
             _exports.TryGetValue(result, out var export) ? export : null;
 
-        /// <summary>Deletes a result: the viewports showing it hide it, then it is released. The next ones are
-        /// numbered again.</summary>
+        /// <summary>Deletes a result: its visualizers are closed, its views leave every layer and the viewports
+        /// showing them, then it is released. The next ones are numbered again.</summary>
         public void Delete(TResult result)
         {
             if (!_results.Remove(result))
                 return;
+
+            _closeVisualizers?.Invoke(result);
 
             foreach (var view in ViewsOf(result).Concat(_visualizerViews.GetValueOrDefault(result) ??
                                                          Array.Empty<IViewportView>()))
@@ -122,10 +128,13 @@ namespace PLUME.Viewer
             Refresh();
         }
 
-        /// <summary>Hides the results from the viewports and releases them, e.g. once the viewer closes.</summary>
+        /// <summary>Closes the results' visualizers, hides the results from the viewports and releases them, e.g. once
+        /// the viewer closes.</summary>
         public void Dispose()
         {
             _module.Generated -= OnGenerated;
+            foreach (var result in _results)
+                _closeVisualizers?.Invoke(result);
             foreach (var view in _resultViews.Values.Concat(_dataSetViews.Values.SelectMany(views => views))
                          .Concat(_visualizerViews.Values.SelectMany(views => views)))
                 _views.Remove(view);

@@ -44,7 +44,7 @@ namespace PLUME.Viewer
             _ui = ui;
             _player = player;
             _analyses = analyses;
-            _layers = new LayersPanel(player.Layers, player.Views);
+            _layers = new LayersPanel(player.Layers, player.ResultPlacement, player.Views);
 
             Kinds = new[]
             {

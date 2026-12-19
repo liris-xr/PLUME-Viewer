@@ -16,13 +16,14 @@ namespace PLUME.Viewer
     {
         private const string StyleSheetPath = "UI/Styles/layers";
 
-        private readonly AnalysisLayers _layers;
+        private readonly ResultPlacement _placement;
         private readonly IViewportView _view;
         private readonly Action _discard;
 
-        public AddToLayersDialog(AnalysisLayers layers, IViewportView view, Action discard)
+        /// <param name="discard">Deletes the result.</param>
+        public AddToLayersDialog(ResultPlacement placement, IViewportView view, Action discard)
         {
-            _layers = layers;
+            _placement = placement;
             _view = view;
             _discard = discard;
 
@@ -44,7 +45,7 @@ namespace PLUME.Viewer
             dialog.Add(Text($"{view.Name} is ready", "dialog__title"));
             dialog.Add(Text("Add it to the analysis layers a viewport draws over its render:", "dialog__text"));
 
-            foreach (var layer in layers.All)
+            foreach (var layer in placement.Layers)
             {
                 var toggle = new Toggle(layer.Name);
                 toggle.AddToClassList("add-to-layers__layer");
@@ -58,7 +59,7 @@ namespace PLUME.Viewer
             NewLayer.AddToClassList("add-to-layers__layer");
             NewLayer.RegisterValueChangedCallback(_ => Refresh());
             // Its name unless a layer has it, numbered then.
-            NewLayerName.value = layers.All.Any(layer => layer.Name == view.Name) ? "" : view.Name;
+            NewLayerName.value = placement.Layers.Any(layer => layer.Name == view.Name) ? "" : view.Name;
             NewLayerName.AddToClassList("add-to-layers__name");
             NewLayerName.RegisterValueChangedCallback(_ => Refresh());
             newLayer.Add(NewLayer);
@@ -113,7 +114,7 @@ namespace PLUME.Viewer
 
             KeepPreference();
             Root.RemoveFromHierarchy();
-            _layers.AddResult(_view, LayerToggles.Where(choice => choice.Toggle.value).Select(choice => choice.Layer),
+            _placement.Add(_view, LayerToggles.Where(choice => choice.Toggle.value).Select(choice => choice.Layer),
                 NewLayer.value ? NewLayerName.value : null);
         }
 
@@ -128,7 +129,7 @@ namespace PLUME.Viewer
         private void KeepPreference()
         {
             if (DontAskAgain.value)
-                _layers.AfterGenerate = AfterGenerate.NewLayer;
+                _placement.AfterGenerate = AfterGenerate.NewLayer;
         }
 
         private bool Chosen => NewLayer.value || LayerToggles.Any(choice => choice.Toggle.value);
