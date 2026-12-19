@@ -244,7 +244,7 @@ namespace PLUME.Viewer
             if (Served == null)
                 return;
 
-            var camera = SeeingCameraAt(frame);
+            var camera = CameraAt(frame);
             var (from, to) = SpanOf(frame);
             var reading = Reading;
             var times = _actions.SampleTimesIn(from, to);
@@ -503,9 +503,30 @@ namespace PLUME.Viewer
 
             /// <summary>The times either part of the gaze is sampled in [from, to), in order: the eye tracker's rate.
             /// </summary>
-            public List<ulong> SampleTimesIn(ulong from, ulong to) =>
-                TimesIn(_positions, from, to).Concat(TimesIn(_rotations, from, to)).Distinct().OrderBy(time => time)
-                    .ToList();
+            public List<ulong> SampleTimesIn(ulong from, ulong to)
+            {
+                var times = new List<ulong>();
+                if (to <= from)
+                    return times;
+
+                // Read twice a frame: merged in one pass, not through LINQ.
+                var (positions, rotations) = (_positions.GetInTimeRange(from, to - 1),
+                    _rotations.GetInTimeRange(from, to - 1));
+                for (int p = 0, r = 0; p < positions.Count || r < rotations.Count;)
+                {
+                    var time = r == rotations.Count ||
+                               p < positions.Count && positions[p].Timestamp <= rotations[r].Timestamp
+                        ? positions[p].Timestamp
+                        : rotations[r].Timestamp;
+                    times.Add(time);
+                    while (p < positions.Count && positions[p].Timestamp == time)
+                        p++;
+                    while (r < rotations.Count && rotations[r].Timestamp == time)
+                        r++;
+                }
+
+                return times;
+            }
 
             /// <summary>Whether the record tells its devices' update times (see <see cref="GazeSample.HeldUntil"/>).
             /// </summary>
@@ -572,13 +593,6 @@ namespace PLUME.Viewer
                     _resolver.LeftOut(position.Payload.Name, position.Timestamp, headPose) ??
                     _resolver.LeftOut(rotation.Payload.Name, rotation.Timestamp, headPose));
             }
-
-            // The times of the samples in [from, to).
-            private static IEnumerable<ulong> TimesIn(IReadOnlySamplesSortedList<RawSample<InputAction>> samples,
-                ulong from, ulong to) =>
-                to > from
-                    ? samples.GetInTimeRange(from, to - 1).Select(sample => sample.Timestamp)
-                    : Enumerable.Empty<ulong>();
 
             // Why the record has no gaze samples of these actions, for the user, or null if it has some.
             private static string DescribeMissingSamples(
