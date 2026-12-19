@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using PLUME.UI.Element;
 using PLUME.Viewer.Visualizers;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -24,7 +25,7 @@ namespace PLUME.Viewer
         private readonly VisualElement _cover = new() { pickingMode = PickingMode.Ignore };
         private readonly VisualElement _legends = new() { pickingMode = PickingMode.Ignore };
         private readonly List<ColormapLegend> _legend = new();
-        private readonly Label _caption = new() { pickingMode = PickingMode.Ignore };
+        private readonly Label _caption = new Label { pickingMode = PickingMode.Ignore }.AsWritten();
 
         // From the bottom, each with how a screenshot draws it, none for the views' UI. The caption last, atop.
         private readonly (VisualElement Element, Action<IScreenshotCanvas> Draw)[] _layers;

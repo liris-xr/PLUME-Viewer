@@ -17,6 +17,7 @@ namespace PLUME.Viewer
         private static readonly List<string> AfterGenerateChoices = new() { "Ask", "Add to a new layer" };
 
         private readonly AnalysisLayers _layers;
+        private readonly ResultPlacement _placement;
         private readonly ViewportViews _views;
         private readonly DropdownField _afterGenerate = new("After Generate:", AfterGenerateChoices, 0)
         {
@@ -30,9 +31,10 @@ namespace PLUME.Viewer
 
         private readonly VisualElement _list = new();
 
-        public LayersPanel(AnalysisLayers layers, ViewportViews views)
+        public LayersPanel(AnalysisLayers layers, ResultPlacement placement, ViewportViews views)
         {
             _layers = layers;
+            _placement = placement;
             _views = views;
             Root.styleSheets.Add(Resources.Load<StyleSheet>(StyleSheetPath));
             Root.AddToClassList("layers-panel");
@@ -45,7 +47,7 @@ namespace PLUME.Viewer
             _afterGenerate.RegisterValueChangedCallback(evt =>
             {
                 if (evt.target == _afterGenerate)
-                    layers.AfterGenerate = (AfterGenerate)_afterGenerate.index;
+                    placement.AfterGenerate = (AfterGenerate)_afterGenerate.index;
             });
             toolbar.Add(_afterGenerate);
             Root.Add(toolbar);
@@ -56,6 +58,7 @@ namespace PLUME.Viewer
 
             // Results are renamed too.
             layers.Changed += Draw;
+            placement.Changed += Draw;
             views.Changed += Draw;
             Draw();
         }
@@ -66,12 +69,13 @@ namespace PLUME.Viewer
         public void Dispose()
         {
             _layers.Changed -= Draw;
+            _placement.Changed -= Draw;
             _views.Changed -= Draw;
         }
 
         private void Draw()
         {
-            _afterGenerate.SetValueWithoutNotify(AfterGenerateChoices[(int)_layers.AfterGenerate]);
+            _afterGenerate.SetValueWithoutNotify(AfterGenerateChoices[(int)_placement.AfterGenerate]);
             _empty.style.display = _layers.All.Count == 0 ? DisplayStyle.Flex : DisplayStyle.None;
             _list.Clear();
             foreach (var layer in _layers.All)

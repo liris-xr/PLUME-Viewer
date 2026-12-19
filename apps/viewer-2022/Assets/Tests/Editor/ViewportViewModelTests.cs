@@ -74,7 +74,7 @@ namespace PLUME.Tests
             _depth = new FakeView(BufferViewportView.IdOf(BufferView.Depth), "Depth", ViewportViews.Buffers);
             _normals = new FakeView(BufferViewportView.IdOf(BufferView.Normals), "Normals", ViewportViews.Buffers);
             _views = new ViewportViews(new IViewportView[] { _depth, _normals });
-            _layers = new AnalysisLayers(_views, AnalysisLayersTests.PrefsKey);
+            _layers = new AnalysisLayers(_views);
         }
 
         [TearDown]
@@ -83,7 +83,6 @@ namespace PLUME.Tests
             foreach (var viewport in _viewports)
                 viewport.Dispose();
             _viewports.Clear();
-            PlayerPrefs.DeleteKey(AnalysisLayersTests.PrefsKey);
         }
 
         private ViewportViewModel Viewport(string state = null)

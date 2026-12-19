@@ -82,6 +82,12 @@ namespace PLUME.Viewer.Player
         /// <summary>Whether an analysis is generating a result: one at a time, the playback paused meanwhile.</summary>
         public bool IsAnalysisGenerating { get; internal set; }
 
+        /// <summary>Where the results' views go in the layers as the user adds them, and the viewport showing them.
+        /// </summary>
+        public ResultPlacement ResultPlacement => _resultPlacement ??= new ResultPlacement(Layers, Views);
+
+        private ResultPlacement _resultPlacement;
+
         [RuntimeInitializeOnLoadMethod]
         public static void OnInitialize()
         {

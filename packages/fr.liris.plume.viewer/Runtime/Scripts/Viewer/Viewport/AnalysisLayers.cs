@@ -5,16 +5,6 @@ using UnityEngine;
 
 namespace PLUME.Viewer
 {
-    /// <summary>What becomes of a result once generated, without asking.</summary>
-    public enum AfterGenerate
-    {
-        /// <summary>Ask which layers to add it to, or to discard it.</summary>
-        Ask,
-
-        /// <summary>Add it to a new layer of its own.</summary>
-        NewLayer
-    }
-
     /// <summary>
     /// A named stack of views of results, of any analyses, e.g. a gaze heatmap under its scanpath, that a viewport
     /// shows over its render, from the bottom entry up. Changed through <see cref="AnalysisLayers"/>.
@@ -55,21 +45,10 @@ namespace PLUME.Viewer
     /// </summary>
     public sealed class AnalysisLayers
     {
-        private const string DefaultPrefsKey = "PLUME.Viewer.AfterGenerate";
-
-        private readonly ViewportViews _views;
-        private readonly string _prefsKey;
         private readonly List<AnalysisLayer> _layers = new();
 
-        public AnalysisLayers(ViewportViews views) : this(views, DefaultPrefsKey)
+        public AnalysisLayers(ViewportViews views)
         {
-        }
-
-        /// <param name="prefsKey">Where <see cref="AfterGenerate"/> is kept, e.g. one of a test.</param>
-        internal AnalysisLayers(ViewportViews views, string prefsKey)
-        {
-            _views = views;
-            _prefsKey = prefsKey;
             views.Removed += (view, _) => RemoveEverywhere(view);
         }
 
@@ -78,19 +57,6 @@ namespace PLUME.Viewer
 
         /// <summary>In the order they were added.</summary>
         public IReadOnlyList<AnalysisLayer> All => _layers;
-
-        /// <summary>What becomes of a result once generated, kept between sessions.</summary>
-        public AfterGenerate AfterGenerate
-        {
-            get => PlayerPrefs.GetInt(_prefsKey, 0) == (int)AfterGenerate.NewLayer
-                ? AfterGenerate.NewLayer
-                : AfterGenerate.Ask;
-            set
-            {
-                PlayerPrefs.SetInt(_prefsKey, (int)value);
-                Changed?.Invoke();
-            }
-        }
 
         /// <param name="name">Made unique, e.g. "Eye Gaze 1 (2)"; empty for "Layer 1".</param>
         public AnalysisLayer Add(string name = null)
@@ -163,10 +129,8 @@ namespace PLUME.Viewer
             Changed?.Invoke();
         }
 
-        /// <summary>
-        /// Adds a new result's view on top of the layers chosen for it and of a new layer, if named; then, unless a
-        /// viewport shows one of them, the first viewport showing its render and no layer shows the first of them.
-        /// </summary>
+        /// <summary>Adds a result's view on top of the layers chosen for it and of a new layer, if named; see
+        /// <see cref="ResultPlacement.Add"/> for the viewport then showing them.</summary>
         /// <param name="newLayer">The name of a new layer to add it to, or null for none.</param>
         /// <returns>The layers it was added to, the new one last.</returns>
         public IReadOnlyList<AnalysisLayer> AddResult(IViewportView view, IEnumerable<AnalysisLayer> layers,
@@ -177,12 +141,6 @@ namespace PLUME.Viewer
                 chosen.Add(Add(newLayer));
             foreach (var layer in chosen)
                 AddEntry(layer, view);
-
-            var viewports = _views.Viewports;
-            if (chosen.Count > 0 && !viewports.Any(viewport => chosen.Contains(viewport.Layer)) &&
-                viewports.FirstOrDefault(viewport => viewport.Kind == ViewKind.Rgb && viewport.Layer == null) is
-                    { } free)
-                free.ShowLayer(chosen[0]);
 
             return chosen;
         }
