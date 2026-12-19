@@ -553,8 +553,8 @@ namespace PLUME.Tests
             // The eye turning 20°/s for 0.5 s, then 300°/s for 30 ms, then still, at the rate.
             var times = Times(0, 1).ToList();
             float Yaw(double t) => t < 0.5 ? 20 * (float)t : t < 0.53 ? 10 + 300 * (float)(t - 0.5) : 19;
-            var samples = times.Select(t => new TimedDirection(t, Quaternion.Euler(0, Yaw(t), 0) * Vector3.forward))
-                .ToArray();
+            var samples = times.Select(t => new Moment
+                { Time = t, EyeInHead = Quaternion.Euler(0, Yaw(t), 0) * Vector3.forward }).ToArray();
             var sorted = Array.Empty<float>();
             float SpeedAt(double time) => EyeVelocity.Speed(samples, 0, samples.Length,
                 times.FindIndex(t => t >= time), 0.015 + 1e-6, 0.075, ref sorted);

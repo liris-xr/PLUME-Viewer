@@ -115,13 +115,13 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             parameters ??= new FixationParameters();
             var count = samples.Count;
             var halfWindow = parameters.VelocityWindow / 2 + 1e-6;
-            var inHead = new TimedDirection[count];
+            var inHead = new Moment[count];
             // The gaze in the world, in place of the eye in the head, for its velocity there.
-            var inWorld = new TimedDirection[count];
+            var inWorld = new Moment[count];
             for (var i = 0; i < count; i++)
             {
-                inHead[i] = new TimedDirection(samples[i].Time, samples[i].EyeInHead);
-                inWorld[i] = new TimedDirection(samples[i].Time, samples[i].Gaze);
+                inHead[i] = new Moment { Time = samples[i].Time, EyeInHead = samples[i].EyeInHead };
+                inWorld[i] = new Moment { Time = samples[i].Time, EyeInHead = samples[i].Gaze };
             }
 
             var sorted = Array.Empty<float>();
@@ -215,23 +215,15 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         }
     }
 
-    /// <summary>A gaze direction at a time, in seconds, as the velocity filter reads it.</summary>
-    internal interface ITimedDirection
+    /// <summary>A gaze sample kept by the detector: its time, its gaze's direction in the head, read by the velocity
+    /// filter; its motion over what it looks at, and in the world, and where it lands.</summary>
+    internal struct Moment
     {
-        double Time { get; }
-        Vector3 Direction { get; }
-    }
-
-    internal readonly struct TimedDirection : ITimedDirection
-    {
-        public TimedDirection(double time, Vector3 direction)
-        {
-            Time = time;
-            Direction = direction;
-        }
-
-        public double Time { get; }
-        public Vector3 Direction { get; }
+        public double Time;
+        public Vector3 EyeInHead;
+        public Vector2 Path;
+        public Vector2 WorldPath;
+        public PursuitPoint Point;
     }
 
     /// <summary>
@@ -247,8 +239,8 @@ namespace PLUME.Viewer.Analyses.GazeFixations
 
         // The eye's speed in the head at a sample less its median velocity within MedianTime on either side, not
         // across a gap, in degrees per second.
-        public static float Speed<T>(T[] moments, int first, int count, int index, double halfWindow, double maxGap,
-            ref float[] sorted) where T : struct, ITimedDirection
+        public static float Speed(Moment[] moments, int first, int count, int index, double halfWindow, double maxGap,
+            ref float[] sorted)
         {
             var time = moments[index].Time;
             var from = index;
@@ -287,8 +279,8 @@ namespace PLUME.Viewer.Analyses.GazeFixations
         // The velocity of the eye in the head at a sample, in degrees per second: the slope of the least-squares line
         // through the gaze's directions in the head within half the velocity window on either side, at least its
         // neighbours, not across a gap (a Savitzky-Golay differentiator, on uneven times).
-        public static Vector3 Velocity<T>(T[] moments, int first, int count, int index, double halfWindow,
-            double maxGap) where T : struct, ITimedDirection
+        public static Vector3 Velocity(Moment[] moments, int first, int count, int index, double halfWindow,
+            double maxGap)
         {
             var time = moments[index].Time;
             var from = index;
@@ -312,7 +304,7 @@ namespace PLUME.Viewer.Analyses.GazeFixations
             {
                 var dt = moments[i].Time - time - meanTime;
                 spread += dt * dt;
-                slope += (float)dt * moments[i].Direction;
+                slope += (float)dt * moments[i].EyeInHead;
             }
 
             return spread > 0 ? slope * (float)(Mathf.Rad2Deg / spread) : Vector3.zero;

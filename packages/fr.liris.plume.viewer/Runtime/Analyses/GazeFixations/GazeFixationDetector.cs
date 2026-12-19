@@ -832,19 +832,6 @@ namespace PLUME.Viewer.Analyses.GazeFixations
                    anchor.Target == FixationTarget.Object && Holds(earlier.MergedInWorld(later));
         }
 
-        // A sample kept: its time, its gaze's direction in the head, its motion over what it looks at, where it lands.
-        private struct Moment : ITimedDirection
-        {
-            public double Time;
-            public Vector3 EyeInHead;
-            public Vector2 Path;
-            public Vector2 WorldPath;
-            public PursuitPoint Point;
-
-            double ITimedDirection.Time => Time;
-            Vector3 ITimedDirection.Direction => EyeInHead;
-        }
-
         // The last sample on a thing hit, to measure the gaze's motion over it from.
         private struct LastLanding
         {
