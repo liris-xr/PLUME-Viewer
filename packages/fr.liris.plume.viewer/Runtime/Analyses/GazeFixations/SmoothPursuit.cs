@@ -1,0 +1,62 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace PLUME.Viewer.Analyses.GazeFixations
+{
+    /// <summary>Where a gaze sample lands, kept on what it hits to be placed in any frame (see
+    /// <see cref="AnchoredSpot.PlaceIn(Frame)"/>).</summary>
+    public readonly struct PursuitPoint
+    {
+        internal PursuitPoint(double time, AnchoredSpot spot, Vector3 eye, Vector3 gaze)
+        {
+            Time = time;
+            Spot = spot;
+            Eye = eye;
+            Gaze = gaze;
+        }
+
+        /// <summary>In seconds from the record's start.</summary>
+        public double Time { get; }
+
+        /// <summary>Where it lands, on what it hits: for the sky, the gaze's direction.</summary>
+        public AnchoredSpot Spot { get; }
+
+        /// <summary>The eye, in the world.</summary>
+        public Vector3 Eye { get; }
+
+        /// <summary>The gaze's direction, in the world.</summary>
+        public Vector3 Gaze { get; }
+    }
+
+    /// <summary>Gaze samples in a row that move steadily in the world as the eye follows a target, neither a fixation
+    /// nor a saccade (see <see cref="GazeFixationDetector"/>): a spot of an object that moves, the gaze held on it, or
+    /// something moving over what the gaze looks at.</summary>
+    public sealed class SmoothPursuit : GazeEvent
+    {
+        internal SmoothPursuit(double start, double end, FixationTarget target, RecordedObject<GameObject> obj,
+            IReadOnlyList<PursuitPoint> path, float meanVelocity) : base(start, end)
+        {
+            Target = target;
+            Object = obj;
+            Path = path;
+            MeanVelocity = meanVelocity;
+        }
+
+        /// <summary>What most of its samples hit.</summary>
+        public override FixationTarget Target { get; }
+
+        /// <summary>The object most of its samples hit, followed or moved over by the gaze; empty unless
+        /// <see cref="Target"/> is an object.</summary>
+        public override RecordedObject<GameObject> Object { get; }
+
+        /// <summary>Where the gaze went, from its first sample to its last, its points at least 1° apart.</summary>
+        public IReadOnlyList<PursuitPoint> Path { get; }
+
+        /// <summary>The speed of the gaze, in degrees per second, from the eye: of the spot it follows in the world, or
+        /// over what it looks at.</summary>
+        public float MeanVelocity { get; }
+
+        /// <summary>How far the gaze went, in degrees, from the eye.</summary>
+        public float AngularLength => MeanVelocity * (float)Duration;
+    }
+}

@@ -441,12 +441,15 @@ namespace PLUME.Viewer.Pickers
         /// <param name="drawn">Renderers, terrains and graphics; any other component is not drawn.</param>
         /// <param name="color">The color of each drawn component, by its index.</param>
         /// <param name="setUp">Sets more properties of a component, before it is drawn.</param>
+        /// <param name="secondTarget">Of the size of the target, for a pass writing two targets; none when null.
+        /// </param>
         public static void Draw(RenderTexture target, Matrix4x4 view, Matrix4x4 projection,
             IReadOnlyList<Component> drawn, Func<int, Vector4> color, Material material, int pass,
-            Action<CommandBuffer, Component> setUp = null)
+            Action<CommandBuffer, Component> setUp = null, RenderTexture secondTarget = null)
         {
             CommandBuffer.Clear();
-            Record(CommandBuffer, target, view, projection, drawn, color, material, pass, setUp);
+            Record(CommandBuffer, target, view, projection, drawn, color, material, pass, setUp,
+                secondTarget: secondTarget);
             Graphics.ExecuteCommandBuffer(CommandBuffer);
         }
 
@@ -456,9 +459,13 @@ namespace PLUME.Viewer.Pickers
         /// or null for it.</param>
         public static void Record(CommandBuffer cmd, RenderTexture target, Matrix4x4 view, Matrix4x4 projection,
             IReadOnlyList<Component> drawn, Func<int, Vector4> color, Material material, int pass,
-            Action<CommandBuffer, Component> setUp = null, Func<Component, int, Material> materialOf = null)
+            Action<CommandBuffer, Component> setUp = null, Func<Component, int, Material> materialOf = null,
+            RenderTexture secondTarget = null)
         {
-            cmd.SetRenderTarget(target);
+            if (secondTarget == null)
+                cmd.SetRenderTarget(target);
+            else
+                cmd.SetRenderTarget(new RenderTargetIdentifier[] { target, secondTarget }, target.depthBuffer);
             cmd.ClearRenderTarget(true, true, Color.clear);
             cmd.SetGlobalMatrix(ViewProjectionProperty, GL.GetGPUProjectionMatrix(projection, true) * view);
             var quads = 0;

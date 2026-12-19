@@ -6,6 +6,7 @@ using PLUME.Sample;
 using PLUME.Sample.Unity;
 using PLUME.Viewer;
 using PLUME.Viewer.Analyses.EyeGaze;
+using PLUME.Viewer.Analyses.GazeFixations;
 using PLUME.Viewer.Analyses.Position;
 using PLUME.Viewer.Player;
 using PLUME.Viewer.Samples.ControllerPointing;
@@ -184,6 +185,11 @@ namespace PLUME.Tests
             AssertIndependentOfTheViewer(() => new EyeGazeHeatmap(), () => new EyeGazeHeatmapParameters
                 { Gaze = Gaze(), Granularity = EyeGazeGranularity.Surface, Receivers = Planes },
                 result => Values(result.GazeDuration));
+
+        [Test]
+        public void AScanpath_IsIndependentOfTheViewer() =>
+            AssertIndependentOfTheViewer(() => new ScanpathAnalysis(), () => new ScanpathParameters { Gaze = Gaze() },
+                result => result.Events.ToCsv());
 
         [Test]
         public void TheControllerPointingSample_IsIndependentOfTheViewer([Values] PointingMode mode) =>

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using NUnit.Framework;
 using PLUME.Sample;
 using PLUME.Sample.Unity;
@@ -149,13 +150,14 @@ namespace PLUME.Tests
         }
 
         // What the gaze hits at each frame held in [start, end], in order: its XR camera an object of its own, with a
-        // camera drawing those layers from that near plane, each frame set up first.
+        // camera drawing those layers from that near plane, each frame set up first; read once all are drawn when
+        // later.
         private List<PickHit?> GazeHits(ulong start, ulong end, Action<Viewer.Frame> setUp = null, float near = 0.3f,
-            int cullingMask = ~0, bool cameraObjectsSeen = false)
+            int cullingMask = ~0, bool cameraObjectsSeen = false, bool later = false)
         {
             var gaze = new GazeSource(_record, XRCamera, GazePosition, GazeRotation, EyeGazeCoordinateSystem.World,
                 cameraObjectsSeen: cameraObjectsSeen);
-            var hits = new List<PickHit?>();
+            var hits = new List<Task<PickHit?>>();
             var queries = Queries(start, end);
             RecordQueriesTests.Run(queries, queries.HeldFrames(frame =>
             {
@@ -166,9 +168,13 @@ namespace PLUME.Tests
                 camera.nearClipPlane = near;
                 camera.cullingMask = cullingMask;
                 setUp?.Invoke(frame);
-                hits.Add(gaze.At(frame) is { } eye ? gaze.Pick(frame, eye.Pose) : null);
+                hits.Add(gaze.At(frame) is not { } eye ? Task.FromResult<PickHit?>(null)
+                    : later ? gaze.PickAsync(frame, eye.Pose)
+                    : Task.FromResult(gaze.Pick(frame, eye.Pose)));
             }));
-            return hits;
+            AsyncGPUReadback.WaitAllRequests();
+            Assert.That(hits.All(hit => hit.IsCompleted), "every pick read");
+            return hits.Select(hit => hit.Result).ToList();
         }
 
         [Test]
@@ -303,6 +309,23 @@ namespace PLUME.Tests
             Assert.That(hits[0]?.Distance, Is.EqualTo(1).Within(1e-3));
         }
 
+        // Each frame's picks read once the replay moved on, as the detection of fixations reads them.
+        [Test]
+        public void TheGazesPicksReadLater_HitWhatItsPicksHit()
+        {
+            Gaze(5, Vector3.up, Down);
+            Gaze(25, new Vector3(8, 1, 0), Down);
+
+            var later = GazeHits(10, 35, later: true);
+
+            Assert.That(later.Select(hit => (hit?.Object, hit?.Point, hit?.Normal, hit?.Distance, hit?.SurfacePoint)),
+                Is.EqualTo(GazeHits(10, 35)
+                    .Select(hit => (hit?.Object, hit?.Point, hit?.Normal, hit?.Distance, hit?.SurfacePoint))));
+            Assert.That(later.All(hit => hit?.SurfacePoint != null), "the point of the surface hit, for the fixations");
+            Assert.That(later.Select(hit => hit?.Object.Guid), Is.EqualTo(new Guid?[]
+                { RecordQueriesTests.Parent, RecordQueriesTests.Parent, RecordQueriesTests.Child }));
+        }
+
         [Test]
         public void TheGaze_HitsFromItsCamerasNearPlaneOn([Values(0.1f, 0.25f)] float near)
         {
@@ -400,6 +423,70 @@ namespace PLUME.Tests
             Assert.That(hits.Count, Is.EqualTo(2));
             Assert.That(hits[0]?.Renderer.name, Is.EqualTo("Parent"));
             Assert.That(hits[1], Is.Null);
+        }
+
+        // A gaze grazing past a small object onto what is behind it, as the eye tracker's inaccuracy has it, looks at
+        // that object.
+        [TestCase(0.5f, true)]
+        [TestCase(2f, false)]
+        public void APickWithATolerance_HitsAnObjectInFrontWithinIt_AlongTheRay(float degrees, bool onChild)
+        {
+            var hits = new List<(Task<PickHit?> Tolerant, Task<PickHit?> Exact, Vector3 Origin)>();
+
+            // Down from 0.5 m above the child's plane, 0.5 m above the parent's, past its edge along x then along z.
+            var queries = Queries(10, 15);
+            RecordQueriesTests.Run(queries, queries.HeldFrames(frame =>
+            {
+                var child = frame.ObjectOf(RecordQueriesTests.ChildObject);
+                child.transform.position = new Vector3(-0.3f, 0.5f, -0.3f);
+                var corner = child.GetComponent<Renderer>().bounds.max;
+                var past = 0.5f * Mathf.Tan(degrees * Mathf.Deg2Rad);
+                foreach (var edge in new[] { new Vector3(corner.x, 0.5f, -0.3f), new Vector3(-0.3f, 0.5f, corner.z) })
+                {
+                    var origin = edge + new Vector3(edge.x == corner.x ? past : 0, 0.5f, edge.z == corner.z ? past : 0);
+                    var ray = new Ray(origin, Vector3.down);
+                    hits.Add((frame.PickAsync(ray, ~0, 1), frame.PickAsync(ray), origin));
+                }
+            }));
+            AsyncGPUReadback.WaitAllRequests();
+
+            Assert.That(hits, Has.Count.EqualTo(2));
+            foreach (var (tolerant, exact, origin) in hits)
+            {
+                Assert.That(exact.Result?.Renderer.name, Is.EqualTo("Parent"), "the ray alone");
+                var hit = tolerant.Result!.Value;
+                Assert.That(hit.Renderer.name, Is.EqualTo(onChild ? "Child" : "Parent"));
+                if (onChild)
+                    Assert.That(hit.Point, Is.EqualTo(origin + 0.5f * Vector3.down).Using(Vector3EqualityComparer(1e-3f)),
+                        "along the ray, at its distance");
+                else
+                    Assert.That(hit.Point, Is.EqualTo(exact.Result.Value.Point).Using(Vector3EqualityComparer(1e-3f)));
+            }
+        }
+
+        private static IEqualityComparer<Vector3> Vector3EqualityComparer(float tolerance) =>
+            new UnityEngine.TestTools.Utils.Vector3EqualityComparer(tolerance);
+
+        [Test]
+        public void ACone_HitsItsCentre_UnlessAnObjectIsInFrontWithinIt_ByATenthOfItsDistance()
+        {
+            // 7 by 7 texels: x the distance, y the id; the far one 2 m away, id 1, everywhere.
+            Vector4[] Cone(params (int X, int Y, float Distance, int Id)[] texels)
+            {
+                var cone = Enumerable.Repeat(new Vector4(2, 1, 0, 0), 49).ToArray();
+                foreach (var (x, y, distance, id) in texels)
+                    cone[y * 7 + x] = new Vector4(distance, id, 0, 0);
+                return cone;
+            }
+
+            Assert.That(VisibilityBuffer.ConeTexel(Cone(), 7), Is.EqualTo((3, 3)));
+            Assert.That(VisibilityBuffer.ConeTexel(Cone((6, 3, 1, 2), (5, 3, 1.5f, 2)), 7), Is.EqualTo((5, 3)),
+                "the nearer one's texel nearest the centre");
+            Assert.That(VisibilityBuffer.ConeTexel(Cone((5, 3, 1.85f, 2)), 7), Is.EqualTo((3, 3)), "touching");
+            Assert.That(VisibilityBuffer.ConeTexel(Cone((6, 6, 1, 2)), 7), Is.EqualTo((3, 3)), "outside the cone");
+            var sky = new Vector4[49];
+            sky[3] = new Vector4(5, 1, 0, 0);
+            Assert.That(VisibilityBuffer.ConeTexel(sky, 7), Is.EqualTo((3, 0)), "the sky at its centre");
         }
 
         // The viewports draw and pick what VisibilityBuffer collects, as the user's hidden objects leave it.
@@ -636,6 +723,47 @@ namespace PLUME.Tests
         }
 
         [Test]
+        public void ARay_GivesThePointOfTheSurfaceHit_AsItsTriangleAndBarycentricCoordinates()
+        {
+            // Down on the child's plane, scaled by 2 at 2 along x at the frame at 0: at (0.125, 0, 0.05) in its mesh,
+            // in its second triangle, of the vertices 0, 2 and 3, as the address views show it.
+            var hits = Raycasts(0, 5, (_, cast) => cast(new Ray(new Vector3(2.25f, 1, 0.1f), Vector3.down)));
+
+            var surface = hits.Single()!.Value.SurfacePoint!.Value;
+            Assert.That(surface.Renderer, Is.EqualTo(new RecordedObject<Renderer>(RecordQueriesTests.Child)));
+            Assert.That(surface.Sample.TriangleIndex, Is.EqualTo(1));
+            var b = surface.Sample.BarycentricCoordinate;
+            Assert.That(Vector3.Distance(b, new Vector3(0.375f, 0.55f, 0.075f)), Is.LessThan(1e-3));
+            // In Unity's convention, RaycastHit's: weighting the triangle's corners in index order.
+            var corners = _plane.triangles.Skip(3).Take(3).Select(index => _plane.vertices[index]).ToArray();
+            Assert.That(Vector3.Distance(b.x * corners[0] + b.y * corners[1] + b.z * corners[2],
+                new Vector3(0.125f, 0, 0.05f)), Is.LessThan(1e-3));
+        }
+
+        [Test]
+        public void APointPicked_IsLocatedOnItsSurface_AsItsObjectMoves_OrNotOnceItsTriangleIsGone()
+        {
+            // Down on the child's plane at the frame at 0, the child at 2 along x, located there and at the frame at
+            // 10, the child at 4; with a triangle its mesh does not have, as once the record changed it.
+            SurfacePoint? picked = null;
+            var located = new List<(Vector3 Position, Vector3 Normal)?>();
+            var queries = Queries(0, 15);
+            RecordQueriesTests.Run(queries, queries.HeldFrames(frame =>
+            {
+                picked ??= frame.Pick(new Ray(new Vector3(2.25f, 1, 0.1f), Vector3.down))?.SurfacePoint;
+                located.Add(frame.Locate(picked!.Value));
+                located.Add(frame.Locate(new SurfacePoint(picked.Value.Renderer, new MeshSample(2, Vector3.right))));
+            }));
+
+            Assert.That(located, Has.Count.EqualTo(4));
+            Assert.That(Vector3.Distance(located[0]!.Value.Position, new Vector3(2.25f, 0, 0.1f)), Is.LessThan(1e-3));
+            Assert.That(located[1], Is.Null);
+            Assert.That(Vector3.Distance(located[2]!.Value.Position, new Vector3(4.25f, 0, 0.1f)), Is.LessThan(1e-3));
+            Assert.That(Vector3.Distance(located[2]!.Value.Normal, Vector3.up), Is.LessThan(1e-3));
+            Assert.That(located[3], Is.Null);
+        }
+
+        [Test]
         public void ARay_HitsOnlyTheLayersOfItsMask()
         {
             // The child's plane 0.5 m above the parent's, on layer 3: a ray down through both, on every layer, then on
@@ -761,6 +889,7 @@ namespace PLUME.Tests
 
             Assert.That(hit.Object.Guid, Is.EqualTo(Panel));
             Assert.That(hit.Renderer, Is.Null);
+            Assert.That(hit.SurfacePoint, Is.Null, "no mesh");
             Assert.That(hit.Distance, Is.EqualTo(0.5f).Within(1e-3));
             Assert.That(Vector3.Distance(hit.Normal, Vector3.up), Is.LessThan(1e-3));
         }

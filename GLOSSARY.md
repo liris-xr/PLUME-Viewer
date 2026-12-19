@@ -21,7 +21,8 @@ The record keeps nanoseconds: an addon sees seconds only, e.g. of its markers (`
 **Frame** (`Frame`):
 A frame of the record as an **Analysis** replays it (`Record.ReplayFramesAsync`), at its time, with the seconds it
 holds in a **Time range**, until the next frame (`Duration`). The range's start holds the last frame before it. It finds
-the objects replayed then (`Find`), picks along rays (`Pick`), each hitting a **Pick hit** or nothing, and can hide
+the objects replayed then (`Find`), picks along rays (`Pick`), each hitting a **Pick hit** or nothing, locates
+**Surface points** as the surfaces are then (`Locate`), and can hide
 objects (`Hide`): they and their children are left out of its **Projections**, **Regions**, rays and gaze hits in that
 frame only, neither blocking nor receiving, e.g. a caster's body, or the objects the Position and Eye Gaze heatmaps
 ignore ("Ignored"). Valid only during its iteration.
@@ -107,7 +108,17 @@ of the canvases in the scene, not that of overlay canvases, drawn over the scree
 
 **Pick hit** (`PickHit`):
 The surface a ray sees first in a **Visibility buffer**: the object, its renderer (none for a terrain or UI), the point,
-the face's normal and the distance. Whatever is drawn is hit, opaque or transparent.
+the face's normal and the distance, and on a mesh, the **Surface point** hit. Whatever is drawn is hit, opaque or
+transparent.
+
+**Mesh sample** (`MeshSample`):
+A point on a mesh: a triangle and barycentric coordinates in it, in Unity's convention (`RaycastHit.triangleIndex`,
+`barycentricCoordinate`), 8 bytes.
+
+**Surface point** (`SurfacePoint`):
+A **Mesh sample** of a mesh renderer or a skinned mesh renderer, as a **Pick hit** gives it: a **Frame** locates it on the
+surface as it is then (`Locate`), where it moved or deformed to, e.g. on a skinned hand; nowhere once its renderer or
+triangle is gone.
 
 **Sampler** (`SurfaceSampler`, `ObjectSampler`):
 Where a heatmap keeps its values on the mesh of one receiver, and what is done to values there: adding through a
@@ -127,7 +138,7 @@ the same from frame to frame have one; a line, trail, particle or billboard rend
 
 **Granularity** (`EyeGazeGranularity`):
 The sample points of the Eye Gaze heatmap's **Spatial values**: each object as a whole, or the samples of a
-**Sampler**, mesh vertices or points over surfaces.
+**Sampler**, mesh vertices or points over surfaces; its gaze duration, or with Fixations its fixation time.
 
 ## Gaze
 
@@ -147,6 +158,44 @@ How a **Gaze source** is read, decided once for its whole record: no gaze, its f
 chosen by the user, or the head pose needing the user's OK then accepted; and why, e.g. OpenXR eye gaze in the rig's
 tracking space. The user's choice is the source's (`GazeChoices`): it follows the source into every panel reading it. A
 sample unusable at its moment, e.g. while tracking is lost or right after a recenter, is left out; the frame holds.
+
+**Saccade**:
+Gaze samples in a row whose eye turns in the head faster than 70°/s (I-VDT, Komogortsev and Karpov 2013), its velocity
+the slope of the line fitted to the gaze's direction in the head over 30 ms around each sample (a Savitzky-Golay filter),
+two samples at least: neither a **Gaze fixation** nor a **Smooth pursuit**, whatever the world does.
+
+**Gaze fixation** (`GazeFixation`):
+Gaze samples in a row that stay on one spot of what they hit, the spot kept from the first **Surface point** hit, in the
+frame of its object (surface-anchored I-DT), or where the object is when the point cannot be located: within 1° of the
+gaze from the eye, lasting at least 100 ms, not moving over what it looks at as a **Smooth pursuit**. Following a spot of
+a moving or deforming object, or holding a spot while the head turns, is one gaze fixation. A **Saccade** leaves the
+spot, so the dispersion bounds it, to the sample. Found, with smooth pursuits and saccades, by one detector
+(`GazeFixationDetector`, I-VDT) by the rules of one group of parameters (`FixationParameters`, an **Optional parameter
+group** of the Eye Gaze heatmap), each kept on its object's surface: the Eye Gaze heatmap with Fixations counts each
+fixation's time at its spot, and the fixations per object; the **Scanpath** lists them in order.
+
+**Smooth pursuit** (`SmoothPursuit`):
+Gaze samples in a row, neither in a **Gaze fixation** nor in a **Saccade**, lasting at least 100 ms, whose gaze moves
+over what it looks at steadily at 2 to 30°/s, its speed at least 3 times its uncertainty from the eye tracker's noise:
+the eye following something moving over a surface, not a spot of a moving object, which is a fixation. Its motion is
+measured from the eye against where the gaze landed, re-placed as what it landed on is now. Its path is the points it
+landed on, kept on their surfaces like a fixation's spot.
+
+**Gaze event** (`GazeEvent`, `GazeEvents`):
+A **Gaze fixation** or a **Smooth pursuit**: a start, an end, what most of its samples hit and its name. The detector
+finds the gaze events of a time range as one list in the order they came, with the noise of the gaze it adapted to, the
+dispersion it held fixations within, and the warning when that is wider than asked.
+
+**Anchored spot** (`AnchoredSpot`):
+Where the gaze landed, kept on what it landed on, placed in any **Frame** by one rule: on its object's **Surface point**
+as the surface moves and deforms, else where the object is, nowhere while the object is gone; static in the world on
+unidentified geometry or a spot in the world; on the sky, a direction, at infinity from any eye. A **Gaze fixation**'s
+spot, a **Smooth pursuit**'s path, and the detector's last landing on each thing are anchored spots.
+
+**Scanpath** (`ScanpathAnalysis`, `Scanpath`):
+The **Gaze fixations** and **Smooth pursuits** of a time range in the order they came, with the saccade to each: an
+analysis whose **Result** is their table, drawn by the Scanpath visualizer as discs, pursuit paths and saccades where
+the surfaces are at the replayed time.
 
 ## Viewports
 

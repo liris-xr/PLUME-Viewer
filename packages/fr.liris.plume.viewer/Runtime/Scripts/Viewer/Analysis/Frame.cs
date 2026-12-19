@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using PLUME.Viewer.Player;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -125,12 +126,48 @@ namespace PLUME.Viewer
         /// draws on the layers of <paramref name="layerMask"/>, as <c>Physics.Raycast</c> takes it, each LOD group at
         /// its finest level, faces seen from the front only, through the objects hidden so far (see
         /// <see cref="Hide{T}(RecordedObject{T})"/>). It draws the ray and waits for the GPU, one round trip per call.
+        /// The hit's <see cref="PickHit.SurfacePoint"/> is drawn in the same pass.
         /// </summary>
         /// <param name="layerMask">The layers hit, e.g. a camera's culling mask; all by default.</param>
         public PickHit? Pick(Ray ray, int layerMask = ~0)
         {
             CheckValid();
-            return VisibilityBuffer.Pick(Context, ray, layerMask, IsHidden);
+            var hit = VisibilityBuffer.Pick(Context, ray, layerMask, IsHidden);
+            if (hit?.SurfacePoint is { } surfacePoint)
+                SurfaceLocator.Seed(this, surfacePoint, hit.Value.Point, hit.Value.Normal);
+            return hit;
+        }
+
+        /// <summary>
+        /// What <see cref="Pick"/> finds, drawn in this frame but without waiting for the GPU: the hit completes a few
+        /// frames later, or at once by <c>AsyncGPUReadback.WaitAllRequests</c>, once the replay moved on, so that many
+        /// picks wait for the GPU once in all, e.g. all those of a generation. Its renderer may be destroyed by then.
+        /// </summary>
+        /// <param name="layerMask">The layers hit, e.g. a camera's culling mask; all by default.</param>
+        /// <param name="tolerance">In degrees: the surface of an object in front of what the ray hits, within that
+        /// angle of it, is hit instead, its point nearest the ray, e.g. for a gaze, as the eye tracker's accuracy
+        /// allows; none by default.</param>
+        public Task<PickHit?> PickAsync(Ray ray, int layerMask = ~0, float tolerance = 0)
+        {
+            CheckValid();
+            return VisibilityBuffer.PickAsync(Context, ray, layerMask, IsHidden, tolerance);
+        }
+
+        /// <summary>
+        /// Where a point of a renderer's surface is in this frame, and the normal of its face, towards its front, both
+        /// in the world: on the surface as it moves and deforms, a mesh renderer's by its matrix, a skinned one's in
+        /// the pose of this frame. Null while the frame has no such renderer, or its mesh no such triangle, e.g. once
+        /// the record changed it. Without the GPU: a point picked in this frame (see <see cref="Pick"/>) is where it
+        /// was hit; one a pick hit on a mesh renderer's mesh, in any frame (see <see cref="PickAsync"/> too), is placed
+        /// by the renderer's matrix; a skinned renderer is skinned by Unity on the CPU, once per frame. Any other point
+        /// of a mesh renderer waits for the GPU, once per triangle, with the others of the frame: the first such call
+        /// of a frame reads them in one round trip, one dispatch per renderer and one readback, with every point the
+        /// frame before located too.
+        /// </summary>
+        public (Vector3 Position, Vector3 Normal)? Locate(SurfacePoint point)
+        {
+            CheckValid();
+            return SurfaceLocator.Locate(this, point);
         }
 
         /// <summary>
